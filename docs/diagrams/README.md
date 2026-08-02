@@ -23,3 +23,4 @@ from the spec's Mermaid blocks if the diagrams change.
 | [repository-mining.svg](repository-mining.svg) | §11 Repository Mining / Update Event |
 | [persistence-providers.svg](persistence-providers.svg) | §12 Persistence Providers |
 | [administration-architecture.svg](administration-architecture.svg) | §13.1 Administration Architecture |
+| [metamodel-migration-cambium.svg](metamodel-migration-cambium.svg) | §13.4 Metamodel Evolution (Cambium) |

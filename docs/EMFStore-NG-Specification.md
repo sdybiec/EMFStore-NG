@@ -51,7 +51,7 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [13.1 Administration architecture](#131-administration-architecture)
   - [13.2 Administrative features (content, access, history)](#132-administrative-features-content-access-history)
   - [13.3 Operational features (running the server)](#133-operational-features-running-the-server)
-  - [13.4 Metamodel evolution & model migration](#134-metamodel-evolution--model-migration)
+  - [13.4 Metamodel evolution & model migration (Cambium)](#134-metamodel-evolution--model-migration-cambium)
   - [13.5 Cross-cutting considerations](#135-cross-cutting-considerations)
 - [14. Non-Functional Requirements](#14-non-functional-requirements)
 - [15. Extension Points (Summary)](#15-extension-points-summary)
@@ -100,6 +100,7 @@ client, Eclipse RCP for the merge and history UIs.
 | Versioning | Differencing / comparison of versions |
 | Versioning | History browser |
 | Analytics | Repository mining / data extraction |
+| Evolution | Model upgrade across metamodel versions (via **Cambium**; §13.4) |
 | — | Every strategy (conflict detection, merge, auth) is **extensible & customizable** |
 
 ### 1.2 Non-goals
@@ -141,7 +142,9 @@ client, Eclipse RCP for the merge and history UIs.
 | **ChangePackage** | The ordered list of operations that transform one version into the next, plus admin info (user, timestamp, log message). |
 | **Version** | An immutable stored state of a project, identified by a version identifier; a node in the version tree. |
 | **Branch** | A named line of versions diverging from a common ancestor. |
-| **Snapshot** | A full serialized project state attached to some versions for fast checkout. |
+| **Snapshot** | A full serialized project state attached to some versions for fast checkout. Its serialized content type embeds the metamodel version (§13.4). |
+| **EModelEvolution** | Cambium's declarative record of a model family's version lineage and one-step migrators; the server's versioned-metamodel registry (§13.4). |
+| **Migrator** | Cambium's one-step, delta-only transform from one metamodel version to its successor (a `VersionCopier`). |
 | **Workspace** | The client-side container of local project copies. |
 | **ProjectSpace** | Client-side handle for one shared/checked-out project: local state + pending (uncommitted) operations + base version. |
 | **Base version** | The server version a local ProjectSpace was last synchronized to. |
@@ -979,7 +982,10 @@ project history:
 
 Any version is materialized by loading the nearest ancestor snapshot and replaying
 change packages forward. This keeps storage compact, makes commits cheap (append
-only), and bounds checkout/resolve cost via snapshot spacing.
+only), and bounds checkout/resolve cost via snapshot spacing. Snapshot loading
+routes through Cambium's `UpgradingResourceSet` (§13.4), so a snapshot serialized
+against an older metamodel version is transparently upgraded to the current version
+on resolve/checkout.
 
 **Extension point — database-backed store.** The persistence layer is an interface;
 an alternative implementation may store versions, change packages, and operations
@@ -1081,25 +1087,84 @@ Retention and quota behavior are pluggable policies (`RetentionPolicy`,
 | **Security operations** | TLS, credential/secret handling, cert rotation, LDAP connection config | Config-only surface; never in PR-visible artifacts. |
 | **Scaling / HA** | Single-node (default) → read replicas → clustered write on shared persistence | Optimistic commit (§7.1) scales in clients on one node; multi-writer version-tree coordination is a **later extension** (v1 non-goal). |
 
-### 13.4 Metamodel evolution & model migration
+### 13.4 Metamodel evolution & model migration (Cambium)
 
-The one genuinely hard operational problem for a model repository: when the Ecore
-**metamodel** changes, stored snapshots *and* recorded operations reference the old
-metamodel. Options:
+Stored models evolve: when the Ecore **metamodel** changes across releases
+(attributes renamed/added/removed, classes restructured), previously stored
+instances become invalid against the newer metamodel. EMFStore-NG delegates model
+upgrade to the **Cambium** framework (the `com.humanfactor.emf.emodel` / EModel
+engine — <https://github.com/sdybiec/EMF-Model-Evolution>), which migrates old
+instances up to the current version by **chaining one-step, delta-only migrators**
+along an explicit linear lineage.
 
-- **Snapshot-only migration + re-baseline.** Migrate current state (e.g. via an
-  **Edapt**-style coupled-evolution transformation), write a fresh snapshot, and
-  truncate older fine-grained history. Simple; loses replayability of pre-migration
-  operations.
-- **Full operation migration.** Transform historical change packages so every
-  version remains materializable under the new metamodel. Full-fidelity history but
-  significantly more complex, and some evolutions are not losslessly expressible on
-  operations.
+**Why Cambium fits.** It is the concrete engine behind the `MigrationStrategy`
+extension point (§15). Its model is a natural match for a repository:
 
-A **versioned metamodel registry** is required either way so the server knows which
-metamodel version each stored version was recorded against. Migration runs under a
-**maintenance mode** (project quiesced/locked) and is driven by a pluggable
-`MigrationStrategy`.
+- **`EModelEvolution`** — a declarative record of the whole evolution history of a
+  model family (every `EModel` version, its dependent EPackages, its content type,
+  and the `Migrator` to its successor). This **is** the "versioned metamodel
+  registry" the server needs — no separate mechanism.
+- **Version-stamped content types (the identity triangle).** Each version's root
+  `nsURI` embeds its version (e.g. `http://…/RML/1.4.0`) and maps 1:1:1 to a content
+  type and an `EModel`. Because a stored snapshot's serialized bytes carry that
+  content type, **detecting the content type *is* detecting the metamodel version** —
+  so EMFStore knows which metamodel version each stored version was recorded
+  against, for free, from the data itself.
+- **Delta-only migrators (`VersionCopier`).** A migration author codes only the
+  differences between adjacent versions (`getMatchingTargetEClass` /
+  `getMatchingTargetEStructuralFeature` / `finalize`); everything unchanged is copied
+  automatically.
+
+**Constraints inherited from Cambium**: upgrade is **forward-only** (no downgrade;
+saves always write the newest format), the metamodel lineage is a **strict linear
+chain** (no branching — orthogonal to EMFStore's *model-version* branches, §6.2),
+delta logic is authored (no automatic inference), and the engine requires **JDK 17+**.
+
+#### Integration points
+
+```mermaid
+graph TD
+    subgraph EMFStore Server
+      RES[resolve / checkout a version] --> SNAP[load snapshot bytes]
+      SNAP --> URS[Cambium UpgradingResourceSet<br/>transparent read-through upgrade]
+      URS --> CUR[current-metamodel EObject]
+      CUR --> REPLAY[replay change packages<br/>recorded against current metamodel]
+      ADMIN[AdminService: migrate project] --> BULK[Cambium BatchUpgradeCli /<br/>emodel:batch-upgrade]
+      BULK --> REBASE[re-baseline: write fresh<br/>current-format snapshot]
+    end
+    EVO[(EModelEvolution<br/>version lineage + migrators)] -.drives.-> URS
+    EVO -.drives.-> BULK
+```
+
+- **Persistence / checkout (on-load).** Snapshot loading (§12) routes through
+  Cambium's **`UpgradingResourceSet`**, so resolving or checking out an old version
+  transparently yields the current metamodel version with no caller changes. This is
+  the low-friction default.
+- **Bulk migration (server-side).** An `AdminService` operation runs Cambium's
+  **`BatchUpgradeCli`** (or the `emodel:batch-upgrade` goal) under **maintenance
+  mode** to convert all of a project's snapshots to the newest format at once.
+
+#### What to migrate — two options
+
+Cambium upgrades **model instances (snapshots)**; it does not, by itself, rewrite
+the **operation objects** in change packages, which reference old feature/class
+identity. Hence:
+
+- **Snapshot upgrade + re-baseline (default).** Upgrade the current-state snapshot
+  via Cambium, write a fresh snapshot in the new metamodel's content type, and treat
+  pre-migration change packages as **read-only history** (retained for audit but no
+  longer replayable; prune per `RetentionPolicy`, §13.2). Simple and robust; loses
+  fine-grained replay of pre-migration versions.
+- **Full operation-history migration (advanced).** Keep every version materializable
+  by also rewriting stored operations — **reusing Cambium's per-step `VersionCopier`
+  delta mappings** (the same `getMatchingTargetEClass` / `…EStructuralFeature` maps)
+  to translate feature names, `EClass`es, and referenced values inside change
+  packages. Full fidelity, significantly more complex, and some evolutions are not
+  losslessly expressible on operations.
+
+Both run under **maintenance mode** (project quiesced/locked) and are selected via
+the pluggable **`MigrationStrategy`**, whose default binds to Cambium
+(`EModelEvolution` lineage + `UpgradingResourceSet` / `BatchUpgradeCli`).
 
 ### 13.5 Cross-cutting considerations
 
@@ -1147,7 +1212,7 @@ metamodel version each stored version was recorded against. Migration runs under
 | Administration | `AdminService` | CLI + console over ADMIN-gated API |
 | History retention | `RetentionPolicy` | keep-all |
 | Quotas | `QuotaPolicy` | unlimited |
-| Metamodel migration | `MigrationStrategy` | snapshot-only + re-baseline |
+| Metamodel migration | `MigrationStrategy` | Cambium (`EModelEvolution` + `UpgradingResourceSet` / `BatchUpgradeCli`), snapshot upgrade + re-baseline |
 
 ---
 
@@ -1213,8 +1278,11 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
     management, health/metrics endpoint, audit log.
 29. Persistence maintenance: snapshot re-spacing, change-package compaction/GC,
     backup & point-in-time restore, maintenance mode.
-30. Metamodel evolution: versioned metamodel registry + `MigrationStrategy`
-    (snapshot-only re-baseline; optional full operation migration).
+30. Metamodel evolution via **Cambium** (§13.4): wire `EModelEvolution` lineage +
+    migrators; route snapshot load through `UpgradingResourceSet`; `AdminService`
+    bulk upgrade (`BatchUpgradeCli`) under maintenance mode; `MigrationStrategy`
+    default = snapshot upgrade + re-baseline (optional full operation-history
+    migration reusing `VersionCopier` delta maps).
 
 ### Phase 9 — Client frontends beyond RCP (§3.2)
 31. **CLI client** (Tier A) over the Core SDK: share/checkout/commit/update/sync/
