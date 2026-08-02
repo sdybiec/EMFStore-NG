@@ -316,6 +316,10 @@ All primitive operations recorded during the execution of one editor command are
 wrapped into a single `CompositeOperation`. This decouples EMFStore-NG from the
 modeling tool — no editor-specific code is required.
 
+This command-stack approach is the composite boundary for the **default**
+`NotificationChangeRecorder`; the opt-in `TransactionalChangeRecorder` uses the
+transaction boundary instead (see §5.4).
+
 ```mermaid
 sequenceDiagram
     participant Editor
@@ -917,9 +921,12 @@ later ones.
    reverse-determinism and cancellation axioms.
 
 ### Phase 1 — Client change tracking
-3. EMF notification adapter → primitive operations.
-4. Command-stack listener → composite grouping.
+3. `ChangeRecorder` SPI (§5.4); default `NotificationChangeRecorder`:
+   EMF notification adapter → primitive operations.
+4. Command-stack listener → composite grouping (default backend).
 5. ProjectSpace: pending-operation list, base version, canonization on the log.
+6. Opt-in `TransactionalChangeRecorder` (EMF Transaction): batched
+   transaction-boundary recording, transaction = composite (§5.4).
 
 ### Phase 2 — Server versioning & persistence
 6. `PersistenceProvider` interface + primary change-package/snapshot backend.
