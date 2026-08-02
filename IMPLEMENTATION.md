@@ -20,9 +20,9 @@ mvn package     # build the jar
 
 | Phase (spec §17) | Status |
 |------------------|--------|
-| **0 — Foundations**: operation model + `apply`/`reverse`/`canonize` + axiom tests | ✅ in progress (this commit) |
-| 1 — Client change tracking (Core SDK) | ⏳ |
-| 2 — Server versioning & persistence | ⏳ |
+| **0 — Foundations**: operation model + `apply`/`reverse`/`canonize` + axiom tests | ✅ done |
+| **1 — Client change tracking (Core SDK)**: `ChangeRecorder` SPI, composite grouping, `ProjectSpace`, durable pending log | ✅ done |
+| 2 — Server versioning & persistence | ⏳ next |
 | 3–11 | ⏳ |
 
 ## Module layout (current)
@@ -33,7 +33,11 @@ src/main/java/com/humanfactor/emf/emfstore/
   operation/    AbstractOperation → FeatureOperation → Attribute/Reference…,
                 CreateDeleteOperation, CompositeOperation  (the §4.2 taxonomy)
   change/       ChangePackage, LogMessage  (§4.3)
-src/test/java/...   operation-algebra axiom tests (§4.2, §8)
+  version/      VersionId  (§4.3; version tree in Phase 2)
+  client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
+                ProjectSpace (§3.1), DurablePendingLog (§14.2)
+src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
+                    ProjectSpace, crash-recoverable durability (§14.2)
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -48,10 +52,29 @@ The **EMF/Ecore binding** — an EMF-`Resource`-backed `Project`, notification-d
 change recording (spec §5), and Cambium/Tessera integration — arrives with the
 model-integration layer in later phases, implementing the same interfaces.
 
-## What Phase 0 verifies (18 tests)
+## What the tests verify (28 tests)
 
+Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
 - Each operation's `apply` effect and application robustness (no-op when the target
   is absent, spec §8).
 - Algebra axioms: reverse determinism `(o⁻¹)⁻¹ = o` and cancellation
   `(m + o) + o⁻¹ = m` across all operation types, including composites.
+
+Phase 1:
+- Recording captures correct `oldValue`/`newValue`; create/delete; references; move.
+- Recorded pending operations replay onto a fresh base to reproduce the exact local
+  state (recording ⇔ algebra consistency).
+- Command boundaries group edits into one (possibly nested) `CompositeOperation`.
+- `ProjectSpace`: pending accumulation/clear, base version, canonization (flatten).
+- Durability (§14.2): pending list + base version survive a simulated restart, local
+  state is reconstructed as base + pending, and a torn trailing log record is
+  discarded.
+
+### Recording backend note
+
+`ApiChangeRecorder` is the metamodel-agnostic default: edits go through an explicit
+API that mutates and records in one step. The EMF `NotificationChangeRecorder`
+(notification-driven, command-stack composites) and `TransactionalChangeRecorder`
+(EMF Transaction) produce the same operations and arrive with the EMF layer,
+implementing the same `ChangeRecorder` SPI.

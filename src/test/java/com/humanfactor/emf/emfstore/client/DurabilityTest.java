@@ -1,0 +1,74 @@
+package com.humanfactor.emf.emfstore.client;
+
+import com.humanfactor.emf.emfstore.model.InMemoryProject;
+import com.humanfactor.emf.emfstore.model.ModelElement;
+import com.humanfactor.emf.emfstore.model.ModelElementId;
+import com.humanfactor.emf.emfstore.version.VersionId;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/** Crash-recoverable pending log (spec §14.2). */
+class DurabilityTest {
+
+    private final ModelElementId book = ModelElementId.fromString("book");
+
+    private ProjectSpace recordedSpace(Path dir) {
+        InMemoryProject project = new InMemoryProject();
+        ProjectSpace ps = new ProjectSpace("p1", project, VersionId.of("v1"));
+        ps.enableDurability(dir);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.create(new ModelElement(book, "Book"));
+        rec.setAttribute(book, "title", "EMF");
+        rec.setAttribute(book, "title", "EMF, 2nd ed");
+        return ps;
+    }
+
+    @Test
+    void pendingSurvivesRestart(@TempDir Path dir) {
+        ProjectSpace original = recordedSpace(dir);
+
+        // Simulate a crash + restart: recover from the durability dir onto the base state
+        // (here the base version's snapshot is an empty project).
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+
+        assertEquals(original.pendingOperations(), recovered.pendingOperations());
+        assertEquals(VersionId.of("v1"), recovered.baseVersion());
+        // local state is reconstructed as base + pending
+        assertEquals(original.project(), recovered.project());
+        assertEquals("EMF, 2nd ed", ((InMemoryProject) recovered.project())
+                .element(book).getAttribute("title"));
+    }
+
+    @Test
+    void tornTrailingRecordIsDiscarded(@TempDir Path dir) {
+        ProjectSpace original = recordedSpace(dir);
+        int intact = original.pendingOperations().size();
+
+        // Append a torn record: a length prefix claiming more bytes than are present.
+        Path log = dir.resolve("pending.log");
+        try (FileChannel ch = FileChannel.open(log, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
+            ByteBuffer torn = ByteBuffer.allocate(6);
+            torn.putInt(1000);      // claims a 1000-byte body...
+            torn.put((byte) 1).put((byte) 2); // ...but only 2 bytes follow
+            torn.flip();
+            while (torn.hasRemaining()) {
+                ch.write(torn);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+        assertEquals(intact, recovered.pendingOperations().size(),
+                "torn trailing record must be discarded, intact records preserved");
+    }
+}

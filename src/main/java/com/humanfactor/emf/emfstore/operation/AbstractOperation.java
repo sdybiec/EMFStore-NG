@@ -3,6 +3,7 @@ package com.humanfactor.emf.emfstore.operation;
 import com.humanfactor.emf.emfstore.model.ModelElementId;
 import com.humanfactor.emf.emfstore.model.Project;
 
+import java.io.Serializable;
 import java.util.List;
 
 /**
@@ -18,7 +19,9 @@ import java.util.List;
  *       prior project state.</li>
  * </ul>
  */
-public abstract class AbstractOperation {
+public abstract class AbstractOperation implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /** Transforms the project as described by this operation (robust; may be a no-op). */
     public abstract void apply(Project project);

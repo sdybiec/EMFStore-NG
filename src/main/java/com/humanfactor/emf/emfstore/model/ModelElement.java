@@ -1,5 +1,6 @@
 package com.humanfactor.emf.emfstore.model;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,7 +15,9 @@ import java.util.Objects;
  * single-valued reference is a list of size 0 or 1. This keeps single- and
  * multi-valued reference operations symmetric.
  */
-public final class ModelElement {
+public final class ModelElement implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final ModelElementId id;
     private final String type;

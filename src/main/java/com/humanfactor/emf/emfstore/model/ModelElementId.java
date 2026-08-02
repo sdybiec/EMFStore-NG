@@ -1,5 +1,6 @@
 package com.humanfactor.emf.emfstore.model;
 
+import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
@@ -12,7 +13,9 @@ import java.util.UUID;
  * element's id deterministically (spec §13.5, Appendix B), use
  * {@link #deriveFrom(ModelElementId, String)} so every party mints the same id.
  */
-public final class ModelElementId {
+public final class ModelElementId implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final String id;
 
