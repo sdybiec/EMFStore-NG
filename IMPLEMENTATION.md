@@ -29,8 +29,9 @@ mvn package     # build the jar
 | **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (RCP merge UI = frontend, deferred) |
 | **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
 | **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
-| 8 — Operations & administration (§13) | ⏳ next |
-| 9–11 | ⏳ |
+| **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
+| 9 — Client frontends beyond RCP (CLI/gateway/web) | ⏳ next |
+| 10–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -63,6 +64,10 @@ src/main/java/com/humanfactor/emf/emfstore/
   integrity/    IntegrityConstraint SPI + ReferentialIntegrityConstraint,
                 IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod)
   mining/       RepositoryMiner + MiningReport (§11)
+  admin/        AdminService (audited, §13.1), AuditLog, RetentionPolicy +
+                QuotaPolicy (+defaults), MaintenanceMode, ServerMetrics
+  migration/    MigrationStrategy SPI (§13.4) + AttributeRenameMigration,
+                MigrationService (re-baseline; Cambium = prod binding)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -175,6 +180,18 @@ Phase 7:
 - Repository mining (§11): `RepositoryMiner` aggregates version/author/change-size
   metrics and replays a conflict-detection strategy across adjacent commits — the
   paper's strategy-comparison methodology.
+
+Phase 8:
+- `AdminService` (§13.1): authenticated, authorized, **audited** admin surface —
+  server-operator role for cross-project ops (metrics), project-ADMIN for
+  project-scoped ops (maintenance mode, retention dry-run). CLI/console are frontends.
+- Policies (§13.2): `RetentionPolicy` (`KeepAll` default, `MaxHistoryLength`) selects
+  prune candidates; `QuotaPolicy` (`Unlimited` default, `MaxVersions`) enforced at
+  commit; `MaintenanceMode` quiesces a project; `AuditLog`/`ServerMetrics`.
+- Metamodel migration (§13.4): `MigrationStrategy` SPI (Cambium `UpgradingResourceSet`
+  is the production binding) with an `AttributeRenameMigration` example; `MigrationService`
+  runs under maintenance mode and **re-baselines** the head (fresh migrated snapshot,
+  older history retained read-only and still resolvable under the old schema).
 
 ### Recording backend note
 

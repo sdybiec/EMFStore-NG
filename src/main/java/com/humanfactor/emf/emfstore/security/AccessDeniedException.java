@@ -6,4 +6,8 @@ public final class AccessDeniedException extends RuntimeException {
     public AccessDeniedException(String username, String projectId, Action action) {
         super("access denied: " + username + " may not " + action + " on " + projectId);
     }
+
+    public AccessDeniedException(String message) {
+        super(message);
+    }
 }

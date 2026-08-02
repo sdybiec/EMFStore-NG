@@ -153,6 +153,31 @@ public final class VersioningEngine {
         return provider.branches(projectId);
     }
 
+    public List<String> projects() {
+        return provider.projectIds();
+    }
+
+    public int versionCount(String projectId) {
+        return provider.versionCount(projectId);
+    }
+
+    /**
+     * Appends a new version carrying an externally-supplied snapshot and an empty change
+     * package — the re-baseline used by metamodel migration (spec §13.4). Older versions
+     * remain as read-only history.
+     */
+    public Version reBaseline(String projectId, String branchName, Project migratedState, LogMessage log) {
+        Branch branch = requireBranch(projectId, branchName);
+        Version base = provider.version(projectId, branch.head());
+        int seq = provider.versionCount(projectId);
+        VersionId id = VersionId.of("v" + seq);
+        Version version = new Version(id, branch.name(), seq, base.id(), null,
+                new ChangePackage(List.of(), log), Snapshot.of(migratedState));
+        provider.append(projectId, version);
+        branch.setHead(id);
+        return version;
+    }
+
     public Branch requireBranch(String projectId, String branchName) {
         Branch branch = provider.branch(projectId, branchName);
         if (branch == null) {

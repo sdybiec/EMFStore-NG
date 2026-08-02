@@ -18,6 +18,9 @@ public interface PersistenceProvider {
 
     boolean hasProject(String projectId);
 
+    /** The ids of all stored projects. */
+    List<String> projectIds();
+
     /** Creates a new project history rooted at {@code root} on the default branch. */
     void createProject(String projectId, Version root);
 

@@ -37,6 +37,11 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public List<String> projectIds() {
+        return new ArrayList<>(projects.keySet());
+    }
+
+    @Override
     public void createProject(String projectId, Version root) {
         if (projects.containsKey(projectId)) {
             throw new IllegalStateException("project already exists: " + projectId);
