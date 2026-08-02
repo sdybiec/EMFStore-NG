@@ -28,6 +28,14 @@
       <version>${junit.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- Test-only JDBC driver to exercise the JdbcPersistenceProvider (§12 extension
+         point); the provider itself depends only on java.sql, no vendor lock-in. -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>2.2.224</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

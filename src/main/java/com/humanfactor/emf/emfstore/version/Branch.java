@@ -1,10 +1,14 @@
 package com.humanfactor.emf.emfstore.version;
 
+import java.io.Serializable;
+
 /**
  * A named line of versions in a project history (spec §4.3, §6.2). Its {@code head}
  * advances as versions are committed to it.
  */
-public final class Branch {
+public final class Branch implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /** The default branch a shared project starts on. */
     public static final String DEFAULT = "trunk";

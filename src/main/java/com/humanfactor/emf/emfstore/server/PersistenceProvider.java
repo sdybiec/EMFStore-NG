@@ -44,4 +44,7 @@ public interface PersistenceProvider {
 
     /** Registers a new branch. */
     void addBranch(String projectId, Branch branch);
+
+    /** Advances a branch's head (persisted through the provider). */
+    void setBranchHead(String projectId, String branchName, VersionId head);
 }

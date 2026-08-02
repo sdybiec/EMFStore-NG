@@ -2,11 +2,15 @@ package com.humanfactor.emf.emfstore.version;
 
 import com.humanfactor.emf.emfstore.model.Project;
 
+import java.io.Serializable;
+
 /**
  * A full project state attached to some versions for fast checkout (spec §4.3, §6.2).
  * The state is deep-copied in and out so a snapshot never aliases live project state.
  */
-public final class Snapshot {
+public final class Snapshot implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final Project state;
 

@@ -97,4 +97,12 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     public void addBranch(String projectId, Branch branch) {
         store(projectId).branches.put(branch.name(), branch);
     }
+
+    @Override
+    public void setBranchHead(String projectId, String branchName, VersionId head) {
+        Branch branch = store(projectId).branches.get(branchName);
+        if (branch != null) {
+            branch.setHead(head);
+        }
+    }
 }

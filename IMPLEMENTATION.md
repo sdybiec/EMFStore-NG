@@ -32,7 +32,9 @@ mvn package     # build the jar
 | **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
 | **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (web editing = v1 non-goal) |
 | **10 — Robustness, scale & compatibility**: trust-boundary validation, idempotent commit, format negotiation, BLOBs, eventing, partitioning, rate limit | ✅ done |
-| 11 — Extension & hardening | ⏳ next |
+| **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
+
+**All 11 phases complete — 140 tests, all green.**
 
 ## Module layout (current)
 
@@ -80,6 +82,7 @@ src/main/java/com/humanfactor/emf/emfstore/
   event/        NotificationTransport + InMemory + VersionEvent (§14.5)
   partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
                 ContainmentFragmenting, Partition
+  server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -101,7 +104,7 @@ The **EMF/Ecore binding** — an EMF-`Resource`-backed `Project`, notification-d
 change recording (spec §5), and Cambium/Tessera integration — arrives with the
 model-integration layer in later phases, implementing the same interfaces.
 
-## What the tests verify (28 tests)
+## What the tests verify (140 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -239,3 +242,51 @@ API that mutates and records in one step. The EMF `NotificationChangeRecorder`
 (notification-driven, command-stack composites) and `TransactionalChangeRecorder`
 (EMF Transaction) produce the same operations and arrive with the EMF layer,
 implementing the same `ChangeRecorder` SPI.
+
+Phase 11:
+- **JDBC persistence provider** (§12 extension point): `JdbcPersistenceProvider` stores
+  versions as serialized blobs and branch heads in tables, using only `java.sql` (no
+  vendor lock-in; tested against in-memory H2). Proves persistence is a genuine seam —
+  the same `VersioningEngine` runs unchanged over it or the in-memory provider. Branch
+  heads now persist through `PersistenceProvider.setBranchHead` rather than by mutating
+  a returned object.
+- **End-to-end integration test**: multiple frontends (two CLI clients, gateway, admin,
+  migration) over one shared backend — collaboration + conflict resolution, permission
+  enforcement across CLI and gateway, gateway reads what the CLI wrote, operator
+  metrics + maintenance + rename migration, trust-boundary rejection, and eventing.
+
+## Extension points (custom-strategy SPIs)
+
+Everything pluggable, with its default and production binding, in one place:
+
+| Concern (spec) | SPI | Default | Production binding |
+|----------------|-----|---------|--------------------|
+| Change recording (§5.4) | `ChangeRecorder` | `ApiChangeRecorder` | EMF `NotificationChangeRecorder` / `TransactionalChangeRecorder` |
+| Conflict detection (§8.3) | `ConflictDetectionStrategy` | `FineGrainedConflictStrategy` | custom strategy |
+| Update-time conflict check (§7.2) | `ConflictDetection` | `FineGrainedConflictDetection` | — |
+| Headless merge (§3.2) | `HeadlessMergePolicy` | `AbortOnHardConflictPolicy` | RCP interactive merge UI |
+| Authentication (§10) | `AuthenticationStrategy` | `InMemoryAuthenticationStrategy` | LDAP |
+| Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
+| Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
+| Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | EMF Validation |
+| History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
+| Quotas (§13.2) | `QuotaPolicy` | `UnlimitedQuotaPolicy` | `MaxVersionsQuotaPolicy` / custom |
+| Metamodel migration (§13.4) | `MigrationStrategy` | `AttributeRenameMigration` (example) | Cambium `UpgradingResourceSet` / `BatchUpgradeCli` |
+| Large-model partitioning (§14.4) | `PartitioningStrategy` | `NoPartitioningStrategy` | Tessera `ContainmentFragmenting` |
+| Update notifications (§14.5) | `NotificationTransport` | `InMemoryNotificationTransport` | WebSocket/SSE gateway |
+| Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | object store |
+| Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
+
+## Summary
+
+All 11 phases of the spec's implementation plan (§17) are implemented and tested
+(**140 tests, all green**), across 25 packages: the operation algebra, client change
+tracking, server versioning/persistence, synchronization, conflict detection, merging,
+security, history/mining, administration, migration, CLI/gateway frontends, and the
+§14 robustness/scale/compatibility features.
+
+**Deliberate scope boundaries** (consistent throughout): the operation core is
+EMF-independent by design (the algebra is metamodel-agnostic, §4.1); the EMF/Ecore
+binding, the RCP merge/history UIs, LDAP, EMF Validation, and the Cambium (evolution)
+and Tessera (partitioning) framework bindings plug into the SPIs above as the EMF
+integration layer. Browser-based editing (Tier B) is a v1 non-goal (§1.2).

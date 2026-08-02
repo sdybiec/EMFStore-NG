@@ -3,6 +3,7 @@ package com.humanfactor.emf.emfstore.change;
 import com.humanfactor.emf.emfstore.model.Project;
 import com.humanfactor.emf.emfstore.operation.AbstractOperation;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,7 +12,9 @@ import java.util.List;
  * {@link LogMessage} (spec §4.3). This is the fine-grained, attribute-level change log
  * unit stored per version.
  */
-public final class ChangePackage {
+public final class ChangePackage implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final List<AbstractOperation> operations;
     private final LogMessage logMessage;

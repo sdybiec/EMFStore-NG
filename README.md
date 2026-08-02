@@ -52,6 +52,9 @@ mvn package     # build the jar
 
 ## Status
 
-Implemented against the phased plan (spec §17): **Phase 0** (operation model &
-algebra) and **Phase 1** (client change tracking) are complete and tested. See
-[IMPLEMENTATION.md](IMPLEMENTATION.md).
+All **11 phases** of the plan (spec §17) are implemented and tested — **140 tests,
+all green** — across 25 packages: operation algebra, change tracking, versioning &
+persistence (in-memory + JDBC), synchronization, conflict detection, merging, security,
+history/mining, administration, migration, and CLI/gateway frontends. See
+[IMPLEMENTATION.md](IMPLEMENTATION.md) for the phase-by-phase status and the
+custom-strategy SPI reference.

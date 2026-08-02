@@ -2,6 +2,7 @@ package com.humanfactor.emf.emfstore.version;
 
 import com.humanfactor.emf.emfstore.change.ChangePackage;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,7 +14,9 @@ import java.util.List;
  * {@code mergedFrom}) are stored as {@link VersionId}s and resolved through the
  * persistence provider.
  */
-public final class Version {
+public final class Version implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final VersionId id;
     private final String branch;

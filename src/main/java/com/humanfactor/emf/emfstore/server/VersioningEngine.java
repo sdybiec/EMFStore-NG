@@ -90,7 +90,7 @@ public final class VersioningEngine {
         Version version = new Version(id, branch.name(), seq, base.id(), null,
                 changePackage, snapshot);
         provider.append(projectId, version);
-        branch.setHead(id);
+        provider.setBranchHead(projectId, branch.name(), id);
         return version;
     }
 
@@ -174,7 +174,7 @@ public final class VersioningEngine {
         Version version = new Version(id, branch.name(), seq, base.id(), null,
                 new ChangePackage(List.of(), log), Snapshot.of(migratedState));
         provider.append(projectId, version);
-        branch.setHead(id);
+        provider.setBranchHead(projectId, branch.name(), id);
         return version;
     }
 

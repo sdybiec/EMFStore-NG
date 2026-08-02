@@ -1,5 +1,6 @@
 package com.humanfactor.emf.emfstore.model;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -9,7 +10,9 @@ import java.util.Map;
  * so tests can assert algebra axioms such as cancellation
  * {@code (m + o) + o⁻¹ = m} by comparing whole-project states.
  */
-public final class InMemoryProject implements Project {
+public final class InMemoryProject implements Project, Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final Map<ModelElementId, ModelElement> elements = new LinkedHashMap<>();
 
