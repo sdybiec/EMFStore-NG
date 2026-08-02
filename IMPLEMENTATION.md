@@ -24,8 +24,9 @@ mvn package     # build the jar
 | **0 — Foundations**: operation model + `apply`/`reverse`/`canonize` + axiom tests | ✅ done |
 | **1 — Client change tracking (Core SDK)**: `ChangeRecorder` SPI, composite grouping, `ProjectSpace`, durable pending log | ✅ done |
 | **2 — Server versioning & persistence**: `PersistenceProvider` + in-memory backend, `VersioningEngine`, `RepositoryService` skeleton | ✅ done |
-| 3 — Synchronization (commit/update/sync) | ⏳ next |
-| 4–11 | ⏳ |
+| **3 — Synchronization**: optimistic commit/update, locked sync, leased locks, offline reconcile | ✅ done |
+| 4 — Conflict detection (fine-grained strategy) | ⏳ next |
+| 5–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -39,10 +40,14 @@ src/main/java/com/humanfactor/emf/emfstore/
   client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
                 ProjectSpace (§3.1), DurablePendingLog (§14.2)
   server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
-                VersioningEngine (§6.2), RepositoryService (§6.3 skeleton)
+                VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
+                commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
+  client/       …plus SynchronizationController (commit/update/sync §7),
+                ConflictDetection seam + AlwaysConflictDetection (§8.3 default)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
-                    versioning (resolve/diff/snapshot-spacing/branch), service
+                    versioning (resolve/diff/snapshot-spacing/branch), service,
+                    sync protocols (§7), leased locks (§7.3/§14.8)
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -84,6 +89,20 @@ Phase 2:
 - Branching forks history, snapshots the branch point, leaves the parent branch head
   untouched, and inherits ancestry; `RepositoryService` exposes share/checkout/
   history/branches/getChanges.
+
+Phase 3:
+- Optimistic `commit` appends only if the base is still the branch head, else rejects
+  (§7.1); a stale second committer is rejected and must update.
+- `update` fast path applies incoming changes when there are no local pending ops;
+  with pending ops the conservative default reports a conflict (merge → Phase 5).
+- `sync` acquires a leased project lock, updates, and commits; a plain commit is
+  rejected while another client holds the lock (§7.3).
+- Leased locks: a live lease blocks other owners; an expired lease is reclaimable
+  (stale-lock break, §14.8). Offline reconcile = update-then-commit on reconnect.
+
+The conservative `AlwaysConflictDetection` is the Phase 3 default (spec §8.3
+AlwaysTrue); Phase 4's fine-grained strategy plugs into the same `ConflictDetection`
+seam.
 
 ### Recording backend note
 

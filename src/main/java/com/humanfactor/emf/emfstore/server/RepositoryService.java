@@ -4,11 +4,14 @@ import com.humanfactor.emf.emfstore.change.ChangePackage;
 import com.humanfactor.emf.emfstore.change.LogMessage;
 import com.humanfactor.emf.emfstore.model.Project;
 import com.humanfactor.emf.emfstore.operation.AbstractOperation;
+import com.humanfactor.emf.emfstore.server.LockManager.LockToken;
 import com.humanfactor.emf.emfstore.version.Branch;
 import com.humanfactor.emf.emfstore.version.Version;
 import com.humanfactor.emf.emfstore.version.VersionId;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service-interface skeleton (spec §3.1, §6.3): the remote-facing operations a client
@@ -26,6 +29,8 @@ public final class RepositoryService {
     }
 
     private final VersioningEngine engine;
+    private final LockManager locks = new LockManager();
+    private final Map<String, Object> monitors = new ConcurrentHashMap<>();
 
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
@@ -56,9 +61,57 @@ public final class RepositoryService {
         return new CheckoutResult(engine.resolve(projectId, version), version, null);
     }
 
-    /** Commits a change package to a branch head (low-level; optimistic protocol in Phase 3). */
+    /** Commits a change package to a branch head (low-level, unconditional). */
     public Version commit(String projectId, String branchName, ChangePackage cp, LogMessage log) {
         return engine.commit(projectId, branchName, cp, log);
+    }
+
+    /**
+     * Optimistic commit (spec §7.1, §14.8): atomically checks the branch head still
+     * equals {@code expectedBase} and that no other client holds a {@code sync} lock,
+     * then appends. Rejects otherwise — the client must {@code update} and retry.
+     */
+    public Version commit(String projectId, String branchName, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log) {
+        return commit(projectId, branchName, expectedBase, cp, log, null);
+    }
+
+    /**
+     * Optimistic commit carrying the caller's identity. If a {@code sync} lock is held
+     * by a <i>different</i> owner the commit is rejected; the lock holder itself may
+     * commit (that is how {@code sync} completes).
+     */
+    public Version commit(String projectId, String branchName, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, String owner) {
+        synchronized (monitor(projectId)) {
+            if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
+                throw CommitRejectedException.locked(projectId);
+            }
+            Branch branch = engine.requireBranch(projectId, branchName);
+            if (!branch.head().equals(expectedBase)) {
+                throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
+            }
+            return engine.commit(projectId, branchName, cp, log);
+        }
+    }
+
+    /** The current head version of a branch (spec §7.2 update). */
+    public VersionId headOf(String projectId, String branchName) {
+        return engine.requireBranch(projectId, branchName).head();
+    }
+
+    // ---- sync locking (spec §7.3) ---------------------------------------------
+
+    public LockToken acquireLock(String projectId, String owner) {
+        return locks.acquire(projectId, owner);
+    }
+
+    public void releaseLock(String projectId, LockToken token) {
+        locks.release(projectId, token);
+    }
+
+    private Object monitor(String projectId) {
+        return monitors.computeIfAbsent(projectId, k -> new Object());
     }
 
     public Project resolve(String projectId, VersionId version) {
