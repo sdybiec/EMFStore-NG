@@ -28,7 +28,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * The foundational EMF binding (spec §4.1, §6.1): bridges a real EMF {@link Resource}
@@ -57,43 +57,35 @@ public final class EmfModelMapper {
 
     /** Reads an EMF resource into a fresh {@link Project} (elements keyed by XMI id). */
     public Project toProject(XMIResource resource) {
+        EmfElementIds ids = new EmfElementIds(resource);
         InMemoryProject project = new InMemoryProject();
-        Map<EObject, ModelElementId> ids = new IdentityHashMap<>();
-
-        // Pass 1: create an element per EObject with its attributes.
-        resource.getAllContents().forEachRemaining(eo -> {
-            ModelElementId id = idOf(resource, (EObject) eo);
-            ids.put((EObject) eo, id);
-            ModelElement element = new ModelElement(id, ((EObject) eo).eClass().getName());
-            for (EAttribute attribute : ((EObject) eo).eClass().getEAllAttributes()) {
-                if (((EObject) eo).eIsSet(attribute) && !attribute.isMany()) {
-                    element.setAttribute(attribute.getName(), ((EObject) eo).eGet(attribute));
-                }
-            }
-            project.addElement(element);
-        });
-
-        // Pass 2: wire references now that every target has an id.
-        resource.getAllContents().forEachRemaining(eo -> {
-            ModelElement element = project.element(ids.get(eo));
-            for (EReference reference : ((EObject) eo).eClass().getEAllReferences()) {
-                Object value = ((EObject) eo).eGet(reference);
-                if (reference.isMany()) {
-                    for (Object target : (List<?>) value) {
-                        ModelElementId targetId = ids.get(target);
-                        if (targetId != null) {
-                            element.references(reference.getName()).add(targetId);
-                        }
-                    }
-                } else if (value != null) {
-                    ModelElementId targetId = ids.get(value);
-                    if (targetId != null) {
-                        element.references(reference.getName()).add(targetId);
-                    }
-                }
-            }
-        });
+        resource.getAllContents().forEachRemaining(eo -> project.addElement(toModelElement((EObject) eo, ids::of)));
         return project;
+    }
+
+    /**
+     * Maps one {@link EObject} to a {@link ModelElement} (attributes + references by id),
+     * resolving element ids through {@code idFn}. Shared by {@link #toProject} and the
+     * notification recorder.
+     */
+    public static ModelElement toModelElement(EObject eo, Function<EObject, ModelElementId> idFn) {
+        ModelElement element = new ModelElement(idFn.apply(eo), eo.eClass().getName());
+        for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
+            if (eo.eIsSet(attribute) && !attribute.isMany()) {
+                element.setAttribute(attribute.getName(), eo.eGet(attribute));
+            }
+        }
+        for (EReference reference : eo.eClass().getEAllReferences()) {
+            Object value = eo.eGet(reference);
+            if (reference.isMany()) {
+                for (Object target : (List<?>) value) {
+                    element.references(reference.getName()).add(idFn.apply((EObject) target));
+                }
+            } else if (value != null) {
+                element.references(reference.getName()).add(idFn.apply((EObject) value));
+            }
+        }
+        return element;
     }
 
     // ---- Project -> EMF Resource ----------------------------------------------
@@ -180,14 +172,5 @@ public final class EmfModelMapper {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot load XMI", e);
         }
-    }
-
-    private static ModelElementId idOf(XMIResource resource, EObject eo) {
-        String id = resource.getID(eo);
-        if (id == null) {
-            id = UUID.randomUUID().toString();
-            resource.setID(eo, id);
-        }
-        return ModelElementId.fromString(id);
     }
 }

@@ -84,7 +84,9 @@ src/main/java/com/humanfactor/emf/emfstore/
                 ContainmentFragmenting, Partition
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
   emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
-                (§4.1/§6.1; EMF deps are 'provided', core stays Eclipse-free)
+                (§4.1/§6.1); EmfElementIds; NotificationChangeRecorder
+                (EMF-notification-driven ChangeRecorder, §5.2). EMF deps are
+                'provided', so the core stays Eclipse-free.
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -118,8 +120,18 @@ Project→EMF, EMF→Project (identity-preserving), operation-drives-EMF, and XM
 serialization round-trip. EMF is a `provided` dependency, so the Eclipse-free core is
 unaffected for consumers who don't use the binding.
 
-Next increments of this layer: a notification-driven `NotificationChangeRecorder`
-(spec §5.2) over an EMF editing domain, and a write-through EMF-backed `Project`.
+Second increment landed: **`NotificationChangeRecorder`** (spec §5.2) — the
+EMF-notification-driven `ChangeRecorder`. It attaches an `EContentAdapter` to the model
+resource and translates each EMF `Notification` (attribute set, single/multi reference
+add/remove/move, containment create/delete, resource-level create) into the matching
+operation — producing the *same* operations `ApiChangeRecorder` produces by hand.
+Verified against a real EMF runtime: editing a live EMF model records operations that
+replay to exactly the mapped EMF state, and attribute operations carry the correct
+old/new values.
+
+Remaining increment of this layer: a write-through EMF-backed `Project` (so clients edit
+EMF `EObject`s directly with the repository observing), and an EMF command-stack listener
+to auto-group composites.
 
 ## What the tests verify (140 tests)
 
