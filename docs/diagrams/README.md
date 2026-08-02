@@ -1,0 +1,22 @@
+# EMFStore-NG — Rendered Diagrams
+
+Pre-rendered SVGs of the Mermaid diagrams in
+[`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md). Regenerate
+from the spec's Mermaid blocks if the diagrams change.
+
+| Diagram | Spec section |
+|---------|--------------|
+| [architecture-overview.svg](architecture-overview.svg) | §3 Architecture Overview |
+| [operation-taxonomy.svg](operation-taxonomy.svg) | §4.2 Operation Taxonomy |
+| [version-model.svg](version-model.svg) | §4.3 Version Model |
+| [change-tracking.svg](change-tracking.svg) | §5.2 Change Tracking (command stack) |
+| [project-lifecycle.svg](project-lifecycle.svg) | §6.1 Project Lifecycle |
+| [commit-protocol.svg](commit-protocol.svg) | §7.1 Commit |
+| [update-protocol.svg](update-protocol.svg) | §7.2 Update |
+| [sync-protocol.svg](sync-protocol.svg) | §7.3 Sync |
+| [conflict-detection-strategies.svg](conflict-detection-strategies.svg) | §8.3 Conflict Detection Strategies |
+| [merge-decisions.svg](merge-decisions.svg) | §9.1 Merge Decisions |
+| [merge-sequence.svg](merge-sequence.svg) | §9.3 Merge Sequence |
+| [authentication-authorization.svg](authentication-authorization.svg) | §10 Authentication & Authorization |
+| [repository-mining.svg](repository-mining.svg) | §11 Repository Mining / Update Event |
+| [persistence-providers.svg](persistence-providers.svg) | §12 Persistence Providers |
