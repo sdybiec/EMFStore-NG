@@ -25,8 +25,9 @@ mvn package     # build the jar
 | **1 — Client change tracking (Core SDK)**: `ChangeRecorder` SPI, composite grouping, `ProjectSpace`, durable pending log | ✅ done |
 | **2 — Server versioning & persistence**: `PersistenceProvider` + in-memory backend, `VersioningEngine`, `RepositoryService` skeleton | ✅ done |
 | **3 — Synchronization**: optimistic commit/update, locked sync, leased locks, offline reconcile | ✅ done |
-| 4 — Conflict detection (fine-grained strategy) | ⏳ next |
-| 5–11 | ⏳ |
+| **4 — Conflict detection**: strategy SPI, AlwaysTrue + FineGrained (§8.4/§8.5), detector, requires-closure, wired into sync | ✅ done |
+| 5 — Merging (decisions + rerecording + merge UI) | ⏳ next |
+| 6–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -43,11 +44,16 @@ src/main/java/com/humanfactor/emf/emfstore/
                 VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
                 commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
   client/       …plus SynchronizationController (commit/update/sync §7),
-                ConflictDetection seam + AlwaysConflictDetection (§8.3 default)
+                ConflictDetection seam, AlwaysConflictDetection (§8.3),
+                FineGrainedConflictDetection (Phase 4 adapter)
+  conflict/     ConflictDetectionStrategy (SPI §8.3), AlwaysTrue + FineGrained
+                (§8.4/§8.5), Severity, ConflictDetector (+requires-closure),
+                Conflict/ConflictResult, ConflictDetectionConfig
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
-                    sync protocols (§7), leased locks (§7.3/§14.8)
+                    sync protocols (§7), leased locks (§7.3/§14.8),
+                    fine-grained conflict rules + detector, fine-grained sync
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -103,6 +109,19 @@ Phase 3:
 The conservative `AlwaysConflictDetection` is the Phase 3 default (spec §8.3
 AlwaysTrue); Phase 4's fine-grained strategy plugs into the same `ConflictDetection`
 seam.
+
+Phase 4:
+- `ConflictDetectionStrategy` SPI returning `Severity` for `conflicts` and a boolean
+  for `requires`; `ConflictDetectionConfig` swaps the strategy at runtime (§8.3).
+- `FineGrainedConflictStrategy` (§8.4/§8.5): same-feature single-valued edits to a
+  different value = hard; delete vs any op referring to the element = hard;
+  multi-reference add/remove/move severity per the §8.5 index tables (hard/soft/none);
+  composites conflict if any contained op does; `requires` covers create-requirement
+  and remove-requires-prior-add.
+- `ConflictDetector` detects conflicts across incoming/local sets and computes the
+  transitive `requires` closure (identity-based) used by merging (Phase 5).
+- Wired into sync: with `FineGrainedConflictDetection`, disjoint concurrent edits now
+  merge on `update` (only hard conflicts block); overlapping edits still conflict.
 
 ### Recording backend note
 
