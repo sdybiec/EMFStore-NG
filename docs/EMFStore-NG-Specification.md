@@ -42,7 +42,10 @@ client, Eclipse RCP for the merge and history UIs.
 - Not a general file/document VCS; it versions EMF models, not arbitrary files.
 - Real-time co-editing (operational transformation on keystrokes) is out of scope;
   synchronization is commit/update-based.
-- The merge UI ships for Eclipse RCP; other UI frontends are out of scope for v1.
+- Eclipse RCP is the **reference editing frontend**; the headless Client Core SDK,
+  CLI, and read/admin web console are in scope (§3.2), but **browser-based editing**
+  (Tier B, server-hosted edit sessions) is a v1 non-goal — it forgoes offline
+  capability and is deferred to a later extension.
 
 ### 1.3 Design principles
 
@@ -137,15 +140,74 @@ graph TB
 - **Repository Mining** — batch data extraction over the stored history for
   analytics (e.g. reconstructing update events, conflict statistics).
 
-**Client**
-- **Change Tracker** — records operations from EMF notifications and groups them
-  into composites via the command-stack listener (§5).
-- **Workspace / ProjectSpace** — holds local project copies, the list of pending
-  operations, and the base version per project.
-- **Sync Controller** — executes commit/update/sync protocols (§7).
-- **Merger + Merge UI** — drives the two-phase operation-based merge and presents
-  decisions to the user (§9).
-- **History Browser** — visualizes the version tree, branches, change logs, diffs.
+**Client** — the boxed items split into a reusable **Client Core SDK** (headless,
+Eclipse-free) and **frontends** built on it (§3.2):
+- **Change Tracker** *(core)* — records operations from EMF notifications and groups
+  them into composites via the command-stack listener (§5).
+- **Workspace / ProjectSpace** *(core)* — holds local project copies, the list of
+  pending operations, and the base version per project.
+- **Sync Controller** *(core)* — executes commit/update/sync protocols (§7).
+- **Merger** *(core)* — drives the two-phase operation-based merge (§9); the
+  interactive decision UI is a **frontend** concern, and non-interactive frontends
+  supply a `HeadlessMergePolicy` (§3.2) instead.
+- **Server Access Layer** *(core)* — the service-protocol client stub.
+- **Merge UI / History Browser** *(frontend)* — the RCP presentation of merge
+  decisions and of the version tree, branches, change logs, and diffs.
+
+### 3.2 Client core SDK & frontends
+
+The RCP UI is one **frontend**; the reusable asset is the **Client Core SDK**. The
+SDK's defining responsibilities — change tracking, ProjectSpace, sync, and
+merge/rerecording — require an **EMF runtime on the client**. That constraint sorts
+client options into three tiers.
+
+```mermaid
+graph TB
+    subgraph CoreSDK["Client Core SDK — headless, Eclipse-free, EMF runtime"]
+      CT[Change Tracker] ; WS[Workspace / ProjectSpace]
+      SC[Sync Controller] ; MG[Merger + HeadlessMergePolicy]
+      SA[Server Access Layer]
+    end
+    subgraph TierA["Tier A — full editing clients (JVM + EMF)"]
+      RCP[Eclipse RCP UI<br/>reference frontend]
+      CLI[CLI client]
+      IDE[Other JVM IDE integrations]
+      BOT[Automation / CI / bots]
+    end
+    subgraph TierB["Tier B — thin / remote-model clients"]
+      WEBED[Web editor<br/>server-hosted EMF session]
+    end
+    subgraph TierC["Tier C — read / query / admin clients"]
+      WEBCON[Web console: history, diff, admin]
+      REST[REST clients — any language]
+      VIEW[Mobile / read-only viewers]
+    end
+    TierA --> CoreSDK
+    TierB -. gateway .-> GW[REST/JSON Gateway] --> CoreSDK
+    TierC -. query / admin API .-> GW
+```
+
+| Client | Tier / capability | Offline | Notes |
+|--------|-------------------|---------|-------|
+| **Headless client SDK** (pure-Java library) | A — full edit, programmatic | Yes | The foundation the RCP UI and all other clients sit on; must be **Eclipse-free** so it embeds in any JVM app or server job. |
+| **CLI client** | A — full edit, scriptable | Yes | share/checkout/commit/update/sync/history/branch for automation & CI; uses a `HeadlessMergePolicy` (no interactive merge). |
+| **Other JVM IDE integrations** | A — full edit | Yes | Reuse the SDK; only the UI layer differs. |
+| **Automation / CI / bots** | A — full edit, non-interactive | Yes | Generate-and-commit, CI conflict/validation checks, migration runners. |
+| **Web editing client** | B — full edit, model server-side | No | Editing/change-tracking in a **server-hosted EMF session**; browser is a view (GLSP/EMF.cloud style). Needs the gateway; **no offline**. |
+| **Web console** | C — read + admin | No | Read-only over the query API (§6.3) + `AdminService` (§13.1). |
+| **REST clients / language bindings** | C — read / query / mining / admin | No | Non-JVM clients can't track model changes locally → scoped to history, diff, mining (§11), administration; **not editing**. |
+| **Mobile / read-only viewers** | C — review | No | Browse history, review diffs, approve. |
+
+Cross-cutting:
+- **Core-vs-frontend split** is the key structural choice: RCP, CLI, IDEs, and bots
+  are thin frontends over one SDK.
+- **`HeadlessMergePolicy`** (extension point, §15) lets non-interactive clients
+  resolve conflicts without a UI — e.g. *abort on hard conflict*,
+  *prefer-local/prefer-incoming*, or a supplied resolver — reusing the §8/§9 engine.
+- **REST/JSON gateway** over the §3 service interface enables Tiers B/C (non-JVM,
+  browser); it is the transport extension point noted in §15.
+- **EMF runtime = offline boundary**: only Tier A gets true offline capability
+  (§7.4); Tiers B/C are connectivity-dependent by construction.
 
 ---
 
@@ -1010,6 +1072,9 @@ metamodel version each stored version was recorded against. Migration runs under
 | Change recording | `ChangeRecorder` | `NotificationChangeRecorder` (opt-in `TransactionalChangeRecorder`, EMF Transaction) |
 | Conflict detection | `ConflictDetectionStrategy` | `FineGrainedCDStrategy` |
 | Merge / decision building | driven by strategy + `Merger` | two-phase interactive |
+| Headless merge (non-interactive clients) | `HeadlessMergePolicy` | abort on hard conflict |
+| Client frontend | frontend over Client Core SDK | Eclipse RCP UI |
+| Service transport / gateway | service interface binding | native protocol (opt-in REST/JSON gateway) |
 | Authentication | `AuthenticationStrategy` | LDAP |
 | Authorization | `AuthorizationStrategy` | ACL |
 | Persistence | `PersistenceProvider` | change-package log + snapshots |
@@ -1024,7 +1089,8 @@ metamodel version each stored version was recorded against. Migration runs under
 ## 16. Implementation Plan
 
 Phased, each phase independently testable. Earlier phases are prerequisites for
-later ones.
+later ones. **Phases 1, 3, 4, and 5 together constitute the headless
+Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 
 ### Phase 0 — Foundations
 1. Define the operation metamodel (Ecore): `AbstractOperation` hierarchy (§4.2),
@@ -1032,7 +1098,7 @@ later ones.
 2. Implement `apply` / `reverse` / `canonize` for every operation type; unit-test
    reverse-determinism and cancellation axioms.
 
-### Phase 1 — Client change tracking
+### Phase 1 — Client change tracking (Core SDK)
 3. `ChangeRecorder` SPI (§5.4); default `NotificationChangeRecorder`:
    EMF notification adapter → primitive operations.
 4. Command-stack listener → composite grouping (default backend).
@@ -1041,53 +1107,63 @@ later ones.
    transaction-boundary recording, transaction = composite (§5.4).
 
 ### Phase 2 — Server versioning & persistence
-6. `PersistenceProvider` interface + primary change-package/snapshot backend.
-7. Versioning engine: append version, branch, materialize version (snapshot +
+7. `PersistenceProvider` interface + primary change-package/snapshot backend.
+8. Versioning engine: append version, branch, materialize version (snapshot +
    replay), snapshot-spacing policy.
-8. Service interface skeleton: share, checkout, history, resolve, getChanges.
+9. Service interface skeleton: share, checkout, history, resolve, getChanges.
 
-### Phase 3 — Synchronization
-9. `commit` with optimistic base-version check + rejection path.
-10. `update` fetch + apply (no-pending fast path).
-11. `sync` with project locking.
-12. Offline record/reconcile flow.
+### Phase 3 — Synchronization (Core SDK)
+10. `commit` with optimistic base-version check + rejection path.
+11. `update` fetch + apply (no-pending fast path).
+12. `sync` with project locking.
+13. Offline record/reconcile flow.
 
-### Phase 4 — Conflict detection
-13. `ConflictDetectionStrategy` interface + `ConflictDetector` context + config.
-14. `AlwaysTrueCDStrategy` (baseline) and `FineGrainedCDStrategy` (§8.4).
-15. Severity levels (hard/soft); reference-index tables; `requires`/`conflicts`
+### Phase 4 — Conflict detection (Core SDK)
+14. `ConflictDetectionStrategy` interface + `ConflictDetector` context + config.
+15. `AlwaysTrueCDStrategy` (baseline) and `FineGrainedCDStrategy` (§8.4).
+16. Severity levels (hard/soft); reference-index tables; `requires`/`conflicts`
     transitive-closure computation.
 
-### Phase 5 — Merging
-16. Decision builder from conflict/requires closures.
-17. Rerecording (re-apply merged ops on workspace).
-18. Eclipse RCP merge UI.
+### Phase 5 — Merging (Core SDK + RCP frontend)
+17. Decision builder from conflict/requires closures.
+18. Rerecording (re-apply merged ops on workspace).
+19. `HeadlessMergePolicy` SPI (§3.2) for non-interactive clients; default
+    *abort on hard conflict*.
+20. Eclipse RCP merge UI (reference frontend).
 
 ### Phase 6 — Security
-19. `AuthenticationStrategy` + LDAP default; session management.
-20. `AuthorizationStrategy` + ACL default; per-project permissions; guard all
+21. `AuthenticationStrategy` + LDAP default; session management.
+22. `AuthorizationStrategy` + ACL default; per-project permissions; guard all
     service calls.
 
 ### Phase 7 — History UI, soft-conflict server, mining
-21. History browser (version tree, branches, change logs, diffs).
-22. Async server-side model-integrity (EMF Validation) soft-conflict computation.
-23. Repository-mining batch API (update-event reconstruction, metrics).
+23. History browser (version tree, branches, change logs, diffs).
+24. Async server-side model-integrity (EMF Validation) soft-conflict computation.
+25. Repository-mining batch API (update-event reconstruction, metrics).
 
 ### Phase 8 — Operations & administration (§13)
-24. `AdminService` (ADMIN-gated, audited) + CLI + console UI; server-operator role.
-25. Project/ACL admin; `RetentionPolicy` and `QuotaPolicy` for history and storage.
-26. Ops: config (hot vs restart-only), graceful drain, session & stale-lock
+26. `AdminService` (ADMIN-gated, audited) + CLI + console UI; server-operator role.
+27. Project/ACL admin; `RetentionPolicy` and `QuotaPolicy` for history and storage.
+28. Ops: config (hot vs restart-only), graceful drain, session & stale-lock
     management, health/metrics endpoint, audit log.
-27. Persistence maintenance: snapshot re-spacing, change-package compaction/GC,
+29. Persistence maintenance: snapshot re-spacing, change-package compaction/GC,
     backup & point-in-time restore, maintenance mode.
-28. Metamodel evolution: versioned metamodel registry + `MigrationStrategy`
+30. Metamodel evolution: versioned metamodel registry + `MigrationStrategy`
     (snapshot-only re-baseline; optional full operation migration).
 
-### Phase 9 — Extension & hardening
-29. Database-backed `PersistenceProvider` (extension point).
-30. Documentation of custom-strategy SPIs; end-to-end multi-client tests
+### Phase 9 — Client frontends beyond RCP (§3.2)
+31. **CLI client** (Tier A) over the Core SDK: share/checkout/commit/update/sync/
+    history/branch; uses `HeadlessMergePolicy`.
+32. **REST/JSON gateway** over the service interface (enables Tiers B/C).
+33. **Web console** (Tier C): read-only history/diff + `AdminService` over the gateway.
+34. **Web editing client** (Tier B, extension): server-hosted EMF edit session;
+    no offline.
+
+### Phase 10 — Extension & hardening
+35. Database-backed `PersistenceProvider` (extension point).
+36. Documentation of custom-strategy SPIs; end-to-end multi-client tests
     (concurrent commit, offline merge, branch/merge, permission enforcement,
-    admin/retention/migration flows).
+    admin/retention/migration flows, CLI & gateway clients).
 
 ---
 

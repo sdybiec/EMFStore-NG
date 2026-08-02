@@ -7,6 +7,7 @@ from the spec's Mermaid blocks if the diagrams change.
 | Diagram | Spec section |
 |---------|--------------|
 | [architecture-overview.svg](architecture-overview.svg) | §3 Architecture Overview |
+| [client-tiers.svg](client-tiers.svg) | §3.2 Client Core SDK & Frontends |
 | [operation-taxonomy.svg](operation-taxonomy.svg) | §4.2 Operation Taxonomy |
 | [version-model.svg](version-model.svg) | §4.3 Version Model |
 | [change-tracking.svg](change-tracking.svg) | §5.2 Change Tracking (command stack) |
