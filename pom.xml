@@ -9,9 +9,10 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
-  <name>EMFStore-NG</name>
-  <description>Operation-based, offline-capable version control repository for EMF models.
-    Phase 0 — operation model and algebra (see docs/EMFStore-NG-Specification.md).</description>
+  <name>Vellum</name>
+  <description>Vellum — an operation-based, offline-capable version control repository for
+    EMF models (system codename EMFStore-NG). Brand on top, com.humanfactor.emf.emfstore
+    library identity underneath. See docs/EMFStore-NG-Specification.md.</description>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>

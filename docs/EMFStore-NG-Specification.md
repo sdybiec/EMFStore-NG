@@ -1,8 +1,16 @@
-# EMFStore-NG — Specification
+# Vellum — Specification
 
 **An operation-based, offline-capable version control repository for EMF models.**
 
+*Every change, written to last.*
+
 Status: Draft · Audience: implementers & architects · Deliverable: this document.
+
+> **Vellum** is the product brand for this system (codename *EMFStore-NG*, used
+> throughout this document for the technical design). The Maven artifacts and the
+> `com.humanfactor.emf.emfstore` package identity are unchanged — brand on top,
+> library underneath, consistent with the sibling **Cambium** and **Tessera**
+> frameworks.
 
 ---
 

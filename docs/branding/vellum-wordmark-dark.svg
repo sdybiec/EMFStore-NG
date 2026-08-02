@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="120" viewBox="0 0 460 120" role="img" aria-label="Vellum">
+  <!-- Mark: stacked vellum leaves = layered versions -->
+  <g fill="none" stroke="#D8A85A" stroke-width="3" stroke-linejoin="round">
+    <rect x="18"  y="30" width="52" height="66" rx="7" transform="rotate(-8 44 63)"/>
+    <rect x="26"  y="26" width="52" height="66" rx="7" transform="rotate(-3 52 59)" fill="#3A342A"/>
+    <rect x="34"  y="22" width="52" height="66" rx="7" fill="#453E31"/>
+  </g>
+  <!-- ruled lines on the top leaf -->
+  <g stroke="#C9A96A" stroke-width="2.4" stroke-linecap="round">
+    <line x1="44" y1="38" x2="78" y2="38"/>
+    <line x1="44" y1="48" x2="78" y2="48"/>
+    <line x1="44" y1="58" x2="72" y2="58"/>
+  </g>
+  <!-- Wordmark -->
+  <text x="112" y="66" font-family="Georgia, 'Times New Roman', serif" font-size="52" font-weight="600" fill="#EDE6D6" letter-spacing="1">Vellum</text>
+  <text x="114" y="92" font-family="Georgia, 'Times New Roman', serif" font-size="16" font-style="italic" fill="#B9A87F">Every change, written to last.</text>
+</svg>
