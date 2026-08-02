@@ -147,6 +147,7 @@ client, Eclipse RCP for the merge and history UIs.
 | **Snapshot** | A full serialized project state attached to some versions for fast checkout. Its serialized content type embeds the metamodel version (§13.4). |
 | **EModelEvolution** | Cambium's declarative record of a model family's version lineage and one-step migrators; the server's versioned-metamodel registry (§13.4). |
 | **Migrator** | Cambium's one-step, delta-only transform from one metamodel version to its successor (a `VersionCopier`). |
+| **OperationMigrator** | Full-fidelity migration component that rewrites stored operations in change packages for one lineage step, reusing the `Migrator`'s delta maps so pre-migration history stays replayable (§13.5). |
 | **Workspace** | The client-side container of local project copies. |
 | **ProjectSpace** | Client-side handle for one shared/checked-out project: local state + pending (uncommitted) operations + base version. |
 | **Base version** | The server version a local ProjectSpace was last synchronized to. |
