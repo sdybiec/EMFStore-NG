@@ -28,8 +28,9 @@ mvn package     # build the jar
 | **4 — Conflict detection**: strategy SPI, AlwaysTrue + FineGrained (§8.4/§8.5), detector, requires-closure, wired into sync | ✅ done |
 | **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (RCP merge UI = frontend, deferred) |
 | **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
-| 7 — History UI, soft-conflict server, mining | ⏳ next |
-| 8–11 | ⏳ |
+| **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
+| 8 — Operations & administration (§13) | ⏳ next |
+| 9–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -57,6 +58,11 @@ src/main/java/com/humanfactor/emf/emfstore/
                 AuthorizationStrategy + AclAuthorizationStrategy, Role/Action,
                 Credentials/Session (LDAP = production authn default)
   server/       …plus SecuredRepositoryService guarding all calls (§10)
+  history/      HistoryBrowser view-model (§6.3): VersionInfo/Diff/ChangeSummary,
+                OperationStats
+  integrity/    IntegrityConstraint SPI + ReferentialIntegrityConstraint,
+                IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod)
+  mining/       RepositoryMiner + MiningReport (§11)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -156,6 +162,19 @@ Phase 6:
 - `SecuredRepositoryService` resolves the session and authorizes the action on every
   call; unauthorized read/write and invalid/expired sessions are rejected; ADMIN can
   grant roles (permission administration, §13.2).
+
+Phase 7:
+- `HistoryBrowser` view-model (§6.3): per-version `VersionInfo` (author/time/message +
+  `ChangeSummary`) change logs and operation-level `Diff`s between versions
+  (`OperationStats` counts creates/deletes/attribute/reference/composite). The RCP
+  history-browser UI renders this model.
+- Server-side model-integrity soft conflicts (§8.5): `IntegrityConstraint` SPI with a
+  built-in `ReferentialIntegrityConstraint` (no dangling links), `IntegrityChecker`,
+  and `SoftConflictService` that resolves a version and reports violations (per-version
+  or whole-branch batch). EMF Validation is the production constraint binding.
+- Repository mining (§11): `RepositoryMiner` aggregates version/author/change-size
+  metrics and replays a conflict-detection strategy across adjacent commits — the
+  paper's strategy-comparison methodology.
 
 ### Recording backend note
 
