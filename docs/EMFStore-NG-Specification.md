@@ -1,0 +1,908 @@
+# EMFStore-NG — Specification
+
+**An operation-based, offline-capable version control repository for EMF models.**
+
+Status: Draft · Audience: implementers & architects · Deliverable: this document.
+
+---
+
+## 1. Purpose & Scope
+
+EMFStore-NG is a repository to **store, distribute, and collaborate** on EMF-based
+entities (models/data). It is an **operation-based Version Control System (VCS)** for
+models built on the Eclipse Modeling Framework. Unlike file-based VCS (Git, SVN)
+that manage the *textual serialization* of models, EMFStore-NG understands the
+model **graph structure** and therefore performs change tracking, conflict
+detection, and merging on the **model level**. Invalid serializations or dangling
+links after a merge cannot occur.
+
+This is a **modernized re-design** ("NG") of the classic EMFStore, retaining the
+proven operation-based core but with a cleaner, fully pluggable architecture. It
+targets the **classic technology surface**: EMF/Ecore models, Java server and
+client, Eclipse RCP for the merge and history UIs.
+
+### 1.1 Features in scope
+
+| Area | Feature |
+|------|---------|
+| Collaboration | Synchronization of clients with the server (commit / update / sync) |
+| Collaboration | Offline capability (optimistic concurrency) |
+| Collaboration | Conflict detection of concurrent changes (fine-grained, model level) |
+| Collaboration | Interactive merging (operation-based, two-phase) |
+| Security | Authentication (pluggable; **LDAP** default) & Authorization (pluggable; **ACL** default) |
+| Versioning | Fine-grained history (attribute-level change log) |
+| Versioning | Branching |
+| Versioning | Differencing / comparison of versions |
+| Versioning | History browser |
+| Analytics | Repository mining / data extraction |
+| — | Every strategy (conflict detection, merge, auth) is **extensible & customizable** |
+
+### 1.2 Non-goals
+
+- Not a general file/document VCS; it versions EMF models, not arbitrary files.
+- Real-time co-editing (operational transformation on keystrokes) is out of scope;
+  synchronization is commit/update-based.
+- The merge UI ships for Eclipse RCP; other UI frontends are out of scope for v1.
+
+### 1.3 Design principles
+
+1. **Operation-based**: changes are *recorded as operations* as they happen — no
+   post-mortem differencing needed for change tracking.
+2. **Model-level, not text-level**: eliminates the impedance mismatch between flat
+   textual VCS and graph-based models; one structural change = one operation, not
+   many line changes.
+3. **Optimistic by default**: supports offline work and scales in the number of
+   clients; conflicts are detected and resolved when they occur.
+4. **Conservative correctness**: the conflict detector may over-report (false
+   positives allowed) but must **never miss a real conflict** (no false negatives).
+5. **Pluggable everything**: conflict detection, merge behavior, authentication,
+   authorization, and persistence are strategies replaceable at runtime.
+
+---
+
+## 2. Terminology (Glossary)
+
+| Term | Definition |
+|------|------------|
+| **Entity / Model** | An EMF (Ecore) model instance — a directed attributed graph. |
+| **ModelElement** | A node of the model graph, uniquely identified by a `ModelElementId`, holding attribute values and references to other nodes. |
+| **ModelElementId** | Stable unique identifier of a model element (`id: String`). |
+| **Feature** | A structural property of an element: an **attribute** (simple value) or a **reference** (link to element(s)). |
+| **Project** | The unit of sharing/versioning; a container of model elements. |
+| **Operation** | A recorded, reversible transformation of the model (see §4). |
+| **ChangePackage** | The ordered list of operations that transform one version into the next, plus admin info (user, timestamp, log message). |
+| **Version** | An immutable stored state of a project, identified by a version identifier; a node in the version tree. |
+| **Branch** | A named line of versions diverging from a common ancestor. |
+| **Snapshot** | A full serialized project state attached to some versions for fast checkout. |
+| **Workspace** | The client-side container of local project copies. |
+| **ProjectSpace** | Client-side handle for one shared/checked-out project: local state + pending (uncommitted) operations + base version. |
+| **Base version** | The server version a local ProjectSpace was last synchronized to. |
+| **Session** | An authenticated connection between a client and the server. |
+
+---
+
+## 3. Architecture Overview
+
+EMFStore-NG has two deployable components: a **standalone server** (the model
+repository) and a **client** (embedded into a modeling application).
+
+```mermaid
+graph TB
+    subgraph Client["Client (embedded in modeling app)"]
+        APP[Modeling Application / Editors]
+        CT[Change Tracker<br/>EMF notifications + command stack]
+        WS[Workspace / ProjectSpace<br/>local state + pending ops + base version]
+        SYNC[Sync Controller<br/>commit / update / sync]
+        MRG[Merger + Merge UI]
+        HB[History Browser UI]
+        API_C[Server Access Layer<br/>client stub]
+    end
+
+    subgraph Server["Server (standalone repository)"]
+        API_S[Service Interface<br/>projects, versions, sync, history]
+        AUTH[Auth Subsystem<br/>AuthN + AuthZ strategies]
+        VCS[Versioning Engine<br/>version tree, change packages, snapshots]
+        CDM[Conflict/Merge Support<br/>strategies, soft-conflict computation]
+        PERS[Persistence<br/>change-package log + snapshots]
+        MINE[Repository Mining / Extraction]
+    end
+
+    APP --> CT --> WS
+    WS <--> SYNC
+    SYNC <--> MRG
+    SYNC --> API_C
+    HB --> API_C
+    API_C <-->|Service protocol| API_S
+    API_S --> AUTH
+    API_S --> VCS
+    API_S --> CDM
+    VCS --> PERS
+    CDM --> VCS
+    MINE --> PERS
+```
+
+### 3.1 Component responsibilities
+
+**Server**
+- **Service Interface** — remote API for sharing/checkout, commit/update/sync,
+  history and diff queries. Every call carries a `SessionId` and is guarded by Auth.
+- **Auth Subsystem** — authenticates users and authorizes each operation against
+  project permissions; both are pluggable strategies.
+- **Versioning Engine** — owns the version tree; appends change packages, creates
+  branches, materializes any version from snapshots + change packages.
+- **Conflict/Merge Support** — hosts the conflict-detection strategy; computes
+  server-side soft conflicts (e.g. model-integrity checks) asynchronously.
+- **Persistence** — durably stores versions, change packages, and snapshots
+  (primary design in §12; DB backend as extension point).
+- **Repository Mining** — batch data extraction over the stored history for
+  analytics (e.g. reconstructing update events, conflict statistics).
+
+**Client**
+- **Change Tracker** — records operations from EMF notifications and groups them
+  into composites via the command-stack listener (§5).
+- **Workspace / ProjectSpace** — holds local project copies, the list of pending
+  operations, and the base version per project.
+- **Sync Controller** — executes commit/update/sync protocols (§7).
+- **Merger + Merge UI** — drives the two-phase operation-based merge and presents
+  decisions to the user (§9).
+- **History Browser** — visualizes the version tree, branches, change logs, diffs.
+
+---
+
+## 4. Domain Model
+
+### 4.1 Model & element model
+
+A model is a **directed attributed graph** with exactly one spanning tree defined
+by *containment* edges; the containment-tree constraint must hold at all times
+(no dangling/orphaned elements, no containment cycles).
+
+- `∈` (element operator): is element `e` in model `m`?
+- `sub(e)`: elements directly contained in `e`.
+- `sub*(e)`: all elements in `e`'s containment subtree.
+
+### 4.2 Operation taxonomy
+
+Every change is an `Operation` referring to exactly **one** `ModelElement` (by
+`ModelElementId`). Operations are the atomic units of history, conflict detection,
+and merging. Two contracts every operation implements:
+
+- `apply(project)` — transform the project.
+- `reverse(): Operation` — produce the inverse operation. Reverse is deterministic
+  (`(o⁻¹)⁻¹ = o`) and cancels (`(m + o) + o⁻¹ = m`).
+- `canonize()` — normalize the operation (see §5.3).
+
+```mermaid
+classDiagram
+    class AbstractOperation {
+        +apply(project) void
+        +reverse() AbstractOperation
+        +canonize() void
+    }
+    class CompositeOperation {
+        +subOperations : List~AbstractOperation~
+    }
+    class CreateDeleteOperation {
+        +isDelete : boolean
+        +element : ModelElement
+    }
+    class FeatureOperation {
+        +featureName : String
+    }
+    class AttributeOperation {
+        +oldValue : simpleType
+        +newValue : simpleType
+    }
+    class ReferenceOperation {
+        +bidirectional : boolean
+        +oppositeFeature : String
+    }
+    class SingleReferenceOperation {
+        +oldValue : ModelElementId
+        +newValue : ModelElementId
+    }
+    class MultiReferenceOperation {
+        +isAdd : boolean
+        +index : int
+        +values : List~ModelElementId~
+    }
+    class MReferenceMoveOperation {
+        +oldIndex : int
+        +newIndex : int
+        +values : List~ModelElementId~
+    }
+    class ModelElement {
+        +id : ModelElementId
+    }
+    class ModelElementId {
+        +id : String
+    }
+
+    AbstractOperation <|-- CompositeOperation
+    AbstractOperation <|-- CreateDeleteOperation
+    AbstractOperation <|-- FeatureOperation
+    FeatureOperation <|-- AttributeOperation
+    FeatureOperation <|-- ReferenceOperation
+    ReferenceOperation <|-- SingleReferenceOperation
+    ReferenceOperation <|-- MultiReferenceOperation
+    MultiReferenceOperation <|-- MReferenceMoveOperation
+    ModelElement "1" --> "*" ModelElementId : refers to
+```
+
+Operation classes and semantics:
+
+| Operation | Meaning |
+|-----------|---------|
+| **CreateDeleteOperation** (`isDelete=false`) | Creates an element together with its containment subtree; the created element is embedded in the operation. |
+| **CreateDeleteOperation** (`isDelete=true`) | Deletes an element together with its contents; the deleted element is embedded (so it is reversible). |
+| **AttributeOperation** | Sets an attribute feature from `oldValue` to `newValue`. |
+| **SingleReferenceOperation** | Sets a single-valued reference from `oldValue` to `newValue`. |
+| **MultiReferenceOperation** | Adds (`isAdd=true`) or removes (`isAdd=false`) one or more referenced elements (`values`) at `index` in a multi-valued reference. |
+| **MReferenceMoveOperation** | Moves a referenced element from `oldIndex` to `newIndex` in an ordered multi-valued reference. |
+| **CompositeOperation** | Groups related sub-operations into one semantic unit (e.g. a refactoring). Atomic for conflict/merge purposes. |
+
+`subOps(co)` yields directly contained operations; `subOps*(co)` yields all,
+including nested composites.
+
+### 4.3 Version model
+
+The repository history is a **tree of versions with revision links**. Each version
+holds a `ChangePackage` (the operations that produced it from its predecessor) and
+**may** hold a full-state `Snapshot`. Any version is materialized by taking the
+nearest ancestor snapshot and applying the intervening change packages.
+
+```mermaid
+classDiagram
+    class Repository {
+        +projects : List~ProjectHistory~
+    }
+    class ProjectHistory {
+        +branches : List~Branch~
+        +rootVersion : Version
+    }
+    class Branch {
+        +name : String
+        +head : Version
+    }
+    class Version {
+        +identifier : VersionId
+        +branch : String
+        +previous : Version
+        +next : List~Version~
+        +mergedFrom : Version
+    }
+    class ChangePackage {
+        +operations : List~AbstractOperation~
+        +logMessage : LogMessage
+    }
+    class LogMessage {
+        +author : String
+        +timestamp : DateTime
+        +message : String
+    }
+    class Snapshot {
+        +projectState : SerializedProject
+    }
+
+    Repository "1" --> "*" ProjectHistory
+    ProjectHistory "1" --> "*" Branch
+    ProjectHistory "1" --> "*" Version
+    Version "1" --> "1" ChangePackage
+    Version "1" --> "0..1" Snapshot
+    ChangePackage "1" --> "1" LogMessage
+    Version --> Version : previous / next / mergedFrom
+```
+
+A `ChangePackage` also records **accounting information** (author, timestamp, log
+message) — this is the fine-grained, attribute-level change log surfaced by the
+history browser and used by repository mining.
+
+---
+
+## 5. Change Tracking (Client)
+
+### 5.1 Recording via EMF notifications
+
+The Change Tracker registers as an EMF **adapter/notification** listener on the
+project's contents. Each EMF `Notification` (set attribute, add/remove reference,
+create/delete containment) is translated into the corresponding primitive
+operation and appended to the ProjectSpace's pending-operation list.
+
+### 5.2 Detecting composites via the command stack
+
+To capture *semantic* groupings (refactorings, higher-level editor commands), the
+tracker registers as a **command-stack listener**, following the command pattern.
+All primitive operations recorded during the execution of one editor command are
+wrapped into a single `CompositeOperation`. This decouples EMFStore-NG from the
+modeling tool — no editor-specific code is required.
+
+```mermaid
+sequenceDiagram
+    participant Editor
+    participant CmdStack as Command Stack
+    participant Tracker as Change Tracker
+    participant PS as ProjectSpace (pending ops)
+
+    Editor->>CmdStack: execute(command)
+    CmdStack-->>Tracker: commandStackChanged (start)
+    activate Tracker
+    CmdStack->>Editor: run command body
+    Editor-->>Tracker: EMF Notification (set attr)
+    Tracker->>Tracker: record AttributeOperation
+    Editor-->>Tracker: EMF Notification (add ref)
+    Tracker->>Tracker: record MultiReferenceOperation
+    CmdStack-->>Tracker: commandStackChanged (end)
+    Tracker->>PS: append CompositeOperation(recorded ops)
+    deactivate Tracker
+```
+
+### 5.3 Canonization
+
+Before storage/comparison, operation lists are **canonized**: redundant or
+inverse-adjacent operations are simplified (e.g. set A→B then B→C becomes A→C;
+create-then-delete of the same element collapses). Canonization reduces history
+noise and the number of spurious conflicts.
+
+---
+
+## 6. Repository & Versioning (Server)
+
+### 6.1 Project lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> LocalOnly : new project (client)
+    LocalOnly --> Shared : share() → creates ProjectHistory v0 on server
+    Shared --> CheckedOut : checkout() by another client
+    Shared --> Shared : commit / update / sync
+    CheckedOut --> CheckedOut : commit / update / sync
+    Shared --> [*] : delete (authorized)
+```
+
+- **Share** — a client pushes a local project to the server, creating a new
+  `ProjectHistory` with an initial version (v0, with a snapshot).
+- **Checkout** — a client pulls a project at a chosen version into a new
+  ProjectSpace (base version = checked-out version).
+
+### 6.2 Version tree, branches, snapshots
+
+- Every commit creates a **new version** whose `previous` link points at the
+  commit's base version; the branch head advances.
+- A **branch** is created by committing against a non-head base version with a new
+  branch name; `mergedFrom` links record cross-branch merges.
+- **Snapshot policy**: v0 always has a snapshot; thereafter a snapshot is written
+  every *N* versions (configurable) and on branch creation. Materializing a version
+  walks back to the nearest snapshot and replays change packages forward. This
+  bounds checkout cost while keeping storage compact.
+
+### 6.3 History & differencing API
+
+The server exposes read queries (all authorized):
+
+| Query | Result |
+|-------|--------|
+| `getHistory(project, range/branch)` | Ordered versions + log messages (change log). |
+| `resolveVersion(project, versionSpec)` | Materialized project state at a version. |
+| `getChanges(project, from, to)` | Change package(s) between two versions = the diff. |
+| `getBranches(project)` | Branch structure of the project history. |
+
+Differencing is **free**: because changes are recorded as operations, the diff
+between two versions is simply the concatenation (and canonization) of the change
+packages on the path between them — no state comparison required. The history
+browser renders this tree, its branches, and per-version change logs.
+
+---
+
+## 7. Synchronization Protocols
+
+Three operations synchronize a ProjectSpace with the server. `commit` and `update`
+use **optimistic concurrency**; `sync` uses **pessimistic locking**.
+
+### 7.1 Commit (optimistic)
+
+Push local pending operations to the server as a new version.
+
+```mermaid
+sequenceDiagram
+    participant C as Client (ProjectSpace)
+    participant S as Server (Versioning)
+
+    C->>S: commit(project, baseVersion, changePackage, logMessage)
+    alt baseVersion == branch head
+        S->>S: append version, advance head
+        S-->>C: newVersion
+        C->>C: base := newVersion; clear pending ops
+    else base is stale (others committed)
+        S-->>C: REJECT (head moved)
+        Note over C: client must update() first
+    end
+```
+
+Commit succeeds only if the ProjectSpace's base version is still the branch head.
+If other clients committed in the meantime, the commit is **rejected** and the
+client must `update` (and possibly merge) first. No locking is held.
+
+### 7.2 Update (optimistic, with conflict detection)
+
+Pull remote change packages committed since the base version and integrate them.
+
+```mermaid
+flowchart TD
+    A[update: fetch change packages base..head from server] --> B{local pending ops?}
+    B -- no --> C[apply incoming ops to local state]
+    C --> D[base := head] --> Z[done]
+    B -- yes --> E[run Conflict Detector<br/>incoming ops vs local pending ops]
+    E --> F{hard conflicts?}
+    F -- no --> G[apply incoming ops<br/>local pending ops kept] --> D
+    F -- yes --> H[invoke Merger — §9] --> I[rerecord merged ops on local workspace]
+    I --> D
+```
+
+If the local workspace has no pending changes, incoming operations are simply
+applied (conditional associativity guarantees a consistent result regardless of
+serialization for non-conflicting ops). If there are pending changes, conflict
+detection runs between the **incoming** and **local pending** operation lists; hard
+conflicts trigger interactive merging.
+
+### 7.3 Sync (locked update + commit)
+
+`sync` combines update and commit atomically, holding a **project lock** for the
+duration so no other client can interleave a commit. It is offered for workflows
+that require a guaranteed round-trip without a rejection/retry loop.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+
+    C->>S: acquireLock(project)
+    S-->>C: lock granted
+    C->>S: update() (fetch base..head)
+    C->>C: detect conflicts + merge locally if needed
+    C->>S: commit(mergeResult)
+    S-->>C: newVersion
+    C->>S: releaseLock(project)
+```
+
+The lock is scoped to the project and released on completion or timeout. Because
+`commit`/`update` remain lock-free, `sync` is an opt-in, not the default path.
+
+### 7.4 Offline capability
+
+A ProjectSpace works fully offline: operations are recorded locally into the
+pending list against the last known base version. On reconnect the client runs
+`update` (integrating others' work, merging if needed) then `commit`. This mirrors
+distributed VCS workflows but operates on the model, not on files.
+
+---
+
+## 8. Conflict Detection
+
+Conflict detection determines whether two sets of changes interfere. Two operations
+**conflict** if the result of applying both depends on their serialization order,
+or if applying one renders the other meaningless. Detection is performed on the
+**attribute and reference level** of model elements.
+
+### 8.1 Formal relations
+
+Two relations underpin detection and merging (from the operation algebra):
+
+**`conflicts` (`!`)** — symmetric:
+
+| Property | Statement |
+|----------|-----------|
+| Symmetry | `o ! p ⇒ p ! o` |
+| Non-commutability | `∃m: (m+o)+p ≠ (m+p)+o ⇒ o ! p` |
+| Non-applicability | `∃m: m+p ≠ m ∧ (m+o)+p = m+o ⇒ o ! p` |
+| Composition | `o ! p ∧ o ∈ subOps*(co) ⇒ co ! p` |
+| Conditional associativity | `¬(o ! p) ⇒ (m+o)+p = (m+p)+o` |
+
+**`requires` (`≻`)** — asymmetric, transitive: `p ≻ o` means `o` needs `p`.
+
+| Property | Statement |
+|----------|-----------|
+| Asymmetry | `o ≻ p ⇒ ¬(p ≻ o)` (hence `¬(o ≻ o)`) |
+| Transitivity | `o ≻ p ∧ p ≻ q ⇒ o ≻ q` |
+| Non-applicability | `∃m: (m+o)+p ≠ m+o ∧ m+p = m ⇒ o ≻ p` |
+| Create requirement | `c(e) ≻ o(e)` — any op on `e` requires `e`'s creation |
+| Composition | `o ≻ p ∧ p ∈ subOps*(co) ⇒ o ≻ co` |
+
+Merging needs `requires` because operations cannot simply be discarded: an op that
+requires another must not be accepted without it.
+
+### 8.2 Conservative approximation
+
+Computing the exact relations for every operation pair is too expensive. The
+implemented operators `!!` (conflicts) and `≻≻` (requires) are **conservative
+approximations**:
+
+```
+o !  p  ⇒  o !! p        (no false negatives; false positives tolerated)
+o ≻  p  ⇒  o ≻≻ p
+```
+
+The detector may raise a conflict where none strictly exists, but must never miss a
+real one.
+
+### 8.3 Strategy pattern (pluggable)
+
+Conflict detection is a **strategy** selected at runtime, so users can supply
+custom behavior.
+
+```mermaid
+classDiagram
+    class ConflictDetector {
+        +conflicts(a, b) int
+        +requires(a, b) int
+    }
+    class ConflictDetectionStrategy {
+        <<interface>>
+        +conflicts(a, b) int
+        +requires(a, b) int
+    }
+    class AlwaysTrueCDStrategy
+    class FineGrainedCDStrategy
+    class CustomCDStrategy
+
+    ConflictDetector o--> ConflictDetectionStrategy : configured with
+    ConflictDetectionStrategy <|.. AlwaysTrueCDStrategy
+    ConflictDetectionStrategy <|.. FineGrainedCDStrategy
+    ConflictDetectionStrategy <|.. CustomCDStrategy
+```
+
+- **AlwaysTrueCDStrategy** — the safest baseline: everything conflicts. Correct but
+  maximally coarse.
+- **FineGrainedCDStrategy** — the shipped default (§8.4); operates on attribute and
+  reference level.
+- Methods return an **int severity level** (§8.5), not a boolean.
+
+### 8.4 Fine-grained strategy (default) — pseudo-code
+
+```
+function conflicts(a, b):
+    if a is Composite:  return max over sub in subOps*(a) of conflicts(sub, b)
+    if b is Composite:  return max over sub in subOps*(b) of conflicts(a, sub)
+
+    # delete vs any op touching the same element
+    if a is CreateDelete and a.isDelete and b refersTo(a.element):  return HARD
+    if b is CreateDelete and b.isDelete and a refersTo(b.element):  return HARD
+
+    if not sameElement(a, b) or not sameFeature(a, b):  return NONE
+
+    # single-valued feature: different target ⇒ hard conflict
+    if a,b are (SingleReference | Attribute):
+        return HARD if a.newValue != b.newValue else NONE
+
+    # multi-valued reference: consult severity tables (§8.5)
+    if a,b are (MultiReference | MReferenceMove):
+        return referenceConflictSeverity(a, b)     # HARD | SOFT | NONE
+
+    return NONE
+
+function requires(a, b):
+    # any op on an element requires that element's creation
+    if b is CreateDelete and not b.isDelete and a refersTo(b.element):  return true
+    # add(x) later removed by remove(x) with overlapping values
+    if a is MultiReference and not a.isAdd and b is MultiReference and b.isAdd
+       and intersect(a.values, b.values) not empty:  return true
+    if a is Composite:  return any sub in subOps*(a): requires(sub, b)
+    if b is Composite:  return any sub in subOps*(b): requires(a, b_sub)
+    return false
+```
+
+`refersTo(element)` is true if the op changes one of the element's attributes/
+references, or names the element's id as a value in a reference operation.
+
+### 8.5 Severity levels: hard vs soft
+
+Every raised conflict has a severity; only **hard** conflicts require user
+interaction, **soft** conflicts are auto-merged with a warning. This minimizes
+user decisions.
+
+- **Hard conflict** — both changes cannot coexist without losing one's intent
+  (e.g. *delete element* vs *change its attribute*; *add x* vs *remove x*).
+- **Soft conflict** — both changes can be incorporated; only a secondary property
+  (e.g. reference ordering) is serialization-dependent, or a meta-model integrity
+  constraint may be violated.
+
+The relations partition accordingly: `≻ = ≻⁺ ⊎ ≻⁻` and `! = !⁺ ⊎ !⁻` (hard/soft),
+with the same conservative-approximation guarantee per partition.
+
+Two soft-conflict families are supported:
+
+1. **Reference-index conflicts** — multi-valued reference changes that differ only
+   in resulting order. Severity per the paper's tables:
+
+   *Same referenced element `x` on both sides:*
+
+   |            | add x | remove x | move x |
+   |------------|:-----:|:--------:|:------:|
+   | **add x**    | soft | **hard** | soft |
+   | **remove x** | **hard** | — | — |
+   | **move x**   | soft | — | soft |
+
+   *Different referenced elements `x` (one side) and `y` (other side):*
+
+   |            | add x | remove x | move x |
+   |------------|:-----:|:--------:|:------:|
+   | **add y**    | soft | soft | soft |
+   | **remove y** | soft | — | soft |
+   | **move y**   | soft | soft | soft |
+
+   (— = no conflict; result is order-independent.)
+
+2. **Model-integrity conflicts** — violations of meta-model constraints (e.g.
+   acyclic hierarchies) detected via the **EMF Validation framework**. These are
+   global and expensive, need no direct user interaction, and are therefore
+   computed **server-side, asynchronously** at configurable intervals (build-server
+   style) and surfaced as warnings.
+
+---
+
+## 9. Interactive Merging
+
+When hard conflicts exist, changes are reconciled by **operation-based merging**,
+which differs fundamentally from textual merging (RCS/CVS/SVN). It has two phases.
+
+### 9.1 Phase 1 — Decisions
+
+The merger builds a set of **decisions** from the conflict-detection result. Each
+decision is a pair of operation sets:
+
+- **local set** — the developer's own not-yet-committed operations,
+- **incoming set** — operations already committed by others,
+
+constructed (via the `conflicts`/`requires` transitive closures) so that **at least
+one operation in one set can only be accepted if the operations of the other set
+are rejected**. The user resolves each decision by choosing which side to keep.
+
+```mermaid
+flowchart TD
+    A[Conflict Detector: conflicts + requires closures] --> B[Group into Decisions<br/>local set ⟷ incoming set]
+    B --> C{for each decision}
+    C --> D[User picks: accept local / accept incoming]
+    D --> E[Collect accepted ops<br/>+ their required ops]
+    E --> F[Merged operation list]
+    F --> G[Phase 2: Rerecording]
+```
+
+### 9.2 Phase 2 — Rerecording
+
+The merged operation list is **re-applied on the local workspace**. This yields two
+properties:
+
+1. The local model now reflects the full merge result.
+2. Operations are **executed again in the new context** — semantic operations may
+   behave differently than when first recorded. For example, a recorded refactoring
+   may now apply to *more* model elements than it originally did. Rerecording
+   captures that context-dependent effect, which naive replay of the raw operations
+   would miss.
+
+### 9.3 Merge UI & extensibility
+
+The Eclipse RCP client ships a **merge UI** that presents decisions and lets the
+user choose per decision, then triggers rerecording. Merge behavior is driven by
+the pluggable conflict-detection strategy, so custom strategies change what
+decisions are produced without changing the UI.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant M as Merger
+    participant CD as ConflictDetectionStrategy
+    participant WS as Local Workspace
+
+    M->>CD: detect conflicts (incoming vs local)
+    CD-->>M: conflicts + requires closures
+    M->>M: build decisions
+    loop each hard decision
+        M->>U: present decision (local vs incoming)
+        U-->>M: choose side
+    end
+    M->>M: assemble merged op list (+ required ops)
+    M->>WS: rerecord (re-apply) merged ops
+    WS-->>M: merged local state
+```
+
+---
+
+## 10. Authentication & Authorization
+
+Both are **pluggable strategies**; the shipped defaults are **LDAP** (authn) and
+**ACL** (authz), consistent with the extensibility theme.
+
+```mermaid
+classDiagram
+    class AuthenticationStrategy {
+        <<interface>>
+        +login(credentials) Session
+        +logout(session) void
+    }
+    class LDAPAuthentication
+    class CustomAuthentication
+    class AuthorizationStrategy {
+        <<interface>>
+        +checkAccess(session, project, action) void
+    }
+    class ACLAuthorization
+    class CustomAuthorization
+
+    AuthenticationStrategy <|.. LDAPAuthentication
+    AuthenticationStrategy <|.. CustomAuthentication
+    AuthorizationStrategy <|.. ACLAuthorization
+    AuthorizationStrategy <|.. CustomAuthorization
+```
+
+- **Authentication** — `login` verifies credentials and returns a `Session`
+  (carried as `SessionId` on every subsequent call). LDAP is the default backend.
+- **Authorization** — every service call resolves to a `(session, project, action)`
+  triple checked by the strategy. The default ACL model assigns per-project
+  permissions to users/groups:
+
+  | Action | Requires |
+  |--------|----------|
+  | read / checkout / history / diff | READER |
+  | commit / update / sync | WRITER |
+  | share / delete / manage permissions | ADMIN |
+
+- Permissions are stored server-side and administered by project admins.
+
+---
+
+## 11. Repository Mining / Data Extraction
+
+Because the full operation history is retained, the server supports **batch mining**
+over stored change packages for analytics. A key derived artifact is the
+**update event**: a client update records its base and target versions, letting the
+miner reconstruct, for any commit, the incoming changes it was merged against.
+
+```mermaid
+graph LR
+    v4 --> v5 --> v6 --> v7 --> v8
+    subgraph cp[Change Packages]
+      c5[5to6] ; c6[6to7] ; c7[7to8]
+    end
+    UE[UpdateEvent<br/>base=v5, target=v7] -.contained in.-> v8
+    UE -->|incoming: 5to6 + 6to7| ANALYSIS
+    v8 -->|local: 7to8| ANALYSIS[Conflict / metric analysis]
+```
+
+Mining runs post-mortem in a batch fashion and can, for example, replay any
+conflict-detection strategy across history to measure conflicting-commit ratios and
+conflict sizes — the methodology used to validate the fine-grained strategy.
+
+---
+
+## 12. Persistence
+
+**Primary design — change-package log + snapshots.** The server stores, per
+project history:
+
+- an append-only ordered log of **change packages** (one per version) with their
+  log messages, and
+- **full-state snapshots** at v0, every *N* versions, and at branch points.
+
+Any version is materialized by loading the nearest ancestor snapshot and replaying
+change packages forward. This keeps storage compact, makes commits cheap (append
+only), and bounds checkout/resolve cost via snapshot spacing.
+
+**Extension point — database-backed store.** The persistence layer is an interface;
+an alternative implementation may store versions, change packages, and operations
+in a relational or document **database**. This benefits queryability and the
+repository-mining feature (indexed queries over operations/authors/time) at the
+cost of a schema mapping. The versioning engine depends only on the persistence
+interface, so the backend is swappable.
+
+```mermaid
+classDiagram
+    class PersistenceProvider {
+        <<interface>>
+        +append(version, changePackage) void
+        +writeSnapshot(version, state) void
+        +load(versionId) Version
+        +resolveState(versionId) Project
+        +query(criteria) Result
+    }
+    class FileChangePackageStore
+    class DatabaseStore
+    PersistenceProvider <|.. FileChangePackageStore
+    PersistenceProvider <|.. DatabaseStore
+    note for FileChangePackageStore "Primary: change-package log + periodic snapshots"
+    note for DatabaseStore "Extension: relational/document DB for mining & queries"
+```
+
+---
+
+## 13. Non-Functional Requirements
+
+| Concern | Requirement |
+|---------|-------------|
+| **Consistency** | Server and all clients converge to identical state. Non-conflicting operations are order-independent (conditional associativity), so commit-order differences between client and server do not diverge state. |
+| **Correctness** | Conflict detection admits false positives but **no false negatives**. Merges never yield invalid serialization or dangling links (containment-tree invariant preserved). |
+| **Scalability** | Optimistic `commit`/`update` require no locks and no constant connection; scales in number of clients. `sync` locking is opt-in and short-lived. |
+| **Performance** | Conflict detection uses conservative approximations, not exhaustive pairwise application. Snapshot spacing bounds version-resolve cost. Expensive integrity (soft) conflicts computed asynchronously server-side. |
+| **Offline** | Clients fully functional while disconnected; reconcile on reconnect. |
+| **Extensibility** | Conflict detection, merge, authentication, authorization, persistence are runtime-replaceable strategies. |
+| **Auditability** | Every version carries author, timestamp, and log message; full fine-grained history retained. |
+
+---
+
+## 14. Extension Points (Summary)
+
+| Extension point | Interface | Default |
+|-----------------|-----------|---------|
+| Conflict detection | `ConflictDetectionStrategy` | `FineGrainedCDStrategy` |
+| Merge / decision building | driven by strategy + `Merger` | two-phase interactive |
+| Authentication | `AuthenticationStrategy` | LDAP |
+| Authorization | `AuthorizationStrategy` | ACL |
+| Persistence | `PersistenceProvider` | change-package log + snapshots |
+| Soft-conflict / integrity checks | EMF Validation constraints | meta-model constraints |
+
+---
+
+## 15. Implementation Plan
+
+Phased, each phase independently testable. Earlier phases are prerequisites for
+later ones.
+
+### Phase 0 — Foundations
+1. Define the operation metamodel (Ecore): `AbstractOperation` hierarchy (§4.2),
+   `ModelElementId`, `ChangePackage`, `Version`, `Branch`, `LogMessage`, `Snapshot`.
+2. Implement `apply` / `reverse` / `canonize` for every operation type; unit-test
+   reverse-determinism and cancellation axioms.
+
+### Phase 1 — Client change tracking
+3. EMF notification adapter → primitive operations.
+4. Command-stack listener → composite grouping.
+5. ProjectSpace: pending-operation list, base version, canonization on the log.
+
+### Phase 2 — Server versioning & persistence
+6. `PersistenceProvider` interface + primary change-package/snapshot backend.
+7. Versioning engine: append version, branch, materialize version (snapshot +
+   replay), snapshot-spacing policy.
+8. Service interface skeleton: share, checkout, history, resolve, getChanges.
+
+### Phase 3 — Synchronization
+9. `commit` with optimistic base-version check + rejection path.
+10. `update` fetch + apply (no-pending fast path).
+11. `sync` with project locking.
+12. Offline record/reconcile flow.
+
+### Phase 4 — Conflict detection
+13. `ConflictDetectionStrategy` interface + `ConflictDetector` context + config.
+14. `AlwaysTrueCDStrategy` (baseline) and `FineGrainedCDStrategy` (§8.4).
+15. Severity levels (hard/soft); reference-index tables; `requires`/`conflicts`
+    transitive-closure computation.
+
+### Phase 5 — Merging
+16. Decision builder from conflict/requires closures.
+17. Rerecording (re-apply merged ops on workspace).
+18. Eclipse RCP merge UI.
+
+### Phase 6 — Security
+19. `AuthenticationStrategy` + LDAP default; session management.
+20. `AuthorizationStrategy` + ACL default; per-project permissions; guard all
+    service calls.
+
+### Phase 7 — History UI, soft-conflict server, mining
+21. History browser (version tree, branches, change logs, diffs).
+22. Async server-side model-integrity (EMF Validation) soft-conflict computation.
+23. Repository-mining batch API (update-event reconstruction, metrics).
+
+### Phase 8 — Extension & hardening
+24. Database-backed `PersistenceProvider` (extension point).
+25. Documentation of custom-strategy SPIs; end-to-end multi-client tests
+    (concurrent commit, offline merge, branch/merge, permission enforcement).
+
+---
+
+## Appendix A — Conflict/Requires Cheat Sheet
+
+- **Delete vs anything on that element** → hard conflict.
+- **Two single-valued sets (attr / single-ref) same feature, different value** → hard.
+- **add x vs remove x (same element target)** → hard; **two removes / remove+move** → none.
+- **Ordering-only differences on multi-references** → soft (auto-merge + warn).
+- **Meta-model constraint violation** → soft (async, server-side).
+- **op on element** *requires* **that element's create**; **remove(x)** *requires* a
+  prior **add(x)** with overlapping values.
+- Composite conflicts/requires iff **any** contained op does.
