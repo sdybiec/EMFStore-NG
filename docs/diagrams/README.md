@@ -24,3 +24,4 @@ from the spec's Mermaid blocks if the diagrams change.
 | [persistence-providers.svg](persistence-providers.svg) | §12 Persistence Providers |
 | [administration-architecture.svg](administration-architecture.svg) | §13.1 Administration Architecture |
 | [metamodel-migration-cambium.svg](metamodel-migration-cambium.svg) | §13.4 Metamodel Evolution (Cambium) |
+| [operation-history-migration.svg](operation-history-migration.svg) | §13.5 Operation-History Migration (commute check) |

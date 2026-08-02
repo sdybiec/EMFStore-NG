@@ -52,7 +52,8 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [13.2 Administrative features (content, access, history)](#132-administrative-features-content-access-history)
   - [13.3 Operational features (running the server)](#133-operational-features-running-the-server)
   - [13.4 Metamodel evolution & model migration (Cambium)](#134-metamodel-evolution--model-migration-cambium)
-  - [13.5 Cross-cutting considerations](#135-cross-cutting-considerations)
+  - [13.5 Operation-history migration (full-fidelity)](#135-operation-history-migration-full-fidelity)
+  - [13.6 Cross-cutting considerations](#136-cross-cutting-considerations)
 - [14. Non-Functional Requirements](#14-non-functional-requirements)
 - [15. Extension Points (Summary)](#15-extension-points-summary)
 - [16. Implementation Plan](#16-implementation-plan)
@@ -1156,17 +1157,130 @@ identity. Hence:
   longer replayable; prune per `RetentionPolicy`, §13.2). Simple and robust; loses
   fine-grained replay of pre-migration versions.
 - **Full operation-history migration (advanced).** Keep every version materializable
-  by also rewriting stored operations — **reusing Cambium's per-step `VersionCopier`
-  delta mappings** (the same `getMatchingTargetEClass` / `…EStructuralFeature` maps)
-  to translate feature names, `EClass`es, and referenced values inside change
-  packages. Full fidelity, significantly more complex, and some evolutions are not
-  losslessly expressible on operations.
+  by also rewriting the stored operations, reusing Cambium's per-step delta mappings.
+  Full fidelity, significantly more complex, opt-in — specified in **§13.5**.
 
 Both run under **maintenance mode** (project quiesced/locked) and are selected via
 the pluggable **`MigrationStrategy`**, whose default binds to Cambium
 (`EModelEvolution` lineage + `UpgradingResourceSet` / `BatchUpgradeCli`).
 
-### 13.5 Cross-cutting considerations
+### 13.5 Operation-history migration (full-fidelity)
+
+The default of §13.4 upgrades snapshots and re-baselines, dropping fine-grained
+replay of pre-migration versions. When history **must stay fully replayable** across
+a metamodel change (audit, diffing old versions, blame), the stored **operations**
+themselves are migrated. This is **opt-in** (`MigrationStrategy = FullHistory`)
+because it is expensive and not always losslessly possible.
+
+**Why it is a separate problem.** Cambium migrates model *instances* (snapshots);
+change packages hold `AbstractOperation` records (§4.2) that reference **metamodel
+identity** — `featureName`, the `EClass` of embedded created/deleted elements, and
+metamodel-typed attribute values. A rename/retype/move at the metamodel level makes
+those operations non-applicable under the new metamodel until rewritten.
+
+**Key enablers.** Two properties make it tractable:
+1. **Stable `ModelElementId`s.** Element identity is preserved across migration
+   (§4.1), so every reference *by id* survives untouched — only feature/class/value
+   identity needs remapping.
+2. **Reuse of Cambium's delta maps.** The migrator author already encodes the
+   per-step deltas in the `VersionCopier` hooks (`getMatchingTargetEClass`,
+   `getMatchingTargetEStructuralFeature`, metadata extractor, `finalize`). The
+   `OperationMigrator` consumes the **same** maps, so the rename/move/retype logic is
+   authored once and applied to both instances and operations.
+
+#### Per-operation transformation
+
+An `OperationMigrator` walks each change package and rewrites every operation for
+one lineage step, using the step's delta maps:
+
+| Operation (§4.2) | Transformation |
+|------------------|----------------|
+| **AttributeOperation** | Remap `featureName` via `getMatchingTargetEStructuralFeature`; convert `oldValue`/`newValue` if the attribute datatype changed; **drop** (→ warning) if the feature was removed. |
+| **SingleReferenceOperation** | Remap `featureName`; `oldValue`/`newValue` are `ModelElementId`s → **unchanged**; drop if the reference was removed. |
+| **MultiReferenceOperation / MReferenceMoveOperation** | Remap `featureName`; `values` are `ModelElementId`s → unchanged; carry `index`/`isAdd`; honor changed `oppositeFeature`/`bidirectional`. |
+| **CreateDeleteOperation** | The embedded created/deleted element is a full instance subtree → migrate it with Cambium's `VersionCopier` (`EClass` remap + `finalize`); `ModelElementId`s preserved. |
+| **CompositeOperation** | Recurse into `subOperations`; a composite survives if any sub-operation survives. |
+
+```text
+OperationMigrator.migrateChangePackage(cp, step):        # step = one lineage hop
+    out = []
+    for op in cp.operations:
+        m = migrateOp(op, step.deltaMaps)                 # same maps as VersionCopier
+        if m != DROP: out.append(m)
+        else: problems.record(op)                         # collected, not fatal
+    return canonize(out)                                  # §5.3 — collapse now-inert ops
+
+migrateOp(op, maps):
+    switch type(op):
+      Composite         -> op.subOps = [migrateOp(s,maps) for s]; drop if all dropped
+      CreateDelete      -> op.element = versionCopier.copy(op.element)   # instance migration
+      FeatureOperation  -> f = maps.feature(op.featureName)
+                           if f == null: return DROP                      # feature removed
+                           op.featureName = f.name
+                           if op is Attribute: op.oldValue/newValue = convert(f, …)
+      # reference values are ModelElementIds → identity-stable, untouched
+```
+
+Migrated operations must still satisfy the `apply` / `reverse` / `canonize`
+contracts (§4.2) under the **new** metamodel; canonization (§5.3) then removes
+operations rendered inert by the migration.
+
+#### Verification — the commute property
+
+Full-fidelity migration is correct iff, for **every** retained version *v*, the two
+paths to *v*'s new-metamodel state agree:
+
+```mermaid
+graph LR
+    subgraph old["old metamodel"]
+      SB0["base snapshot (old)"] -->|replay old CPs base..v| SV0["state@v (old)"]
+    end
+    subgraph new["new metamodel"]
+      SB1["base snapshot (new)"] -->|replay migrated CPs base..v| SV1["state@v (new)"]
+    end
+    SB0 -->|Cambium upgrade| SB1
+    SV0 -->|Cambium upgrade| SVchk["state@v (new)"]
+    SV1 -. must equal .- SVchk
+```
+
+- **Path A** — materialize *v* under the old metamodel, then Cambium-upgrade the
+  instance.
+- **Path B** — replay the *migrated* change packages onto the migrated base snapshot.
+
+The migration verifier checks A ≡ B at each snapshotted version (and samples others).
+A mismatch aborts the migration in maintenance mode, before anything is committed.
+
+#### Losslessness limits & partial fidelity
+
+Some evolutions cannot be losslessly expressed on operations:
+
+- **Feature removed** — operations on it become no-ops (dropped; warned).
+- **Class split/merge** — a target element/feature maps to *many* or *none*; requires
+  author-supplied semantics in `finalize`, and may be undecidable for a bare
+  attribute-set recorded long ago.
+- **New required feature** — has no source value in old operations; only a default
+  can be supplied, not the original intent.
+
+When a step is not losslessly migratable, the strategy degrades to **partial
+fidelity**: migrate history back only to the earliest cleanly-migratable version and
+**re-baseline** everything older (§13.4 default) — with the cut-over version and the
+dropped operations recorded in the audit log.
+
+#### Process
+
+Runs under **maintenance mode** (project quiesced/locked), and is **idempotent and
+resumable** (checkpoint per lineage step / per version):
+
+1. Migrate the base snapshot via Cambium (§13.4).
+2. For each lineage step, run `OperationMigrator` over every affected change package.
+3. Re-snapshot at the current snapshot spacing (§6.2) in the new content type.
+4. Run the commute verifier; abort-and-roll-back on mismatch.
+5. Record cut-over version, dropped operations, and problems to the audit log.
+
+`OperationMigrator` is a pluggable extension point (§15), paired with — and sharing
+the delta maps of — the Cambium `VersionCopier` for the same step.
+
+### 13.6 Cross-cutting considerations
 
 - **Authorization** — admin ops require `ADMIN`; lifecycle/config/cross-project
   maintenance require the higher **server-operator** role.
@@ -1176,8 +1290,8 @@ the pluggable **`MigrationStrategy`**, whose default binds to Cambium
   purge: require confirmation, prefer soft-delete + retention, always audited.
 - **Online vs offline** — compaction, restore, and metamodel migration may need a
   quiesced server or per-project lock via **maintenance mode**.
-- **Extensibility** — `AdminService`, `RetentionPolicy`, `QuotaPolicy`, and
-  `MigrationStrategy` are pluggable, consistent with §15.
+- **Extensibility** — `AdminService`, `RetentionPolicy`, `QuotaPolicy`,
+  `MigrationStrategy`, and `OperationMigrator` are pluggable, consistent with §15.
 
 ---
 
@@ -1213,6 +1327,7 @@ the pluggable **`MigrationStrategy`**, whose default binds to Cambium
 | History retention | `RetentionPolicy` | keep-all |
 | Quotas | `QuotaPolicy` | unlimited |
 | Metamodel migration | `MigrationStrategy` | Cambium (`EModelEvolution` + `UpgradingResourceSet` / `BatchUpgradeCli`), snapshot upgrade + re-baseline |
+| Operation-history migration (full-fidelity, §13.5) | `OperationMigrator` | reuse Cambium `VersionCopier` delta maps; opt-in |
 
 ---
 
@@ -1281,8 +1396,8 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 30. Metamodel evolution via **Cambium** (§13.4): wire `EModelEvolution` lineage +
     migrators; route snapshot load through `UpgradingResourceSet`; `AdminService`
     bulk upgrade (`BatchUpgradeCli`) under maintenance mode; `MigrationStrategy`
-    default = snapshot upgrade + re-baseline (optional full operation-history
-    migration reusing `VersionCopier` delta maps).
+    default = snapshot upgrade + re-baseline; optional full-fidelity
+    `OperationMigrator` (§13.5) reusing `VersionCopier` delta maps + commute verifier.
 
 ### Phase 9 — Client frontends beyond RCP (§3.2)
 31. **CLI client** (Tier A) over the Core SDK: share/checkout/commit/update/sync/
