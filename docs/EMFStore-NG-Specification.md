@@ -54,9 +54,18 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [13.4 Metamodel evolution & model migration (Cambium)](#134-metamodel-evolution--model-migration-cambium)
   - [13.5 Operation-history migration (full-fidelity)](#135-operation-history-migration-full-fidelity)
   - [13.6 Cross-cutting considerations](#136-cross-cutting-considerations)
-- [14. Non-Functional Requirements](#14-non-functional-requirements)
-- [15. Extension Points (Summary)](#15-extension-points-summary)
-- [16. Implementation Plan](#16-implementation-plan)
+- [14. Robustness, Scale & Compatibility](#14-robustness-scale--compatibility)
+  - [14.1 Server-side operation validation (trust boundary)](#141-server-side-operation-validation-trust-boundary)
+  - [14.2 Client-side durability of pending operations](#142-client-side-durability-of-pending-operations)
+  - [14.3 Wire & storage format versioning](#143-wire--storage-format-versioning)
+  - [14.4 Large-model handling via partitioning (Tessera)](#144-large-model-handling-via-partitioning-tessera)
+  - [14.5 Live update notifications (eventing)](#145-live-update-notifications-eventing)
+  - [14.6 Binary / large-value data (BLOBs)](#146-binary--large-value-data-blobs)
+  - [14.7 Transport security & session lifecycle](#147-transport-security--session-lifecycle)
+  - [14.8 Concurrency & atomicity of version-tree writes](#148-concurrency--atomicity-of-version-tree-writes)
+- [15. Non-Functional Requirements](#15-non-functional-requirements)
+- [16. Extension Points (Summary)](#16-extension-points-summary)
+- [17. Implementation Plan](#17-implementation-plan)
   - [Phase 0 — Foundations](#phase-0--foundations)
   - [Phase 1 — Client change tracking (Core SDK)](#phase-1--client-change-tracking-core-sdk)
   - [Phase 2 — Server versioning & persistence](#phase-2--server-versioning--persistence)
@@ -67,7 +76,8 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [Phase 7 — History UI, soft-conflict server, mining](#phase-7--history-ui-soft-conflict-server-mining)
   - [Phase 8 — Operations & administration (§13)](#phase-8--operations--administration-13)
   - [Phase 9 — Client frontends beyond RCP (§3.2)](#phase-9--client-frontends-beyond-rcp-32)
-  - [Phase 10 — Extension & hardening](#phase-10--extension--hardening)
+  - [Phase 10 — Robustness, scale & compatibility (§14)](#phase-10--robustness-scale--compatibility-14)
+  - [Phase 11 — Extension & hardening](#phase-11--extension--hardening)
 - [Appendix A — Conflict/Requires Cheat Sheet](#appendix-a--conflictrequires-cheat-sheet)
 - [Appendix B — Worked Migration Example (Phase 8 fixture)](#appendix-b--worked-migration-example-phase-8-fixture)
 
@@ -148,6 +158,8 @@ client, Eclipse RCP for the merge and history UIs.
 | **EModelEvolution** | Cambium's declarative record of a model family's version lineage and one-step migrators; the server's versioned-metamodel registry (§13.4). |
 | **Migrator** | Cambium's one-step, delta-only transform from one metamodel version to its successor (a `VersionCopier`). |
 | **OperationMigrator** | Full-fidelity migration component that rewrites stored operations in change packages for one lineage step, reusing the `Migrator`'s delta maps so pre-migration history stays replayable (§13.5). |
+| **Partition** | A disjoint, containment-based fragment of a model, loaded lazily and evicted under a memory budget (Tessera; §14.4). Inter-partition references are EMF proxies keyed by `ModelElementId`. |
+| **BlobStore** | Content-addressed store for large attribute/attachment values, referenced by hash from operations and snapshots (§14.6). |
 | **Workspace** | The client-side container of local project copies. |
 | **ProjectSpace** | Client-side handle for one shared/checked-out project: local state + pending (uncommitted) operations + base version. |
 | **Base version** | The server version a local ProjectSpace was last synchronized to. |
@@ -272,11 +284,11 @@ graph TB
 Cross-cutting:
 - **Core-vs-frontend split** is the key structural choice: RCP, CLI, IDEs, and bots
   are thin frontends over one SDK.
-- **`HeadlessMergePolicy`** (extension point, §15) lets non-interactive clients
+- **`HeadlessMergePolicy`** (extension point, §16) lets non-interactive clients
   resolve conflicts without a UI — e.g. *abort on hard conflict*,
   *prefer-local/prefer-incoming*, or a supplied resolver — reusing the §8/§9 engine.
 - **REST/JSON gateway** over the §3 service interface enables Tiers B/C (non-JVM,
-  browser); it is the transport extension point noted in §15.
+  browser); it is the transport extension point noted in §16.
 - **EMF runtime = offline boundary**: only Tier A gets true offline capability
   (§7.4); Tiers B/C are connectivity-dependent by construction.
 
@@ -293,6 +305,16 @@ by *containment* edges; the containment-tree constraint must hold at all times
 - `∈` (element operator): is element `e` in model `m`?
 - `sub(e)`: elements directly contained in `e`.
 - `sub*(e)`: all elements in `e`'s containment subtree.
+
+**`ModelElementId` generation.** Each element gets a stable id at creation that is
+**globally unique, immutable, and client-assignable offline** (so elements created
+without a server connection already have final ids). The default scheme is a
+**random UUID**, which satisfies all three properties without coordination. Ids are
+**never reused or reassigned** — they persist across commits, checkouts, partitions
+(§14.4), and metamodel migrations (§13). Where an evolution step must *derive* a new
+element's id deterministically (e.g. extract-class, Appendix B), it is computed from
+an existing element's id by a documented, reproducible rule so all parties mint the
+same id.
 
 ### 4.2 Operation taxonomy
 
@@ -1080,7 +1102,7 @@ Retention and quota behavior are pluggable policies (`RetentionPolicy`,
 
 | Feature | Options | Considerations |
 |---------|---------|----------------|
-| **Configuration** | Startup config + env overrides: transport, persistence backend, snapshot interval, conflict/auth strategies | Which settings are **hot-reloadable** (strategy swaps, §8.3/§15) vs restart-only (transport, persistence). |
+| **Configuration** | Startup config + env overrides: transport, persistence backend, snapshot interval, conflict/auth strategies | Which settings are **hot-reloadable** (strategy swaps, §8.3/§16) vs restart-only (transport, persistence). |
 | **Server lifecycle** | Start / stop / status; **graceful drain** (finish in-flight commits, reject new) | Shutdown must release `sync` locks and flush pending snapshots. |
 | **Persistence maintenance** | Snapshot re-spacing; **change-package compaction / GC**; orphan cleanup | Online (incremental) vs offline (quiesced); compaction must preserve materializability of every retained version (§6.2). |
 | **Backup & restore** | Cold (stop + copy) vs online snapshot-consistent backup; point-in-time restore | Consistency across change-package log + snapshots; test the restore path; ties to import/export. |
@@ -1101,7 +1123,7 @@ instances up to the current version by **chaining one-step, delta-only migrators
 along an explicit linear lineage.
 
 **Why Cambium fits.** It is the concrete engine behind the `MigrationStrategy`
-extension point (§15). Its model is a natural match for a repository:
+extension point (§16). Its model is a natural match for a repository:
 
 - **`EModelEvolution`** — a declarative record of the whole evolution history of a
   model family (every `EModel` version, its dependent EPackages, its content type,
@@ -1279,7 +1301,7 @@ resumable** (checkpoint per lineage step / per version):
 4. Run the commute verifier; abort-and-roll-back on mismatch.
 5. Record cut-over version, dropped operations, and problems to the audit log.
 
-`OperationMigrator` is a pluggable extension point (§15), paired with — and sharing
+`OperationMigrator` is a pluggable extension point (§16), paired with — and sharing
 the delta maps of — the Cambium `VersionCopier` for the same step.
 
 ### 13.6 Cross-cutting considerations
@@ -1293,11 +1315,207 @@ the delta maps of — the Cambium `VersionCopier` for the same step.
 - **Online vs offline** — compaction, restore, and metamodel migration may need a
   quiesced server or per-project lock via **maintenance mode**.
 - **Extensibility** — `AdminService`, `RetentionPolicy`, `QuotaPolicy`,
-  `MigrationStrategy`, and `OperationMigrator` are pluggable, consistent with §15.
+  `MigrationStrategy`, and `OperationMigrator` are pluggable, consistent with §16.
 
 ---
 
-## 14. Non-Functional Requirements
+## 14. Robustness, Scale & Compatibility
+
+Concerns a production repository must address that the operation-based core leaves
+open: the client→server trust boundary, durability of offline work, format
+evolution, very large models, change eventing, large binary values, transport
+security, and concurrent writes to the version tree.
+
+### 14.1 Server-side operation validation (trust boundary)
+
+The server appends **client-submitted** operations to authoritative history. It must
+**never trust them blindly** — a malformed, stale, unauthorized, or malicious change
+package must be rejected before it touches storage. Validation runs on every
+`commit`/`sync` at the trust boundary.
+
+```mermaid
+graph LR
+    C["Client change package"] -->|commit / sync| TB{{"Trust boundary — server-side validation"}}
+    TB --> V1["Well-formed: schema/format valid, ops parse"]
+    TB --> V2["Metamodel-valid: features/classes exist, types match current metamodel"]
+    TB --> V3["Referential: element ids resolve; create precedes use (requires, §8)"]
+    TB --> V4["Authorized: session has WRITER on project (§10)"]
+    TB --> V5["Bounded: size/op-count within quota (§14.7)"]
+    V1 & V2 & V3 & V4 & V5 -->|all pass| AP["append version"]
+    V1 & V2 & V3 & V4 & V5 -->|any fail| RJ["reject — no state change, audited"]
+```
+
+- **Well-formedness** — operations deserialize and satisfy the taxonomy contracts
+  (§4.2); `apply`/`reverse` are total (application robustness, §8).
+- **Metamodel validity** — every `featureName`/`EClass` exists in the project's
+  current metamodel version (§13.4); attribute values are type-correct.
+- **Referential integrity** — referenced `ModelElementId`s resolve; a create
+  precedes any operation that requires it (§8); the containment-tree invariant
+  (§4.1) holds after apply.
+- **Authorization** — the session holds `WRITER` on the project (§10).
+- **Bounds** — the change package respects size/op-count limits (§14.7).
+
+Rejection is atomic and audited; the client is told which check failed. This makes
+the server the integrity authority, not the client.
+
+### 14.2 Client-side durability of pending operations
+
+Offline capability (§7.4) is only real if the ProjectSpace's **pending-operation
+list survives a client crash or restart**. The Core SDK (§3.2) persists pending
+operations locally and durably:
+
+- The pending log is **appended to local durable storage** as operations are
+  recorded (§5), not held only in memory.
+- On restart the SDK **recovers** the ProjectSpace: base version + replayed pending
+  log → the exact pre-crash local state.
+- The local log is **crash-consistent** (append-then-fsync or a small WAL); a
+  torn final record is discarded, never half-applied.
+- Pending operations are cleared only after a **confirmed** commit (§7.1); an
+  interrupted commit re-drives from the durable log (idempotent, §14.3).
+
+Without this, a browser refresh or process kill silently loses offline work.
+
+### 14.3 Wire & storage format versioning
+
+Distinct from **model** metamodel evolution (§13): the **operation/change-package
+serialization** and the **service protocol** themselves evolve. A `FormatVersion`
+stamps both, with an explicit compatibility policy:
+
+| Surface | Rule |
+|---------|------|
+| **Service protocol** | Client and server negotiate a protocol version at session start; the server supports a documented **range** of older clients. Unknown newer client → clear "upgrade server" error, not a crash. |
+| **Stored change packages** | Every stored package/snapshot carries its `FormatVersion`; readers upgrade older formats on read (a storage-format migration, separate from model migration). |
+| **Idempotency** | Each commit carries a client-generated **commit token**; a retried commit (network loss, §14.2) is de-duplicated server-side, giving exactly-once semantics. |
+
+Format migration of the repository's own storage runs under maintenance mode
+(§13.3), independent of Cambium model migration.
+
+### 14.4 Large-model handling via partitioning (Tessera)
+
+The core assumes a project loads into memory and materializes as one resource. Large
+models break that. EMFStore-NG integrates the **Tessera** partitioning framework
+(`com.humanfactor.emf.partitioning` —
+<https://github.com/sdybiec/EMF-Model-Partitioning>), which splits a model into
+**disjoint, containment-based partitions** loaded lazily and evicted under a memory
+budget — transparently to EMF code.
+
+```mermaid
+graph TB
+    subgraph SDK["Client Core SDK / Server materialization"]
+      PM["Tessera PartitionManager<br/>owns the ResourceSet"]
+      EV["EvictionManager (LRU, memory budget)"]
+      MAS["ModelAccessStrategy<br/>PLAIN | EMF_TRANSACTION"]
+    end
+    subgraph MODEL["Project model"]
+      P0["partition (root)"] -. inter-partition proxy .-> P1["partition"]
+      P1 -. proxy .-> P2["partition (lazy)"]
+    end
+    PM --> P0
+    EV -.evicts unused.-> P2
+    MAS -.change source + commit boundary.-> CT["Change Tracker (§5)"]
+```
+
+Integration points:
+
+- **Fragment boundaries** are designated on the metamodel (Ecore `EAnnotation`) or
+  programmatically; inter-partition references become **EMF proxies** with
+  **self-describing, catalog-free URIs** keyed by stable identifiers.
+- **Stable identifiers = `ModelElementId`s** (§4.1) — the same ids that drive
+  identity, references, and migration determinism also key partition membership and
+  proxy resolution. One identity scheme, reused.
+- **Change tracking is unaffected**: Tessera's `ModelAccessStrategy` (PLAIN vs
+  EMF_TRANSACTION) is the **same seam** as the `ChangeRecorder` backends (§5.4), so
+  operations are recorded per partition exactly as before.
+- **Server snapshots** are stored **file-per-partition** (§12), so materializing or
+  resolving a version loads only the touched partitions — bounding checkout/resolve
+  cost for large projects. A remote/distributed store backend is a Tessera
+  `URIHandler` (pairs with the DB/persistence extension point, §12).
+- **Migration interplay**: Cambium's `UpgradingResourceSet` (§13.4) upgrades
+  partitions on load; large-model migration proceeds partition-by-partition.
+
+Partitioning is a pluggable concern (`PartitioningStrategy`); the default is no
+partitioning (whole project = one partition), so small projects are unaffected.
+
+### 14.5 Live update notifications (eventing)
+
+Synchronization is **pull-only** today: a client learns another client committed only
+when its own commit is rejected (§7.1). A server→client **notification channel** lets
+clients react to new versions — reducing stale-commit rejections and enabling live
+UIs.
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant S as Server
+    participant B as Client B (subscribed)
+    B->>S: subscribe(project)
+    A->>S: commit → new version vN
+    S-->>B: notify(project, vN) (best-effort push)
+    Note over B: badge "updates available"
+    B->>S: update() (pull vN — authoritative)
+    S-->>B: change packages base..vN
+```
+
+- Subscriptions are **per project**, authorized like any read (`READER`, §10).
+- Notifications are **best-effort hints**, never the source of truth: the client
+  still pulls via `update` (§7.2), which remains authoritative. A missed
+  notification degrades to the existing pull/rejection flow — no correctness impact.
+- The transport is a pluggable `NotificationTransport` (e.g. WebSocket/SSE via the
+  gateway §3.2, or server push to RCP); delivery is at-most-once with periodic
+  reconcile.
+
+### 14.6 Binary / large-value data (BLOBs)
+
+Large string/byte attributes and attachments must not bloat every change package or
+snapshot. Large values are **externalized**:
+
+- An attribute value above a configurable threshold is stored in a
+  **content-addressed `BlobStore`** (keyed by hash); the operation/snapshot carries
+  the **reference (hash), not the bytes**.
+- Blobs are **immutable and deduplicated** by hash; identical content across versions
+  is stored once.
+- Blob lifetime follows history retention (§13.2): a blob is collectable when no
+  retained version references it (GC).
+- The `BlobStore` is a pluggable extension point (filesystem, object store; shares
+  the remote-backend seam with §14.4/§12).
+
+This keeps change packages lean (important for conflict detection §8 and mining §11,
+which scan operations) while still versioning large values.
+
+### 14.7 Transport security & session lifecycle
+
+- **Transport security is required**, not optional: all client↔server traffic uses
+  **TLS**; the server rejects plaintext. Certificate/secret handling is config-only
+  (§13.3), never in repository artifacts.
+- **Session lifecycle** — sessions (§10) have a bounded lifetime with **expiry and
+  refresh**; expired sessions are re-authenticated, not silently extended. Logout and
+  admin **force-logout** (§13.3) invalidate immediately.
+- **Rate limiting & DoS** — per-session/per-project **rate limits** and a **maximum
+  change-package size** (enforced at §14.1 validation) protect against oversized or
+  abusive commits; violations are rejected and audited, not queued unboundedly.
+
+### 14.8 Concurrency & atomicity of version-tree writes
+
+Optimistic `commit` (§7.1) requires the server's **append + head-advance to be
+atomic and serialized per branch**:
+
+- A commit is a single atomic transaction: check base = branch head → append version
+  → advance head. Two racing commits on the same branch head: exactly one wins; the
+  loser is rejected (base now stale) and must `update` — never a lost update or a
+  forked head.
+- **Isolation** — commits to **different projects/branches proceed concurrently**;
+  serialization is scoped to a single branch head, not the whole repository.
+- **`sync` locks** (§7.3) are **leased**: a lock has a timeout and is auto-released
+  on client death (§13.3 stale-lock break); lock acquisition is ordered to avoid
+  deadlock, and a client holding a lock past its lease loses it.
+- Snapshot writes (§6.2) and change-package appends for one version commit together,
+  so a version is never visible without its change package.
+
+These guarantees underpin the **Consistency** and **Correctness** NFRs (§15).
+
+---
+
+## 15. Non-Functional Requirements
 
 | Concern | Requirement |
 |---------|-------------|
@@ -1308,10 +1526,15 @@ the delta maps of — the Cambium `VersionCopier` for the same step.
 | **Offline** | Clients fully functional while disconnected; reconcile on reconnect. |
 | **Extensibility** | Conflict detection, merge, authentication, authorization, persistence are runtime-replaceable strategies. |
 | **Auditability** | Every version carries author, timestamp, and log message; full fine-grained history retained. |
+| **Integrity / trust** | The server validates all client operations at the trust boundary (§14.1); malformed/unauthorized change packages are rejected, never stored. |
+| **Durability** | Offline pending operations are crash-consistent and recovered on restart (§14.2); commits are idempotent (exactly-once via commit token, §14.3). |
+| **Compatibility** | Protocol and stored formats are versioned with a documented compatibility range (§14.3), independent of model metamodel evolution (§13). |
+| **Scale (large models)** | Partitioned lazy loading + LRU eviction (Tessera, §14.4) bound memory; file-per-partition snapshots bound checkout/resolve cost. |
+| **Security** | TLS-only transport, bounded sessions, rate limits, and max change-package size (§14.7). |
 
 ---
 
-## 15. Extension Points (Summary)
+## 16. Extension Points (Summary)
 
 | Extension point | Interface | Default |
 |-----------------|-----------|---------|
@@ -1330,10 +1553,13 @@ the delta maps of — the Cambium `VersionCopier` for the same step.
 | Quotas | `QuotaPolicy` | unlimited |
 | Metamodel migration | `MigrationStrategy` | Cambium (`EModelEvolution` + `UpgradingResourceSet` / `BatchUpgradeCli`), snapshot upgrade + re-baseline |
 | Operation-history migration (full-fidelity, §13.5) | `OperationMigrator` | reuse Cambium `VersionCopier` delta maps; opt-in |
+| Large-model partitioning (§14.4) | `PartitioningStrategy` (Tessera) | no partitioning (whole project = one partition) |
+| Update notifications (§14.5) | `NotificationTransport` | best-effort push (WebSocket/SSE); pull remains authoritative |
+| Large-value storage (§14.6) | `BlobStore` | content-addressed filesystem store |
 
 ---
 
-## 16. Implementation Plan
+## 17. Implementation Plan
 
 Phased, each phase independently testable. Earlier phases are prerequisites for
 later ones. **Phases 1, 3, 4, and 5 together constitute the headless
@@ -1349,7 +1575,8 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 3. `ChangeRecorder` SPI (§5.4); default `NotificationChangeRecorder`:
    EMF notification adapter → primitive operations.
 4. Command-stack listener → composite grouping (default backend).
-5. ProjectSpace: pending-operation list, base version, canonization on the log.
+5. ProjectSpace: pending-operation list (durable, crash-recoverable, §14.2), base
+   version, canonization on the log.
 6. Opt-in `TransactionalChangeRecorder` (EMF Transaction): batched
    transaction-boundary recording, transaction = composite (§5.4).
 
@@ -1360,7 +1587,8 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 9. Service interface skeleton: share, checkout, history, resolve, getChanges.
 
 ### Phase 3 — Synchronization (Core SDK)
-10. `commit` with optimistic base-version check + rejection path.
+10. `commit` with optimistic base-version check + rejection path (atomic per-branch
+    append, §14.8).
 11. `update` fetch + apply (no-pending fast path).
 12. `sync` with project locking.
 13. Offline record/reconcile flow.
@@ -1379,7 +1607,8 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 20. Eclipse RCP merge UI (reference frontend).
 
 ### Phase 6 — Security
-21. `AuthenticationStrategy` + LDAP default; session management.
+21. `AuthenticationStrategy` + LDAP default; session management (TLS, expiry/refresh,
+    §14.7).
 22. `AuthorizationStrategy` + ACL default; per-project permissions; guard all
     service calls.
 
@@ -1409,11 +1638,27 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 34. **Web editing client** (Tier B, extension): server-hosted EMF edit session;
     no offline.
 
-### Phase 10 — Extension & hardening
-35. Database-backed `PersistenceProvider` (extension point).
-36. Documentation of custom-strategy SPIs; end-to-end multi-client tests
+### Phase 10 — Robustness, scale & compatibility (§14)
+35. Trust-boundary validation on `commit`/`sync` (§14.1): well-formed,
+    metamodel-valid, referential, authorized, bounded.
+36. Client-side durable pending log + crash recovery (§14.2); idempotent commit
+    tokens for exactly-once commit (§14.3).
+37. `FormatVersion` for protocol + stored packages: session negotiation, supported
+    range, storage-format migration (§14.3).
+38. Tessera partitioning (§14.4): `PartitioningStrategy`, file-per-partition
+    snapshots, self-describing proxy URIs keyed by `ModelElementId`.
+39. `NotificationTransport` eventing (§14.5); `BlobStore` externalized large values
+    with dedup + GC (§14.6).
+40. Transport TLS + session expiry/refresh + rate limits + max change-package size
+    (§14.7); atomic per-branch version-tree writes + leased `sync` locks (§14.8).
+
+### Phase 11 — Extension & hardening
+41. Database-backed `PersistenceProvider` + remote Tessera store backend
+    (extension points).
+42. Documentation of custom-strategy SPIs; end-to-end multi-client tests
     (concurrent commit, offline merge, branch/merge, permission enforcement,
-    admin/retention/migration flows, CLI & gateway clients).
+    admin/retention/migration flows, CLI & gateway clients, partition eviction,
+    trust-boundary rejection, crash recovery).
 
 ---
 
@@ -1435,7 +1680,7 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 A concrete metamodel evolution traced through **both** a snapshot (§13.4) and its
 change packages (§13.5), ending in the commute check. It mixes a **lossless rename**
 with an **extract-class (class split)** — the case that needs `finalize` semantics —
-and is intended as a validation fixture for Phase 8 (§16).
+and is intended as a validation fixture for Phase 8 (§17).
 
 ### B.1 Metamodel evolution `1.0.0 → 1.1.0`
 
