@@ -69,6 +69,7 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [Phase 9 — Client frontends beyond RCP (§3.2)](#phase-9--client-frontends-beyond-rcp-32)
   - [Phase 10 — Extension & hardening](#phase-10--extension--hardening)
 - [Appendix A — Conflict/Requires Cheat Sheet](#appendix-a--conflictrequires-cheat-sheet)
+- [Appendix B — Worked Migration Example (Phase 8 fixture)](#appendix-b--worked-migration-example-phase-8-fixture)
 
 ---
 
@@ -1425,3 +1426,120 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 - **op on element** *requires* **that element's create**; **remove(x)** *requires* a
   prior **add(x)** with overlapping values.
 - Composite conflicts/requires iff **any** contained op does.
+
+---
+
+## Appendix B — Worked Migration Example (Phase 8 fixture)
+
+A concrete metamodel evolution traced through **both** a snapshot (§13.4) and its
+change packages (§13.5), ending in the commute check. It mixes a **lossless rename**
+with an **extract-class (class split)** — the case that needs `finalize` semantics —
+and is intended as a validation fixture for Phase 8 (§16).
+
+### B.1 Metamodel evolution `1.0.0 → 1.1.0`
+
+```mermaid
+classDiagram
+    direction LR
+    class Book_v1 {
+        title : EString
+        author : EString
+    }
+    class Book_v11 {
+        name : EString
+    }
+    class Author_v11 {
+        name : EString
+    }
+    Book_v11 --> Author_v11 : writtenBy (containment)
+```
+
+Two deltas:
+1. **Rename** `Book.title` → `Book.name`.
+2. **Extract class** `Book.author : EString` → new class `Author { name }`, contained
+   via `Book.writtenBy : Author` (a class split).
+
+Delta maps authored once in the Cambium `VersionCopier` (reused by the
+`OperationMigrator`, §13.5):
+
+| Source (v1.0.0) | Target (v1.1.0) | Handled by |
+|-----------------|-----------------|-----------|
+| `Book.title` | `Book.name` | `getMatchingTargetEStructuralFeature` (rename) |
+| `Book` | `Book` | `getMatchingTargetEClass` (unchanged) |
+| `Book.author` | *(no direct match)* → `Author.name` via `writtenBy` | `finalize` (extract) |
+
+**Determinism invariant.** The extracted `Author`'s `ModelElementId` is derived
+deterministically from its owner — `authorId(b) = id(b)+"/writtenBy"` — so snapshot
+migration and operation migration mint the **same** id (required for commute, §13.5).
+
+### B.2 History under the old metamodel (v1.0.0)
+
+Two commits produce versions v1 and v2 (ids: book `b1`):
+
+| Version | Change package (operations) |
+|---------|-----------------------------|
+| v0→**v1** | `Create(b1: Book)` · `Attr(b1, title: ∅→"EMF")` · `Attr(b1, author: ∅→"Ed")` |
+| v1→**v2** | `Attr(b1, title: "EMF"→"EMF, 2nd ed")` · `Attr(b1, author: "Ed"→"Ed Merks")` |
+
+Old-metamodel state @v2: `Book b1 { title:"EMF, 2nd ed", author:"Ed Merks" }`.
+
+### B.3 Path A — snapshot migration (Cambium, §13.4)
+
+Cambium's `UpgradingResourceSet` upgrades the **state@v2** instance; `finalize`
+extracts the author:
+
+```
+Book b1 { name:"EMF, 2nd ed", writtenBy: Author a1 { name:"Ed Merks" } }
+   where a1.id = authorId(b1)
+```
+
+### B.4 Path B — operation-history migration (`OperationMigrator`, §13.5)
+
+Each change package is rewritten step-by-step. Feature renames remap in place;
+the extracted `author` set **expands** into create + attribute + containment ops:
+
+| Original op | Migrated op(s) |
+|-------------|----------------|
+| `Create(b1: Book)` | `Create(b1: Book)` *(class unchanged)* |
+| `Attr(b1, title: ∅→"EMF")` | `Attr(b1, name: ∅→"EMF")` *(rename)* |
+| `Attr(b1, author: ∅→"Ed")` | `Create(a1: Author)` · `Attr(a1, name: ∅→"Ed")` · `SingleRef(b1, writtenBy: ∅→a1)` |
+| `Attr(b1, title: "EMF"→"EMF, 2nd ed")` | `Attr(b1, name: "EMF"→"EMF, 2nd ed")` *(rename)* |
+| `Attr(b1, author: "Ed"→"Ed Merks")` | `Attr(a1, name: "Ed"→"Ed Merks")` *(a1 already exists → **update, not re-create**)* |
+
+**Context-dependence** (mirrors rerecording, §9.2): the *first* `author` set creates
+`a1` (via the deterministic id); the *second* recognizes `a1` already exists and only
+updates `Author.name`. The migrator tracks minted ids across the change-package
+sequence.
+
+Replaying the migrated change packages onto the migrated base (empty v0):
+
+```
+after v0→v1 : Book b1 { name:"EMF",         writtenBy: a1 { name:"Ed" } }
+after v1→v2 : Book b1 { name:"EMF, 2nd ed",  writtenBy: a1 { name:"Ed Merks" } }
+```
+
+### B.5 Commute check (§13.5)
+
+```mermaid
+graph LR
+    A["state@v2 old<br/>author = Ed Merks"] -->|"Cambium upgrade (Path A)"| PA["Book.name + writtenBy a1.name = Ed Merks"]
+    B["migrated base v0 new"] -->|"replay migrated CPs (Path B)"| PB["Book.name + writtenBy a1.name = Ed Merks"]
+    PA -. "equal: same values, same a1.id" .- PB
+```
+
+Path A ≡ Path B — identical structure **and** identical `a1.id` (thanks to the
+deterministic-id invariant). The migration verifier confirms this at v2 (a
+snapshotted version); full-fidelity migration is accepted.
+
+### B.6 What this fixture exercises
+
+- Lossless attribute **rename** (`title→name`) — pure feature remap.
+- **Extract class** — one operation expanding into `Create` + `Attr` + containment
+  `SingleRef`, needing `finalize` semantics.
+- **Deterministic id** generation as the precondition for commute.
+- **Context-dependence** across the change-package sequence (create-once, then update).
+- The **commute verifier** as the acceptance test.
+
+A negative variant — e.g. *drop* `Book.author` with no replacement — should instead
+exercise the §13.5 **partial-fidelity fallback**: the `author` operations are dropped
+(warned, audited) and versions older than the cut-over are re-baselined.

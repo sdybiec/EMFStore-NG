@@ -25,3 +25,5 @@ from the spec's Mermaid blocks if the diagrams change.
 | [administration-architecture.svg](administration-architecture.svg) | §13.1 Administration Architecture |
 | [metamodel-migration-cambium.svg](metamodel-migration-cambium.svg) | §13.4 Metamodel Evolution (Cambium) |
 | [operation-history-migration.svg](operation-history-migration.svg) | §13.5 Operation-History Migration (commute check) |
+| [example-metamodel-evolution.svg](example-metamodel-evolution.svg) | Appendix B.1 Worked Example — metamodel evolution |
+| [example-commute-check.svg](example-commute-check.svg) | Appendix B.5 Worked Example — commute check |
