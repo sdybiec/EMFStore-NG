@@ -83,6 +83,8 @@ src/main/java/com/humanfactor/emf/emfstore/
   partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
                 ContainmentFragmenting, Partition
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
+  emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
+                (§4.1/§6.1; EMF deps are 'provided', core stays Eclipse-free)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -102,7 +104,22 @@ code generation.
 
 The **EMF/Ecore binding** — an EMF-`Resource`-backed `Project`, notification-driven
 change recording (spec §5), and Cambium/Tessera integration — arrives with the
-model-integration layer in later phases, implementing the same interfaces.
+model-integration layer, implementing the same interfaces.
+
+### EMF binding — in progress
+
+The first increment of the EMF integration layer is landed: **`EmfModelMapper`**
+(`emf/` package) bridges a real EMF `Resource` (EObjects, XMI) and the repository's
+metamodel-agnostic `Project` — the share/checkout boundary where EMF models enter and
+leave the repository. Each `EObject`'s XMI id is its stable `ModelElementId`, so identity
+survives the round trip; operations run unchanged on the `Project` and materialize back
+to the EMF model. Verified against a real EMF runtime (dynamic Ecore metamodel):
+Project→EMF, EMF→Project (identity-preserving), operation-drives-EMF, and XMI
+serialization round-trip. EMF is a `provided` dependency, so the Eclipse-free core is
+unaffected for consumers who don't use the binding.
+
+Next increments of this layer: a notification-driven `NotificationChangeRecorder`
+(spec §5.2) over an EMF editing domain, and a write-through EMF-backed `Project`.
 
 ## What the tests verify (140 tests)
 
