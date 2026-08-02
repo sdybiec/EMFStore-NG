@@ -343,6 +343,70 @@ inverse-adjacent operations are simplified (e.g. set A→B then B→C becomes A�
 create-then-delete of the same element collapses). Canonization reduces history
 noise and the number of spurious conflicts.
 
+### 5.4 Change-recording backends
+
+The mechanism that turns model edits into operations is a **pluggable backend**
+(consistent with §1.3), not a fixed choice. Two are specified.
+
+```
+interface ChangeRecorder {
+    install(editingDomain, projectSpace)   // begin recording into projectSpace.pendingOps
+    uninstall()
+}
+```
+
+Both backends emit `CompositeOperation`s into the ProjectSpace pending list; they
+differ in *how* changes are observed and *where* the composite boundary lies.
+
+**`NotificationChangeRecorder` (default).** Adapter-based, per-notification
+recording (§5.1) with the command-stack listener for composites (§5.2). Minimal
+host requirements — works with any EMF `EditingDomain`, or none. Preserves the
+decoupling goal: no assumption about the host's editing infrastructure.
+
+**`TransactionalChangeRecorder` (opt-in).** Uses **EMF Transaction**
+(`org.eclipse.emf.transaction`): the host's `ResourceSet` is managed by a
+`TransactionalEditingDomain`, and the recorder registers a `ResourceSetListener`.
+Changes are recorded from **batched notifications delivered at transaction
+boundaries** rather than one-by-one.
+
+```mermaid
+sequenceDiagram
+    participant Editor
+    participant TED as TransactionalEditingDomain
+    participant Rec as TransactionalChangeRecorder
+    participant PS as ProjectSpace (pending ops)
+
+    Editor->>TED: begin write transaction
+    Editor->>TED: mutate model (n changes)
+    TED-->>Rec: transactionAboutToCommit(event)
+    Rec->>Rec: run local integrity checks (§8.5)<br/>optional trigger command
+    alt commit
+        TED-->>Rec: resourceSetChanged(event.getNotifications())
+        Rec->>Rec: canonize batch (§5.3)
+        Rec->>PS: append CompositeOperation(batch)
+    else rollback
+        Note over Rec,PS: no notifications delivered → nothing recorded
+    end
+```
+
+Properties this backend adds:
+
+| Property | Benefit |
+|----------|---------|
+| **Transaction = composite** | Replaces the command-stack listener with a more precise boundary; nested transactions map to nested composites. |
+| **Batched notifications** | One delivery per transaction; the whole batch is canonized (§5.3) at once — cheaper on large edits/imports. |
+| **Rollback safety** | Aborted edits deliver no notifications, so nothing is recorded — no record-then-reverse cleanup. |
+| **Consistent post-state** | The batch includes cascaded/inverse-reference updates; the containment-tree invariant (§4.1) holds at the boundary. |
+| **Isolation** | Write-transaction locking gives a defined boundary for **rerecording** (§9.2) and `update` apply (§7.2), which must run inside a write transaction. |
+| **Pre-commit integrity** | `transactionAboutToCommit` can evaluate model-integrity (soft) conflicts (§8.5) locally at edit time, not only server-side. |
+
+**Host precondition & trade-off.** This backend requires the host to use a
+`TransactionalEditingDomain` and to perform model writes **only inside
+transactions** (unprotected writes throw). That increases coupling to a specific
+EMF stack, which is why it is **opt-in** and the notification recorder remains the
+default. A `NotificationFilter` scopes recording to model resources and
+non-transient features.
+
 ---
 
 ## 6. Repository & Versioning (Server)
@@ -831,6 +895,7 @@ classDiagram
 
 | Extension point | Interface | Default |
 |-----------------|-----------|---------|
+| Change recording | `ChangeRecorder` | `NotificationChangeRecorder` (opt-in `TransactionalChangeRecorder`, EMF Transaction) |
 | Conflict detection | `ConflictDetectionStrategy` | `FineGrainedCDStrategy` |
 | Merge / decision building | driven by strategy + `Merger` | two-phase interactive |
 | Authentication | `AuthenticationStrategy` | LDAP |

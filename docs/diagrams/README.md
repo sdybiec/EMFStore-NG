@@ -10,6 +10,7 @@ from the spec's Mermaid blocks if the diagrams change.
 | [operation-taxonomy.svg](operation-taxonomy.svg) | §4.2 Operation Taxonomy |
 | [version-model.svg](version-model.svg) | §4.3 Version Model |
 | [change-tracking.svg](change-tracking.svg) | §5.2 Change Tracking (command stack) |
+| [change-recording-backends.svg](change-recording-backends.svg) | §5.4 Change-Recording Backends |
 | [project-lifecycle.svg](project-lifecycle.svg) | §6.1 Project Lifecycle |
 | [commit-protocol.svg](commit-protocol.svg) | §7.1 Commit |
 | [update-protocol.svg](update-protocol.svg) | §7.2 Update |
