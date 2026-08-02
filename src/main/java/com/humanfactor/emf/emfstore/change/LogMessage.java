@@ -1,0 +1,10 @@
+package com.humanfactor.emf.emfstore.change;
+
+import java.time.Instant;
+
+/**
+ * Accounting information attached to a {@link ChangePackage} (spec §4.3): the
+ * modifying user, a timestamp, and a human-readable log message.
+ */
+public record LogMessage(String author, Instant timestamp, String message) {
+}

@@ -1,0 +1,106 @@
+package com.humanfactor.emf.emfstore.operation;
+
+import com.humanfactor.emf.emfstore.model.ModelElementId;
+import com.humanfactor.emf.emfstore.model.Project;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Groups related sub-operations into one semantic unit, e.g. a refactoring (spec §4.2).
+ * A composite is atomic for conflict detection and merging.
+ *
+ * <p>Apply runs the sub-operations in order; reverse runs the reversed sub-operations
+ * in reverse order, so {@code composite.reverse()} cancels {@code composite}.
+ */
+public final class CompositeOperation extends AbstractOperation {
+
+    private final List<AbstractOperation> subOperations;
+    private final ModelElementId modelElementId;
+
+    public CompositeOperation(List<AbstractOperation> subOperations) {
+        this(subOperations, null);
+    }
+
+    public CompositeOperation(List<AbstractOperation> subOperations, ModelElementId representative) {
+        this.subOperations = List.copyOf(subOperations);
+        this.modelElementId = representative != null
+                ? representative
+                : (this.subOperations.isEmpty() ? null : this.subOperations.get(0).modelElementId());
+    }
+
+    @Override
+    public List<AbstractOperation> subOperations() {
+        return subOperations;
+    }
+
+    /** All sub-operations, flattening nested composites (spec {@code subOps*}). */
+    public List<AbstractOperation> subOperationsStar() {
+        List<AbstractOperation> out = new ArrayList<>();
+        for (AbstractOperation op : subOperations) {
+            if (op instanceof CompositeOperation c) {
+                out.addAll(c.subOperationsStar());
+            } else {
+                out.add(op);
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public ModelElementId modelElementId() {
+        return modelElementId;
+    }
+
+    @Override
+    public void apply(Project project) {
+        for (AbstractOperation op : subOperations) {
+            op.apply(project);
+        }
+    }
+
+    @Override
+    public CompositeOperation reverse() {
+        List<AbstractOperation> reversed = new ArrayList<>(subOperations.size());
+        for (int i = subOperations.size() - 1; i >= 0; i--) {
+            reversed.add(subOperations.get(i).reverse());
+        }
+        return new CompositeOperation(reversed, modelElementId);
+    }
+
+    /**
+     * Canonizes each sub-operation and flattens one level of nested composites
+     * (spec §5.3). Empty composites collapse to an empty composite.
+     */
+    @Override
+    public AbstractOperation canonize() {
+        List<AbstractOperation> out = new ArrayList<>();
+        for (AbstractOperation op : subOperations) {
+            AbstractOperation c = op.canonize();
+            if (c instanceof CompositeOperation cc) {
+                out.addAll(cc.subOperations());
+            } else {
+                out.add(c);
+            }
+        }
+        return new CompositeOperation(out, modelElementId);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof CompositeOperation c
+                && c.subOperations.equals(subOperations)
+                && Objects.equals(c.modelElementId, modelElementId);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(subOperations, modelElementId);
+    }
+
+    @Override
+    public String toString() {
+        return "Composite" + subOperations;
+    }
+}
