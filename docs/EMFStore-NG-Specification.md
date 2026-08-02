@@ -411,7 +411,7 @@ sequenceDiagram
     alt baseVersion == branch head
         S->>S: append version, advance head
         S-->>C: newVersion
-        C->>C: base := newVersion; clear pending ops
+        C->>C: base := newVersion, clear pending ops
     else base is stale (others committed)
         S-->>C: REJECT (head moved)
         Note over C: client must update() first
