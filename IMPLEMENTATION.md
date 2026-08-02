@@ -26,8 +26,9 @@ mvn package     # build the jar
 | **2 — Server versioning & persistence**: `PersistenceProvider` + in-memory backend, `VersioningEngine`, `RepositoryService` skeleton | ✅ done |
 | **3 — Synchronization**: optimistic commit/update, locked sync, leased locks, offline reconcile | ✅ done |
 | **4 — Conflict detection**: strategy SPI, AlwaysTrue + FineGrained (§8.4/§8.5), detector, requires-closure, wired into sync | ✅ done |
-| 5 — Merging (decisions + rerecording + merge UI) | ⏳ next |
-| 6–11 | ⏳ |
+| **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (RCP merge UI = frontend, deferred) |
+| 6 — Security (authn/authz) | ⏳ next |
+| 7–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -49,11 +50,14 @@ src/main/java/com/humanfactor/emf/emfstore/
   conflict/     ConflictDetectionStrategy (SPI §8.3), AlwaysTrue + FineGrained
                 (§8.4/§8.5), Severity, ConflictDetector (+requires-closure),
                 Conflict/ConflictResult, ConflictDetectionConfig
+  merge/        Merger (two-phase, §9), Decision, MergeChoice, MergeResult,
+                HeadlessMergePolicy (§3.2) + Abort/PreferLocal/PreferIncoming
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
                     sync protocols (§7), leased locks (§7.3/§14.8),
-                    fine-grained conflict rules + detector, fine-grained sync
+                    fine-grained conflict rules + detector, fine-grained sync,
+                    merge (policies/rerecording), update-with-merge
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -122,6 +126,19 @@ Phase 4:
   transitive `requires` closure (identity-based) used by merging (Phase 5).
 - Wired into sync: with `FineGrainedConflictDetection`, disjoint concurrent edits now
   merge on `update` (only hard conflicts block); overlapping edits still conflict.
+
+Phase 5:
+- `Merger` two-phase merge (§9): builds `Decision`s from hard-conflict connected
+  components (soft auto-merged), resolves each via a `HeadlessMergePolicy`, then
+  rerecords — rewind local pending, apply incoming, re-apply kept local — so the
+  kept operations become the new pending list.
+- Rejecting an operation cascades to any local operation that requires it (§8.4);
+  an aborted merge leaves the workspace untouched.
+- `HeadlessMergePolicy` (§3.2): default `AbortOnHardConflictPolicy`, plus
+  `PreferLocalPolicy`/`PreferIncomingPolicy`. The interactive RCP merge UI is a
+  frontend implementing the same seam (deferred).
+- `SynchronizationController.update(policy)` turns a hard conflict into a resolved
+  merge (`MERGED`) or reports `CONFLICT` on abort.
 
 ### Recording backend note
 

@@ -5,6 +5,9 @@ import com.humanfactor.emf.emfstore.change.LogMessage;
 import com.humanfactor.emf.emfstore.client.SyncResults.CommitResult;
 import com.humanfactor.emf.emfstore.client.SyncResults.SyncResult;
 import com.humanfactor.emf.emfstore.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.emfstore.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.emfstore.merge.MergeResult;
+import com.humanfactor.emf.emfstore.merge.Merger;
 import com.humanfactor.emf.emfstore.operation.AbstractOperation;
 import com.humanfactor.emf.emfstore.server.CommitRejectedException;
 import com.humanfactor.emf.emfstore.server.LockManager.LockToken;
@@ -29,6 +32,7 @@ public final class SynchronizationController {
     private final String branch;
     private final ConflictDetection conflictDetection;
     private final String clientId;
+    private final Merger merger = new Merger();
 
     public SynchronizationController(RepositoryService server, ProjectSpace projectSpace) {
         this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
@@ -87,6 +91,41 @@ public final class SynchronizationController {
         return updated(head);
     }
 
+    /**
+     * Update that resolves hard conflicts through an operation-based merge (spec §9)
+     * using the given {@link HeadlessMergePolicy}, instead of merely reporting the
+     * conflict. Returns {@code MERGED} on success, {@code CONFLICT} if the policy aborts
+     * (workspace untouched), or the plain update outcome when there is nothing to merge.
+     */
+    public UpdateResult update(HeadlessMergePolicy policy) {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        VersionId head = server.headOf(projectId, branch);
+        if (head.equals(base)) {
+            return upToDate(base);
+        }
+        List<AbstractOperation> incoming = server.getChanges(projectId, base, head);
+        if (!projectSpace.hasPendingOperations()) {
+            for (AbstractOperation op : incoming) {
+                op.apply(projectSpace.project());
+            }
+            projectSpace.setBaseVersion(head);
+            return updated(head);
+        }
+        MergeResult result = merger.merge(projectSpace.project(),
+                projectSpace.pendingOperations(), incoming, policy);
+        if (result.isAborted()) {
+            return conflict(head); // workspace left untouched
+        }
+        projectSpace.clearPending();
+        for (AbstractOperation op : result.mergedPending()) {
+            projectSpace.record(op);
+        }
+        projectSpace.setBaseVersion(head);
+        return merged(head);
+    }
+
     /** Locked update + commit in one step (spec §7.3). */
     public SyncResult sync(LogMessage log) {
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
@@ -135,6 +174,10 @@ public final class SynchronizationController {
 
     private UpdateResult updated(VersionId to) {
         return new UpdateResult(UpdateResult.Status.UPDATED, to);
+    }
+
+    private UpdateResult merged(VersionId to) {
+        return new UpdateResult(UpdateResult.Status.MERGED, to);
     }
 
     private UpdateResult conflict(VersionId head) {

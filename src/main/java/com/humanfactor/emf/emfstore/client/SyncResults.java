@@ -33,9 +33,9 @@ public final class SyncResults {
         }
     }
 
-    /** Outcome of an update (spec §7.2). */
+    /** Outcome of an update (spec §7.2). {@code MERGED} = integrated via a merge (§9). */
     public record UpdateResult(Status status, VersionId version) {
-        public enum Status { UP_TO_DATE, UPDATED, CONFLICT }
+        public enum Status { UP_TO_DATE, UPDATED, MERGED, CONFLICT }
 
         public boolean isConflict() {
             return status == Status.CONFLICT;
@@ -47,6 +47,10 @@ public final class SyncResults {
 
         static UpdateResult updated(VersionId to) {
             return new UpdateResult(Status.UPDATED, to);
+        }
+
+        static UpdateResult merged(VersionId to) {
+            return new UpdateResult(Status.MERGED, to);
         }
 
         static UpdateResult conflict(VersionId head) {
