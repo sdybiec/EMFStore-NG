@@ -25,4 +25,7 @@ public interface Project {
 
     /** A snapshot of the current element ids (safe to iterate while mutating). */
     Iterable<ModelElementId> elementIds();
+
+    /** A deep, independent copy of the whole project state (for snapshots, §4.3). */
+    Project copy();
 }

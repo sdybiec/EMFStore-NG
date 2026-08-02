@@ -23,8 +23,9 @@ mvn package     # build the jar
 |------------------|--------|
 | **0 — Foundations**: operation model + `apply`/`reverse`/`canonize` + axiom tests | ✅ done |
 | **1 — Client change tracking (Core SDK)**: `ChangeRecorder` SPI, composite grouping, `ProjectSpace`, durable pending log | ✅ done |
-| 2 — Server versioning & persistence | ⏳ next |
-| 3–11 | ⏳ |
+| **2 — Server versioning & persistence**: `PersistenceProvider` + in-memory backend, `VersioningEngine`, `RepositoryService` skeleton | ✅ done |
+| 3 — Synchronization (commit/update/sync) | ⏳ next |
+| 4–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -34,11 +35,14 @@ src/main/java/com/humanfactor/emf/emfstore/
   operation/    AbstractOperation → FeatureOperation → Attribute/Reference…,
                 CreateDeleteOperation, CompositeOperation  (the §4.2 taxonomy)
   change/       ChangePackage, LogMessage  (§4.3)
-  version/      VersionId  (§4.3; version tree in Phase 2)
+  version/      VersionId, Version, Branch, Snapshot  (the version tree, §4.3)
   client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
                 ProjectSpace (§3.1), DurablePendingLog (§14.2)
+  server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
+                VersioningEngine (§6.2), RepositoryService (§6.3 skeleton)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
-                    ProjectSpace, crash-recoverable durability (§14.2)
+                    ProjectSpace, crash-recoverable durability (§14.2),
+                    versioning (resolve/diff/snapshot-spacing/branch), service
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -71,6 +75,15 @@ Phase 1:
 - Durability (§14.2): pending list + base version survive a simulated restart, local
   state is reconstructed as base + pending, and a torn trailing log record is
   discarded.
+
+Phase 2:
+- `share` creates a snapshotted root (v0); commits are materializable via nearest
+  snapshot + replay; `getChanges` returns the operation-level diff between versions.
+- Snapshot spacing: root and every N-th version are snapshotted; resolving a
+  post-snapshot version replays from the nearest snapshot.
+- Branching forks history, snapshots the branch point, leaves the parent branch head
+  untouched, and inherits ancestry; `RepositoryService` exposes share/checkout/
+  history/branches/getChanges.
 
 ### Recording backend note
 
