@@ -129,4 +129,8 @@ public final class RepositoryService {
     public List<Branch> getBranches(String projectId) {
         return engine.branches(projectId);
     }
+
+    public Branch createBranch(String projectId, VersionId from, String name) {
+        return engine.createBranch(projectId, from, name);
+    }
 }

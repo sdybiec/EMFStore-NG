@@ -91,6 +91,11 @@ public final class SecuredRepositoryService {
         return delegate.commit(projectId, branch, expectedBase, cp, log, session.username());
     }
 
+    public Branch createBranch(SessionId sid, String projectId, VersionId from, String name) {
+        guard(sid, projectId, Action.WRITE);
+        return delegate.createBranch(projectId, from, name);
+    }
+
     public LockToken acquireLock(SessionId sid, String projectId) {
         Session session = guard(sid, projectId, Action.WRITE);
         return delegate.acquireLock(projectId, session.username());

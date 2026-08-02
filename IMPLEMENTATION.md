@@ -30,8 +30,9 @@ mvn package     # build the jar
 | **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
 | **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
 | **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
-| 9 — Client frontends beyond RCP (CLI/gateway/web) | ⏳ next |
-| 10–11 | ⏳ |
+| **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (web editing = v1 non-goal) |
+| 10 — Robustness, scale & compatibility (§14) | ⏳ next |
+| 11 | ⏳ |
 
 ## Module layout (current)
 
@@ -68,6 +69,10 @@ src/main/java/com/humanfactor/emf/emfstore/
                 QuotaPolicy (+defaults), MaintenanceMode, ServerMetrics
   migration/    MigrationStrategy SPI (§13.4) + AttributeRenameMigration,
                 MigrationService (re-baseline; Cambium = prod binding)
+  cli/          Cli — headless command frontend over the Core SDK (§3.2, Tier A)
+                + runnable REPL main
+  gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
+                Tiers B/C) + GatewayRequest/GatewayResponse
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -192,6 +197,17 @@ Phase 8:
   is the production binding) with an `AttributeRenameMigration` example; `MigrationService`
   runs under maintenance mode and **re-baselines** the head (fresh migrated snapshot,
   older history retained read-only and still resolvable under the old schema).
+
+Phase 9:
+- `Cli` — a headless command frontend over the Client Core SDK (§3.2, Tier A):
+  login/share/checkout/create/set/commit/update/sync/branch/history, driving the
+  `SecuredRepositoryService` with the session and a `HeadlessMergePolicy`
+  (`update --prefer-local|--prefer-incoming`). `execute(line)` returns output (fully
+  testable); a runnable REPL `main` wires an in-memory server.
+- `RepositoryGateway` — a framework-agnostic REST/JSON seam (§3.2, Tiers B/C): login +
+  read routes (history/head/branches) over the secured service, with 401/403/404 error
+  mapping. The read-only web console consumes these; a concrete HTTP server adapts
+  `GatewayRequest`/`GatewayResponse`. Browser editing (Tier B) is a v1 non-goal.
 
 ### Recording backend note
 
