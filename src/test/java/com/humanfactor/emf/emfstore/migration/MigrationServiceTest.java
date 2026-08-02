@@ -39,7 +39,7 @@ class MigrationServiceTest {
         migration = new MigrationService(engine, maintenance);
 
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         engine.share(P, initial, log);
         engine.commit(P, new ChangePackage(
                 List.of(new AttributeOperation(book, "title", null, "EMF")), log), log);

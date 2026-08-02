@@ -49,7 +49,7 @@ class AdminServiceTest {
 
         // alice shares P and becomes its ADMIN
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(e, "E"));
+        initial.addElement(ModelElement.create(e, "E"));
         engine.share(P, initial, log);
         acl.grantOwner(P, "alice");
     }

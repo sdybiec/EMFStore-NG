@@ -26,7 +26,7 @@ class DurabilityTest {
         ps.enableDurability(dir);
         ApiChangeRecorder rec = new ApiChangeRecorder();
         rec.install(ps);
-        rec.create(new ModelElement(book, "Book"));
+        rec.create(ModelElement.create(book, "Book"));
         rec.setAttribute(book, "title", "EMF");
         rec.setAttribute(book, "title", "EMF, 2nd ed");
         return ps;

@@ -52,7 +52,7 @@ class SecuredRepositoryServiceTest {
 
     private InMemoryProject initial() {
         InMemoryProject p = new InMemoryProject();
-        p.addElement(new ModelElement(book, "Book"));
+        p.addElement(ModelElement.create(book, "Book"));
         return p;
     }
 

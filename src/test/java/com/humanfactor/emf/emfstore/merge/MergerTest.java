@@ -24,7 +24,7 @@ class MergerTest {
     /** A workspace whose state is base (title="orig") + the given local ops applied. */
     private InMemoryProject workspaceWith(List<AbstractOperation> local) {
         InMemoryProject p = new InMemoryProject();
-        ModelElement b = new ModelElement(book, "Book");
+        ModelElement b = ModelElement.create(book, "Book");
         b.setAttribute("title", "orig");
         p.addElement(b);
         for (AbstractOperation op : local) {
@@ -92,17 +92,17 @@ class MergerTest {
     void rejectReferenceOpInFavorOfIncomingDelete() {
         // Base already contains 'author'; local sets book.writtenBy -> author.
         InMemoryProject ws = new InMemoryProject();
-        ModelElement b = new ModelElement(book, "Book");
+        ModelElement b = ModelElement.create(book, "Book");
         b.setAttribute("title", "orig");
         ws.addElement(b);
-        ws.addElement(new ModelElement(author, "Author"));
+        ws.addElement(ModelElement.create(author, "Author"));
 
         AbstractOperation setRef = new SingleReferenceOperation(book, "writtenBy", null, author);
         List<AbstractOperation> local = List.of(setRef);
         setRef.apply(ws); // workspace = base + local
 
         // incoming deletes 'author' → hard conflict with the local reference naming it
-        AbstractOperation deleteAuthor = new CreateDeleteOperation(new ModelElement(author, "Author"), true);
+        AbstractOperation deleteAuthor = new CreateDeleteOperation(ModelElement.create(author, "Author"), true);
         List<AbstractOperation> incoming = List.of(deleteAuthor);
 
         MergeResult r = merger.merge(ws, local, incoming, new PreferIncomingPolicy());

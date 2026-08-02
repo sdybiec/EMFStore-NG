@@ -41,7 +41,7 @@ class ConflictDetectorTest {
     @Test
     void requiresClosureIsTransitive() {
         // setTitle requires create(e); build a universe and check closure pulls in the create.
-        AbstractOperation create = new CreateDeleteOperation(new ModelElement(e, "Book"), false);
+        AbstractOperation create = new CreateDeleteOperation(ModelElement.create(e, "Book"), false);
         AbstractOperation setTitle = new AttributeOperation(e, "title", null, "b");
         AbstractOperation unrelated = new AttributeOperation(
                 ModelElementId.fromString("other"), "x", null, "y");

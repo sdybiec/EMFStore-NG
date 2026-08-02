@@ -32,7 +32,7 @@ class RepositoryMinerTest {
         engine = new VersioningEngine(new InMemoryPersistenceProvider());
         miner = new RepositoryMiner(engine);
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         engine.share(P, initial, new LogMessage("alice", Instant.EPOCH, "share"));
     }
 

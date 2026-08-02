@@ -24,7 +24,7 @@ class CommitValidatorTest {
 
     private InMemoryProject base() {
         InMemoryProject p = new InMemoryProject();
-        p.addElement(new ModelElement(book, "Book"));
+        p.addElement(ModelElement.create(book, "Book"));
         return p;
     }
 
@@ -41,7 +41,7 @@ class CommitValidatorTest {
     @Test
     void acceptsCreateThenUse() {
         assertDoesNotThrow(() -> new CommitValidator().validate(base(),
-                cp(new CreateDeleteOperation(new ModelElement(ghost, "Note"), false),
+                cp(new CreateDeleteOperation(ModelElement.create(ghost, "Note"), false),
                         new AttributeOperation(ghost, "text", null, "hi"))));
     }
 
@@ -54,7 +54,7 @@ class CommitValidatorTest {
     @Test
     void rejectsDeleteOfUnknownElement() {
         assertThrows(ValidationException.class, () -> new CommitValidator().validate(base(),
-                cp(new CreateDeleteOperation(new ModelElement(ghost, "Note"), true))));
+                cp(new CreateDeleteOperation(ModelElement.create(ghost, "Note"), true))));
     }
 
     @Test

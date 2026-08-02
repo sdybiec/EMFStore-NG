@@ -36,7 +36,7 @@ class VersioningEngineTest {
 
     private InMemoryProject initial() {
         InMemoryProject p = new InMemoryProject();
-        p.addElement(new ModelElement(e, "Book"));
+        p.addElement(ModelElement.create(e, "Book"));
         return p;
     }
 

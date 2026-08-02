@@ -42,7 +42,7 @@ class RepositoryGatewayTest {
 
         // seed a project via the (unsecured) engine path and grant alice access
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         rs.share(P, initial, log);
         rs.commit(P, "trunk", new ChangePackage(
                 List.of(new AttributeOperation(book, "title", null, "EMF")), log), log);

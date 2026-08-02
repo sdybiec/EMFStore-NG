@@ -36,7 +36,7 @@ class HistoryBrowserTest {
         engine = new VersioningEngine(new InMemoryPersistenceProvider());
         browser = new HistoryBrowser(engine);
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         engine.share(P, initial, new LogMessage("alice", Instant.EPOCH, "share"));
     }
 
@@ -65,7 +65,7 @@ class HistoryBrowserTest {
         Version v0 = engine.history(P, Branch.DEFAULT).get(0);
         // one composite (create author + set reference) + one attribute change
         AbstractOperation composite = new CompositeOperation(List.of(
-                new CreateDeleteOperation(new ModelElement(author, "Author"), false),
+                new CreateDeleteOperation(ModelElement.create(author, "Author"), false),
                 new SingleReferenceOperation(book, "writtenBy", null, author)));
         engine.commit(P, cp("bob", "add author", composite), null);
         Version v1 = engine.commit(P, cp("bob", "title",

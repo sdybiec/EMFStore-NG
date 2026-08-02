@@ -90,7 +90,7 @@ class EndToEndIntegrationTest {
         // alice shares a project (with a book) and becomes its ADMIN; grant bob WRITER
         aliceSid = sessions.login(new Credentials("alice", "pw")).id();
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         secured.share(aliceSid, P, initial, log);
         secured.grantAccess(aliceSid, P, "bob", Role.WRITER);
     }

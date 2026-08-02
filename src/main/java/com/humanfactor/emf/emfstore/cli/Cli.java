@@ -119,7 +119,7 @@ public final class Cli {
 
     private String create(String id, String type) {
         Workspace ws = requireCurrent();
-        ws.recorder().create(new ModelElement(ModelElementId.fromString(id), type));
+        ws.recorder().create(ModelElement.create(ModelElementId.fromString(id), type));
         return "created " + id + " : " + type;
     }
 

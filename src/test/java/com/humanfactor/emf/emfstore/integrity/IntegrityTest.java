@@ -26,7 +26,7 @@ class IntegrityTest {
     @Test
     void referentialIntegrityFlagsDanglingReference() {
         InMemoryProject p = new InMemoryProject();
-        ModelElement b = new ModelElement(book, "Book");
+        ModelElement b = ModelElement.create(book, "Book");
         b.references("writtenBy").add(ghost); // target not in the project
         p.addElement(b);
 
@@ -39,7 +39,7 @@ class IntegrityTest {
     @Test
     void cleanProjectHasNoViolations() {
         InMemoryProject p = new InMemoryProject();
-        p.addElement(new ModelElement(book, "Book"));
+        p.addElement(ModelElement.create(book, "Book"));
         assertTrue(new IntegrityChecker(new ReferentialIntegrityConstraint()).check(p).isEmpty());
     }
 
@@ -47,7 +47,7 @@ class IntegrityTest {
     void softConflictServiceChecksAResolvedVersion() {
         VersioningEngine engine = new VersioningEngine(new InMemoryPersistenceProvider());
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         LogMessage log = new LogMessage("scott", Instant.EPOCH, "m");
         engine.share("proj", initial, log);
         // commit a dangling reference (writtenBy -> ghost, which is never created)

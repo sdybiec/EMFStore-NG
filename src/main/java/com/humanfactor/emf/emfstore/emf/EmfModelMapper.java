@@ -69,7 +69,7 @@ public final class EmfModelMapper {
      * notification recorder.
      */
     public static ModelElement toModelElement(EObject eo, Function<EObject, ModelElementId> idFn) {
-        ModelElement element = new ModelElement(idFn.apply(eo), eo.eClass().getName());
+        ModelElement element = ModelElement.create(idFn.apply(eo), eo.eClass().getName());
         for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
             if (eo.eIsSet(attribute) && !attribute.isMany()) {
                 element.setAttribute(attribute.getName(), eo.eGet(attribute));

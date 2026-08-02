@@ -40,7 +40,8 @@ mvn package     # build the jar
 
 ```
 src/main/java/com/humanfactor/emf/emfstore/
-  model/        ModelElementId, ModelElement, Project (interface), InMemoryProject
+  model/        ModelElementId, ModelElement (interface) + InMemoryModelElement,
+                Project (interface), InMemoryProject
   operation/    AbstractOperation → FeatureOperation → Attribute/Reference…,
                 CreateDeleteOperation, CompositeOperation  (the §4.2 taxonomy)
   change/       ChangePackage, LogMessage  (§4.3)
@@ -85,7 +86,8 @@ src/main/java/com/humanfactor/emf/emfstore/
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
   emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
                 (§4.1/§6.1); EmfElementIds; NotificationChangeRecorder
-                (EMF-notification-driven ChangeRecorder, §5.2). EMF deps are
+                (EMF-notification-driven ChangeRecorder, §5.2); EmfProject +
+                EmfModelElement (write-through EMF-backed Project). EMF deps are
                 'provided', so the core stays Eclipse-free.
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
@@ -129,9 +131,21 @@ Verified against a real EMF runtime: editing a live EMF model records operations
 replay to exactly the mapped EMF state, and attribute operations carry the correct
 old/new values.
 
-Remaining increment of this layer: a write-through EMF-backed `Project` (so clients edit
-EMF `EObject`s directly with the repository observing), and an EMF command-stack listener
-to auto-group composites.
+Third increment landed: a **write-through EMF-backed `Project`** (`EmfProject` +
+`EmfModelElement`). `ModelElement` is now an interface (`InMemoryModelElement` is the
+default impl); the EMF-backed element's mutators write directly to `EObject`s, and its
+`references(feature)` returns a live `List<ModelElementId>` view over the EObject's
+`EList` (translating ids ⇄ EObjects). Operations therefore apply straight to the EMF
+model — no in-memory mirror. `EmfProject.copy()` yields a detached serializable
+`InMemoryProject` snapshot, so version snapshots stay serializable. Verified: attribute/
+create/reference operations mutate real EObjects, and recorded operations replay onto a
+fresh EMF-backed project reproducing the model.
+
+With the mapper, the notification recorder, and the write-through project, the EMF
+integration layer is functionally in place: EMF models can be checked in, edited as
+ordinary `EObject`s with operations recorded and applied directly, versioned, and
+materialized back to EMF/XMI. Remaining polish: an EMF command-stack listener to
+auto-group composites, and Cambium/Tessera adapters over their SPIs.
 
 ## What the tests verify (140 tests)
 

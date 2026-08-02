@@ -38,7 +38,7 @@ class CommitRobustnessTest {
     void setUp() {
         server = new RepositoryService(new InMemoryPersistenceProvider());
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(book, "Book"));
+        initial.addElement(ModelElement.create(book, "Book"));
         v0 = server.share(P, initial, log);
     }
 

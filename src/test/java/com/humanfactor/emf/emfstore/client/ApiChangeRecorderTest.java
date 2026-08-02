@@ -37,7 +37,7 @@ class ApiChangeRecorderTest {
 
     @Test
     void attributeRecordsOldAndNewValue() {
-        project.addElement(new ModelElement(book, "Book"));
+        project.addElement(ModelElement.create(book, "Book"));
         rec.setAttribute(book, "title", "EMF");
         rec.setAttribute(book, "title", "EMF, 2nd ed");
 
@@ -53,7 +53,7 @@ class ApiChangeRecorderTest {
 
     @Test
     void createAndDeleteAreRecorded() {
-        rec.create(new ModelElement(book, "Book"));
+        rec.create(ModelElement.create(book, "Book"));
         assertTrue(project.contains(book));
         rec.delete(book);
         assertTrue(!project.contains(book));
@@ -66,7 +66,7 @@ class ApiChangeRecorderTest {
 
     @Test
     void compositeGroupsEditsIntoOneOperation() {
-        project.addElement(new ModelElement(book, "Book"));
+        project.addElement(ModelElement.create(book, "Book"));
         rec.beginComposite();
         rec.setAttribute(book, "title", "X");
         rec.setAttribute(book, "subtitle", "Y");
@@ -80,7 +80,7 @@ class ApiChangeRecorderTest {
 
     @Test
     void compositesNest() {
-        project.addElement(new ModelElement(book, "Book"));
+        project.addElement(ModelElement.create(book, "Book"));
         rec.beginComposite();
         rec.setAttribute(book, "title", "X");
         rec.beginComposite();
@@ -99,9 +99,9 @@ class ApiChangeRecorderTest {
     @Test
     void recordedPendingReplaysToCurrentState() {
         // Perform a mixed sequence of edits from an empty base...
-        rec.create(new ModelElement(book, "Book"));
+        rec.create(ModelElement.create(book, "Book"));
         rec.setAttribute(book, "title", "EMF");
-        rec.create(new ModelElement(author, "Author"));
+        rec.create(ModelElement.create(author, "Author"));
         rec.setAttribute(author, "name", "Ed");
         rec.setSingleReference(book, "writtenBy", author);
         rec.addToReference(book, "contributors", 0, List.of(a, b));

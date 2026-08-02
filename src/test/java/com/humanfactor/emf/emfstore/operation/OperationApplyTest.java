@@ -21,7 +21,7 @@ class OperationApplyTest {
 
     private InMemoryProject projectWithBook() {
         InMemoryProject p = new InMemoryProject();
-        p.addElement(new ModelElement(book, "Book"));
+        p.addElement(ModelElement.create(book, "Book"));
         return p;
     }
 
@@ -35,7 +35,7 @@ class OperationApplyTest {
     @Test
     void createAddsAndDeleteRemoves() {
         InMemoryProject p = new InMemoryProject();
-        ModelElement author = new ModelElement(a, "Author");
+        ModelElement author = ModelElement.create(a, "Author");
         new CreateDeleteOperation(author, false).apply(p);
         assertTrue(p.contains(a));
 

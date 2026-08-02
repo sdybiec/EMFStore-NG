@@ -29,7 +29,7 @@ class PoliciesTest {
     private List<Version> buildHistory(int commits) {
         VersioningEngine engine = new VersioningEngine(new InMemoryPersistenceProvider());
         InMemoryProject initial = new InMemoryProject();
-        initial.addElement(new ModelElement(e, "E"));
+        initial.addElement(ModelElement.create(e, "E"));
         engine.share("p", initial, log);
         Object prev = null;
         for (int i = 1; i <= commits; i++) {

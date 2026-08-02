@@ -57,14 +57,14 @@ class FineGrainedConflictStrategyTest {
 
     @Test
     void deleteVersusAttributeOnSameElementIsHard() {
-        AbstractOperation delete = new CreateDeleteOperation(new ModelElement(e, "Book"), true);
+        AbstractOperation delete = new CreateDeleteOperation(ModelElement.create(e, "Book"), true);
         assertEquals(Severity.HARD, s.conflicts(delete, attr(e, "title", "a", "b")));
         assertEquals(Severity.HARD, s.conflicts(attr(e, "title", "a", "b"), delete)); // symmetric
     }
 
     @Test
     void deleteVersusReferenceNamingElementIsHard() {
-        AbstractOperation delete = new CreateDeleteOperation(new ModelElement(x, "Author"), true);
+        AbstractOperation delete = new CreateDeleteOperation(ModelElement.create(x, "Author"), true);
         AbstractOperation refToX = new SingleReferenceOperation(e, "writtenBy", null, x);
         assertEquals(Severity.HARD, s.conflicts(delete, refToX));
     }
@@ -120,7 +120,7 @@ class FineGrainedConflictStrategyTest {
 
     @Test
     void operationRequiresElementCreate() {
-        AbstractOperation create = new CreateDeleteOperation(new ModelElement(e, "Book"), false);
+        AbstractOperation create = new CreateDeleteOperation(ModelElement.create(e, "Book"), false);
         AbstractOperation setTitle = attr(e, "title", null, "b");
         assertEquals(true, s.requires(setTitle, create));
         assertEquals(false, s.requires(create, setTitle));

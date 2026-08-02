@@ -24,7 +24,7 @@ class AlgebraAxiomsTest {
     /** A project holding a Book with an "authors" list [a, c] and title "v0". */
     private InMemoryProject baseProject() {
         InMemoryProject p = new InMemoryProject();
-        ModelElement bookEl = new ModelElement(book, "Book");
+        ModelElement bookEl = ModelElement.create(book, "Book");
         bookEl.setAttribute("title", "v0");
         bookEl.references("authors").addAll(List.of(a, c));
         p.addElement(bookEl);
@@ -32,14 +32,14 @@ class AlgebraAxiomsTest {
     }
 
     private List<AbstractOperation> sampleOperations() {
-        ModelElement author = new ModelElement(a, "Author");
+        ModelElement author = ModelElement.create(a, "Author");
         return List.of(
                 new AttributeOperation(book, "title", "v0", "v1"),
                 new SingleReferenceOperation(book, "editor", null, a),
                 new MultiReferenceOperation(book, "authors", true, 1, List.of(b)),
                 new MultiReferenceOperation(book, "authors", false, 0, List.of(a)),
                 new MReferenceMoveOperation(book, "authors", a, 0, 1),
-                new CreateDeleteOperation(new ModelElement(c, "Chapter"), false),
+                new CreateDeleteOperation(ModelElement.create(c, "Chapter"), false),
                 new CompositeOperation(List.of(
                         new AttributeOperation(book, "title", "v0", "v1"),
                         new MultiReferenceOperation(book, "authors", true, 2, List.of(b)))));
@@ -68,7 +68,7 @@ class AlgebraAxiomsTest {
     void createThenDeleteLeavesProjectUnchanged() {
         InMemoryProject m = baseProject();
         InMemoryProject original = m.copy();
-        AbstractOperation create = new CreateDeleteOperation(new ModelElement(b, "Author"), false);
+        AbstractOperation create = new CreateDeleteOperation(ModelElement.create(b, "Author"), false);
         create.apply(m);
         create.reverse().apply(m);
         assertEquals(original, m);

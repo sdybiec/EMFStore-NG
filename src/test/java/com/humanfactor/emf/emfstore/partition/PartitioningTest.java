@@ -21,15 +21,15 @@ class PartitioningTest {
     /** book --chapters(fragmenting)--> ch1, ch2 ; ch1 --sections(containment)--> sec */
     private InMemoryProject library() {
         InMemoryProject p = new InMemoryProject();
-        ModelElement b = new ModelElement(book, "Book");
+        ModelElement b = ModelElement.create(book, "Book");
         b.references("chapters").add(ch1);
         b.references("chapters").add(ch2);
         p.addElement(b);
-        ModelElement c1 = new ModelElement(ch1, "Chapter");
+        ModelElement c1 = ModelElement.create(ch1, "Chapter");
         c1.references("sections").add(sec);
         p.addElement(c1);
-        p.addElement(new ModelElement(ch2, "Chapter"));
-        p.addElement(new ModelElement(sec, "Section"));
+        p.addElement(ModelElement.create(ch2, "Chapter"));
+        p.addElement(ModelElement.create(sec, "Section"));
         return p;
     }
 

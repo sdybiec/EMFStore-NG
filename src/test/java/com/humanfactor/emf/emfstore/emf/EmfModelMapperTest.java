@@ -72,11 +72,11 @@ class EmfModelMapperTest {
 
     private Project sampleProject() {
         InMemoryProject p = new InMemoryProject();
-        ModelElement book = new ModelElement(bookId, "Book");
+        ModelElement book = ModelElement.create(bookId, "Book");
         book.setAttribute("title", "EMF");
         book.references("authors").add(authorId);
         p.addElement(book);
-        ModelElement author = new ModelElement(authorId, "Author");
+        ModelElement author = ModelElement.create(authorId, "Author");
         author.setAttribute("name", "Ed");
         p.addElement(author);
         return p;
