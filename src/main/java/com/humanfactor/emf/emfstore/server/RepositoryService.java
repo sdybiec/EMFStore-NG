@@ -3,8 +3,12 @@ package com.humanfactor.emf.emfstore.server;
 import com.humanfactor.emf.emfstore.change.ChangePackage;
 import com.humanfactor.emf.emfstore.change.LogMessage;
 import com.humanfactor.emf.emfstore.model.Project;
+import com.humanfactor.emf.emfstore.event.NotificationTransport;
+import com.humanfactor.emf.emfstore.event.VersionEvent;
 import com.humanfactor.emf.emfstore.operation.AbstractOperation;
+import com.humanfactor.emf.emfstore.protocol.CommitToken;
 import com.humanfactor.emf.emfstore.server.LockManager.LockToken;
+import com.humanfactor.emf.emfstore.validation.CommitValidator;
 import com.humanfactor.emf.emfstore.version.Branch;
 import com.humanfactor.emf.emfstore.version.Version;
 import com.humanfactor.emf.emfstore.version.VersionId;
@@ -31,9 +35,24 @@ public final class RepositoryService {
     private final VersioningEngine engine;
     private final LockManager locks = new LockManager();
     private final Map<String, Object> monitors = new ConcurrentHashMap<>();
+    private final Map<String, Map<CommitToken, Version>> commitTokens = new ConcurrentHashMap<>();
+    private CommitValidator validator = new CommitValidator();
+    private NotificationTransport notifications;
 
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
+    }
+
+    /** Sets the trust-boundary validator run on every optimistic commit (spec §14.1). */
+    public RepositoryService withValidator(CommitValidator validator) {
+        this.validator = validator;
+        return this;
+    }
+
+    /** Attaches a notification transport; new versions are published best-effort (spec §14.5). */
+    public RepositoryService withNotifications(NotificationTransport notifications) {
+        this.notifications = notifications;
+        return this;
     }
 
     public RepositoryService(PersistenceProvider provider) {
@@ -83,7 +102,24 @@ public final class RepositoryService {
      */
     public Version commit(String projectId, String branchName, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, String owner) {
+        return commit(projectId, branchName, expectedBase, cp, log, owner, null);
+    }
+
+    /**
+     * Optimistic commit with an idempotency token (spec §14.3): a repeated token returns
+     * the already-committed version (exactly-once), and the change package is validated
+     * at the trust boundary (spec §14.1) before it is appended.
+     */
+    public Version commit(String projectId, String branchName, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, String owner, CommitToken token) {
         synchronized (monitor(projectId)) {
+            if (token != null) {
+                Version existing = commitTokens
+                        .computeIfAbsent(projectId, k -> new ConcurrentHashMap<>()).get(token);
+                if (existing != null) {
+                    return existing; // exactly-once: already committed
+                }
+            }
             if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
                 throw CommitRejectedException.locked(projectId);
             }
@@ -91,7 +127,15 @@ public final class RepositoryService {
             if (!branch.head().equals(expectedBase)) {
                 throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
             }
-            return engine.commit(projectId, branchName, cp, log);
+            validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
+            Version created = engine.commit(projectId, branchName, cp, log);
+            if (token != null) {
+                commitTokens.get(projectId).put(token, created);
+            }
+            if (notifications != null) {
+                notifications.publish(new VersionEvent(projectId, branchName, created.id()));
+            }
+            return created;
         }
     }
 

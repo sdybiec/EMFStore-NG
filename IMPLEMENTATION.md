@@ -31,8 +31,8 @@ mvn package     # build the jar
 | **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
 | **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
 | **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (web editing = v1 non-goal) |
-| 10 — Robustness, scale & compatibility (§14) | ⏳ next |
-| 11 | ⏳ |
+| **10 — Robustness, scale & compatibility**: trust-boundary validation, idempotent commit, format negotiation, BLOBs, eventing, partitioning, rate limit | ✅ done |
+| 11 — Extension & hardening | ⏳ next |
 
 ## Module layout (current)
 
@@ -73,6 +73,13 @@ src/main/java/com/humanfactor/emf/emfstore/
                 + runnable REPL main
   gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
                 Tiers B/C) + GatewayRequest/GatewayResponse
+  validation/   CommitValidator (trust boundary §14.1) + ValidationException
+  protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
+                RateLimiter (§14.7)
+  blob/         BlobStore + InMemoryBlobStore (content-addressed, dedup+GC, §14.6)
+  event/        NotificationTransport + InMemory + VersionEvent (§14.5)
+  partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
+                ContainmentFragmenting, Partition
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -208,6 +215,22 @@ Phase 9:
   read routes (history/head/branches) over the secured service, with 401/403/404 error
   mapping. The read-only web console consumes these; a concrete HTTP server adapts
   `GatewayRequest`/`GatewayResponse`. Browser editing (Tier B) is a v1 non-goal.
+
+Phase 10:
+- **Trust boundary (§14.1)**: `CommitValidator` runs on every optimistic commit —
+  bounded size, create-before-use, delete-of-known — rejecting bad change packages
+  before any state change (metamodel-type validity is the EMF-bound production check).
+- **Idempotent commit (§14.3)**: a `CommitToken` de-duplicates retried commits
+  (exactly-once); `FormatVersion` + `ProtocolNegotiator` negotiate a compatible
+  protocol range at session start.
+- **BLOBs (§14.6)**: content-addressed `BlobStore` with dedup and GC.
+- **Eventing (§14.5)**: `NotificationTransport` — the server publishes a best-effort
+  `VersionEvent` on commit; pull remains authoritative.
+- **Partitioning (§14.4)**: `PartitioningStrategy` (Tessera seam) — `NoPartitioning`
+  default and a worked `ContainmentFragmenting` splitting at fragmenting features.
+- **Rate limiting (§14.7)**: fixed-window `RateLimiter`.
+- (Durable pending log §14.2, session expiry §14.7, leased locks + atomic per-branch
+  append §14.8 were delivered in Phases 1/3/6.)
 
 ### Recording backend note
 
