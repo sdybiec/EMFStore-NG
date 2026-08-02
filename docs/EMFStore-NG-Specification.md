@@ -881,7 +881,115 @@ classDiagram
 
 ---
 
-## 13. Non-Functional Requirements
+## 13. Operations & Administration
+
+Running and managing the repository is a first-class concern. Three principles
+apply throughout: **delegate where possible** (identity lives in LDAP, §10),
+**expose administration as an authorized, pluggable service** rather than a
+separate god-mode, and **audit every privileged action**.
+
+### 13.1 Administration architecture
+
+Administration is an `ADMIN`-gated service surface (§10) reachable through three
+tiers: a boot-time **config file** (restart-only settings), an **`AdminService`
+API** exposed via both a **CLI** and a **console UI**, and **delegation** to
+external systems (LDAP, backup/monitoring tooling). Every `AdminService` call is
+recorded in an append-only **audit log**.
+
+```mermaid
+graph TB
+    subgraph Interfaces
+      CFG[Config file<br/>restart-only settings]
+      CLI[Admin CLI]
+      CON[Admin Console UI]
+    end
+    subgraph AdminService["AdminService — ADMIN-gated, audited"]
+      PROJ[Project admin]
+      ACL[Access-control admin]
+      HIST[History / branch / retention]
+      OPS[Ops: sessions, locks, snapshots, backup]
+      MIG[Metamodel evolution / migration]
+    end
+    AUD[(Audit log<br/>append-only)]
+    LDAP[(LDAP / external tooling)]
+    CFG --> AdminService
+    CLI --> AdminService
+    CON --> AdminService
+    AdminService --> AUD
+    AdminService --> VCS[Versioning Engine]
+    AdminService --> PERS[Persistence]
+    AdminService --> AUTHZ[Authorization strategy]
+    AdminService -. delegate .-> LDAP
+```
+
+Two operator roles are distinguished: **project-admin** (`ADMIN` on a project —
+manage its ACLs, branches, retention) and a higher **server-operator** role for
+server lifecycle, configuration, and cross-project maintenance.
+
+### 13.2 Administrative features (content, access, history)
+
+| Feature | Options | Considerations |
+|---------|---------|----------------|
+| **Project administration** | Create / rename / delete / list; per-project metadata | Delete is destructive → prefer **soft-delete + retention window**; requires project lock; audited. |
+| **Access-control administration** | Assign ACL roles per project (reader/writer/admin, §10); map to LDAP groups | Group-based vs per-user grants; effective-permission preview; when changes take effect (next session vs immediate). |
+| **User / group management** | (a) delegate fully to LDAP; (b) internal store; (c) hybrid (LDAP identity + internal roles) | Recommend (a)/(c) — don't reinvent identity; internal store only for roles LDAP can't express. |
+| **History / branch administration** | List / rename / delete branches; tag versions; set **retention policy** | Pruning versions must not orphan `previous`/`mergedFrom` links — prune from branch tips or re-snapshot then truncate. |
+| **Import / export** | Dump / load a project (state + history) | Portable format = change-package log + snapshots; preserve version-tree fidelity on re-import. |
+| **Quotas** | Per-user / per-project storage or version-count limits | Enforced at commit; needs storage accounting from persistence. |
+
+Retention and quota behavior are pluggable policies (`RetentionPolicy`,
+`QuotaPolicy`).
+
+### 13.3 Operational features (running the server)
+
+| Feature | Options | Considerations |
+|---------|---------|----------------|
+| **Configuration** | Startup config + env overrides: transport, persistence backend, snapshot interval, conflict/auth strategies | Which settings are **hot-reloadable** (strategy swaps, §8.3/§15) vs restart-only (transport, persistence). |
+| **Server lifecycle** | Start / stop / status; **graceful drain** (finish in-flight commits, reject new) | Shutdown must release `sync` locks and flush pending snapshots. |
+| **Persistence maintenance** | Snapshot re-spacing; **change-package compaction / GC**; orphan cleanup | Online (incremental) vs offline (quiesced); compaction must preserve materializability of every retained version (§6.2). |
+| **Backup & restore** | Cold (stop + copy) vs online snapshot-consistent backup; point-in-time restore | Consistency across change-package log + snapshots; test the restore path; ties to import/export. |
+| **Monitoring & health** | Health/readiness endpoint; metrics (commits/s, active sessions, conflict rate, storage growth, lock waits) | Live metrics separate from analytical metrics (reuse mining plumbing, §11). |
+| **Logging & audit** | Structured operational log + separate **append-only audit log** of privileged actions | Audit is distinct from the model change log (§4.3); tamper-evident and queryable. |
+| **Session & lock management** | List active sessions; force-logout; view / **break stale `sync` locks** (§7.3) | Only break a lock after client-timeout to avoid corrupting an in-flight `sync`; audited. |
+| **Security operations** | TLS, credential/secret handling, cert rotation, LDAP connection config | Config-only surface; never in PR-visible artifacts. |
+| **Scaling / HA** | Single-node (default) → read replicas → clustered write on shared persistence | Optimistic commit (§7.1) scales in clients on one node; multi-writer version-tree coordination is a **later extension** (v1 non-goal). |
+
+### 13.4 Metamodel evolution & model migration
+
+The one genuinely hard operational problem for a model repository: when the Ecore
+**metamodel** changes, stored snapshots *and* recorded operations reference the old
+metamodel. Options:
+
+- **Snapshot-only migration + re-baseline.** Migrate current state (e.g. via an
+  **Edapt**-style coupled-evolution transformation), write a fresh snapshot, and
+  truncate older fine-grained history. Simple; loses replayability of pre-migration
+  operations.
+- **Full operation migration.** Transform historical change packages so every
+  version remains materializable under the new metamodel. Full-fidelity history but
+  significantly more complex, and some evolutions are not losslessly expressible on
+  operations.
+
+A **versioned metamodel registry** is required either way so the server knows which
+metamodel version each stored version was recorded against. Migration runs under a
+**maintenance mode** (project quiesced/locked) and is driven by a pluggable
+`MigrationStrategy`.
+
+### 13.5 Cross-cutting considerations
+
+- **Authorization** — admin ops require `ADMIN`; lifecycle/config/cross-project
+  maintenance require the higher **server-operator** role.
+- **Auditability** — every privileged action logs actor / time / target, reusing
+  the accounting pattern of §4.3.
+- **Destructive-op safety** — delete project, purge history, break lock, quota
+  purge: require confirmation, prefer soft-delete + retention, always audited.
+- **Online vs offline** — compaction, restore, and metamodel migration may need a
+  quiesced server or per-project lock via **maintenance mode**.
+- **Extensibility** — `AdminService`, `RetentionPolicy`, `QuotaPolicy`, and
+  `MigrationStrategy` are pluggable, consistent with §15.
+
+---
+
+## 14. Non-Functional Requirements
 
 | Concern | Requirement |
 |---------|-------------|
@@ -895,7 +1003,7 @@ classDiagram
 
 ---
 
-## 14. Extension Points (Summary)
+## 15. Extension Points (Summary)
 
 | Extension point | Interface | Default |
 |-----------------|-----------|---------|
@@ -906,10 +1014,14 @@ classDiagram
 | Authorization | `AuthorizationStrategy` | ACL |
 | Persistence | `PersistenceProvider` | change-package log + snapshots |
 | Soft-conflict / integrity checks | EMF Validation constraints | meta-model constraints |
+| Administration | `AdminService` | CLI + console over ADMIN-gated API |
+| History retention | `RetentionPolicy` | keep-all |
+| Quotas | `QuotaPolicy` | unlimited |
+| Metamodel migration | `MigrationStrategy` | snapshot-only + re-baseline |
 
 ---
 
-## 15. Implementation Plan
+## 16. Implementation Plan
 
 Phased, each phase independently testable. Earlier phases are prerequisites for
 later ones.
@@ -961,10 +1073,21 @@ later ones.
 22. Async server-side model-integrity (EMF Validation) soft-conflict computation.
 23. Repository-mining batch API (update-event reconstruction, metrics).
 
-### Phase 8 — Extension & hardening
-24. Database-backed `PersistenceProvider` (extension point).
-25. Documentation of custom-strategy SPIs; end-to-end multi-client tests
-    (concurrent commit, offline merge, branch/merge, permission enforcement).
+### Phase 8 — Operations & administration (§13)
+24. `AdminService` (ADMIN-gated, audited) + CLI + console UI; server-operator role.
+25. Project/ACL admin; `RetentionPolicy` and `QuotaPolicy` for history and storage.
+26. Ops: config (hot vs restart-only), graceful drain, session & stale-lock
+    management, health/metrics endpoint, audit log.
+27. Persistence maintenance: snapshot re-spacing, change-package compaction/GC,
+    backup & point-in-time restore, maintenance mode.
+28. Metamodel evolution: versioned metamodel registry + `MigrationStrategy`
+    (snapshot-only re-baseline; optional full operation migration).
+
+### Phase 9 — Extension & hardening
+29. Database-backed `PersistenceProvider` (extension point).
+30. Documentation of custom-strategy SPIs; end-to-end multi-client tests
+    (concurrent commit, offline merge, branch/merge, permission enforcement,
+    admin/retention/migration flows).
 
 ---
 

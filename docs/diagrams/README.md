@@ -21,3 +21,4 @@ from the spec's Mermaid blocks if the diagrams change.
 | [authentication-authorization.svg](authentication-authorization.svg) | §10 Authentication & Authorization |
 | [repository-mining.svg](repository-mining.svg) | §11 Repository Mining / Update Event |
 | [persistence-providers.svg](persistence-providers.svg) | §12 Persistence Providers |
+| [administration-architecture.svg](administration-architecture.svg) | §13.1 Administration Architecture |
