@@ -1,0 +1,111 @@
+package com.humanfactor.emf.emfstore.server;
+
+import com.humanfactor.emf.emfstore.change.ChangePackage;
+import com.humanfactor.emf.emfstore.change.LogMessage;
+import com.humanfactor.emf.emfstore.model.InMemoryProject;
+import com.humanfactor.emf.emfstore.model.ModelElement;
+import com.humanfactor.emf.emfstore.model.ModelElementId;
+import com.humanfactor.emf.emfstore.operation.AttributeOperation;
+import com.humanfactor.emf.emfstore.security.AccessDeniedException;
+import com.humanfactor.emf.emfstore.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.emfstore.security.AuthenticationException;
+import com.humanfactor.emf.emfstore.security.Credentials;
+import com.humanfactor.emf.emfstore.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.emfstore.security.Role;
+import com.humanfactor.emf.emfstore.security.Session;
+import com.humanfactor.emf.emfstore.security.SessionId;
+import com.humanfactor.emf.emfstore.security.SessionManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SecuredRepositoryServiceTest {
+
+    private static final String P = "proj";
+    private final ModelElementId book = ModelElementId.fromString("book");
+    private final LogMessage log = new LogMessage("scott", Instant.EPOCH, "msg");
+
+    private SessionManager sessions;
+    private AclAuthorizationStrategy acl;
+    private SecuredRepositoryService secured;
+
+    @BeforeEach
+    void setUp() {
+        InMemoryAuthenticationStrategy auth = new InMemoryAuthenticationStrategy()
+                .addUser("alice", "pw").addUser("bob", "pw");
+        sessions = new SessionManager(auth);
+        acl = new AclAuthorizationStrategy();
+        secured = new SecuredRepositoryService(new RepositoryService(new InMemoryPersistenceProvider()),
+                sessions, acl);
+    }
+
+    private SessionId loginAs(String user) {
+        return sessions.login(new Credentials(user, "pw")).id();
+    }
+
+    private InMemoryProject initial() {
+        InMemoryProject p = new InMemoryProject();
+        p.addElement(new ModelElement(book, "Book"));
+        return p;
+    }
+
+    private ChangePackage setTitle(Object oldV, Object newV) {
+        return new ChangePackage(List.of(new AttributeOperation(book, "title", oldV, newV)), log);
+    }
+
+    @Test
+    void sharerBecomesAdminAndCanReadAndWrite() {
+        SessionId alice = loginAs("alice");
+        var v0 = secured.share(alice, P, initial(), log);
+        assertEquals(Role.ADMIN, acl.roleOf(P, "alice"));
+
+        assertDoesNotThrow(() -> secured.checkout(alice, P));
+        assertDoesNotThrow(() -> secured.commit(alice, P, "trunk", v0.id(), setTitle(null, "A"), log));
+    }
+
+    @Test
+    void unauthorizedUserIsDeniedReadAndWrite() {
+        SessionId alice = loginAs("alice");
+        secured.share(alice, P, initial(), log);
+
+        SessionId bob = loginAs("bob"); // no grant on P
+        assertThrows(AccessDeniedException.class, () -> secured.checkout(bob, P));
+        assertThrows(AccessDeniedException.class,
+                () -> secured.commit(bob, P, "trunk", null, setTitle(null, "B"), log));
+    }
+
+    @Test
+    void adminCanGrantWriterWhoThenCommits() {
+        SessionId alice = loginAs("alice");
+        var v0 = secured.share(alice, P, initial(), log);
+
+        secured.grantAccess(alice, P, "bob", Role.WRITER);
+        SessionId bob = loginAs("bob");
+        assertDoesNotThrow(() -> secured.checkout(bob, P));
+        assertTrue(secured.commit(bob, P, "trunk", v0.id(), setTitle(null, "B-writes"), log) != null);
+    }
+
+    @Test
+    void writerCannotAdminister() {
+        SessionId alice = loginAs("alice");
+        secured.share(alice, P, initial(), log);
+        secured.grantAccess(alice, P, "bob", Role.WRITER);
+
+        SessionId bob = loginAs("bob");
+        assertThrows(AccessDeniedException.class,
+                () -> secured.grantAccess(bob, P, "bob", Role.ADMIN));
+    }
+
+    @Test
+    void invalidSessionIsRejected() {
+        assertThrows(AuthenticationException.class,
+                () -> secured.checkout(SessionId.create(), P));
+    }
+}

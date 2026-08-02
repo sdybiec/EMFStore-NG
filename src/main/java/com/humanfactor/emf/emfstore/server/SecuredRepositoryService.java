@@ -1,0 +1,115 @@
+package com.humanfactor.emf.emfstore.server;
+
+import com.humanfactor.emf.emfstore.change.ChangePackage;
+import com.humanfactor.emf.emfstore.change.LogMessage;
+import com.humanfactor.emf.emfstore.model.Project;
+import com.humanfactor.emf.emfstore.operation.AbstractOperation;
+import com.humanfactor.emf.emfstore.security.Action;
+import com.humanfactor.emf.emfstore.security.AuthorizationStrategy;
+import com.humanfactor.emf.emfstore.security.Role;
+import com.humanfactor.emf.emfstore.security.Session;
+import com.humanfactor.emf.emfstore.security.SessionId;
+import com.humanfactor.emf.emfstore.security.SessionManager;
+import com.humanfactor.emf.emfstore.server.LockManager.LockToken;
+import com.humanfactor.emf.emfstore.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.emfstore.version.Branch;
+import com.humanfactor.emf.emfstore.version.Version;
+import com.humanfactor.emf.emfstore.version.VersionId;
+
+import java.util.List;
+
+/**
+ * Guards every {@link RepositoryService} call with authentication and authorization
+ * (spec §10): each method carries a {@link SessionId}, which is resolved to a live
+ * {@link Session} and checked against the required {@link Action} for the project before
+ * the call is delegated. Sharing a project grants its owner {@code ADMIN}.
+ */
+public final class SecuredRepositoryService {
+
+    private final RepositoryService delegate;
+    private final SessionManager sessions;
+    private final AuthorizationStrategy authorization;
+
+    public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
+                                    AuthorizationStrategy authorization) {
+        this.delegate = delegate;
+        this.sessions = sessions;
+        this.authorization = authorization;
+    }
+
+    /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
+    public Version share(SessionId sid, String projectId, Project initial, LogMessage log) {
+        Session session = sessions.resolve(sid); // must be authenticated
+        Version root = delegate.share(projectId, initial, log);
+        authorization.grantOwner(projectId, session.username());
+        return root;
+    }
+
+    public CheckoutResult checkout(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkout(projectId);
+    }
+
+    public CheckoutResult checkout(SessionId sid, String projectId, String branch) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkout(projectId, branch);
+    }
+
+    public CheckoutResult checkoutVersion(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.checkoutVersion(projectId, version);
+    }
+
+    public Project resolve(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.resolve(projectId, version);
+    }
+
+    public List<AbstractOperation> getChanges(SessionId sid, String projectId, VersionId from, VersionId to) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getChanges(projectId, from, to);
+    }
+
+    public List<Version> getHistory(SessionId sid, String projectId, String branch) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getHistory(projectId, branch);
+    }
+
+    public List<Branch> getBranches(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.getBranches(projectId);
+    }
+
+    public VersionId headOf(SessionId sid, String projectId, String branch) {
+        guard(sid, projectId, Action.READ);
+        return delegate.headOf(projectId, branch);
+    }
+
+    public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log) {
+        Session session = guard(sid, projectId, Action.WRITE);
+        return delegate.commit(projectId, branch, expectedBase, cp, log, session.username());
+    }
+
+    public LockToken acquireLock(SessionId sid, String projectId) {
+        Session session = guard(sid, projectId, Action.WRITE);
+        return delegate.acquireLock(projectId, session.username());
+    }
+
+    public void releaseLock(SessionId sid, String projectId, LockToken token) {
+        guard(sid, projectId, Action.WRITE);
+        delegate.releaseLock(projectId, token);
+    }
+
+    /** Assigns a role to a user — requires ADMIN on the project (spec §13.2). */
+    public void grantAccess(SessionId sid, String projectId, String targetUser, Role role) {
+        guard(sid, projectId, Action.ADMINISTER);
+        authorization.grant(projectId, targetUser, role);
+    }
+
+    private Session guard(SessionId sid, String projectId, Action action) {
+        Session session = sessions.resolve(sid);
+        authorization.authorize(session, projectId, action);
+        return session;
+    }
+}

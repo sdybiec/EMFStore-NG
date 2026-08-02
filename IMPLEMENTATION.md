@@ -27,8 +27,9 @@ mvn package     # build the jar
 | **3 — Synchronization**: optimistic commit/update, locked sync, leased locks, offline reconcile | ✅ done |
 | **4 — Conflict detection**: strategy SPI, AlwaysTrue + FineGrained (§8.4/§8.5), detector, requires-closure, wired into sync | ✅ done |
 | **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (RCP merge UI = frontend, deferred) |
-| 6 — Security (authn/authz) | ⏳ next |
-| 7–11 | ⏳ |
+| **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
+| 7 — History UI, soft-conflict server, mining | ⏳ next |
+| 8–11 | ⏳ |
 
 ## Module layout (current)
 
@@ -52,12 +53,17 @@ src/main/java/com/humanfactor/emf/emfstore/
                 Conflict/ConflictResult, ConflictDetectionConfig
   merge/        Merger (two-phase, §9), Decision, MergeChoice, MergeResult,
                 HeadlessMergePolicy (§3.2) + Abort/PreferLocal/PreferIncoming
+  security/     AuthenticationStrategy (+InMemory) & SessionManager (§10/§14.7),
+                AuthorizationStrategy + AclAuthorizationStrategy, Role/Action,
+                Credentials/Session (LDAP = production authn default)
+  server/       …plus SecuredRepositoryService guarding all calls (§10)
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
                     sync protocols (§7), leased locks (§7.3/§14.8),
                     fine-grained conflict rules + detector, fine-grained sync,
-                    merge (policies/rerecording), update-with-merge
+                    merge (policies/rerecording), update-with-merge,
+                    authentication/sessions, ACL authorization, secured service
 ```
 
 ## Design note — operation core is EMF-independent (for now)
@@ -139,6 +145,17 @@ Phase 5:
   frontend implementing the same seam (deferred).
 - `SynchronizationController.update(policy)` turns a hard conflict into a resolved
   merge (`MERGED`) or reports `CONFLICT` on abort.
+
+Phase 6:
+- Pluggable `AuthenticationStrategy` (in-memory default; LDAP is the production
+  binding) and a `SessionManager` issuing bounded, refreshable, expirable sessions
+  (§10, §14.7).
+- Pluggable `AuthorizationStrategy` with the default per-project ACL
+  (`AclAuthorizationStrategy`): cumulative READER/WRITER/ADMIN roles mapped to
+  READ/WRITE/ADMINISTER actions; sharing a project grants the owner ADMIN.
+- `SecuredRepositoryService` resolves the session and authorizes the action on every
+  call; unauthorized read/write and invalid/expired sessions are rejected; ADMIN can
+  grant roles (permission administration, §13.2).
 
 ### Recording backend note
 
