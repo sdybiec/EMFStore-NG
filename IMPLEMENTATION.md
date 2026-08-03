@@ -588,15 +588,22 @@ servlet class dispatches.
 *Benchmarked under load, the two deployments are equivalent* (`DeploymentBenchmarkTest`, opt-in via
 `-Dvellum.bench=true` so it stays out of the normal suite). Sixteen concurrent client threads drive both
 Jetty servers at once — warming both, then taking the median of five interleaved rounds — over a small call
-(`headOf`) and a larger payload (`getChanges` of the full taxonomy). On a 4-core box the medians land within
-measurement noise of each other (~12–14k `headOf` ops/s and ~10k `getChanges` ops/s, sub-millisecond p50 on
-both), and the throughput ratio swings either side of 1.0 across the two workloads — so Caucho's servlet
-layer and the surgical child-first classloader add no measurable runtime cost over the direct skeleton
-wrapper. The methodology matters: the first naïve pass (measure one server, stop it, then the other) made
-the second deployment look ~3× faster purely because it inherited a warmed JVM — running both concurrently
-and reporting the median round removes that bias. A deliberately loose 0.4×–2.5× guard fails the benchmark
-only on an order-of-magnitude regression (per-request class reloading, a serializer factory rebuilt per
-call), never on ordinary variance.
+(`headOf`) and a **bulk** call (`getChanges` over a 1,500-operation committed change set, the payload where
+change-set serialization dominates). On a 4-core box the medians land within measurement noise of each other
+(~17–18k `headOf` ops/s at ~0.6 ms p50; ~2.4k `getChanges` ops/s at ~5–6 ms p50), and the throughput ratio
+swings either side of 1.0 across the two workloads — so Caucho's servlet layer and the surgical child-first
+classloader add no measurable runtime cost over the direct skeleton wrapper. The methodology matters: the
+first naïve pass (measure one server, stop it, then the other) made the second deployment look ~3× faster
+purely because it inherited a warmed JVM — running both concurrently and reporting the median round removes
+that bias. A deliberately loose 0.4×–2.5× guard fails the benchmark only on an order-of-magnitude regression
+(per-request class reloading, a serializer factory rebuilt per call), never on ordinary variance.
+
+The large `getChanges` payload also confirms the decode fix *end to end*, not just in the isolated harness:
+with the untyped-collection serializer reverted to Hessian's default, the same 1,500-op `getChanges` runs at
+~840 (skeleton) / ~750 (transformed) ops/s at ~18–20 ms p50; with the fix it is ~2,370 / ~2,470 ops/s at
+~5–6 ms p50 — a **~2.8–3.3× throughput gain** (and ~3–3.7× lower p50) over the full Jetty/HTTP path. The
+pure-decode 5.5× is diluted by the network, encode, and server work, but the bulk-transfer win is decisive
+and both deployments benefit equally.
 
 *Profiling the `getChanges` serialization* (`GetChangesSerializationProfile`, a standalone JFR harness)
 isolates the change-set marshalling the RPC path does — `Hessian2Output.writeObject(List<Operation>)` on the
@@ -619,8 +626,9 @@ the list **untyped** (`writeListBegin(size, null)`); the reader then builds an `
 `newInstance` probe, no exception. (List equality is content-based, so the receive-side type is irrelevant; the
 whole suite still round-trips, shared references included.) Re-profiled result: `fillInStackTrace` drops to
 **zero**, and **decode goes from ≈2,317 to ≈419 ns/op — a ~5.5× speedup** (11.5 → 61.9 MB/s), so decode is now
-*faster* than encode. (The end-to-end deployment benchmark is dominated by HTTP round-trip on its small
-payloads, so this shows up on large change sets, which is exactly what `getChanges` streams.) Reproduce with:
+*faster* than encode. End to end this lands as a ~2.8–3.3× `getChanges` throughput gain on a 1,500-op change
+set (see the deployment benchmark above) — the pure-decode win diluted by network, encode, and server work.
+Reproduce with:
 `java -XX:StartFlightRecording=filename=dec.jfr,settings=profile -Dmode=decode -cp <cp>
 com.humanfactor.emf.repository.transport.GetChangesSerializationProfile`, then `jfr view allocation-by-class dec.jfr`.
 

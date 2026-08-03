@@ -60,19 +60,23 @@ class DeploymentBenchmarkTest {
     private static final String TRANSFORMED = "Caucho HessianServlet (transformed)";
 
     private final int threads = Integer.getInteger("vellum.bench.threads", 16);
-    private final int warmup = Integer.getInteger("vellum.bench.warmup", 20_000);
     private final int rounds = Integer.getInteger("vellum.bench.rounds", 5);
     private final int headOfOps = Integer.getInteger("vellum.bench.headOfOps", 15_000);
-    private final int getChangesOps = Integer.getInteger("vellum.bench.getChangesOps", 8_000);
+    private final int getChangesOps = Integer.getInteger("vellum.bench.getChangesOps", 2_000);
+    // Size of the committed change set that getChanges() returns — the bulk payload under test.
+    private final int changeSetOps = Integer.getInteger("vellum.bench.changeSetOps", 1_500);
 
-    private record Workload(String name, int opsPerRound, java.util.function.Consumer<RepositoryEndpoint> call) {}
+    private record Workload(String name, int warmup, int iters,
+                            java.util.function.Consumer<RepositoryEndpoint> call) {}
 
     @Test
     void benchmarkBothDeployments(@TempDir Path work) throws Exception {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         VersionId base = service.share("proj", bookProject(), log).id();
+        // A large committed change set, so getChanges() returns a bulk payload — where change-set
+        // serialization (and the untyped-collection decode fix) actually shows up end to end.
         VersionId head = service.commit("proj", Branch.DEFAULT, base,
-                new ChangePackage(fullTaxonomy(), log), log, "alice").id();
+                new ChangePackage(largeChangeSet(changeSetOps), log), log, "alice").id();
         Path transformedJar = transformHessianToJakarta(work.resolve("hessian-jakarta.jar"));
 
         // Both servers run at once (distinct ephemeral ports) so neither pays a cold-JVM penalty the
@@ -87,13 +91,14 @@ class DeploymentBenchmarkTest {
                     URI.create("http://localhost:" + cauchoServer.port() + TransformedHessianServer.RPC_PATH));
 
             List<Workload> workloads = List.of(
-                    new Workload("headOf", headOfOps, c -> c.headOf("proj", Branch.DEFAULT)),
-                    new Workload("getChanges(taxonomy)", getChangesOps, c -> c.getChanges("proj", base, head)));
+                    new Workload("headOf", 20_000, headOfOps, c -> c.headOf("proj", Branch.DEFAULT)),
+                    new Workload("getChanges(" + changeSetOps + " ops)", 1_500, getChangesOps,
+                            c -> c.getChanges("proj", base, head)));
 
             // Warm up both deployments and all workloads before any measurement.
             for (Workload w : workloads) {
-                runConcurrently(warmup, i -> w.call().accept(skeletonClient));
-                runConcurrently(warmup, i -> w.call().accept(cauchoClient));
+                runConcurrently(w.warmup(), i -> w.call().accept(skeletonClient));
+                runConcurrently(w.warmup(), i -> w.call().accept(cauchoClient));
             }
 
             List<Result> results = new ArrayList<>();
@@ -114,17 +119,17 @@ class DeploymentBenchmarkTest {
             throws InterruptedException {
         List<Result> perRound = new ArrayList<>();
         for (int r = 0; r < rounds; r++) {
-            long[] latencies = new long[w.opsPerRound()];
+            long[] latencies = new long[w.iters()];
             long wallStart = System.nanoTime();
-            runConcurrently(w.opsPerRound(), index -> {
+            runConcurrently(w.iters(), index -> {
                 long t0 = System.nanoTime();
                 w.call().accept(client);
                 latencies[index] = System.nanoTime() - t0;
             });
             double wallSeconds = (System.nanoTime() - wallStart) / 1e9;
             Arrays.sort(latencies);
-            perRound.add(new Result(deployment, w.name(), w.opsPerRound(), threads, wallSeconds,
-                    w.opsPerRound() / wallSeconds, latencies));
+            perRound.add(new Result(deployment, w.name(), w.iters(), threads, wallSeconds,
+                    w.iters() / wallSeconds, latencies));
         }
         return perRound;
     }
@@ -257,18 +262,33 @@ class DeploymentBenchmarkTest {
         return p;
     }
 
-    private List<AbstractOperation> fullTaxonomy() {
+    /**
+     * A large, committable change set: create {@code author} once, then tile independent,
+     * non-conflicting operations (distinct feature names) across the full taxonomy — attribute sets,
+     * single/multi references, and composites — so {@code getChanges()} returns a bulk,
+     * collection-bearing payload (the multi-reference and composite ops carry the {@code List.of}
+     * collections the decode fix targets).
+     */
+    private List<AbstractOperation> largeChangeSet(int n) {
         ModelElement ada = ModelElement.create(author, "Author");
         ada.setAttribute("name", "Ada");
-        ada.setAttribute("works", 7);
-        return List.of(
-                new AttributeOperation(book, "title", null, "EMF"),
-                new CreateDeleteOperation(ada, false),
-                new SingleReferenceOperation(book, "editor", null, author),
-                new MultiReferenceOperation(book, "authors", true, 0, List.of(author)),
-                new CompositeOperation(List.of(
-                        new AttributeOperation(book, "subtitle", null, "v1"),
-                        new AttributeOperation(book, "subtitle", "v1", "v2"))));
+        List<AbstractOperation> out = new ArrayList<>(n);
+        out.add(new CreateDeleteOperation(ada, false)); // author exists for the references below
+        for (int i = 0; out.size() < n; i++) {
+            out.add(new AttributeOperation(book, "attr" + i, null, "v" + i));
+            if (out.size() < n) {
+                out.add(new SingleReferenceOperation(book, "ref" + i, null, author));
+            }
+            if (out.size() < n) {
+                out.add(new MultiReferenceOperation(book, "multi" + i, true, 0, List.of(author)));
+            }
+            if (out.size() < n) {
+                out.add(new CompositeOperation(List.of(
+                        new AttributeOperation(book, "cf" + i, null, "x"),
+                        new AttributeOperation(book, "cf" + i, "x", "y"))));
+            }
+        }
+        return out;
     }
 
     private static Path transformHessianToJakarta(Path out) throws Exception {
