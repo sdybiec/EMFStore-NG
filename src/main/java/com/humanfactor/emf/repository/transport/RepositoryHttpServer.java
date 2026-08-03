@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.validation.ValidationException;
@@ -83,6 +84,8 @@ public final class RepositoryHttpServer {
 
     private static final String SESSION_HEADER = "X-Session-Id";
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    /** Disambiguates a 402: which budget (identity/tenant) was exhausted, so the client rebuilds the right type. */
+    private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
@@ -288,6 +291,10 @@ public final class RepositoryHttpServer {
             }
         } catch (RuntimeException e) {
             counters.recordError();
+            String quotaScope = quotaScope(e);
+            if (quotaScope != null) {
+                exchange.getResponseHeaders().set(QUOTA_SCOPE_HEADER, quotaScope);
+            }
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
             exchange.close();
@@ -308,8 +315,8 @@ public final class RepositoryHttpServer {
         if (e instanceof PayloadTooLargeException) {
             return 413; // Payload Too Large
         }
-        if (e instanceof IdentityQuotaExceededException) {
-            return 402; // Payment Required — the identity's cumulative quota is exhausted
+        if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException) {
+            return 402; // Payment Required — a cumulative quota (identity or tenant) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -321,6 +328,17 @@ public final class RepositoryHttpServer {
             return 400;
         }
         return 500;
+    }
+
+    /** Which cumulative budget a 402 refers to, so the client rebuilds the right exception type. */
+    private static String quotaScope(RuntimeException e) {
+        if (e instanceof TenantQuotaExceededException) {
+            return "tenant";
+        }
+        if (e instanceof IdentityQuotaExceededException) {
+            return "identity";
+        }
+        return null;
     }
 
     /** Renders the Prometheus exposition: request counters always, plus repository gauges if set. */

@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
@@ -56,6 +57,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private static final String SESSION_HEADER = "X-Session-Id";
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */
     private static final int DEFAULT_STREAM_THRESHOLD = 1024;
 
@@ -340,7 +342,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             if (resp.statusCode() / 100 != 2) {
                 String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, Object> json = body.isEmpty() ? Map.of() : Json.parseObject(body);
-                throw mapError(resp.statusCode(), String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())));
+                throw mapError(resp.statusCode(),
+                        String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())), null);
             }
             in.transferTo(sink);
         } catch (IOException e) {
@@ -377,7 +380,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
-                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()));
+                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null);
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
             InMemoryProject project = new InMemoryProject();
@@ -443,14 +446,21 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         if (status / 100 == 2) {
             return json;
         }
-        throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)));
+        String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
+        throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope);
     }
 
-    /** Reconstructs the server-side exception type from the HTTP status. */
-    private static RuntimeException mapError(int status, String message) {
+    /**
+     * Reconstructs the server-side exception type from the HTTP status. {@code quotaScope} (from the
+     * {@code X-Quota-Scope} header, may be {@code null}) disambiguates a 402 between the identity and
+     * tenant budgets.
+     */
+    private static RuntimeException mapError(int status, String message, String quotaScope) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
-            case 402 -> new IdentityQuotaExceededException(message);
+            case 402 -> "tenant".equals(quotaScope)
+                    ? new TenantQuotaExceededException(message)
+                    : new IdentityQuotaExceededException(message);
             case 403 -> new AccessDeniedException(message);
             case 409 -> new CommitRejectedException(message);
             case 413 -> new PayloadTooLargeException(message);

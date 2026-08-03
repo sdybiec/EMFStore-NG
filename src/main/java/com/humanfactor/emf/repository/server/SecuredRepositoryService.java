@@ -31,6 +31,8 @@ public final class SecuredRepositoryService {
     private final SessionManager sessions;
     private final AuthorizationStrategy authorization;
     private IdentityQuota identityQuota = new UnlimitedIdentityQuota();
+    private CommitQuota tenantQuota = new UnlimitedCommitQuota();
+    private TenantResolver tenantResolver = new SingleTenantResolver();
 
     public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
                                     AuthorizationStrategy authorization) {
@@ -49,9 +51,27 @@ public final class SecuredRepositoryService {
         return this;
     }
 
-    /** The authenticated caller's confirmed quota usage (spec §13.2) — for admin/metrics surfaces. */
+    /**
+     * Enforces a tenant-level commit quota (spec §13.2, §14.7): every commit is also reserved
+     * against the aggregate budget of the caller's tenant (as mapped by {@code tenantResolver}), so
+     * a commit that fits the caller's own budget can still be rejected because the tenant's shared
+     * ceiling is exhausted. Layered on top of the identity quota — both must admit the commit, and
+     * both are refunded if it is rejected. Defaults to {@link UnlimitedCommitQuota} (off).
+     */
+    public SecuredRepositoryService withTenantQuota(CommitQuota tenantQuota, TenantResolver tenantResolver) {
+        this.tenantQuota = tenantQuota;
+        this.tenantResolver = tenantResolver;
+        return this;
+    }
+
+    /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
+    }
+
+    /** The confirmed usage of the caller's tenant against the tenant quota (spec §13.2). */
+    public QuotaUsage tenantQuotaUsage(SessionId sid) {
+        return tenantQuota.usage(tenantResolver.tenantOf(sessions.resolve(sid).username()));
     }
 
     /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
@@ -116,15 +136,27 @@ public final class SecuredRepositoryService {
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, CommitToken token) {
         Session session = guard(sid, projectId, Action.WRITE);
-        // Reserve against the caller's identity budget, then confirm only if the commit actually
-        // lands — a rejected commit (e.g. stale base) releases the reservation and costs no quota.
-        IdentityQuota.Reservation reservation = identityQuota.reserve(session.username(), cp.size());
+        String user = session.username();
+        int operations = cp.size();
+        // Reserve against both the caller's identity budget and the caller's tenant budget; confirm
+        // only if the commit actually lands. A rejected commit (e.g. stale base) or an exhausted
+        // tenant ceiling releases every reservation, so nothing is charged unless the commit sticks.
+        CommitQuota.Reservation identityReservation = identityQuota.reserve(user, operations);
+        CommitQuota.Reservation tenantReservation;
         try {
-            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, session.username(), token);
-            reservation.confirm();
+            tenantReservation = tenantQuota.reserve(tenantResolver.tenantOf(user), operations);
+        } catch (RuntimeException tenantOverBudget) {
+            identityReservation.cancel(); // the identity hold must not linger when the tenant refuses
+            throw tenantOverBudget;
+        }
+        try {
+            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token);
+            identityReservation.confirm();
+            tenantReservation.confirm();
             return v;
         } catch (RuntimeException e) {
-            reservation.cancel();
+            identityReservation.cancel();
+            tenantReservation.cancel();
             throw e;
         }
     }
