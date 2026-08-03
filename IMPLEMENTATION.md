@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 287 tests, all green.**
+binding — 298 tests, all green.**
 
 ## Module layout (current)
 
@@ -61,10 +61,11 @@ src/main/java/com/humanfactor/emf/repository/
                 tenant-scoped (+UnlimitedCommitQuota/InMemoryTenantQuota, shared
                 JdbcTenantQuota) over a TenantResolver (+Single/Map), and
                 project-scoped (+InMemoryProjectQuota, shared JdbcProjectQuota),
-                and branch-scoped (+InMemoryBranchQuota, shared JdbcBranchQuota,
-                keyed by the (project,branch) pair) — for fleet-wide per-identity/
-                -tenant/-project/-branch budgets §13.2,
-                RepositoryEndpoint (sync contract §7)
+                branch-scoped (+InMemoryBranchQuota, shared JdbcBranchQuota,
+                keyed by the (project,branch) pair), and role-scoped
+                (+InMemoryRoleQuota, shared JdbcRoleQuota) over a RoleResolver
+                (+AclRoleResolver) — for fleet-wide per-identity/-tenant/-project/
+                -branch/-role budgets §13.2, RepositoryEndpoint (sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -254,7 +255,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (287 tests)
+## What the tests verify (298 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -450,11 +451,12 @@ Everything pluggable, with its default and production binding, in one place:
 | Tenant quota (§13.2, §14.7) | `CommitQuota` + `TenantResolver` | `UnlimitedCommitQuota` (off) / `InMemoryTenantQuota`; `SingleTenantResolver` / `MapTenantResolver` | `JdbcTenantQuota` (shared, fleet-wide per-tenant budget, own table) |
 | Project quota (§13.2, §14.7) | `CommitQuota` | `UnlimitedCommitQuota` (off) / `InMemoryProjectQuota` | `JdbcProjectQuota` (shared, fleet-wide per-project budget, own table) |
 | Branch quota (§13.2, §14.7) | `CommitQuota` (keyed by project+branch) | `UnlimitedCommitQuota` (off) / `InMemoryBranchQuota` | `JdbcBranchQuota` (shared, fleet-wide per-branch budget, own table) |
+| Role quota (§10, §13.2, §14.7) | `CommitQuota` + `RoleResolver` | `UnlimitedCommitQuota` (off) / `InMemoryRoleQuota`; `AclRoleResolver` | `JdbcRoleQuota` (shared, fleet-wide per-role budget, own table) |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**287 tests, all green**), across 26 packages: the operation algebra, client change
+(**298 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -616,8 +618,22 @@ independently (one exhausted, the other keeps its full budget), a rejected commi
 quota, all four JDBC quota tables coexist on one datasource under the same key string, and the branch
 402 maps back to its own type (buffered and streamed) while a project overrun still maps to project.
 
+**Per-role quota meters by who-you-are-acting-as** (spec §10, §13.2, §14.7): the same contract keyed
+by the *role* the writer holds on the project caps a role's commits and/or operations, so everyone
+sharing a role draws down one budget — a `contributor` role can be metered more tightly than a
+`maintainer` one. The role is resolved through a pluggable `RoleResolver`; the default
+`AclRoleResolver` reads the caller's per-project `Role` from the ACL strategy and returns its name.
+`SecuredRepositoryService.withRoleQuota(quota, resolver)` reserves the resolved role;
+`InMemoryRoleQuota` / `JdbcRoleQuota` on their own `role_quota` table throw
+`RoleQuotaExceededException` (402 with `X-Quota-Scope: role`). The commit path now reserves against
+**all five** budgets — identity, tenant, project, branch, role — in one list, confirmed or cancelled
+together. Verified: two writers pool the shared `WRITER` budget while an `ADMIN` writer has its own,
+a rejected commit consumes no role quota, all five JDBC quota tables coexist on one datasource under
+the same key string, and the role 402 maps back to its own type (buffered and streamed) while an
+identity overrun still maps to identity.
+
 With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
-identity-, tenant-, project-, *and* branch-keyed quota enforcement, the transport and secured service cover the
+identity-, tenant-, project-, branch-, *and* role-keyed quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is

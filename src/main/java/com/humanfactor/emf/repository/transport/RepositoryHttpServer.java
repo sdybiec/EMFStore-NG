@@ -23,6 +23,7 @@ import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.ProjectQuotaExceededException;
+import com.humanfactor.emf.repository.server.RoleQuotaExceededException;
 import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
@@ -318,8 +319,9 @@ public final class RepositoryHttpServer {
             return 413; // Payload Too Large
         }
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
-                || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException) {
-            return 402; // Payment Required — a cumulative quota (identity/tenant/project/branch) is exhausted
+                || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException
+                || e instanceof RoleQuotaExceededException) {
+            return 402; // Payment Required — a cumulative quota (identity/tenant/project/branch/role) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -343,6 +345,9 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof BranchQuotaExceededException) {
             return "branch";
+        }
+        if (e instanceof RoleQuotaExceededException) {
+            return "role";
         }
         if (e instanceof IdentityQuotaExceededException) {
             return "identity";
