@@ -7,7 +7,7 @@ import com.caucho.hessian.io.AbstractSerializer;
 import com.caucho.hessian.io.AbstractSerializerFactory;
 import com.caucho.hessian.io.ClassFactory;
 import com.caucho.hessian.io.Deserializer;
-import com.caucho.hessian.io.MapSerializer;
+import com.caucho.hessian.io.MapDeserializer;
 import com.caucho.hessian.io.Serializer;
 import com.caucho.hessian.io.SerializerFactory;
 
@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -38,9 +39,11 @@ import java.util.Map;
  *       {@code epochSecond}/{@code nano} map.</li>
  *   <li><b>JDK immutable collections</b> ({@code List.of}/{@code List.copyOf} inside
  *       {@code ChangePackage}/{@code Version}) — the default picks the reflective serializer and fails.
- *       Lists are written by a small <em>untyped</em> element-wise serializer (so the reader rebuilds an
- *       {@code ArrayList} without a per-collection {@code Class.newInstance()} probe — see
- *       {@link #COLLECTION_SERIALIZER}); maps go through Hessian's element-wise {@link MapSerializer}.</li>
+ *       Lists and maps are written by small <em>untyped</em> element-wise serializers (so the reader
+ *       rebuilds an {@code ArrayList} / {@code LinkedHashMap} without a per-container
+ *       {@code Class.newInstance()} probe — see {@link #COLLECTION_SERIALIZER} / {@link #MAP_SERIALIZER}).
+ *       This also avoids the exception-per-container cost profiling found on the {@code getChanges}
+ *       decode path.</li>
  * </ul>
  *
  * <p>{@link #serializerFactory()} bundles this with the type-allowlist guard (whitelist mode +
@@ -57,7 +60,7 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
             return RECORD_SERIALIZER;
         }
         if (Map.class.isAssignableFrom(cl)) {
-            return new MapSerializer(); // element-wise; handles Map.of / Map.copyOf
+            return MAP_SERIALIZER; // untyped element-wise map; handles Map.of / Map.copyOf
         }
         if (Collection.class.isAssignableFrom(cl)) {
             return COLLECTION_SERIALIZER; // untyped element-wise list; handles List.of / List.copyOf
@@ -72,6 +75,9 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
         }
         if (cl != null && cl.isRecord()) {
             return new RecordDeserializer(cl);
+        }
+        if (cl != null && Map.class.isAssignableFrom(cl)) {
+            return MAP_DESERIALIZER; // rebuild an (insertion-ordered) LinkedHashMap, no newInstance probe
         }
         return null;
     }
@@ -101,6 +107,35 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
             }
         }
     };
+
+    // The same treatment for maps. Hessian's MapSerializer also hard-codes the runtime type for any
+    // java.util map (setSendJavaType(false) does not suppress it), so a Map.of / Map.copyOf would make
+    // the reader Class.newInstance()-probe an immutable type in MapDeserializer.createMap() and throw —
+    // exactly the collection failure. Writing the map untyped avoids the probe; the paired deserializer
+    // rebuilds a LinkedHashMap so insertion order survives the round trip (an untyped map would otherwise
+    // default to an unordered HashMap on read — lists keep their order for free, maps do not).
+    private static final Serializer MAP_SERIALIZER = new AbstractSerializer() {
+        @Override
+        public void writeObject(Object obj, AbstractHessianOutput out) throws IOException {
+            if (out.addRef(obj)) {
+                return; // already emitted earlier in the stream — write a back-reference (as Hessian does)
+            }
+            Map<?, ?> map = (Map<?, ?>) obj;
+            out.writeMapBegin(null); // null type ⇒ reader uses MAP_DESERIALIZER, no newInstance probe
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                out.writeObject(entry.getKey());
+                out.writeObject(entry.getValue());
+            }
+            out.writeMapEnd();
+        }
+    };
+
+    // Rebuild every map as a LinkedHashMap via Hessian's own MapDeserializer. Fixing the target type to
+    // LinkedHashMap (which has a no-arg constructor) means createMap() never throws — no immutable-type
+    // newInstance probe — while insertion order is preserved. Delegating to MapDeserializer (rather than a
+    // hand-rolled readMap) also covers the object-instance form Hessian uses when the type-allowlist denies
+    // a class and degrades it to a map, so a hostile untrusted object still decodes to a plain map.
+    private static final Deserializer MAP_DESERIALIZER = new MapDeserializer(LinkedHashMap.class);
 
     /** A fully configured factory: the domain serializers plus the strict type-allowlist guard. */
     public static SerializerFactory serializerFactory() {

@@ -632,6 +632,17 @@ Reproduce with:
 `java -XX:StartFlightRecording=filename=dec.jfr,settings=profile -Dmode=decode -cp <cp>
 com.humanfactor.emf.repository.transport.GetChangesSerializationProfile`, then `jfr view allocation-by-class dec.jfr`.
 
+The same untyped treatment is applied to **maps** (`MAP_SERIALIZER`) — not a current hot spot (the domain's
+maps are mutable `LinkedHashMap`, which instantiate cleanly), but symmetric and defensive: a `Map.of` field
+would otherwise hit the identical `createMap()` `newInstance` probe. `MapSerializer` hard-codes the runtime
+type the same way `CollectionSerializer` does, so the fix is likewise a small serializer that writes the map
+untyped. Maps differ from lists in one respect: an untyped map defaults to an unordered `HashMap` on read
+(lists keep order for free), so the paired deserializer rebuilds a `LinkedHashMap` — via Hessian's own
+`MapDeserializer(LinkedHashMap.class)`, which also handles the object-instance form the type-allowlist uses
+when it denies a hostile class and degrades it to a map. Verified: `Map.of` round-trips without throwing,
+domain field-map insertion order survives (`LinkedHashMap`), the allowlist guard still refuses to construct
+denied types, and decode stays at ≈0.4 µs/op (maps were never the bottleneck).
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
