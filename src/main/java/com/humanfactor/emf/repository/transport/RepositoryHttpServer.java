@@ -5,7 +5,10 @@ import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.admin.ServerMetrics;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.observability.PrometheusExporter;
+import com.humanfactor.emf.repository.observability.RequestCounters;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.protocol.CommitToken;
@@ -43,6 +46,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * The JSON/HTTP(S) transport endpoint (spec §3.2, §14.7): binds a {@link SecuredRepositoryService}
@@ -80,6 +84,8 @@ public final class RepositoryHttpServer {
     private BlobStore blobs; // null ⇒ blob endpoints disabled
     private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
+    private final RequestCounters counters = new RequestCounters();
+    private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -132,6 +138,15 @@ public final class RepositoryHttpServer {
         return this;
     }
 
+    /**
+     * Adds repository gauges (project and version counts) to the {@code /metrics} scrape endpoint
+     * (spec §13.3). The supplier is invoked per scrape; request counters are always exported.
+     */
+    public RepositoryHttpServer withMetrics(Supplier<ServerMetrics> metricsSource) {
+        this.metricsSource = metricsSource;
+        return this;
+    }
+
     public RepositoryHttpServer start() {
         http.start();
         return this;
@@ -150,38 +165,77 @@ public final class RepositoryHttpServer {
 
     private void dispatch(HttpExchange exchange) throws IOException {
         try {
+            String method = exchange.getRequestMethod();
+            String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+
+            // Ops scrape endpoint (spec §13.3): unauthenticated, not rate-limited, not counted.
+            if (method.equals("GET") && path.length == 1 && path[0].equals("metrics")) {
+                respondText(exchange, 200, "text/plain; version=0.0.4; charset=utf-8", renderMetrics());
+                return;
+            }
+
+            counters.recordRequest();
             if (rateLimiter != null && !rateLimiter.tryAcquire(rateLimitKey(exchange))) {
+                counters.recordRateLimited();
                 exchange.getResponseHeaders().set("Retry-After",
                         String.valueOf(Math.max(1, rateLimiter.windowMillis() / 1000)));
                 respond(exchange, 429, Json.obj("error", "rate limit exceeded; retry later"));
                 return; // reject at the edge, before routing or authentication
             }
-            String method = exchange.getRequestMethod();
-            String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+
             Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
             Object result = route(exchange, method, path, query);
             if (result != HANDLED) { // streaming handlers write their own response
                 respond(exchange, 200, result);
             }
-        } catch (AuthenticationException e) {
-            respond(exchange, 401, Json.obj("error", e.getMessage()));
-        } catch (AccessDeniedException e) {
-            respond(exchange, 403, Json.obj("error", e.getMessage()));
-        } catch (LockUnavailableException e) {
-            respond(exchange, 423, Json.obj("error", e.getMessage())); // 423 Locked
-        } catch (PayloadTooLargeException e) {
-            respond(exchange, 413, Json.obj("error", e.getMessage())); // 413 Payload Too Large
-        } catch (CommitRejectedException | IllegalStateException e) {
-            respond(exchange, 409, Json.obj("error", e.getMessage()));
-        } catch (ValidationException e) {
-            respond(exchange, 422, Json.obj("error", e.getMessage()));
-        } catch (IllegalArgumentException e) {
-            respond(exchange, 400, Json.obj("error", e.getMessage()));
         } catch (RuntimeException e) {
-            respond(exchange, 500, Json.obj("error", String.valueOf(e.getMessage())));
+            counters.recordError();
+            respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
             exchange.close();
         }
+    }
+
+    /** Maps a domain exception to its HTTP status; the client maps the status back to the type. */
+    private static int statusFor(RuntimeException e) {
+        if (e instanceof AuthenticationException) {
+            return 401;
+        }
+        if (e instanceof AccessDeniedException) {
+            return 403;
+        }
+        if (e instanceof LockUnavailableException) {
+            return 423; // Locked
+        }
+        if (e instanceof PayloadTooLargeException) {
+            return 413; // Payload Too Large
+        }
+        if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
+            return 409;
+        }
+        if (e instanceof ValidationException) {
+            return 422;
+        }
+        if (e instanceof IllegalArgumentException) {
+            return 400;
+        }
+        return 500;
+    }
+
+    /** Renders the Prometheus exposition: request counters always, plus repository gauges if set. */
+    private String renderMetrics() {
+        PrometheusExporter exporter = new PrometheusExporter()
+                .counter("vellum_http_requests_total", "HTTP requests handled", counters.requests())
+                .counter("vellum_http_errors_total", "HTTP requests answered with an error status", counters.errors())
+                .counter("vellum_http_rate_limited_total", "HTTP requests rejected by the rate limiter",
+                        counters.rateLimited());
+        if (metricsSource != null) {
+            ServerMetrics m = metricsSource.get();
+            exporter.gauge("vellum_projects", "Shared projects", m.projectCount())
+                    .gauge("vellum_versions_total", "Total versions across all projects", m.totalVersions())
+                    .gauge("vellum_versions", "Versions per project", "project", m.versionsByProject());
+        }
+        return exporter.expose();
     }
 
     private Object route(HttpExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
@@ -498,8 +552,12 @@ public final class RepositoryHttpServer {
     }
 
     private void respond(HttpExchange ex, int status, Object body) throws IOException {
-        byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        respondText(ex, status, "application/json; charset=utf-8", Json.write(body));
+    }
+
+    private void respondText(HttpExchange ex, int status, String contentType, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", contentType);
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);

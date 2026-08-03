@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 217 tests, all green.**
+binding — 223 tests, all green.**
 
 ## Module layout (current)
 
@@ -99,6 +99,8 @@ src/main/java/com/humanfactor/emf/repository/
   blob/         BlobStore (+ streaming put(InputStream)/open seam) + InMemoryBlobStore
                 (content-addressed, dedup+GC, §14.6); streamed over transport /blobs
   event/        NotificationTransport + InMemory + VersionEvent (§14.5)
+  observability/ PrometheusExporter (text exposition) + RequestCounters (§13.3);
+                exposed over transport /metrics scrape endpoint
   partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
                 ContainmentFragmenting, Partition
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
@@ -239,7 +241,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (217 tests)
+## What the tests verify (223 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -432,14 +434,15 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**217 tests, all green**), across 25 packages: the operation algebra, client change
+(**223 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
 JSON/HTTPS client↔server transport, the §14 robustness/scale/compatibility features (incl. a
 shared `LockStore` for distributed sync locking, a `CommitCoordinator` that serializes
 commit-under-lock across a node fleet, and a shared `CommitTokenStore` for fleet-wide
-exactly-once commit), and the EMF integration layer (mapper, notification
+exactly-once commit, and a Prometheus `/metrics` scrape endpoint for observability export),
+and the EMF integration layer (mapper, notification
 recorder, command-stack listener, write-through project, Cambium migration adapter, Tessera
 partitioning adapter, EMF Validation integrity binding).
 
