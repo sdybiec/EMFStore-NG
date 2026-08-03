@@ -56,6 +56,15 @@
       <version>2.2.224</version>
       <scope>test</scope>
     </dependency>
+    <!-- Test-only embedded LDAP server (UnboundID InMemoryDirectoryServer) to exercise
+         the JndiDirectoryBinder / LdapAuthenticationStrategy against a real directory over
+         the wire; the production binding itself depends only on JDK javax.naming. -->
+    <dependency>
+      <groupId>com.unboundid</groupId>
+      <artifactId>unboundid-ldapsdk</artifactId>
+      <version>7.0.1</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

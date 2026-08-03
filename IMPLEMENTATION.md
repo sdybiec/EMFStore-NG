@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 171 tests, all green.**
+binding — 175 tests, all green.**
 
 ## Module layout (current)
 
@@ -228,7 +228,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (171 tests)
+## What the tests verify (175 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -378,6 +378,15 @@ Phase 11:
   migration) over one shared backend — collaboration + conflict resolution, permission
   enforcement across CLI and gateway, gateway reads what the CLI wrote, operator
   metrics + maintenance + rename migration, trust-boundary rejection, and eventing.
+- **Real LDAP + H2 integration test** (`LdapH2IntegrationTest`): the production
+  authentication and persistence bindings exercised for real — `LdapAuthenticationStrategy`
+  binds over the wire (JDK JNDI) against an embedded UnboundID `InMemoryDirectoryServer`,
+  while the repository persists to an embedded H2 database via `JdbcPersistenceProvider`.
+  An LDAP-authenticated session shares and commits, the state is read back from a freshly
+  reopened engine over the same H2 DB (proving durability), a wrong password is rejected by
+  the real directory, the empty-password guard never reaches the server, and ACL
+  authorization is enforced over the LDAP-authenticated stack (authenticated ≠ authorized).
+  Unlike the unit tests, this fakes nothing: real JNDI binds, real SQL round trips.
 
 ## Extension points (custom-strategy SPIs)
 
@@ -407,7 +416,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**171 tests, all green**), across 27 packages: the operation algebra, client change
+(**175 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, the §14 robustness/scale/compatibility features, and the
