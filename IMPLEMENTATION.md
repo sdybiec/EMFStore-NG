@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 333 tests, all green.**
+binding — 337 tests, all green.**
 
 ## Module layout (current)
 
@@ -265,7 +265,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (333 tests)
+## What the tests verify (337 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -469,7 +469,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**333 tests, all green**), across 26 packages: the operation algebra, client change
+(**337 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -513,6 +513,20 @@ EMF), keeping the JDK-only core free of it. Verified over real sockets: commit /
 and lock acquire+release round-trip, the full operation taxonomy (typed values and nested composites)
 survives the Hessian wire, a stale commit maps back to `CommitRejectedException`, and the guard
 refuses to instantiate an unlisted class while the neutral wire round-trips intact.
+
+*A prototype RPC variant also exists* (`HessianRpcServer`/`HessianRpcClient`), built on
+`HessianSkeleton` + `HessianProxyFactory` behind the same `RepositoryEndpoint` seam — deliberately
+on the skeleton, not `HessianServlet`, so it is servlet-namespace-agnostic and drops onto Jetty 12
+`jakarta` (via the Eclipse Transformer or a jakarta-fied Hessian) unchanged. It marshals the *raw*
+domain graph rather than neutral maps, which requires `HessianDomainSerializerFactory` — custom
+serializers for Java records (written inline as value types so Hessian reference tables stay
+aligned), `java.time.Instant`, and JDK immutable collections (forced element-wise). Its guard is a
+domain-package allowlist (`allow("com.humanfactor.emf.repository.*")` + `java.time`). Verified over
+real sockets: the full taxonomy round-trips as raw domain objects (records, nested composites, typed
+values, shared references), a stale commit re-throws as `CommitRejectedException` through the Hessian
+fault, and the guard refuses to construct a class outside the allowed packages. The trade-offs vs
+the neutral-map binding — it forgoes streaming (RPC buffers the whole graph) and costs the custom
+serializer factory — are why the neutral-map binding remains the production default.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
