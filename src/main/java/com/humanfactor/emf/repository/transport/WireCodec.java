@@ -15,8 +15,15 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -279,6 +286,125 @@ public final class WireCodec {
             case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
             default -> throw new IllegalArgumentException("unknown operation tag: " + op);
         };
+    }
+
+    // ---- compact binary form of one operation (spec §14.2) ---------------------
+    //
+    // A single operation as tagged binary, built on the same op<->neutral mapping as the JSON transport
+    // (encodeOp/decodeOp) — so there is no second copy of the taxonomy — but written without JSON's
+    // repeated punctuation or Java serialization's per-record class descriptors. Used by the client's
+    // DurablePendingLog to keep each offline record small and cheap to write/replay. After encodeOp the
+    // neutral graph is a closed set — Map / List / String / Long / Double / Boolean / null — so the codec
+    // is a tiny recursive writer over exactly those.
+
+    private static final byte B_NULL = 0;
+    private static final byte B_STRING = 1;
+    private static final byte B_LONG = 2;
+    private static final byte B_DOUBLE = 3;
+    private static final byte B_FALSE = 4;
+    private static final byte B_TRUE = 5;
+    private static final byte B_MAP = 6;
+    private static final byte B_LIST = 7;
+
+    /** Encodes one operation to compact tagged binary. */
+    public static byte[] encodeOpBinary(AbstractOperation op) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(128);
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            writeNeutral(encodeOp(op), out);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot encode operation", e);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Decodes one operation from the {@link #encodeOpBinary} form. */
+    public static AbstractOperation decodeOpBinary(byte[] bytes) {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            return decodeOp(readNeutral(in));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot decode operation", e);
+        }
+    }
+
+    private static void writeNeutral(Object v, DataOutputStream out) throws IOException {
+        if (v == null) {
+            out.writeByte(B_NULL);
+        } else if (v instanceof String s) {
+            out.writeByte(B_STRING);
+            writeString(s, out);
+        } else if (v instanceof Boolean b) {
+            out.writeByte(b ? B_TRUE : B_FALSE);
+        } else if (v instanceof Double || v instanceof Float) {
+            out.writeByte(B_DOUBLE);
+            out.writeDouble(((Number) v).doubleValue());
+        } else if (v instanceof Number n) {
+            out.writeByte(B_LONG);
+            out.writeLong(n.longValue());
+        } else if (v instanceof Map<?, ?> m) {
+            out.writeByte(B_MAP);
+            out.writeInt(m.size());
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                writeString((String) e.getKey(), out);
+                writeNeutral(e.getValue(), out);
+            }
+        } else if (v instanceof List<?> list) {
+            out.writeByte(B_LIST);
+            out.writeInt(list.size());
+            for (Object item : list) {
+                writeNeutral(item, out);
+            }
+        } else {
+            throw new IllegalArgumentException("cannot binary-encode neutral value " + v.getClass());
+        }
+    }
+
+    private static Object readNeutral(DataInputStream in) throws IOException {
+        byte tag = in.readByte();
+        switch (tag) {
+            case B_NULL:
+                return null;
+            case B_STRING:
+                return readString(in);
+            case B_FALSE:
+                return Boolean.FALSE;
+            case B_TRUE:
+                return Boolean.TRUE;
+            case B_LONG:
+                return in.readLong();
+            case B_DOUBLE:
+                return in.readDouble();
+            case B_MAP: {
+                int n = in.readInt();
+                Map<String, Object> m = new LinkedHashMap<>(Math.max(4, n * 2));
+                for (int i = 0; i < n; i++) {
+                    String key = readString(in);
+                    m.put(key, readNeutral(in));
+                }
+                return m;
+            }
+            case B_LIST: {
+                int n = in.readInt();
+                List<Object> list = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    list.add(readNeutral(in));
+                }
+                return list;
+            }
+            default:
+                throw new IOException("bad neutral tag " + tag);
+        }
+    }
+
+    private static void writeString(String s, DataOutputStream out) throws IOException {
+        byte[] b = s.getBytes(StandardCharsets.UTF_8);
+        out.writeInt(b.length);
+        out.write(b);
+    }
+
+    private static String readString(DataInputStream in) throws IOException {
+        byte[] b = new byte[in.readInt()];
+        in.readFully(b);
+        return new String(b, StandardCharsets.UTF_8);
     }
 
     // ---- helpers ---------------------------------------------------------------

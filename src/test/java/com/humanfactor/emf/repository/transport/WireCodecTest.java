@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The JSON wire codec (spec §3.2): every operation kind, typed attribute value, model
@@ -100,6 +101,45 @@ class WireCodecTest {
         p.addElement(ModelElement.create(author, "Author"));
         Project decoded = WireCodec.decodeProject(Json.parse(Json.write(WireCodec.encodeProject(p))));
         assertEquals(p, decoded);
+    }
+
+    @Test
+    void everyOperationKindSurvivesTheCompactBinaryRoundTrip() {
+        ModelElement e = ModelElement.create(author, "Author");
+        e.setAttribute("name", "Ada");
+        e.setAttribute("works", 7);
+        e.references("wrote").add(book);
+        List<AbstractOperation> taxonomy = List.of(
+                new AttributeOperation(book, "title", "old", "new"),
+                new AttributeOperation(book, "copies", null, 3),
+                new AttributeOperation(book, "price", null, 39.95d),
+                new SingleReferenceOperation(book, "editor", true, "edits", author, null),
+                new MultiReferenceOperation(book, "authors", true, 2, List.of(author)),
+                new MReferenceMoveOperation(book, "authors", author, 3, 1),
+                new CreateDeleteOperation(e, false),
+                new CompositeOperation(List.of(
+                        new AttributeOperation(book, "title", null, "X"),
+                        new SingleReferenceOperation(book, "editor", null, author))));
+        for (AbstractOperation op : taxonomy) {
+            assertEquals(op, WireCodec.decodeOpBinary(WireCodec.encodeOpBinary(op)), op.getClass().getSimpleName());
+        }
+        // Integer type is preserved through the binary form (not widened to Long).
+        AbstractOperation intOp = WireCodec.decodeOpBinary(
+                WireCodec.encodeOpBinary(new AttributeOperation(book, "copies", null, 3)));
+        assertEquals(Integer.class, ((AttributeOperation) intOp).newValue().getClass());
+    }
+
+    @Test
+    void theCompactBinaryFormIsMuchSmallerThanJavaSerialization() throws Exception {
+        AbstractOperation op = new AttributeOperation(book, "title", "Refactoring", "Refactoring, 2nd ed");
+        int binary = WireCodec.encodeOpBinary(op).length;
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bos)) {
+            out.writeObject(op);
+        }
+        int javaSerialized = bos.toByteArray().length;
+        assertTrue(binary * 2 < javaSerialized,
+                "compact binary (" + binary + " B) should be < half of Java serialization (" + javaSerialized + " B)");
     }
 
     @Test

@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 351 tests, all green.**
+binding — 353 tests, all green.**
 
 ## Module layout (current)
 
@@ -49,7 +49,8 @@ src/main/java/com/humanfactor/emf/repository/
   version/      VersionId, Version, Branch, Snapshot  (the version tree, §4.3)
   client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
                 ProjectSpace (§3.1), DurablePendingLog (§14.2, sync-each or
-                group-commit fsync via ProjectSpace.DurabilityMode + flush())
+                group-commit fsync via ProjectSpace.DurabilityMode + flush();
+                compact binary records via WireCodec.encodeOpBinary)
   server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
                 VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
                 commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
@@ -275,7 +276,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (351 tests)
+## What the tests verify (353 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -479,7 +480,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**351 tests, all green**), across 26 packages: the operation algebra, client change
+(**353 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -668,8 +669,18 @@ records written since the last flush; a torn tail is still discarded on recovery
 group-commit records at **~62,000 ops/s — ~61× the sync-each ~1,000** (now serialization-bound, not
 fsync-bound), the offline cycle's record phase drops from **~195 ms to ~6 ms (~32×)**, and the **full cycle
 from ~207 ms to ~18 ms (~11×, 4.8 → 54 cycles/s)** — the phases are now balanced (checkout ~2.5, record ~6,
-reopen ~5, commit ~4.5 ms) with no single dominator. (Remaining lever: each pending record is ~480 serialized
-bytes of Java `ObjectOutputStream` overhead, which now bounds both record and recover.)
+reopen ~5, commit ~4.5 ms) with no single dominator.
+
+*A compact per-record codec then removes the remaining serialization cost.* Each record was ~480 bytes of
+Java `ObjectOutputStream` (fresh class descriptors every record), which bounded both the write (record) and
+read (reopen/recover) phases. `DurablePendingLog` now serializes each op with `WireCodec.encodeOpBinary` —
+tagged binary built on the *same* op↔neutral mapping as the JSON transport (`encodeOp`/`decodeOp`, so there is
+no second copy of the taxonomy), just without JSON punctuation or Java class descriptors. Records shrink to
+**~122 bytes (~3.9×)**, and — since it drops `ObjectInputStream`'s reflection — **recover jumps ~4.7× (≈20k →
+≈94k ops/s)** and group-commit record climbs to **~100k ops/s**. The reopen phase, the last serialization-bound
+one, falls from ~5 ms to ~1.9 ms. End to end the two fixes together take the offline-commit cycle from the
+original **~207 ms (sync-each + Java serialization) to ~13 ms — a ~16× speedup** — and offline edit throughput
+from ~1k to ~100k ops/s.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

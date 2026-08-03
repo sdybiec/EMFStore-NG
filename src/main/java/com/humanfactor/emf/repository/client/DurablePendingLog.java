@@ -1,13 +1,10 @@
 package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.transport.WireCodec;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -138,19 +135,12 @@ final class DurablePendingLog implements Closeable {
         }
     }
 
-    private static byte[] serialize(AbstractOperation operation) throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-            out.writeObject(operation);
-        }
-        return bytes.toByteArray();
+    // Compact tagged-binary record via WireCodec — no Java per-record class descriptors (spec §14.2).
+    private static byte[] serialize(AbstractOperation operation) {
+        return WireCodec.encodeOpBinary(operation);
     }
 
-    private static AbstractOperation deserialize(byte[] bytes) throws IOException {
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
-            return (AbstractOperation) in.readObject();
-        } catch (ClassNotFoundException e) {
-            throw new IOException("corrupt pending-log record", e);
-        }
+    private static AbstractOperation deserialize(byte[] bytes) {
+        return WireCodec.decodeOpBinary(bytes);
     }
 }
