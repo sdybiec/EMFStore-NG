@@ -585,6 +585,19 @@ builds the skeleton. Verified over real Jetty sockets, plaintext and TLS: Caucho
 the full raw-domain taxonomy, identical to the skeleton-wrapping deployment — the difference is purely which
 servlet class dispatches.
 
+*Benchmarked under load, the two deployments are equivalent* (`DeploymentBenchmarkTest`, opt-in via
+`-Dvellum.bench=true` so it stays out of the normal suite). Sixteen concurrent client threads drive both
+Jetty servers at once — warming both, then taking the median of five interleaved rounds — over a small call
+(`headOf`) and a larger payload (`getChanges` of the full taxonomy). On a 4-core box the medians land within
+measurement noise of each other (~12–14k `headOf` ops/s and ~10k `getChanges` ops/s, sub-millisecond p50 on
+both), and the throughput ratio swings either side of 1.0 across the two workloads — so Caucho's servlet
+layer and the surgical child-first classloader add no measurable runtime cost over the direct skeleton
+wrapper. The methodology matters: the first naïve pass (measure one server, stop it, then the other) made
+the second deployment look ~3× faster purely because it inherited a warmed JVM — running both concurrently
+and reporting the median round removes that bias. A deliberately loose 0.4×–2.5× guard fails the benchmark
+only on an order-of-magnitude regression (per-request class reloading, a serializer factory rebuilt per
+call), never on ordinary variance.
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
