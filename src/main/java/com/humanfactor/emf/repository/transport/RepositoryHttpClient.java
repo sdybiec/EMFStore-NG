@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.server.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
@@ -462,6 +463,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             case 402 -> switch (quotaScope == null ? "identity" : quotaScope) {
                 case "tenant" -> new TenantQuotaExceededException(message);
                 case "project" -> new ProjectQuotaExceededException(message);
+                case "branch" -> new BranchQuotaExceededException(message);
                 default -> new IdentityQuotaExceededException(message);
             };
             case 403 -> new AccessDeniedException(message);

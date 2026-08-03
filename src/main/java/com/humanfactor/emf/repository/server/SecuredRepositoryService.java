@@ -35,6 +35,7 @@ public final class SecuredRepositoryService {
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
     private CommitQuota projectQuota = new UnlimitedCommitQuota();
+    private CommitQuota branchQuota = new UnlimitedCommitQuota();
 
     public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
                                     AuthorizationStrategy authorization) {
@@ -79,6 +80,19 @@ public final class SecuredRepositoryService {
         return this;
     }
 
+    /**
+     * Enforces a per-branch commit quota (spec §13.2, §14.7): every commit is also reserved against
+     * the target branch's budget — a cap on the total commits and/or operations one branch may
+     * accumulate. The finest scope: the subject is the composite {@code (project, branch)} key, so
+     * branches of the same project — and same-named branches in different projects — are budgeted
+     * independently. Layered alongside the identity, tenant, and project quotas — all must admit the
+     * commit, and all are refunded if it is rejected. Defaults to {@link UnlimitedCommitQuota} (off).
+     */
+    public SecuredRepositoryService withBranchQuota(CommitQuota branchQuota) {
+        this.branchQuota = branchQuota;
+        return this;
+    }
+
     /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
@@ -92,6 +106,16 @@ public final class SecuredRepositoryService {
     /** A project's confirmed usage against the project quota (spec §13.2). */
     public QuotaUsage projectQuotaUsage(String projectId) {
         return projectQuota.usage(projectId);
+    }
+
+    /** A branch's confirmed usage against the branch quota (spec §13.2). */
+    public QuotaUsage branchQuotaUsage(String projectId, String branch) {
+        return branchQuota.usage(branchSubject(projectId, branch));
+    }
+
+    /** The composite subject key that scopes a branch quota to one {@code (project, branch)} pair. */
+    private static String branchSubject(String projectId, String branch) {
+        return projectId + "/" + branch;
     }
 
     /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
@@ -158,15 +182,16 @@ public final class SecuredRepositoryService {
         Session session = guard(sid, projectId, Action.WRITE);
         String user = session.username();
         int operations = cp.size();
-        // Reserve against every configured budget — identity, tenant, and project — before applying
-        // the commit, and confirm only if it actually lands. If any reservation is refused, or the
-        // commit is rejected (e.g. a stale base), every held reservation is released, so nothing is
-        // charged unless the commit sticks.
-        List<CommitQuota.Reservation> reservations = new ArrayList<>(3);
+        // Reserve against every configured budget — identity, tenant, project, and branch — before
+        // applying the commit, and confirm only if it actually lands. If any reservation is refused,
+        // or the commit is rejected (e.g. a stale base), every held reservation is released, so
+        // nothing is charged unless the commit sticks.
+        List<CommitQuota.Reservation> reservations = new ArrayList<>(4);
         try {
             reservations.add(identityQuota.reserve(user, operations));
             reservations.add(tenantQuota.reserve(tenantResolver.tenantOf(user), operations));
             reservations.add(projectQuota.reserve(projectId, operations));
+            reservations.add(branchQuota.reserve(branchSubject(projectId, branch), operations));
         } catch (RuntimeException overBudget) {
             reservations.forEach(CommitQuota.Reservation::cancel);
             throw overBudget;

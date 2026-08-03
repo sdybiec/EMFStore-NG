@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
@@ -317,8 +318,8 @@ public final class RepositoryHttpServer {
             return 413; // Payload Too Large
         }
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
-                || e instanceof ProjectQuotaExceededException) {
-            return 402; // Payment Required — a cumulative quota (identity/tenant/project) is exhausted
+                || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException) {
+            return 402; // Payment Required — a cumulative quota (identity/tenant/project/branch) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -339,6 +340,9 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof ProjectQuotaExceededException) {
             return "project";
+        }
+        if (e instanceof BranchQuotaExceededException) {
+            return "branch";
         }
         if (e instanceof IdentityQuotaExceededException) {
             return "identity";
