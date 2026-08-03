@@ -14,8 +14,6 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service-interface skeleton (spec §3.1, §6.3): the remote-facing operations a client
@@ -35,7 +33,7 @@ public final class RepositoryService implements RepositoryEndpoint {
     private final VersioningEngine engine;
     private LockManager locks = new LockManager();
     private CommitCoordinator commitCoordinator = new LocalCommitCoordinator();
-    private final Map<String, Map<CommitToken, Version>> commitTokens = new ConcurrentHashMap<>();
+    private CommitTokenStore commitTokens = new InMemoryCommitTokenStore();
     private CommitValidator validator = new CommitValidator();
     private NotificationTransport notifications;
 
@@ -71,6 +69,15 @@ public final class RepositoryService implements RepositoryEndpoint {
      */
     public RepositoryService withCommitCoordinator(CommitCoordinator coordinator) {
         this.commitCoordinator = coordinator;
+        return this;
+    }
+
+    /**
+     * Uses the given {@link CommitTokenStore} for idempotent-commit dedup (spec §14.3). Supply a
+     * shared {@link JdbcCommitTokenStore} so a retry landing on any node is exactly-once fleet-wide.
+     */
+    public RepositoryService withCommitTokenStore(CommitTokenStore store) {
+        this.commitTokens = store;
         return this;
     }
 
@@ -136,8 +143,7 @@ public final class RepositoryService implements RepositoryEndpoint {
         // lock check, head check, and append cannot interleave across nodes into a lost update.
         return commitCoordinator.inCriticalSection(projectId, () -> {
             if (token != null) {
-                Version existing = commitTokens
-                        .computeIfAbsent(projectId, k -> new ConcurrentHashMap<>()).get(token);
+                Version existing = commitTokens.find(projectId, token);
                 if (existing != null) {
                     return existing; // exactly-once: already committed
                 }
@@ -152,7 +158,7 @@ public final class RepositoryService implements RepositoryEndpoint {
             validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
             Version created = engine.commit(projectId, branchName, cp, log);
             if (token != null) {
-                commitTokens.get(projectId).put(token, created);
+                commitTokens.record(projectId, token, created);
             }
             if (notifications != null) {
                 notifications.publish(new VersionEvent(projectId, branchName, created.id()));
