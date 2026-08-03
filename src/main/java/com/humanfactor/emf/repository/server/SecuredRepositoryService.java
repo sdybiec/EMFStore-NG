@@ -38,6 +38,10 @@ public final class SecuredRepositoryService {
     private CommitQuota branchQuota = new UnlimitedCommitQuota();
     private CommitQuota roleQuota = new UnlimitedCommitQuota();
     private RoleResolver roleResolver = (identity, projectId) -> AclRoleResolver.NO_ROLE;
+    private CommitQuota windowQuota = new UnlimitedCommitQuota();
+
+    /** The single subject the repository-wide time-window quota is keyed by. */
+    private static final String WINDOW_SUBJECT = "repository";
 
     public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
                                     AuthorizationStrategy authorization) {
@@ -109,6 +113,18 @@ public final class SecuredRepositoryService {
         return this;
     }
 
+    /**
+     * Enforces a repository-wide time-window commit quota (spec §13.2, §14.7): a throughput ceiling
+     * on the total commits and/or operations accepted per rolling window (e.g. "N operations per
+     * hour"), refreshed when the window advances. Layered alongside the subject-scoped quotas — it
+     * bounds aggregate write rate rather than any one subject's lifetime total. Defaults to
+     * {@link UnlimitedCommitQuota} (off).
+     */
+    public SecuredRepositoryService withWindowedQuota(CommitQuota windowQuota) {
+        this.windowQuota = windowQuota;
+        return this;
+    }
+
     /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
@@ -132,6 +148,11 @@ public final class SecuredRepositoryService {
     /** A role's confirmed usage against the role quota (spec §13.2). */
     public QuotaUsage roleQuotaUsage(String role) {
         return roleQuota.usage(role);
+    }
+
+    /** Confirmed usage of the current time window against the repository-wide windowed quota (spec §13.2). */
+    public QuotaUsage windowQuotaUsage() {
+        return windowQuota.usage(WINDOW_SUBJECT);
     }
 
     /** The composite subject key that scopes a branch quota to one {@code (project, branch)} pair. */
@@ -203,17 +224,18 @@ public final class SecuredRepositoryService {
         Session session = guard(sid, projectId, Action.WRITE);
         String user = session.username();
         int operations = cp.size();
-        // Reserve against every configured budget — identity, tenant, project, branch, and role —
-        // before applying the commit, and confirm only if it actually lands. If any reservation is
-        // refused, or the commit is rejected (e.g. a stale base), every held reservation is released,
-        // so nothing is charged unless the commit sticks.
-        List<CommitQuota.Reservation> reservations = new ArrayList<>(5);
+        // Reserve against every configured budget — identity, tenant, project, branch, role, and the
+        // repository-wide time window — before applying the commit, and confirm only if it actually
+        // lands. If any reservation is refused, or the commit is rejected (e.g. a stale base), every
+        // held reservation is released, so nothing is charged unless the commit sticks.
+        List<CommitQuota.Reservation> reservations = new ArrayList<>(6);
         try {
             reservations.add(identityQuota.reserve(user, operations));
             reservations.add(tenantQuota.reserve(tenantResolver.tenantOf(user), operations));
             reservations.add(projectQuota.reserve(projectId, operations));
             reservations.add(branchQuota.reserve(branchSubject(projectId, branch), operations));
             reservations.add(roleQuota.reserve(roleResolver.roleOf(user, projectId), operations));
+            reservations.add(windowQuota.reserve(WINDOW_SUBJECT, operations));
         } catch (RuntimeException overBudget) {
             reservations.forEach(CommitQuota.Reservation::cancel);
             throw overBudget;

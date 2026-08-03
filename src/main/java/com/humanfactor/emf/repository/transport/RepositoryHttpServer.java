@@ -25,6 +25,7 @@ import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.ProjectQuotaExceededException;
 import com.humanfactor.emf.repository.server.RoleQuotaExceededException;
 import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.server.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.validation.ValidationException;
@@ -320,8 +321,8 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
                 || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException
-                || e instanceof RoleQuotaExceededException) {
-            return 402; // Payment Required — a cumulative quota (identity/tenant/project/branch/role) is exhausted
+                || e instanceof RoleQuotaExceededException || e instanceof WindowedQuotaExceededException) {
+            return 402; // Payment Required — a commit quota (identity/tenant/project/branch/role/window) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -348,6 +349,9 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof RoleQuotaExceededException) {
             return "role";
+        }
+        if (e instanceof WindowedQuotaExceededException) {
+            return "window";
         }
         if (e instanceof IdentityQuotaExceededException) {
             return "identity";

@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 298 tests, all green.**
+binding — 308 tests, all green.**
 
 ## Module layout (current)
 
@@ -62,10 +62,13 @@ src/main/java/com/humanfactor/emf/repository/
                 JdbcTenantQuota) over a TenantResolver (+Single/Map), and
                 project-scoped (+InMemoryProjectQuota, shared JdbcProjectQuota),
                 branch-scoped (+InMemoryBranchQuota, shared JdbcBranchQuota,
-                keyed by the (project,branch) pair), and role-scoped
+                keyed by the (project,branch) pair), role-scoped
                 (+InMemoryRoleQuota, shared JdbcRoleQuota) over a RoleResolver
-                (+AclRoleResolver) — for fleet-wide per-identity/-tenant/-project/
-                -branch/-role budgets §13.2, RepositoryEndpoint (sync contract §7)
+                (+AclRoleResolver), and time-windowed (+WindowedCommitQuota,
+                shared JdbcWindowedQuota — a throughput ceiling that resets each
+                window) — for fleet-wide per-identity/-tenant/-project/-branch/-role
+                budgets plus a windowed rate cap §13.2, RepositoryEndpoint (sync
+                contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -255,7 +258,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (298 tests)
+## What the tests verify (308 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -452,11 +455,12 @@ Everything pluggable, with its default and production binding, in one place:
 | Project quota (§13.2, §14.7) | `CommitQuota` | `UnlimitedCommitQuota` (off) / `InMemoryProjectQuota` | `JdbcProjectQuota` (shared, fleet-wide per-project budget, own table) |
 | Branch quota (§13.2, §14.7) | `CommitQuota` (keyed by project+branch) | `UnlimitedCommitQuota` (off) / `InMemoryBranchQuota` | `JdbcBranchQuota` (shared, fleet-wide per-branch budget, own table) |
 | Role quota (§10, §13.2, §14.7) | `CommitQuota` + `RoleResolver` | `UnlimitedCommitQuota` (off) / `InMemoryRoleQuota`; `AclRoleResolver` | `JdbcRoleQuota` (shared, fleet-wide per-role budget, own table) |
+| Time-window quota (§13.2, §14.7) | `CommitQuota` (windowed) | `UnlimitedCommitQuota` (off) / `WindowedCommitQuota` (resets per window) | `JdbcWindowedQuota` (shared, fleet-wide windowed throughput ceiling, own table) |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**298 tests, all green**), across 26 packages: the operation algebra, client change
+(**308 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -632,8 +636,24 @@ a rejected commit consumes no role quota, all five JDBC quota tables coexist on 
 the same key string, and the role 402 maps back to its own type (buffered and streamed) while an
 identity overrun still maps to identity.
 
+**A time-window quota caps aggregate throughput** (spec §13.2, §14.7): distinct from the five
+cumulative subject budgets, this is a repository-wide ceiling on the commits and/or operations
+accepted *per rolling window* (e.g. "N operations per hour") that refreshes when the window advances
+— and distinct from the edge rate limiter, it weighs operations and enforces in the commit path with
+the same reserve/confirm/cancel semantics (a rejected commit costs no window budget). Each
+reservation is tied to the window it was taken in, so a reservation that settles after the window
+rolls adjusts the old (orphaned) window and never corrupts the fresh one — in the shared
+`JdbcWindowedQuota` the settlement `UPDATE` is gated on `window_start`, so a rolled window matches no
+row. `SecuredRepositoryService.withWindowedQuota(...)` reserves one global key; `WindowedCommitQuota`
+(in-memory, clock-injectable) and `JdbcWindowedQuota` (shared, own `windowed_quota` table) throw
+`WindowedQuotaExceededException` (402 with `X-Quota-Scope: window`). Verified with an injected clock:
+the budget fills within a window, refuses the overflow, then refreshes on the next window (single-node
+and fleet-wide across two nodes); a reservation held across a roll does not corrupt the new window; a
+rejected commit consumes no window budget; and the window 402 maps back to its own type (buffered and
+streamed) while an identity overrun still maps to identity.
+
 With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
-identity-, tenant-, project-, branch-, *and* role-keyed quota enforcement, the transport and secured service cover the
+identity-, tenant-, project-, branch-, role-, *and* time-window quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
