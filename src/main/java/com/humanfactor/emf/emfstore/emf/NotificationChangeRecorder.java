@@ -20,6 +20,7 @@ import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * EMF-notification-driven {@link ChangeRecorder} (spec §5.2, §5.4). Instead of an
@@ -27,9 +28,9 @@ import java.util.List;
  * and translates each EMF {@link Notification} into the corresponding operation —
  * producing the <b>same</b> operations that {@code ApiChangeRecorder} produces by hand.
  *
- * <p>Command boundaries for composites are opened/closed via {@link #beginComposite()} /
- * {@link #endComposite()} (an EMF command-stack listener wires these automatically in a
- * fuller integration).
+ * <p>Command boundaries for composites can be opened/closed manually via
+ * {@link #beginComposite()} / {@link #endComposite()}; {@link CommandStackChangeRecorder}
+ * wires them automatically from an EMF command stack so each command becomes one composite.
  */
 public final class NotificationChangeRecorder implements ChangeRecorder {
 
@@ -37,6 +38,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     private final EmfElementIds ids;
     private ProjectSpace projectSpace;
     private EContentAdapter adapter;
+    private Consumer<AbstractOperation> sink; // null ⇒ append straight to the pending list
 
     public NotificationChangeRecorder(XMIResource resource) {
         this.resource = resource;
@@ -64,6 +66,15 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
             resource.eAdapters().remove(adapter);
             adapter = null;
         }
+    }
+
+    /**
+     * Redirects translated operations to a custom {@code sink} instead of the pending list.
+     * Used by {@link CommandStackChangeRecorder} to buffer one command's operations before
+     * grouping them; pass {@code null} to restore the default (append to the pending list).
+     */
+    void setSink(Consumer<AbstractOperation> sink) {
+        this.sink = sink;
     }
 
     @Override
@@ -167,6 +178,10 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     }
 
     private void record(AbstractOperation operation) {
-        projectSpace.record(operation);
+        if (sink != null) {
+            sink.accept(operation);
+        } else {
+            projectSpace.record(operation);
+        }
     }
 }

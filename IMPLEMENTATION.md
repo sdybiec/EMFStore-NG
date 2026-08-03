@@ -90,9 +90,10 @@ src/main/java/com/humanfactor/emf/emfstore/
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
   emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
                 (§4.1/§6.1); EmfElementIds; NotificationChangeRecorder
-                (EMF-notification-driven ChangeRecorder, §5.2); EmfProject +
-                EmfModelElement (write-through EMF-backed Project). EMF deps are
-                'provided', so the core stays Eclipse-free.
+                (EMF-notification-driven ChangeRecorder, §5.2); CommandStack-
+                ChangeRecorder (command-stack listener → auto-composite, §5.4);
+                EmfProject + EmfModelElement (write-through EMF-backed Project).
+                EMF deps are 'provided', so the core stays Eclipse-free.
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
                     versioning (resolve/diff/snapshot-spacing/branch), service,
@@ -172,12 +173,27 @@ dynamic Book/Chapter/Section metamodel: fragmenting on `chapters` splits at chap
 boundaries (sections stay inside their chapter), fragmenting on nothing yields one
 whole-project partition, and fragmenting on every containment gives total partitioning.
 
-With the mapper, the notification recorder, the write-through project, the Cambium adapter,
-and the Tessera adapter, the EMF integration layer is functionally in place: EMF models can
-be checked in, edited as ordinary `EObject`s with operations recorded and applied directly,
+Sixth increment landed: the **EMF command-stack listener** (`CommandStackChangeRecorder`,
+spec §5.2/§5.4). It wraps the `NotificationChangeRecorder` and registers as an EMF
+`CommandStackListener`: the operations translated from the notifications a command fires
+while it executes are buffered, and at each command boundary (`commandStackChanged`, raised
+after execute/undo/redo) the buffer is flushed to the project space as one
+`CompositeOperation` — so one `EditingDomain` command becomes one atomic operation for
+conflict detection and merging, with no manual `beginComposite`/`endComposite`. A command
+that produced a single operation is recorded as-is (no singleton composite). This required
+only a small sink seam on `NotificationChangeRecorder` (translated ops route through a
+`Consumer` so they can be buffered per command). Verified against a real EMF
+`BasicCommandStack`: a multi-edit command groups into one composite of the right size, a
+single-edit command is not wrapped, separate commands stay separate, and the grouped
+composite replays to the mapped EMF state.
+
+With the mapper, the notification recorder, the command-stack listener, the write-through
+project, the Cambium adapter, and the Tessera adapter, the EMF integration layer is
+functionally complete: EMF models can be checked in, edited as ordinary `EObject`s through
+`EditingDomain` commands with correctly-scoped composites recorded and applied directly,
 versioned, migrated across metamodel versions, partitioned for large-model handling, and
-materialized back to EMF/XMI. Remaining polish: an EMF command-stack listener to auto-group
-composites, and the LDAP / EMF Validation production bindings over their SPIs.
+materialized back to EMF/XMI. Remaining polish: the LDAP / EMF Validation production
+bindings over their existing SPIs.
 
 ## What the tests verify (140 tests)
 
@@ -336,7 +352,7 @@ Everything pluggable, with its default and production binding, in one place:
 
 | Concern (spec) | SPI | Default | Production binding |
 |----------------|-----|---------|--------------------|
-| Change recording (§5.4) | `ChangeRecorder` | `ApiChangeRecorder` | EMF `NotificationChangeRecorder` / `TransactionalChangeRecorder` |
+| Change recording (§5.4) | `ChangeRecorder` | `ApiChangeRecorder` | EMF `NotificationChangeRecorder` / `CommandStackChangeRecorder` (auto-composite) / `TransactionalChangeRecorder` |
 | Conflict detection (§8.3) | `ConflictDetectionStrategy` | `FineGrainedConflictStrategy` | custom strategy |
 | Update-time conflict check (§7.2) | `ConflictDetection` | `FineGrainedConflictDetection` | — |
 | Headless merge (§3.2) | `HeadlessMergePolicy` | `AbortOnHardConflictPolicy` | RCP interactive merge UI |
@@ -357,17 +373,18 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**155 tests, all green**), across 27 packages: the operation algebra, client change
+(**159 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security, history/mining, administration, migration, CLI/gateway frontends, the
 §14 robustness/scale/compatibility features, and the EMF integration layer (mapper,
-notification recorder, write-through project, Cambium migration adapter, Tessera
-partitioning adapter).
+notification recorder, command-stack listener, write-through project, Cambium migration
+adapter, Tessera partitioning adapter).
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1); the RCP merge/history
-UIs, LDAP, and EMF Validation plug into the SPIs above. The EMF/Ecore binding, the Cambium
-migration adapter, and the Tessera partitioning adapter are landed (against a real EMF
-runtime, EMF as a `provided` dependency); the Cambium evolution runtime and the Tessera
-fragmentation strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams.
-Browser-based editing (Tier B) is a v1 non-goal (§1.2).
+UIs, LDAP, and EMF Validation plug into the SPIs above. The EMF/Ecore binding (mapper,
+notification + command-stack recorders, write-through project), the Cambium migration
+adapter, and the Tessera partitioning adapter are landed (against a real EMF runtime, EMF as
+a `provided` dependency); the Cambium evolution runtime and the Tessera fragmentation
+strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams. Browser-based
+editing (Tier B) is a v1 non-goal (§1.2).
