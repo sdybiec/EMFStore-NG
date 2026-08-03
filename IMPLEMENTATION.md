@@ -682,6 +682,20 @@ one, falls from ~5 ms to ~1.9 ms. End to end the two fixes together take the off
 original **~207 ms (sync-each + Java serialization) to ~13 ms — a ~16× speedup** — and offline edit throughput
 from ~1k to ~100k ops/s.
 
+*Four server / sync-side scenarios round out the picture* (`SyncScenarioBenchmarkTest`, opt-in), each against
+the real gutenberg model. **Large checkout** materializes the model into a client in ~0.9 ms for ~1,150
+elements (~1.2M elements/s), scaling linearly with model size — the in-memory `resolve` is not a bottleneck.
+**Contended commit** (N clients optimistically committing to one branch, reject → `update` → retry through a
+single-lock server) costs almost nothing in retries when commits are fast: 8 threads × 100 commits saw only
+~0.05 retries/commit — optimistic concurrency's tax is negligible until the commit itself is slow. **Secured
+commit** — routing through `SecuredRepositoryService` (session resolve + ACL authorization + the reserve/confirm
+quota stack) — runs **~27% slower than the raw service** (~290k vs ~367k commits/s of a 10-op change),
+measured over median-of-rounds with both paths pre-warmed and each commit made constant-cost (overwriting a
+fixed feature set) so neither element-growth nor JIT ordering skews it — the same measurement traps the earlier
+benchmarks taught. **Merge** — an operation-based `update` with a `PreferLocalPolicy` and fine-grained conflict
+detection over two diverging 100-op edits — completes in ~0.3 ms (p95 ~0.45 ms), so headless merging is cheap
+per sync. None of the four is a current bottleneck; the benchmark exists so a regression in any would show.
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
