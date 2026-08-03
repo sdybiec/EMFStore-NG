@@ -1,0 +1,194 @@
+package com.humanfactor.emf.repository.client;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Drives the synchronization protocols for one {@link ProjectSpace} against a server
+ * (spec §7): optimistic {@code commit} and {@code update}, and a locked {@code sync}.
+ * Also the reconnection half of the offline flow (spec §7.4): after recording offline,
+ * {@code update} then {@code commit}.
+ */
+public final class SynchronizationController {
+
+    private final RepositoryService server;
+    private final ProjectSpace projectSpace;
+    private final String branch;
+    private final ConflictDetection conflictDetection;
+    private final String clientId;
+    private final Merger merger = new Merger();
+
+    public SynchronizationController(RepositoryService server, ProjectSpace projectSpace) {
+        this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
+                "client-" + UUID.randomUUID());
+    }
+
+    public SynchronizationController(RepositoryService server, ProjectSpace projectSpace,
+                                     String branch, ConflictDetection conflictDetection, String clientId) {
+        this.server = server;
+        this.projectSpace = projectSpace;
+        this.branch = branch;
+        this.conflictDetection = conflictDetection;
+        this.clientId = clientId;
+    }
+
+    /** Pushes local pending operations as a new version (spec §7.1). */
+    public CommitResult commit(LogMessage log) {
+        return doCommit(log, null);
+    }
+
+    private CommitResult doCommit(LogMessage log, String owner) {
+        requireBase();
+        if (!projectSpace.hasPendingOperations()) {
+            return nothingToCommit();
+        }
+        ChangePackage cp = new ChangePackage(projectSpace.pendingOperations(), log);
+        try {
+            Version created = server.commit(projectSpace.projectId(), branch,
+                    projectSpace.baseVersion(), cp, log, owner);
+            projectSpace.setBaseVersion(created.id());
+            projectSpace.clearPending();
+            return committed(created.id());
+        } catch (CommitRejectedException rejected) {
+            return rejected();
+        }
+    }
+
+    /** Pulls remote change packages and integrates them (spec §7.2). */
+    public UpdateResult update() {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        VersionId head = server.headOf(projectId, branch);
+        if (head.equals(base)) {
+            return upToDate(base);
+        }
+        List<AbstractOperation> incoming = server.getChanges(projectId, base, head);
+        if (projectSpace.hasPendingOperations()
+                && conflictDetection.hasConflict(incoming, projectSpace.pendingOperations())) {
+            return conflict(head); // hard conflicts → interactive merge (Phase 5)
+        }
+        for (AbstractOperation op : incoming) {
+            op.apply(projectSpace.project());
+        }
+        projectSpace.setBaseVersion(head);
+        return updated(head);
+    }
+
+    /**
+     * Update that resolves hard conflicts through an operation-based merge (spec §9)
+     * using the given {@link HeadlessMergePolicy}, instead of merely reporting the
+     * conflict. Returns {@code MERGED} on success, {@code CONFLICT} if the policy aborts
+     * (workspace untouched), or the plain update outcome when there is nothing to merge.
+     */
+    public UpdateResult update(HeadlessMergePolicy policy) {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        VersionId head = server.headOf(projectId, branch);
+        if (head.equals(base)) {
+            return upToDate(base);
+        }
+        List<AbstractOperation> incoming = server.getChanges(projectId, base, head);
+        if (!projectSpace.hasPendingOperations()) {
+            for (AbstractOperation op : incoming) {
+                op.apply(projectSpace.project());
+            }
+            projectSpace.setBaseVersion(head);
+            return updated(head);
+        }
+        MergeResult result = merger.merge(projectSpace.project(),
+                projectSpace.pendingOperations(), incoming, policy);
+        if (result.isAborted()) {
+            return conflict(head); // workspace left untouched
+        }
+        projectSpace.clearPending();
+        for (AbstractOperation op : result.mergedPending()) {
+            projectSpace.record(op);
+        }
+        projectSpace.setBaseVersion(head);
+        return merged(head);
+    }
+
+    /** Locked update + commit in one step (spec §7.3). */
+    public SyncResult sync(LogMessage log) {
+        LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
+        try {
+            UpdateResult update = update();
+            if (update.isConflict()) {
+                return syncConflict(update.version());
+            }
+            doCommit(log, clientId);
+            return synced(projectSpace.baseVersion());
+        } finally {
+            server.releaseLock(projectSpace.projectId(), token);
+        }
+    }
+
+    public ProjectSpace projectSpace() {
+        return projectSpace;
+    }
+
+    public String clientId() {
+        return clientId;
+    }
+
+    private void requireBase() {
+        if (projectSpace.baseVersion() == null) {
+            throw new IllegalStateException("project space has no base version (share/checkout first)");
+        }
+    }
+
+    // Small typed constructors kept local to avoid leaking the factory methods.
+    private CommitResult committed(VersionId v) {
+        return new CommitResult(CommitResult.Status.COMMITTED, v);
+    }
+
+    private CommitResult rejected() {
+        return new CommitResult(CommitResult.Status.REJECTED, null);
+    }
+
+    private CommitResult nothingToCommit() {
+        return new CommitResult(CommitResult.Status.NOTHING_TO_COMMIT, projectSpace.baseVersion());
+    }
+
+    private UpdateResult upToDate(VersionId at) {
+        return new UpdateResult(UpdateResult.Status.UP_TO_DATE, at);
+    }
+
+    private UpdateResult updated(VersionId to) {
+        return new UpdateResult(UpdateResult.Status.UPDATED, to);
+    }
+
+    private UpdateResult merged(VersionId to) {
+        return new UpdateResult(UpdateResult.Status.MERGED, to);
+    }
+
+    private UpdateResult conflict(VersionId head) {
+        return new UpdateResult(UpdateResult.Status.CONFLICT, head);
+    }
+
+    private SyncResult synced(VersionId at) {
+        return new SyncResult(SyncResult.Status.SYNCED, at);
+    }
+
+    private SyncResult syncConflict(VersionId head) {
+        return new SyncResult(SyncResult.Status.CONFLICT, head);
+    }
+}

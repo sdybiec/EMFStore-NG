@@ -1,0 +1,9 @@
+package com.humanfactor.emf.repository.server;
+
+/** Wraps a lower-level persistence failure (e.g. SQL or I/O) from a provider (spec §12). */
+public final class PersistenceException extends RuntimeException {
+
+    public PersistenceException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}

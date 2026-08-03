@@ -7,10 +7,11 @@
 Status: Draft · Audience: implementers & architects · Deliverable: this document.
 
 > **Vellum** is the product brand for this system (codename *EMFStore-NG*, used
-> throughout this document for the technical design). The Maven artifacts and the
-> `com.humanfactor.emf.emfstore` package identity are unchanged — brand on top,
-> library underneath, consistent with the sibling **Cambium** and **Tessera**
-> frameworks.
+> throughout this document for the technical design). Underneath, the library carries the
+> neutral `com.humanfactor.emf.repository` package identity (artifact `repository`) — a
+> descriptive name chosen to avoid reusing the existing Eclipse *EMFStore* project's name,
+> consistent with the sibling **Cambium** (`…emf.emodel`) and **Tessera**
+> (`…emf.partitioning`) frameworks. Brand on top, library underneath.
 
 ---
 

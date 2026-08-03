@@ -2,7 +2,7 @@
 
 Implementation of **Vellum** (system codename *EMFStore-NG*) — the design in
 [`docs/EMFStore-NG-Specification.md`](docs/EMFStore-NG-Specification.md), following
-its phased plan (spec §17). Brand on top, `com.humanfactor.emf.emfstore` library
+its phased plan (spec §17). Brand on top, `com.humanfactor.emf.repository` library
 identity underneath.
 
 ## Build
@@ -14,8 +14,8 @@ mvn test        # compile + run the test suite
 mvn package     # build the jar
 ```
 
-- Group `com.humanfactor.emf`, artifact `emfstore`, base package
-  `com.humanfactor.emf.emfstore`.
+- Group `com.humanfactor.emf`, artifact `repository`, base package
+  `com.humanfactor.emf.repository`.
 
 ## Progress
 
@@ -40,7 +40,7 @@ binding — 175 tests, all green.**
 ## Module layout (current)
 
 ```
-src/main/java/com/humanfactor/emf/emfstore/
+src/main/java/com/humanfactor/emf/repository/
   model/        ModelElementId, ModelElement (interface) + InMemoryModelElement,
                 Project (interface), InMemoryProject
   operation/    AbstractOperation → FeatureOperation → Attribute/Reference…,

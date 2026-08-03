@@ -5,13 +5,13 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.humanfactor.emf</groupId>
-  <artifactId>emfstore</artifactId>
+  <artifactId>repository</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
   <name>Vellum</name>
   <description>Vellum — an operation-based, offline-capable version control repository for
-    EMF models (system codename EMFStore-NG). Brand on top, com.humanfactor.emf.emfstore
+    EMF models (system codename EMFStore-NG). Brand on top, com.humanfactor.emf.repository
     library identity underneath. See docs/EMFStore-NG-Specification.md.</description>
 
   <properties>

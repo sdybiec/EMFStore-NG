@@ -42,13 +42,14 @@ mvn package     # build the jar
 | | |
 |---|---|
 | Group ID | `com.humanfactor.emf` |
-| Artifact ID | `emfstore` |
-| Base package | `com.humanfactor.emf.emfstore` |
+| Artifact ID | `repository` |
+| Base package | `com.humanfactor.emf.repository` |
 
-> **Vellum** is the product name; the Maven artifacts and the
-> `com.humanfactor.emf.emfstore` library identity are unchanged — brand on top,
-> library underneath. It joins the same family as **Cambium** (model evolution) and
-> **Tessera** (model partitioning), both of which Vellum integrates.
+> **Vellum** is the product name; underneath, the library carries the neutral
+> `com.humanfactor.emf.repository` identity (artifact `repository`) — a descriptive name
+> in the same `com.humanfactor.emf.*` family as **Cambium** (model evolution,
+> `…emf.emodel`) and **Tessera** (model partitioning, `…emf.partitioning`), both of which
+> Vellum integrates. Brand on top, library underneath.
 
 ## Status
 

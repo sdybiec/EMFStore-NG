@@ -1,0 +1,63 @@
+package com.humanfactor.emf.repository.client;
+
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.version.VersionId;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ProjectSpaceTest {
+
+    private final ModelElementId e = ModelElementId.fromString("e");
+
+    private ProjectSpace newSpace() {
+        return new ProjectSpace("p", new InMemoryProject());
+    }
+
+    @Test
+    void pendingAccumulatesAndClears() {
+        ProjectSpace ps = newSpace();
+        assertFalse(ps.hasPendingOperations());
+        ps.record(new AttributeOperation(e, "x", null, "1"));
+        ps.record(new AttributeOperation(e, "x", "1", "2"));
+        assertEquals(2, ps.pendingOperations().size());
+        assertTrue(ps.hasPendingOperations());
+        ps.clearPending();
+        assertFalse(ps.hasPendingOperations());
+    }
+
+    @Test
+    void baseVersionRoundTrips() {
+        ProjectSpace ps = newSpace();
+        assertEquals(null, ps.baseVersion());
+        ps.setBaseVersion(VersionId.of("v5"));
+        assertEquals(VersionId.of("v5"), ps.baseVersion());
+    }
+
+    @Test
+    void canonizeFlattensNestedComposite() {
+        ProjectSpace ps = newSpace();
+        AbstractOperation nested = new CompositeOperation(List.of(
+                new AttributeOperation(e, "x", null, "1"),
+                new CompositeOperation(List.of(
+                        new AttributeOperation(e, "y", null, "2"),
+                        new AttributeOperation(e, "z", null, "3")))));
+        ps.record(nested);
+
+        ps.canonizePending();
+
+        List<AbstractOperation> ops = ps.pendingOperations();
+        assertEquals(1, ops.size());
+        CompositeOperation flat = assertInstanceOf(CompositeOperation.class, ops.get(0));
+        assertEquals(3, flat.subOperations().size(), "nested composite should be flattened one level");
+    }
+}

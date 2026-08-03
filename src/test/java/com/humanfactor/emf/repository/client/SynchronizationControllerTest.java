@@ -1,0 +1,144 @@
+package com.humanfactor.emf.repository.client;
+
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Synchronization protocols (spec §7): commit, update, sync, offline reconcile. */
+class SynchronizationControllerTest {
+
+    private static final String P = "proj";
+    private final ModelElementId book = ModelElementId.fromString("book");
+    private final LogMessage log = new LogMessage("scott", Instant.EPOCH, "msg");
+
+    private RepositoryService server;
+
+    @BeforeEach
+    void setUp() {
+        server = new RepositoryService(new InMemoryPersistenceProvider());
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(book, "Book"));
+        server.share(P, initial, log);
+    }
+
+    /** A client that has checked out the trunk head into a fresh ProjectSpace. */
+    private SynchronizationController checkout(String clientId) {
+        CheckoutResult co = server.checkout(P);
+        ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
+        return new SynchronizationController(server, ps, "trunk",
+                new AlwaysConflictDetection(), clientId);
+    }
+
+    private ApiChangeRecorder recorderFor(SynchronizationController c) {
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(c.projectSpace());
+        return rec;
+    }
+
+    @Test
+    void commitCreatesVersionAndClearsPending() {
+        SynchronizationController a = checkout("A");
+        recorderFor(a).setAttribute(book, "title", "EMF");
+
+        CommitResult result = a.commit(log);
+        assertTrue(result.isCommitted());
+        assertFalse(a.projectSpace().hasPendingOperations());
+        assertEquals(result.newVersion(), a.projectSpace().baseVersion());
+    }
+
+    @Test
+    void staleCommitIsRejected() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B"); // both based on v0
+
+        recorderFor(a).setAttribute(book, "title", "A-title");
+        assertTrue(a.commit(log).isCommitted()); // advances head to v1
+
+        recorderFor(b).setAttribute(book, "subtitle", "B-sub");
+        assertTrue(b.commit(log).isRejected(), "B's base is stale → rejected");
+    }
+
+    @Test
+    void updateFastPathAppliesIncomingWhenNoPending() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B");
+
+        recorderFor(a).setAttribute(book, "title", "from-A");
+        a.commit(log);
+
+        UpdateResult r = b.update(); // B has no pending → fast path
+        assertEquals(UpdateResult.Status.UPDATED, r.status());
+        assertEquals("from-A", b.projectSpace().project().element(book).getAttribute("title"));
+        assertEquals(a.projectSpace().baseVersion(), b.projectSpace().baseVersion());
+    }
+
+    @Test
+    void updateWithPendingReportsConflictUnderConservativeDetection() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B");
+
+        recorderFor(a).setAttribute(book, "title", "from-A");
+        a.commit(log);
+
+        recorderFor(b).setAttribute(book, "title", "from-B"); // B has local pending
+        UpdateResult r = b.update();
+        assertTrue(r.isConflict(), "incoming + local pending → conflict (AlwaysConflictDetection)");
+    }
+
+    @Test
+    void offlineReconcileUpdateThenCommit() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B");
+
+        recorderFor(a).setAttribute(book, "title", "from-A");
+        a.commit(log);
+
+        // B was offline; on reconnect it updates (no pending yet) then makes new edits
+        assertEquals(UpdateResult.Status.UPDATED, b.update().status());
+        recorderFor(b).setAttribute(book, "subtitle", "from-B");
+        assertTrue(b.commit(log).isCommitted());
+        // final head reflects both A's and B's changes
+        assertEquals("from-A", b.projectSpace().project().element(book).getAttribute("title"));
+        assertEquals("from-B", b.projectSpace().project().element(book).getAttribute("subtitle"));
+    }
+
+    @Test
+    void syncUpdatesAndCommitsUnderLock() {
+        SynchronizationController a = checkout("A");
+        recorderFor(a).setAttribute(book, "title", "via-sync");
+
+        SyncResult result = a.sync(log);
+        assertEquals(SyncResult.Status.SYNCED, result.status());
+        assertFalse(a.projectSpace().hasPendingOperations());
+    }
+
+    @Test
+    void plainCommitRejectedWhileAnotherClientHoldsSyncLock() {
+        SynchronizationController b = checkout("B");
+        recorderFor(b).setAttribute(book, "title", "from-B");
+
+        // Simulate client A holding a sync lock on the project
+        var token = server.acquireLock(P, "A");
+        try {
+            assertTrue(b.commit(log).isRejected(), "commit must be rejected while A holds the lock");
+        } finally {
+            server.releaseLock(P, token);
+        }
+        assertTrue(b.commit(log).isCommitted(), "commit succeeds once the lock is released");
+    }
+}

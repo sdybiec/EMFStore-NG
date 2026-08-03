@@ -1,0 +1,108 @@
+package com.humanfactor.emf.repository.server;
+
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reference {@link PersistenceProvider}: keeps each project's version tree and branch
+ * heads in memory (the change-package-log-plus-snapshots model of spec §12, held in
+ * RAM). File- and database-backed providers implement the same interface.
+ */
+public final class InMemoryPersistenceProvider implements PersistenceProvider {
+
+    private static final class Store {
+        final Map<VersionId, Version> versions = new LinkedHashMap<>();
+        final Map<String, Branch> branches = new LinkedHashMap<>();
+    }
+
+    private final Map<String, Store> projects = new LinkedHashMap<>();
+
+    private Store store(String projectId) {
+        Store s = projects.get(projectId);
+        if (s == null) {
+            throw new IllegalArgumentException("no such project: " + projectId);
+        }
+        return s;
+    }
+
+    @Override
+    public boolean hasProject(String projectId) {
+        return projects.containsKey(projectId);
+    }
+
+    @Override
+    public List<String> projectIds() {
+        return new ArrayList<>(projects.keySet());
+    }
+
+    @Override
+    public void createProject(String projectId, Version root) {
+        if (projects.containsKey(projectId)) {
+            throw new IllegalStateException("project already exists: " + projectId);
+        }
+        Store s = new Store();
+        s.versions.put(root.id(), root);
+        s.branches.put(root.branch(), new Branch(root.branch(), root.id()));
+        projects.put(projectId, s);
+    }
+
+    @Override
+    public void append(String projectId, Version version) {
+        Store s = store(projectId);
+        s.versions.put(version.id(), version);
+        if (version.previous() != null) {
+            Version parent = s.versions.get(version.previous());
+            if (parent != null) {
+                parent.addNext(version.id());
+            }
+        }
+    }
+
+    @Override
+    public Version version(String projectId, VersionId id) {
+        Version v = store(projectId).versions.get(id);
+        if (v == null) {
+            throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+        }
+        return v;
+    }
+
+    @Override
+    public List<Version> versions(String projectId) {
+        return new ArrayList<>(store(projectId).versions.values());
+    }
+
+    @Override
+    public int versionCount(String projectId) {
+        return store(projectId).versions.size();
+    }
+
+    @Override
+    public List<Branch> branches(String projectId) {
+        return new ArrayList<>(store(projectId).branches.values());
+    }
+
+    @Override
+    public Branch branch(String projectId, String name) {
+        return store(projectId).branches.get(name);
+    }
+
+    @Override
+    public void addBranch(String projectId, Branch branch) {
+        store(projectId).branches.put(branch.name(), branch);
+    }
+
+    @Override
+    public void setBranchHead(String projectId, String branchName, VersionId head) {
+        Branch branch = store(projectId).branches.get(branchName);
+        if (branch != null) {
+            branch.setHead(head);
+        }
+    }
+}
