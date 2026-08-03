@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 345 tests, all green.**
+binding — 347 tests, all green.**
 
 ## Module layout (current)
 
@@ -119,7 +119,10 @@ src/main/java/com/humanfactor/emf/repository/
                 Client, RPC + framed streaming, both wires over one TLS SSLContext via
                 JavaNetHessianConnectionFactory) + a Jetty 12 jakarta.servlet deployment
                 (JettyHessianServer + VellumHessianServlet wrapping HessianSkeleton,
-                plaintext/TLS). Hessian is a `provided` dependency (opt-in, like EMF);
+                plaintext/TLS) + an alternative Jetty deployment (TransformedHessianServer)
+                that mounts Caucho's own HessianServlet after the Eclipse Transformer ports
+                it javax→jakarta, via a surgical child-first loader of only the transformed
+                classes. Hessian is a `provided` dependency (opt-in, like EMF);
                 jakarta.servlet-api + jetty-ee10-servlet are `provided` too
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
@@ -270,7 +273,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (345 tests)
+## What the tests verify (347 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -474,7 +477,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**345 tests, all green**), across 26 packages: the operation algebra, client change
+(**347 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -559,11 +562,28 @@ from the same `SSLContext`). Both `jakarta.servlet-api` and `jetty-ee10-servlet`
 JDK-only core never sees a servlet API or a container — a deployer opts in exactly as with EMF and Hessian.
 Verified over real Jetty sockets: the full raw-domain taxonomy round-trips through the servlet, locks
 round-trip, and both the JDK `HessianRpcClient` and the TLS `java.net.http` client stack reach it. The
-Eclipse Transformer is *not* needed for this — it is exercised in a separate, CI-verified proof
-(`HessianJakartaTransformTest`, driving the transformer embedded, no `System.exit`) showing that Caucho's
-own `com.caucho.hessian.server.HessianServlet` ports `javax.servlet`→`jakarta.servlet` cleanly (its
-superclass flips, and the output loads as a genuine Jakarta servlet) — the trivial string-replacement port,
-for anyone who would rather subclass Caucho's servlet than wrap the skeleton.
+Eclipse Transformer is *not* needed for that skeleton-wrapping deployment — it is exercised in a
+separate, CI-verified proof (`HessianJakartaTransformTest`, driving the transformer embedded, no
+`System.exit`) showing that Caucho's own `com.caucho.hessian.server.HessianServlet` ports
+`javax.servlet`→`jakarta.servlet` cleanly (its superclass flips, and the output loads as a genuine
+Jakarta servlet) — the trivial string-replacement port, for anyone who would rather subclass Caucho's
+servlet than wrap the skeleton.
+
+*And that transformed servlet is wired onto Jetty as an alternative deployment* (`TransformedHessianServer`):
+it mounts Caucho's own `HessianServlet`, ported by the transformer, from a supplied jakarta jar. The subtlety
+is classloading. The transformer rewrites exactly five servlet-touching classes (`HessianServlet`,
+`BurlapServlet`, and `com.caucho.services.server` `Service`/`GenericService`/`ServiceContext`) and leaves the
+rest of Hessian byte-for-byte identical, so a small child-first classloader takes **only those five** from the
+ported jar and delegates everything else — the whole `com.caucho.hessian.io` `SerializerFactory`/`Serializer`
+registry, `HessianSkeleton`, `jakarta.servlet.*`, the domain types — to the application loader. That surgical
+split is load-bearing: Caucho's `ContextSerializerFactory` is classloader-keyed and validates the serializer
+registry against *its own* `Serializer` interface off `getSystemClassLoader()`, so a second copy of the `io`
+package would fail with "StringValueSerializer does not implement Serializer". Keeping a single `io` copy (the
+application's) sidesteps it — the transformed servlet is handed the ordinary `HessianDomainSerializerFactory`
+through `setSerializerFactory`, the live endpoint through `setHome`/`setHomeAPI`, and Jetty's own `init()`
+builds the skeleton. Verified over real Jetty sockets, plaintext and TLS: Caucho's transformed servlet serves
+the full raw-domain taxonomy, identical to the skeleton-wrapping deployment — the difference is purely which
+servlet class dispatches.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
