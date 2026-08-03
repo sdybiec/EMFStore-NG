@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 226 tests, all green.**
+binding — 235 tests, all green.**
 
 ## Module layout (current)
 
@@ -99,7 +99,8 @@ src/main/java/com/humanfactor/emf/repository/
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
   blob/         BlobStore (+ streaming put(InputStream)/open seam) + InMemoryBlobStore
-                (content-addressed, dedup+GC, §14.6); streamed over transport /blobs
+                (content-addressed, dedup+GC, §14.6) + FilesystemBlobStore (streaming,
+                disk-backed, durable production backend); streamed over transport /blobs
   event/        NotificationTransport + InMemory + VersionEvent (§14.5)
   observability/ PrometheusExporter (text exposition) + RequestCounters (§13.3);
                 exposed over transport /metrics scrape endpoint
@@ -243,7 +244,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (226 tests)
+## What the tests verify (235 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -365,7 +366,9 @@ Phase 10:
 - **Idempotent commit (§14.3)**: a `CommitToken` de-duplicates retried commits
   (exactly-once); `FormatVersion` + `ProtocolNegotiator` negotiate a compatible
   protocol range at session start.
-- **BLOBs (§14.6)**: content-addressed `BlobStore` with dedup and GC.
+- **BLOBs (§14.6)**: content-addressed `BlobStore` with dedup and GC; the
+  `FilesystemBlobStore` backend streams each blob to a hash-named file on disk (durable,
+  deduplicated, never buffered whole), the production stand-in for the in-memory default.
 - **Eventing (§14.5)**: `NotificationTransport` — the server publishes a best-effort
   `VersionEvent` on commit; pull remains authoritative.
 - **Partitioning (§14.4)**: `PartitioningStrategy` (Tessera seam) — `NoPartitioning`
@@ -430,14 +433,14 @@ Everything pluggable, with its default and production binding, in one place:
 | Large-model partitioning (§14.4) | `PartitioningStrategy` | `NoPartitioningStrategy` / `ContainmentFragmentingStrategy` | `TesseraPartitioningStrategy` over `FragmentationPolicy` |
 | Tessera fragmentation seam (§14.4) | `FragmentationPolicy` | policy lambda over containment refs | Tessera `PartitioningStrategy.isFragmenting` |
 | Update notifications (§14.5) | `NotificationTransport` | `InMemoryNotificationTransport` | WebSocket/SSE gateway |
-| Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | object store |
+| Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | `FilesystemBlobStore` (streaming, disk-backed, content-addressed) → object store |
 | Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
 | Client↔server transport (§3.2, §14.7) | service-interface binding (`RepositoryHttpServer`/`RepositoryHttpClient` + `WireCodec`) | JSON over HTTPS (JDK-only) | JSON/HTTPS default; binary (Hessian/gRPC) drops in behind the same seam |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**226 tests, all green**), across 26 packages: the operation algebra, client change
+(**235 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -507,6 +510,18 @@ session, an over-cap upload is drained then rejected with `413 → PayloadTooLar
 a missing blob is `404`. Verified: round-trip + dedup, an 8&nbsp;MiB blob streamed up (from an
 `InputStream`) and down (into an `OutputStream`), a missing blob 404, unauthenticated rejection,
 and the size cap.
+
+**The production blob backend streams to disk** (spec §14.6): `FilesystemBlobStore` is the
+disk-backed, content-addressed store that stands in for the in-memory default behind the same
+`withBlobStore` seam. An upload is hashed *while* streaming to a temp file (`DigestInputStream`
+→ `transferTo`, never materialized whole), then atomically moved into a hash-named, prefix-sharded
+path (`root/<2-char>/<64-hex>`); identical content deduplicates to one file, `open` streams the
+bytes back straight from the file, and `gc` deletes only unreferenced blob files. Blobs are on
+disk, so they survive a process restart. JDK-only — no external dependency. Verified in isolation
+(round-trip, single-file dedup, 5&nbsp;MiB streamed put/open, durability across store instances
+over the same directory, GC leaving referenced and non-blob files untouched) and end to end over
+the transport (an 8&nbsp;MiB blob streamed up to a single on-disk file and back down, and a blob
+still readable through a *fresh* server started over the same root).
 
 **Edge rate limiting is wired** (spec §14.7): with `withRateLimiter(...)`, every request is
 checked at the transport edge — before routing or authentication — keyed by the caller's

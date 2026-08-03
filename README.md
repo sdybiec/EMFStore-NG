@@ -53,7 +53,7 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **226 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **235 tests,
 all green** — across **26 packages**, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint), shared JDBC stores for horizontal scale, and a real production binding behind every
@@ -91,7 +91,7 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 **Robustness & scale (§14)**
 - `validation` — commit trust-boundary validation
 - `protocol` — format negotiation, idempotent commit tokens, rate limiting
-- `blob` — content-addressed large-value store
+- `blob` — content-addressed large-value store (in-memory default + `FilesystemBlobStore`, a streaming, disk-backed production backend)
 - `event` — update-notification transport
 - `observability` — Prometheus-format metrics exporter + request counters (scraped at `/metrics`)
 - `partition` — large-model partitioning strategies

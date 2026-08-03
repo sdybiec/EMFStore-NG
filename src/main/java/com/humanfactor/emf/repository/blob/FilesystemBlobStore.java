@@ -1,0 +1,158 @@
+package com.humanfactor.emf.repository.blob;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/**
+ * Filesystem-backed, content-addressed {@link BlobStore} (spec §14.6) — a streaming persistence
+ * backend for large binary values. Blobs live as files under a root directory, named by their
+ * SHA-256 hash and sharded by a two-character prefix; the hash is computed <em>while streaming</em>
+ * the upload to a temp file, which is then atomically moved into place, so a large blob is never
+ * materialized whole in memory and identical content deduplicates to one file.
+ *
+ * <p>Reads stream too: {@link #open} returns an {@link InputStream} backed directly by the file.
+ * Blobs are durable across process restarts (they are on disk), so this is the production-shaped
+ * store the in-memory default stands in for. Uses only JDK APIs — no external dependency.
+ */
+public final class FilesystemBlobStore implements BlobStore {
+
+    private final Path root;
+
+    public FilesystemBlobStore(Path root) {
+        this.root = root;
+        try {
+            Files.createDirectories(root);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot create blob store root " + root, e);
+        }
+    }
+
+    @Override
+    public BlobRef put(byte[] data) {
+        return put(new ByteArrayInputStream(data));
+    }
+
+    /** Streams the blob straight to disk, hashing as it goes; deduplicates by content. */
+    @Override
+    public BlobRef put(InputStream data) {
+        Path temp = null;
+        try {
+            temp = Files.createTempFile(root, "blob-", ".tmp");
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (OutputStream out = Files.newOutputStream(temp)) {
+                new DigestInputStream(data, digest).transferTo(out); // does not close the caller's stream
+            }
+            String hash = HexFormat.of().formatHex(digest.digest());
+            Path target = pathFor(hash);
+            Files.createDirectories(target.getParent());
+            if (Files.exists(target)) {
+                Files.delete(temp); // dedup: identical content already stored
+            } else {
+                moveIntoPlace(temp, target);
+            }
+            temp = null; // moved or deleted — nothing to clean up
+            return new BlobRef(hash);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot store blob", e);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                    // best-effort temp cleanup
+                }
+            }
+        }
+    }
+
+    @Override
+    public byte[] get(BlobRef ref) {
+        Path path = pathFor(ref.hash());
+        if (!Files.exists(path)) {
+            return null;
+        }
+        try {
+            return Files.readAllBytes(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read blob " + ref.hash(), e);
+        }
+    }
+
+    /** Streams the blob out from disk (never buffered whole), or {@code null} if absent. */
+    @Override
+    public InputStream open(BlobRef ref) {
+        Path path = pathFor(ref.hash());
+        if (!Files.exists(path)) {
+            return null;
+        }
+        try {
+            return Files.newInputStream(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot open blob " + ref.hash(), e);
+        }
+    }
+
+    @Override
+    public boolean contains(BlobRef ref) {
+        return Files.exists(pathFor(ref.hash()));
+    }
+
+    @Override
+    public int gc(Set<BlobRef> reachable) {
+        Set<String> keep = new HashSet<>();
+        for (BlobRef ref : reachable) {
+            keep.add(ref.hash());
+        }
+        int[] collected = {0};
+        try (Stream<Path> files = Files.walk(root)) {
+            files.filter(Files::isRegularFile)
+                    .filter(p -> isBlobFile(p.getFileName().toString()))
+                    .filter(p -> !keep.contains(p.getFileName().toString()))
+                    .forEach(p -> {
+                        try {
+                            Files.delete(p);
+                            collected[0]++;
+                        } catch (IOException e) {
+                            throw new UncheckedIOException("cannot collect blob " + p, e);
+                        }
+                    });
+        } catch (IOException e) {
+            throw new UncheckedIOException("blob gc failed", e);
+        }
+        return collected[0];
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    private Path pathFor(String hash) {
+        return root.resolve(hash.substring(0, 2)).resolve(hash);
+    }
+
+    private static boolean isBlobFile(String name) {
+        return name.length() == 64 && name.chars().allMatch(c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+    }
+
+    private static void moveIntoPlace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+}
