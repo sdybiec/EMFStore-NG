@@ -48,6 +48,15 @@
       <version>2.28.0</version>
       <scope>provided</scope>
     </dependency>
+    <!-- Hessian binary transport binding (the transport/Hessian* classes only). 'provided'
+         keeps the JDK-only core free of a transitive Hessian dependency; a deployer opts into
+         the binary transport by supplying Hessian, exactly as the EMF binding opts in EMF. -->
+    <dependency>
+      <groupId>com.caucho</groupId>
+      <artifactId>hessian</artifactId>
+      <version>4.0.66</version>
+      <scope>provided</scope>
+    </dependency>
     <!-- Test-only JDBC driver to exercise the JdbcPersistenceProvider (§12 extension
          point); the provider itself depends only on java.sql, no vendor lock-in. -->
     <dependency>

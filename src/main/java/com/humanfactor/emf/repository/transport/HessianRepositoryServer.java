@@ -1,0 +1,162 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import com.caucho.hessian.io.SerializerFactory;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The Hessian binary transport endpoint (spec §3.2, §14.7) — the binary binding the JSON/HTTPS
+ * transport's docs promised "drops in behind the same seam." It binds a {@link RepositoryEndpoint}
+ * (the transport-agnostic sync contract) to a socket and serves it over Hessian-2: the same
+ * {@link WireCodec} neutral representation the JSON transport uses, carried as a Hessian binary body
+ * instead of JSON text. Every request is decoded through the {@link HessianTypeAllowlist} guard, so a
+ * hostile peer cannot smuggle a deserialization gadget.
+ *
+ * <p>Paired with {@link RemoteRepositoryService}, which speaks the same protocol, so the sync
+ * controller runs over Hessian exactly as it does over JSON or in-process.
+ */
+public final class HessianRepositoryServer {
+
+    private final RepositoryEndpoint endpoint;
+    private final HttpServer http;
+    private final SerializerFactory serializers;
+
+    public HessianRepositoryServer(RepositoryEndpoint endpoint, int port) {
+        this(endpoint, port, HessianTypeAllowlist.strict());
+    }
+
+    public HessianRepositoryServer(RepositoryEndpoint endpoint, int port, HessianTypeAllowlist allowlist) {
+        this.endpoint = endpoint;
+        this.serializers = allowlist.serializerFactory();
+        try {
+            this.http = HttpServer.create(new InetSocketAddress(port), 0);
+        } catch (IOException e) {
+            throw new TransportException("cannot bind Hessian server on port " + port, e);
+        }
+        http.createContext("/", this::dispatch);
+    }
+
+    public HessianRepositoryServer start() {
+        http.start();
+        return this;
+    }
+
+    public void stop() {
+        http.stop(0);
+    }
+
+    public int port() {
+        return http.getAddress().getPort();
+    }
+
+    // ---- dispatch --------------------------------------------------------------
+
+    @SuppressWarnings("unchecked")
+    private void dispatch(HttpExchange exchange) throws IOException {
+        try {
+            if (!exchange.getRequestMethod().equals("POST")) {
+                respond(exchange, map("error", error("illegal-argument", "expected POST")));
+                return;
+            }
+            Map<String, Object> request = (Map<String, Object>) HessianWire.read(exchange.getRequestBody(), serializers);
+            Object result = route(String.valueOf(request.get("method")), request);
+            respond(exchange, map("result", result));
+        } catch (RuntimeException e) {
+            respond(exchange, map("error", error(errorType(e), String.valueOf(e.getMessage()))));
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private Object route(String method, Map<String, Object> req) {
+        switch (method) {
+            case "commit": {
+                Version v = endpoint.commit(
+                        (String) req.get("projectId"),
+                        (String) req.get("branch"),
+                        VersionId.of((String) req.get("expectedBase")),
+                        WireCodec.decodeChangePackage(req.get("changePackage")),
+                        WireCodec.decodeLog(req.get("log")),
+                        (String) req.get("owner"));
+                return map("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+            }
+            case "headOf": {
+                VersionId head = endpoint.headOf((String) req.get("projectId"), (String) req.get("branch"));
+                return map("version", head.value());
+            }
+            case "getChanges": {
+                List<AbstractOperation> ops = endpoint.getChanges((String) req.get("projectId"),
+                        VersionId.of((String) req.get("from")), VersionId.of((String) req.get("to")));
+                return map("operations", WireCodec.encodeOps(ops));
+            }
+            case "acquireLock": {
+                LockToken token = endpoint.acquireLock((String) req.get("projectId"), (String) req.get("owner"));
+                return map("token", WireCodec.encodeLock(token));
+            }
+            case "releaseLock": {
+                endpoint.releaseLock((String) req.get("projectId"), WireCodec.decodeLock(req.get("token")));
+                return map("released", Boolean.TRUE);
+            }
+            default:
+                throw new IllegalArgumentException("no such method: " + method);
+        }
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    /** Builds a mutable wire map; Hessian cannot serialize the JDK immutable collections. */
+    private static Map<String, Object> map(Object... keyValues) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            m.put((String) keyValues[i], keyValues[i + 1]);
+        }
+        return m;
+    }
+
+    private static Map<String, Object> error(String type, String message) {
+        return map("type", type, "message", message);
+    }
+
+    private static String errorType(RuntimeException e) {
+        if (e instanceof CommitRejectedException) {
+            return "commit-rejected";
+        }
+        if (e instanceof LockUnavailableException) {
+            return "lock-unavailable";
+        }
+        if (e instanceof ValidationException) {
+            return "validation";
+        }
+        if (e instanceof IllegalArgumentException) {
+            return "illegal-argument";
+        }
+        return "error";
+    }
+
+    private void respond(HttpExchange exchange, Object body) throws IOException {
+        byte[] bytes = HessianWire.encode(body, serializers);
+        exchange.getResponseHeaders().set("Content-Type", HessianWire.CONTENT_TYPE);
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+}

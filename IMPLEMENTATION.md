@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 329 tests, all green.**
+binding — 333 tests, all green.**
 
 ## Module layout (current)
 
@@ -112,7 +112,10 @@ src/main/java/com/humanfactor/emf/repository/
                 backlog, worker-pool executor, graceful-drain stop, request/response
                 time limits) + RepositoryHttpClient (java.net.http remote stub; connect
                 + per-request timeouts) over WireCodec + Json (dependency-free codec)
-                + Tls; the transport seam a binary binding (Hessian) slots behind
+                + Tls; plus the Hessian binary binding behind the same RepositoryEndpoint
+                seam — HessianRepositoryServer + RemoteRepositoryService over WireCodec +
+                Hessian-2, guarded by HessianTypeAllowlist (whitelist deserialization).
+                Hessian is a `provided` dependency (opt-in, like EMF)
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
@@ -262,7 +265,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (329 tests)
+## What the tests verify (333 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -453,7 +456,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Update notifications (§14.5) | `NotificationTransport` | `InMemoryNotificationTransport` | WebSocket/SSE gateway |
 | Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | `FilesystemBlobStore` (streaming, disk-backed, content-addressed) → object store |
 | Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
-| Client↔server transport (§3.2, §14.7) | service-interface binding (`RepositoryHttpServer`/`RepositoryHttpClient` + `WireCodec`) | JSON over HTTPS (JDK-only) | JSON/HTTPS default; binary (Hessian/gRPC) drops in behind the same seam |
+| Client↔server transport (§3.2, §14.7) | `RepositoryEndpoint` binding + `WireCodec` | JSON over HTTPS (JDK-only) | JSON/HTTPS default **and** a Hessian binary binding (`HessianRepositoryServer`/`RemoteRepositoryService`, `provided` dep) behind the same seam; gRPC/etc. slot in likewise |
 | Identity quota (§13.2, §14.7) | `IdentityQuota` (a `CommitQuota`) | `UnlimitedIdentityQuota` (off) / `InMemoryIdentityQuota` | `JdbcIdentityQuota` (shared, fleet-wide per-identity budget) |
 | Tenant quota (§13.2, §14.7) | `CommitQuota` + `TenantResolver` | `UnlimitedCommitQuota` (off) / `InMemoryTenantQuota`; `SingleTenantResolver` / `MapTenantResolver` | `JdbcTenantQuota` (shared, fleet-wide per-tenant budget, own table) |
 | Project quota (§13.2, §14.7) | `CommitQuota` | `UnlimitedCommitQuota` (off) / `InMemoryProjectQuota` | `JdbcProjectQuota` (shared, fleet-wide per-project budget, own table) |
@@ -466,7 +469,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**329 tests, all green**), across 26 packages: the operation algebra, client change
+(**333 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -487,8 +490,8 @@ increment beyond the in-process service: `RepositoryHttpServer` binds the
 dependency-free `WireCodec`/`Json` carries the whole operation taxonomy — including typed
 attribute values and nested composites — with no reflective deserialization, the safe-by-
 construction property that motivates JSON as the interoperable default. It is deliberately a
-pluggable **seam** (encode/decode isolated in `WireCodec`), so a binary binding such as
-Hessian can slot in behind it. Verified against a real embedded TLS server (self-signed cert):
+pluggable **seam** (encode/decode isolated in `WireCodec`), and a binary binding now sits behind
+it (see the Hessian binding below). Verified against a real embedded TLS server (self-signed cert):
 share/commit/checkout/history over HTTPS, the full taxonomy round-tripping over the wire,
 server errors mapping back to the original exception types, and an untrusting client being
 refused at the TLS handshake. **Idempotent commit is wired end to end** (spec §14.3): a client
@@ -496,6 +499,20 @@ may send an `X-Idempotency-Key` header, which the server turns into a `CommitTok
 through `SecuredRepositoryService`, so a retried commit after a lost response returns the
 already-committed version instead of appending a duplicate (verified both at the secured layer
 and over the wire).
+
+**The Hessian binary binding realizes the seam** (spec §3.2, §14.7): `HessianRepositoryServer` and
+`RemoteRepositoryService` (which `implements RepositoryEndpoint`) speak the same `WireCodec` neutral
+representation the JSON transport uses, but carried as a Hessian-2 binary body instead of JSON text —
+so the sync controller drives Hessian exactly as it drives JSON or the in-process service, and the
+server's exception types are reconstructed client-side. Because the wire is neutral (maps/lists/
+strings/numbers), no domain object is ever reflectively deserialized. The **type-allowlist guard**
+(`HessianTypeAllowlist`) puts Hessian's `ClassFactory` in whitelist mode, so the decoder refuses to
+construct any application class from an untrusted stream — a deserialization-gadget payload degrades
+to a plain `HashMap` rather than being instantiated. Hessian is a `provided` dependency (opt-in, like
+EMF), keeping the JDK-only core free of it. Verified over real sockets: commit / headOf / getChanges
+and lock acquire+release round-trip, the full operation taxonomy (typed values and nested composites)
+survives the Hessian wire, a stale commit maps back to `CommitRejectedException`, and the guard
+refuses to instantiate an unlisted class while the neutral wire round-trips intact.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

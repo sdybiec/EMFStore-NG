@@ -1,0 +1,145 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import com.caucho.hessian.io.SerializerFactory;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The remote repository client stub over the Hessian binary transport (spec §3.2, §14.7): the binary
+ * counterpart of {@link RepositoryHttpClient}. It implements {@link RepositoryEndpoint} by encoding
+ * each call as a {@link WireCodec} neutral map, shipping it to a {@link HessianRepositoryServer} as a
+ * Hessian-2 body, and decoding the reply back into domain objects — so a
+ * {@link com.humanfactor.emf.repository.client.SynchronizationController} drives it exactly as it
+ * drives the in-process service or the JSON client. Server-side failures are reconstructed to their
+ * original exception types, and every reply is decoded through the {@link HessianTypeAllowlist} guard.
+ */
+public final class RemoteRepositoryService implements RepositoryEndpoint {
+
+    private final URI base;
+    private final HttpClient http;
+    private final SerializerFactory serializers;
+
+    public RemoteRepositoryService(URI base, HttpClient http) {
+        this(base, http, HessianTypeAllowlist.strict());
+    }
+
+    public RemoteRepositoryService(URI base, HttpClient http, HessianTypeAllowlist allowlist) {
+        this.base = base;
+        this.http = http;
+        this.serializers = allowlist.serializerFactory();
+    }
+
+    /** Builds a client over a default {@link HttpClient} (plaintext loopback / behind a TLS proxy). */
+    public static RemoteRepositoryService of(URI base) {
+        return new RemoteRepositoryService(base, HttpClient.newHttpClient());
+    }
+
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner) {
+        Map<String, Object> req = request("commit");
+        req.put("projectId", projectId);
+        req.put("branch", branch);
+        req.put("expectedBase", expectedBase.value());
+        req.put("changePackage", WireCodec.encodeChangePackage(changePackage));
+        req.put("log", WireCodec.encodeLog(log));
+        req.put("owner", owner);
+        Map<String, Object> r = call(req);
+        return new Version(VersionId.of((String) r.get("version")), (String) r.get("branch"),
+                ((Number) r.get("sequence")).intValue(), null, null, changePackage, null);
+    }
+
+    @Override
+    public VersionId headOf(String projectId, String branch) {
+        Map<String, Object> req = request("headOf");
+        req.put("projectId", projectId);
+        req.put("branch", branch);
+        return VersionId.of((String) call(req).get("version"));
+    }
+
+    @Override
+    public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
+        Map<String, Object> req = request("getChanges");
+        req.put("projectId", projectId);
+        req.put("from", from.value());
+        req.put("to", to.value());
+        return WireCodec.decodeOps(call(req).get("operations"));
+    }
+
+    @Override
+    public LockToken acquireLock(String projectId, String owner) {
+        Map<String, Object> req = request("acquireLock");
+        req.put("projectId", projectId);
+        req.put("owner", owner);
+        return WireCodec.decodeLock(call(req).get("token"));
+    }
+
+    @Override
+    public void releaseLock(String projectId, LockToken token) {
+        Map<String, Object> req = request("releaseLock");
+        req.put("projectId", projectId);
+        req.put("token", WireCodec.encodeLock(token));
+        call(req);
+    }
+
+    // ---- HTTP plumbing ---------------------------------------------------------
+
+    private static Map<String, Object> request(String method) {
+        Map<String, Object> req = new LinkedHashMap<>();
+        req.put("method", method);
+        return req;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> call(Map<String, Object> request) {
+        HttpRequest httpRequest = HttpRequest.newBuilder(base)
+                .header("Content-Type", HessianWire.CONTENT_TYPE)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(HessianWire.encode(request, serializers)))
+                .build();
+        HttpResponse<byte[]> response;
+        try {
+            response = http.send(httpRequest, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException e) {
+            throw new TransportException("transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+        Map<String, Object> body = (Map<String, Object>) HessianWire.decode(response.body(), serializers);
+        Object error = body.get("error");
+        if (error != null) {
+            Map<String, Object> details = (Map<String, Object>) error;
+            throw mapError(String.valueOf(details.get("type")), String.valueOf(details.get("message")));
+        }
+        return (Map<String, Object>) body.get("result");
+    }
+
+    /** Reconstructs the server-side exception type from the error envelope. */
+    private static RuntimeException mapError(String type, String message) {
+        return switch (type) {
+            case "commit-rejected" -> new CommitRejectedException(message);
+            case "lock-unavailable" -> new LockUnavailableException(message);
+            case "validation" -> new ValidationException(message);
+            case "illegal-argument" -> new IllegalArgumentException(message);
+            default -> new TransportException("remote error: " + message);
+        };
+    }
+}
