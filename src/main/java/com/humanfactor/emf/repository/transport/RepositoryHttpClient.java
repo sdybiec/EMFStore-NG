@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
@@ -39,6 +40,7 @@ import java.util.Map;
 public final class RepositoryHttpClient {
 
     private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 
     private final URI base;
     private final HttpClient http;
@@ -92,10 +94,22 @@ public final class RepositoryHttpClient {
 
     public VersionId commit(String projectId, String branch, VersionId expectedBase,
                             ChangePackage changePackage, LogMessage log) {
+        return commit(projectId, branch, expectedBase, changePackage, log, null);
+    }
+
+    /**
+     * Optimistic commit carrying an idempotency token (spec §14.3): retrying with the same
+     * {@code token} after a lost response returns the already-committed version rather than
+     * appending a duplicate. A {@code null} token behaves like the plain commit.
+     */
+    public VersionId commit(String projectId, String branch, VersionId expectedBase,
+                            ChangePackage changePackage, LogMessage log, CommitToken token) {
+        Map<String, String> headers = token == null ? Map.of() : Map.of(IDEMPOTENCY_HEADER, token.value());
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
                 Json.obj("expectedBase", expectedBase.value(),
                         "changePackage", WireCodec.encodeChangePackage(changePackage),
-                        "log", WireCodec.encodeLog(log)));
+                        "log", WireCodec.encodeLog(log)),
+                headers);
         return VersionId.of((String) resp.get("version"));
     }
 
@@ -144,9 +158,15 @@ public final class RepositoryHttpClient {
     }
 
     private Map<String, Object> post(String path, Map<String, Object> body) {
-        return send(HttpRequest.newBuilder(base.resolve(path))
+        return post(path, body, Map.of());
+    }
+
+    private Map<String, Object> post(String path, Map<String, Object> body, Map<String, String> headers) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8)));
+                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8));
+        headers.forEach(builder::header);
+        return send(builder);
     }
 
     private Map<String, Object> send(HttpRequest.Builder builder) {

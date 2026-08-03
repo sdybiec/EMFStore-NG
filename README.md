@@ -53,10 +53,11 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **185 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **187 tests,
 all green** — across **25 packages**, plus the full EMF integration layer, a JSON/HTTPS
-client↔server transport, and a real production binding behind every pluggable SPI (LDAP
-authn, JDBC persistence, EMF Validation, and the Cambium/Tessera adapters). See
+client↔server transport (with idempotent commit), and a real production binding behind every
+pluggable SPI (LDAP authn, JDBC persistence, EMF Validation, and the Cambium/Tessera
+adapters). See
 [IMPLEMENTATION.md](IMPLEMENTATION.md) for the phase-by-phase status and the
 custom-strategy SPI reference.
 

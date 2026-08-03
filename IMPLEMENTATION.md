@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 185 tests, all green.**
+binding — 187 tests, all green.**
 
 ## Module layout (current)
 
@@ -232,7 +232,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (185 tests)
+## What the tests verify (187 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -421,7 +421,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**185 tests, all green**), across 25 packages: the operation algebra, client change
+(**187 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
@@ -442,9 +442,12 @@ pluggable **seam** (encode/decode isolated in `WireCodec`), so a binary binding 
 Hessian can slot in behind it. Verified against a real embedded TLS server (self-signed cert):
 share/commit/checkout/history over HTTPS, the full taxonomy round-tripping over the wire,
 server errors mapping back to the original exception types, and an untrusting client being
-refused at the TLS handshake. Not yet wired: idempotent-commit tokens through the secured
-layer (§14.3), streaming for very large payloads, and edge rate limiting — the natural next
-transport increments.
+refused at the TLS handshake. **Idempotent commit is wired end to end** (spec §14.3): a client
+may send an `X-Idempotency-Key` header, which the server turns into a `CommitToken` and passes
+through `SecuredRepositoryService`, so a retried commit after a lost response returns the
+already-committed version instead of appending a duplicate (verified both at the secured layer
+and over the wire). Not yet wired: streaming for very large payloads and edge rate limiting —
+the natural next transport increments.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

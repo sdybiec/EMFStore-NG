@@ -71,6 +71,21 @@ class SecuredRepositoryServiceTest {
     }
 
     @Test
+    void idempotentCommitTokenIsDeDuplicated() {
+        SessionId alice = loginAs("alice");
+        var v0 = secured.share(alice, P, initial(), log);
+
+        com.humanfactor.emf.repository.protocol.CommitToken token =
+                com.humanfactor.emf.repository.protocol.CommitToken.create();
+        var first = secured.commit(alice, P, "trunk", v0.id(), setTitle(null, "A"), log, token);
+        // A retry with the same token (base now stale) returns the already-committed version.
+        var retry = secured.commit(alice, P, "trunk", v0.id(), setTitle(null, "A"), log, token);
+
+        assertEquals(first.id(), retry.id());
+        assertEquals(2, secured.getHistory(alice, P, "trunk").size()); // v0 + one commit only
+    }
+
+    @Test
     void unauthorizedUserIsDeniedReadAndWrite() {
         SessionId alice = loginAs("alice");
         secured.share(alice, P, initial(), log);

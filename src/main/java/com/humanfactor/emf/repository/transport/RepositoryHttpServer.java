@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
@@ -46,12 +47,15 @@ import java.util.Map;
  * {@link RepositoryHttpClient} maps them back to the original exception types, so a remote call
  * fails exactly as the equivalent in-process call would.
  *
- * <p>Not yet wired here (deliberate follow-ups): idempotent-commit tokens through the secured
- * layer (§14.3), streaming for very large payloads, and edge rate limiting (§14.7).
+ * <p>Idempotent commit is wired: a client may send an {@code X-Idempotency-Key} header, which
+ * becomes the {@link CommitToken} so a retried commit after a lost response is de-duplicated
+ * (spec §14.3). Not yet wired here (deliberate follow-ups): streaming for very large payloads
+ * and edge rate limiting (§14.7).
  */
 public final class RepositoryHttpServer {
 
     private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 
     private final SecuredRepositoryService server;
     private final SessionManager sessions;
@@ -150,7 +154,7 @@ public final class RepositoryHttpServer {
                     break;
                 case "commit":
                     if (method.equals("POST")) {
-                        return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), body(ex));
+                        return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
                     }
                     break;
                 case "changes":
@@ -194,12 +198,19 @@ public final class RepositoryHttpServer {
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 
-    private Object commit(SessionId sid, String projectId, String branch, Map<String, Object> body) {
+    private Object commit(SessionId sid, String projectId, String branch, HttpExchange ex) throws IOException {
+        Map<String, Object> body = body(ex);
         VersionId expectedBase = VersionId.of((String) body.get("expectedBase"));
         ChangePackage cp = WireCodec.decodeChangePackage(body.get("changePackage"));
         LogMessage log = WireCodec.decodeLog(body.get("log"));
-        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log);
+        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex));
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    /** The optional idempotency key (spec §14.3): a retry with the same key is de-duplicated. */
+    private CommitToken idempotencyToken(HttpExchange ex) {
+        String key = ex.getRequestHeaders().getFirst(IDEMPOTENCY_HEADER);
+        return key == null || key.isEmpty() ? null : new CommitToken(key);
     }
 
     private Object history(SessionId sid, String projectId, String branch) {

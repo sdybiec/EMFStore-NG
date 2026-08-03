@@ -137,6 +137,24 @@ class RepositoryHttpTransportTest {
     }
 
     @Test
+    void idempotentCommitIsDeDuplicatedOverTheWire() {
+        RepositoryHttpClient client = client();
+        client.login("alice", "pw-alice");
+        VersionId base = client.share("proj", bookProject(), log);
+
+        com.humanfactor.emf.repository.protocol.CommitToken token =
+                com.humanfactor.emf.repository.protocol.CommitToken.create();
+        ChangePackage cp = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "EMF")), log);
+
+        VersionId first = client.commit("proj", Branch.DEFAULT, base, cp, log, token);
+        // Simulate a lost response + retry: same idempotency key, same (now-stale) base.
+        VersionId retry = client.commit("proj", Branch.DEFAULT, base, cp, log, token);
+
+        assertEquals(first, retry);                              // exactly-once, no duplicate version
+        assertEquals(2, client.history("proj", Branch.DEFAULT).size()); // v0 + one commit only
+    }
+
+    @Test
     void serverErrorsMapBackToTheOriginalExceptionTypes() {
         RepositoryHttpClient alice = client();
         alice.login("alice", "pw-alice");

@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.Role;
@@ -87,8 +88,19 @@ public final class SecuredRepositoryService {
 
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log) {
+        return commit(sid, projectId, branch, expectedBase, cp, log, null);
+    }
+
+    /**
+     * Optimistic commit carrying an idempotency token (spec §14.3): a retry that presents the
+     * same {@link CommitToken} returns the already-committed version instead of appending a
+     * duplicate, giving exactly-once semantics under network loss. A {@code null} token behaves
+     * like the plain optimistic commit.
+     */
+    public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, CommitToken token) {
         Session session = guard(sid, projectId, Action.WRITE);
-        return delegate.commit(projectId, branch, expectedBase, cp, log, session.username());
+        return delegate.commit(projectId, branch, expectedBase, cp, log, session.username(), token);
     }
 
     public Branch createBranch(SessionId sid, String projectId, VersionId from, String name) {
