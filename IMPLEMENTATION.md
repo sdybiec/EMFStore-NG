@@ -416,7 +416,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**175 tests, all green**), across 27 packages: the operation algebra, client change
+(**175 tests, all green**), across 24 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, the §14 robustness/scale/compatibility features, and the

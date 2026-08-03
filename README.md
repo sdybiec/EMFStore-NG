@@ -53,9 +53,51 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **140 tests,
-all green** — across 25 packages: operation algebra, change tracking, versioning &
-persistence (in-memory + JDBC), synchronization, conflict detection, merging, security,
-history/mining, administration, migration, and CLI/gateway frontends. See
+All **11 phases** of the plan (spec §17) are implemented and tested — **175 tests,
+all green** — across **24 packages**, plus the full EMF integration layer and a real
+production binding behind every pluggable SPI (LDAP authn, JDBC persistence, EMF
+Validation, and the Cambium/Tessera adapters). See
 [IMPLEMENTATION.md](IMPLEMENTATION.md) for the phase-by-phase status and the
 custom-strategy SPI reference.
+
+## Modules
+
+The library is `com.humanfactor.emf.repository`; each package below is a sub-package of it.
+The operation core is metamodel-agnostic (spec §4.1) — the EMF integration layer is the only
+part that touches Eclipse EMF, and its dependency is `provided`.
+
+**Core model & operations**
+- `model` — the attributed-graph model: `ModelElementId`, `ModelElement`, `Project`
+- `operation` — the §4.2 operation taxonomy with the `apply`/`reverse`/`canonize` algebra
+- `change` — `ChangePackage`, `LogMessage`
+- `version` — the version tree: `VersionId`, `Version`, `Branch`, `Snapshot`
+
+**Client**
+- `client` — `ChangeRecorder` SPI (+ default), `ProjectSpace`, durable pending log, sync controller
+- `conflict` — conflict-detection strategies (fine-grained), detector, requires-closure
+- `merge` — two-phase merge + headless merge policies
+
+**Server**
+- `server` — `VersioningEngine`, `RepositoryService`, `SecuredRepositoryService`, `PersistenceProvider` (in-memory + JDBC), `LockManager`
+- `security` — pluggable authentication (in-memory, LDAP) + sessions, ACL authorization, roles/actions
+- `history` — history / diff view-model
+- `integrity` — model-integrity constraints + soft conflicts
+- `mining` — repository-mining API
+- `admin` — audited admin service, retention/quota, maintenance mode, metrics
+- `migration` — metamodel-migration strategy + re-baseline service
+
+**Robustness & scale (§14)**
+- `validation` — commit trust-boundary validation
+- `protocol` — format negotiation, idempotent commit tokens, rate limiting
+- `blob` — content-addressed large-value store
+- `event` — update-notification transport
+- `partition` — large-model partitioning strategies
+
+**Frontends**
+- `cli` — headless CLI over the Core SDK
+- `gateway` — framework-agnostic REST/JSON seam
+
+**EMF integration layer** (EMF as a `provided` dependency)
+- `emf` — EMF `Resource` ⇄ `Project` mapper, notification + command-stack recorders, write-through EMF-backed project, EMF Validation constraint
+- `cambium` — Cambium model-evolution adapter over the `ModelUpgrader` seam
+- `tessera` — Tessera partitioning adapter over the `FragmentationPolicy` seam
