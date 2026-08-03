@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 318 tests, all green.**
+binding — 329 tests, all green.**
 
 ## Module layout (current)
 
@@ -66,11 +66,13 @@ src/main/java/com/humanfactor/emf/repository/
                 (+InMemoryRoleQuota, shared JdbcRoleQuota) over a RoleResolver
                 (+AclRoleResolver), time-windowed (+WindowedCommitQuota,
                 shared JdbcWindowedQuota — a throughput ceiling that resets each
-                window), and per-operation-type (+InMemoryOperationTypeQuota, shared
-                JdbcOperationTypeQuota) over an OperationClassifier (byLeafType) —
-                for fleet-wide per-identity/-tenant/-project/-branch/-role/-op-type
-                budgets plus a windowed rate cap §13.2, RepositoryEndpoint (sync
-                contract §7)
+                window), per-operation-type (+InMemoryOperationTypeQuota, shared
+                JdbcOperationTypeQuota) over an OperationClassifier (byLeafType),
+                and per-metamodel-type (+InMemoryMetamodelTypeQuota, shared
+                JdbcMetamodelTypeQuota — keyed by the EClass of the element each
+                operation touches) — for fleet-wide per-identity/-tenant/-project/
+                -branch/-role/-op-type/-metamodel-type budgets plus a windowed rate
+                cap §13.2, RepositoryEndpoint (sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -260,7 +262,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (318 tests)
+## What the tests verify (329 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -459,11 +461,12 @@ Everything pluggable, with its default and production binding, in one place:
 | Role quota (§10, §13.2, §14.7) | `CommitQuota` + `RoleResolver` | `UnlimitedCommitQuota` (off) / `InMemoryRoleQuota`; `AclRoleResolver` | `JdbcRoleQuota` (shared, fleet-wide per-role budget, own table) |
 | Time-window quota (§13.2, §14.7) | `CommitQuota` (windowed) | `UnlimitedCommitQuota` (off) / `WindowedCommitQuota` (resets per window) | `JdbcWindowedQuota` (shared, fleet-wide windowed throughput ceiling, own table) |
 | Operation-type quota (§4.2, §13.2, §14.7) | `CommitQuota` + `OperationClassifier` | `UnlimitedCommitQuota` (off) / `InMemoryOperationTypeQuota`; `byLeafType()` | `JdbcOperationTypeQuota` (shared, fleet-wide per-type budget, own table) |
+| Metamodel-type quota (§4.1, §13.2, §14.7) | `CommitQuota` (keyed by element EClass) | `UnlimitedCommitQuota` (off) / `InMemoryMetamodelTypeQuota` | `JdbcMetamodelTypeQuota` (shared, fleet-wide per-metamodel-type budget, own table) |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**318 tests, all green**), across 26 packages: the operation algebra, client change
+(**329 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -671,8 +674,22 @@ commit refunds every type it touched, the JDBC table does not collide with other
 type 402 maps back to its own type (buffered and streamed) while an identity overrun still maps to
 identity.
 
+**A per-metamodel-type quota caps churn on a kind of element** (spec §4.1, §13.2, §14.7): the
+companion to the operation-type quota, keyed by the *metamodel type* (EClass) of the element each
+operation touches rather than the kind of change — e.g. bounding edits to `Book` elements
+independently of `Author` ones. Each leaf operation is charged to its target element's type; the type
+is read from elements created in the same commit, else resolved against the base version — the one
+scope that needs an extra checkout, so it runs only when enabled. `InMemoryMetamodelTypeQuota` /
+`JdbcMetamodelTypeQuota` on their own `metamodel_type_quota` table throw
+`MetamodelTypeQuotaExceededException` (402 with `X-Quota-Scope: metamodel-type`). Verified: edits to an
+existing element are charged to its base-resolved type, a create-then-edit charges the newly created
+element's type, one type's cap rejects a commit while another type has room, a rejected commit
+consumes no type quota, the JDBC table does not collide with the operation-type (or other) scopes, and
+the type 402 maps back to its own type (buffered and streamed) while an identity overrun still maps to
+identity.
+
 With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
-identity-, tenant-, project-, branch-, role-, time-window, *and* per-operation-type quota enforcement, the transport and secured service cover the
+identity-, tenant-, project-, branch-, role-, time-window, per-operation-type, *and* per-metamodel-type quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is

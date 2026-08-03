@@ -2,8 +2,12 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
@@ -18,6 +22,7 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +48,11 @@ public final class SecuredRepositoryService {
     private CommitQuota windowQuota = new UnlimitedCommitQuota();
     private CommitQuota operationTypeQuota = new UnlimitedCommitQuota();
     private OperationClassifier operationClassifier = OperationClassifier.byLeafType();
+    private CommitQuota metamodelTypeQuota = new UnlimitedCommitQuota();
+    private boolean metamodelTypeQuotaEnabled; // gates the extra base-version resolution it needs
+
+    /** Metamodel-type key used when an element's type is null or unresolvable. */
+    private static final String UNKNOWN_TYPE = "unknown";
 
     /** The single subject the repository-wide time-window quota is keyed by. */
     private static final String WINDOW_SUBJECT = "repository";
@@ -150,6 +160,21 @@ public final class SecuredRepositoryService {
         return this;
     }
 
+    /**
+     * Enforces a per-metamodel-type commit quota (spec §4.1, §13.2, §14.7): each commit is charged
+     * against a budget per metamodel type (EClass) of the elements its operations touch, so churn on
+     * one kind of element can be capped independently of another — e.g. bounding edits to
+     * {@code Book} elements while leaving {@code Author} ones free. Each operation is charged to the
+     * type of the element it targets; the type is read from elements created in the same commit, else
+     * resolved against the base version (an extra checkout this quota needs, done only when enabled).
+     * Defaults to {@link UnlimitedCommitQuota} (off).
+     */
+    public SecuredRepositoryService withMetamodelTypeQuota(CommitQuota metamodelTypeQuota) {
+        this.metamodelTypeQuota = metamodelTypeQuota;
+        this.metamodelTypeQuotaEnabled = true;
+        return this;
+    }
+
     /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
@@ -202,6 +227,65 @@ public final class SecuredRepositoryService {
             for (AbstractOperation sub : subs) {
                 tallyLeaves(sub, counts);
             }
+        }
+    }
+
+    /** An element's confirmed usage against the per-metamodel-type quota (spec §4.1, §13.2). */
+    public QuotaUsage metamodelTypeQuotaUsage(String metamodelType) {
+        return metamodelTypeQuota.usage(metamodelType);
+    }
+
+    /** Tallies leaf operations by the metamodel type of the element each one targets. */
+    private Map<String, Integer> metamodelTypeCounts(ChangePackage cp, Project base) {
+        Map<ModelElementId, String> createdTypes = new HashMap<>();
+        for (AbstractOperation op : cp.operations()) {
+            indexCreatedTypes(op, createdTypes);
+        }
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (AbstractOperation op : cp.operations()) {
+            tallyLeavesByMetamodelType(op, base, createdTypes, counts);
+        }
+        return counts;
+    }
+
+    private void indexCreatedTypes(AbstractOperation op, Map<ModelElementId, String> createdTypes) {
+        if (op instanceof CreateDeleteOperation cd && !cd.isDelete()) {
+            for (ModelElement element : cd.elements()) {
+                createdTypes.put(element.id(), element.type());
+            }
+        }
+        for (AbstractOperation sub : op.subOperations()) {
+            indexCreatedTypes(sub, createdTypes);
+        }
+    }
+
+    private void tallyLeavesByMetamodelType(AbstractOperation op, Project base,
+                                            Map<ModelElementId, String> createdTypes, Map<String, Integer> counts) {
+        List<AbstractOperation> subs = op.subOperations();
+        if (subs.isEmpty()) {
+            counts.merge(metamodelTypeOf(op.modelElementId(), base, createdTypes), 1, Integer::sum);
+        } else {
+            for (AbstractOperation sub : subs) {
+                tallyLeavesByMetamodelType(sub, base, createdTypes, counts);
+            }
+        }
+    }
+
+    private static String metamodelTypeOf(ModelElementId id, Project base,
+                                          Map<ModelElementId, String> createdTypes) {
+        String type = id == null ? null : createdTypes.get(id);
+        if (type == null && id != null && base.contains(id)) {
+            type = base.element(id).type();
+        }
+        return type == null ? UNKNOWN_TYPE : type;
+    }
+
+    /** Resolves the base version's project for type lookup; an unresolvable base yields an empty one. */
+    private Project resolveBaseForTypes(String projectId, VersionId expectedBase) {
+        try {
+            return delegate.resolve(projectId, expectedBase);
+        } catch (RuntimeException unresolvable) {
+            return new InMemoryProject(); // stale/unknown base — types come from created-in-commit only
         }
     }
 
@@ -289,6 +373,12 @@ public final class SecuredRepositoryService {
             reservations.add(windowQuota.reserve(WINDOW_SUBJECT, operations));
             for (Map.Entry<String, Integer> type : operationTypeCounts(cp).entrySet()) {
                 reservations.add(operationTypeQuota.reserve(type.getKey(), type.getValue()));
+            }
+            if (metamodelTypeQuotaEnabled) {
+                Project base = resolveBaseForTypes(projectId, expectedBase);
+                for (Map.Entry<String, Integer> type : metamodelTypeCounts(cp, base).entrySet()) {
+                    reservations.add(metamodelTypeQuota.reserve(type.getKey(), type.getValue()));
+                }
             }
         } catch (RuntimeException overBudget) {
             reservations.forEach(CommitQuota.Reservation::cancel);

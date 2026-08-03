@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.server.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.MetamodelTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.ProjectQuotaExceededException;
 import com.humanfactor.emf.repository.server.RoleQuotaExceededException;
@@ -323,8 +324,9 @@ public final class RepositoryHttpServer {
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
                 || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException
                 || e instanceof RoleQuotaExceededException || e instanceof WindowedQuotaExceededException
-                || e instanceof OperationTypeQuotaExceededException) {
-            return 402; // Payment Required — a commit quota (subject / window / operation-type) is exhausted
+                || e instanceof OperationTypeQuotaExceededException
+                || e instanceof MetamodelTypeQuotaExceededException) {
+            return 402; // Payment Required — a commit quota (subject / window / op-type / metamodel-type) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -357,6 +359,9 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof OperationTypeQuotaExceededException) {
             return "operation-type";
+        }
+        if (e instanceof MetamodelTypeQuotaExceededException) {
+            return "metamodel-type";
         }
         if (e instanceof IdentityQuotaExceededException) {
             return "identity";

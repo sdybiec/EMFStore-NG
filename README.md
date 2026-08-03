@@ -53,7 +53,7 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **318 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **329 tests,
 all green** — across **26 packages**, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint), shared JDBC stores for horizontal scale, and a real production binding behind every
@@ -80,7 +80,7 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `merge` — two-phase merge + headless merge policies
 
 **Server**
-- `server` — `VersioningEngine`, `RepositoryService`, `SecuredRepositoryService`, `PersistenceProvider` (in-memory + JDBC), `LockManager`, `CommitQuota` (identity-, tenant-, project-, branch-, role-, time-window, **and** per-operation-type commit budgets over `TenantResolver`/`RoleResolver`/`OperationClassifier`: in-memory + shared JDBC)
+- `server` — `VersioningEngine`, `RepositoryService`, `SecuredRepositoryService`, `PersistenceProvider` (in-memory + JDBC), `LockManager`, `CommitQuota` (identity-, tenant-, project-, branch-, role-, time-window, per-operation-type, **and** per-metamodel-type commit budgets over `TenantResolver`/`RoleResolver`/`OperationClassifier`: in-memory + shared JDBC)
 - `security` — pluggable authentication (in-memory, LDAP) + sessions, ACL authorization, roles/actions
 - `history` — history / diff view-model
 - `integrity` — model-integrity constraints + soft conflicts
