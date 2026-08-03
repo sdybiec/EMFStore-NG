@@ -28,6 +28,11 @@ public final class RateLimiter {
         this.clock = clock;
     }
 
+    /** The window length in milliseconds (e.g. to derive a {@code Retry-After} hint). */
+    public long windowMillis() {
+        return windowMillis;
+    }
+
     /** Returns true if the request is allowed; false if the key is over its limit. */
     public synchronized boolean tryAcquire(String key) {
         long now = clock.getAsLong();

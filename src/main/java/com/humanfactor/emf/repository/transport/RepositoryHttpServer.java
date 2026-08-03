@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
@@ -78,6 +79,7 @@ public final class RepositoryHttpServer {
     private int maxStreamedOperations = DEFAULT_MAX_STREAMED_OPS;
     private BlobStore blobs; // null ⇒ blob endpoints disabled
     private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
+    private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -120,6 +122,16 @@ public final class RepositoryHttpServer {
         return this;
     }
 
+    /**
+     * Enables edge rate limiting (spec §14.7): every request is checked at the edge — before
+     * routing or authentication — keyed by the caller's session (authenticated) or client IP
+     * (unauthenticated, e.g. login), and an over-limit request is rejected with {@code 429}.
+     */
+    public RepositoryHttpServer withRateLimiter(RateLimiter limiter) {
+        this.rateLimiter = limiter;
+        return this;
+    }
+
     public RepositoryHttpServer start() {
         http.start();
         return this;
@@ -138,6 +150,12 @@ public final class RepositoryHttpServer {
 
     private void dispatch(HttpExchange exchange) throws IOException {
         try {
+            if (rateLimiter != null && !rateLimiter.tryAcquire(rateLimitKey(exchange))) {
+                exchange.getResponseHeaders().set("Retry-After",
+                        String.valueOf(Math.max(1, rateLimiter.windowMillis() / 1000)));
+                respond(exchange, 429, Json.obj("error", "rate limit exceeded; retry later"));
+                return; // reject at the edge, before routing or authentication
+            }
             String method = exchange.getRequestMethod();
             String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
             Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
@@ -451,6 +469,17 @@ public final class RepositoryHttpServer {
     }
 
     // ---- HTTP plumbing ---------------------------------------------------------
+
+    /** Rate-limit bucket: the session for authenticated calls, else the client IP (e.g. login). */
+    private static String rateLimitKey(HttpExchange ex) {
+        String session = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+        if (session != null && !session.isEmpty()) {
+            return "session:" + session;
+        }
+        InetSocketAddress remote = ex.getRemoteAddress();
+        return "ip:" + (remote == null || remote.getAddress() == null
+                ? "unknown" : remote.getAddress().getHostAddress());
+    }
 
     private SessionId requireSession(HttpExchange ex) {
         String value = ex.getRequestHeaders().getFirst(SESSION_HEADER);

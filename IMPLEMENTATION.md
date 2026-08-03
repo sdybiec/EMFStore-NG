@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 202 tests, all green.**
+binding — 204 tests, all green.**
 
 ## Module layout (current)
 
@@ -234,7 +234,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (202 tests)
+## What the tests verify (204 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -423,7 +423,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**202 tests, all green**), across 25 packages: the operation algebra, client change
+(**204 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
@@ -488,7 +488,18 @@ stream straight to storage while the in-memory default buffers; blob access requ
 session, an over-cap upload is drained then rejected with `413 → PayloadTooLargeException`, and
 a missing blob is `404`. Verified: round-trip + dedup, an 8&nbsp;MiB blob streamed up (from an
 `InputStream`) and down (into an `OutputStream`), a missing blob 404, unauthenticated rejection,
-and the size cap. Not yet wired: edge rate limiting — the next transport increment.
+and the size cap.
+
+**Edge rate limiting is wired** (spec §14.7): with `withRateLimiter(...)`, every request is
+checked at the transport edge — before routing or authentication — keyed by the caller's
+session (authenticated) or client IP (unauthenticated, e.g. login, which also blunts credential
+stuffing). An over-limit request is rejected with `429 → RateLimitedException` and a
+`Retry-After` hint, without touching the service. Verified: per-session requests are throttled
+past the limit, and one throttled client does not starve another (each key has its own budget).
+
+With commit, checkout, and blob streaming plus edge rate limiting, the transport covers the
+large-payload and abuse-protection concerns from §14; the remaining transport hardening
+(quota enforcement keyed to identity, connection/timeout tuning) layers on the same edge.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding
