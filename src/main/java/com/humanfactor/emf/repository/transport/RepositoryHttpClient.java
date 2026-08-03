@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
@@ -18,7 +19,10 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.net.ssl.SSLContext;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -94,6 +98,21 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
         return decodeCheckout(get("/projects/" + seg(projectId) + "/checkoutVersion?version=" + q(version.value())));
+    }
+
+    /**
+     * Streaming checkout of the branch head (spec §3.2): the snapshot arrives as NDJSON and is
+     * decoded element-by-element into the project, so a large checkout is never buffered whole.
+     * Result-identical to {@link #checkout}; prefer it for large models.
+     */
+    public CheckoutResult checkoutStream(String projectId, String branch) {
+        return receiveCheckoutStream("/projects/" + seg(projectId) + "/checkout-stream?branch=" + q(branch));
+    }
+
+    /** Streaming checkout of a specific version (spec §3.2). Result-identical to {@link #checkoutVersion}. */
+    public CheckoutResult checkoutVersionStream(String projectId, VersionId version) {
+        return receiveCheckoutStream(
+                "/projects/" + seg(projectId) + "/checkoutVersion-stream?version=" + q(version.value()));
     }
 
     public VersionId headOf(String projectId, String branch) {
@@ -246,6 +265,51 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 WireCodec.decodeProject(resp.get("project")),
                 VersionId.of((String) resp.get("version")),
                 (String) resp.get("branch"));
+    }
+
+    /** Reads a streamed (NDJSON) checkout: header line, then one element per line. */
+    private CheckoutResult receiveCheckoutStream(String pathAndQuery) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET();
+        if (sessionId != null) {
+            builder.header(SESSION_HEADER, sessionId);
+        }
+        HttpResponse<InputStream> resp;
+        try {
+            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException e) {
+            throw new TransportException("transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            if (resp.statusCode() / 100 != 2) {
+                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()));
+            }
+            Map<String, Object> header = Json.parseObject(reader.readLine());
+            InMemoryProject project = new InMemoryProject();
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if (!line.isBlank()) {
+                    project.addElement(WireCodec.decodeElement(Json.parse(line)));
+                }
+            }
+            return new CheckoutResult(project, VersionId.of((String) header.get("version")),
+                    (String) header.get("branch"));
+        } catch (IOException e) {
+            throw new TransportException("failure reading checkout stream from " + base, e);
+        }
+    }
+
+    private static String errorMessage(BufferedReader reader, int status) throws IOException {
+        StringBuilder body = new StringBuilder();
+        for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+            body.append(line);
+        }
+        if (body.isEmpty()) {
+            return "HTTP " + status;
+        }
+        Map<String, Object> json = Json.parseObject(body.toString());
+        return String.valueOf(json.getOrDefault("error", "HTTP " + status));
     }
 
     private Map<String, Object> get(String pathAndQuery) {

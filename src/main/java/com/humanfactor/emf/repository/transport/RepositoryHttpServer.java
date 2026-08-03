@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
@@ -61,6 +63,8 @@ public final class RepositoryHttpServer {
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
+    /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
+    private static final Object HANDLED = new Object();
 
     private final SecuredRepositoryService server;
     private final SessionManager sessions;
@@ -117,7 +121,10 @@ public final class RepositoryHttpServer {
             String method = exchange.getRequestMethod();
             String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
             Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
-            respond(exchange, 200, route(exchange, method, path, query));
+            Object result = route(exchange, method, path, query);
+            if (result != HANDLED) { // streaming handlers write their own response
+                respond(exchange, 200, result);
+            }
         } catch (AuthenticationException e) {
             respond(exchange, 401, Json.obj("error", e.getMessage()));
         } catch (AccessDeniedException e) {
@@ -158,6 +165,19 @@ public final class RepositoryHttpServer {
                 case "checkoutVersion":
                     if (method.equals("GET")) {
                         return encodeCheckout(server.checkoutVersion(sid, projectId, VersionId.of(q.get("version"))));
+                    }
+                    break;
+                case "checkout-stream":
+                    if (method.equals("GET")) {
+                        // Resolve fully (errors respond cleanly) before writing any streamed bytes.
+                        streamCheckout(ex, server.checkout(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT)));
+                        return HANDLED;
+                    }
+                    break;
+                case "checkoutVersion-stream":
+                    if (method.equals("GET")) {
+                        streamCheckout(ex, server.checkoutVersion(sid, projectId, VersionId.of(q.get("version"))));
+                        return HANDLED;
                     }
                     break;
                 case "head":
@@ -313,6 +333,28 @@ public final class RepositoryHttpServer {
                 "project", WireCodec.encodeProject(r.project()),
                 "version", r.version().value(),
                 "branch", r.branch());
+    }
+
+    /**
+     * Streaming checkout (spec §3.2): the response body is NDJSON — one header line
+     * ({@code version}, {@code branch}), then one model element per line — written to a chunked
+     * response so a large snapshot is never held as a single JSON string/tree. The checkout is
+     * resolved before any bytes are sent, so authorization/lookup failures still respond cleanly.
+     */
+    private void streamCheckout(HttpExchange ex, CheckoutResult r) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
+        ex.sendResponseHeaders(200, 0); // 0 ⇒ chunked transfer encoding, arbitrary length
+        Project project = r.project();
+        try (OutputStream os = ex.getResponseBody()) {
+            writeLine(os, Json.obj("version", r.version().value(), "branch", r.branch()));
+            for (ModelElementId id : project.elementIds()) {
+                writeLine(os, WireCodec.encodeElement(project.element(id)));
+            }
+        }
+    }
+
+    private static void writeLine(OutputStream os, Object json) throws IOException {
+        os.write((Json.write(json) + "\n").getBytes(StandardCharsets.UTF_8));
     }
 
     // ---- HTTP plumbing ---------------------------------------------------------
