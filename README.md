@@ -53,10 +53,10 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **175 tests,
-all green** — across **24 packages**, plus the full EMF integration layer and a real
-production binding behind every pluggable SPI (LDAP authn, JDBC persistence, EMF
-Validation, and the Cambium/Tessera adapters). See
+All **11 phases** of the plan (spec §17) are implemented and tested — **185 tests,
+all green** — across **25 packages**, plus the full EMF integration layer, a JSON/HTTPS
+client↔server transport, and a real production binding behind every pluggable SPI (LDAP
+authn, JDBC persistence, EMF Validation, and the Cambium/Tessera adapters). See
 [IMPLEMENTATION.md](IMPLEMENTATION.md) for the phase-by-phase status and the
 custom-strategy SPI reference.
 
@@ -93,9 +93,10 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `event` — update-notification transport
 - `partition` — large-model partitioning strategies
 
-**Frontends**
+**Frontends & transport**
 - `cli` — headless CLI over the Core SDK
-- `gateway` — framework-agnostic REST/JSON seam
+- `gateway` — framework-agnostic REST/JSON seam (read/query routes)
+- `transport` — JSON/HTTP(S) client↔server transport: a JDK-only TLS server (`RepositoryHttpServer`), a remote client stub (`RepositoryHttpClient`), and a dependency-free JSON wire codec for the operation taxonomy — the pluggable seam a binary binding (e.g. Hessian) drops in behind
 
 **EMF integration layer** (EMF as a `provided` dependency)
 - `emf` — EMF `Resource` ⇄ `Project` mapper, notification + command-stack recorders, write-through EMF-backed project, EMF Validation constraint

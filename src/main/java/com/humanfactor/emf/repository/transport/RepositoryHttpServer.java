@@ -1,0 +1,271 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.Session;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+
+import javax.net.ssl.SSLContext;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The JSON/HTTP(S) transport endpoint (spec §3.2, §14.7): binds a {@link SecuredRepositoryService}
+ * to a socket and exposes the client-facing repository operations as JSON over HTTP. Supplying
+ * an {@link SSLContext} makes it HTTPS (the production requirement, §14.7); omitting it is for
+ * loopback tests only.
+ *
+ * <p>This is one binding behind the transport <em>seam</em>: it encodes/decodes exclusively
+ * through {@link WireCodec}, so a different wire format (e.g. a Hessian binding) can be dropped
+ * in without touching the service. Domain failures are mapped to HTTP status codes and the
+ * {@link RepositoryHttpClient} maps them back to the original exception types, so a remote call
+ * fails exactly as the equivalent in-process call would.
+ *
+ * <p>Not yet wired here (deliberate follow-ups): idempotent-commit tokens through the secured
+ * layer (§14.3), streaming for very large payloads, and edge rate limiting (§14.7).
+ */
+public final class RepositoryHttpServer {
+
+    private static final String SESSION_HEADER = "X-Session-Id";
+
+    private final SecuredRepositoryService server;
+    private final SessionManager sessions;
+    private final HttpServer http;
+
+    /** Starts a plaintext server (loopback/testing only). */
+    public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
+        this(server, sessions, port, null);
+    }
+
+    /** Starts an HTTPS server when {@code tls} is non-null (the production configuration). */
+    public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port, SSLContext tls) {
+        this.server = server;
+        this.sessions = sessions;
+        try {
+            if (tls != null) {
+                HttpsServer https = HttpsServer.create(new InetSocketAddress(port), 0);
+                https.setHttpsConfigurator(new HttpsConfigurator(tls));
+                this.http = https;
+            } else {
+                this.http = HttpServer.create(new InetSocketAddress(port), 0);
+            }
+        } catch (IOException e) {
+            throw new TransportException("cannot bind repository server on port " + port, e);
+        }
+        http.createContext("/", this::dispatch);
+    }
+
+    public RepositoryHttpServer start() {
+        http.start();
+        return this;
+    }
+
+    public void stop() {
+        http.stop(0);
+    }
+
+    /** The bound port (useful when constructed with port 0 for an ephemeral port). */
+    public int port() {
+        return http.getAddress().getPort();
+    }
+
+    // ---- dispatch --------------------------------------------------------------
+
+    private void dispatch(HttpExchange exchange) throws IOException {
+        try {
+            String method = exchange.getRequestMethod();
+            String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+            Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+            respond(exchange, 200, route(exchange, method, path, query));
+        } catch (AuthenticationException e) {
+            respond(exchange, 401, Json.obj("error", e.getMessage()));
+        } catch (AccessDeniedException e) {
+            respond(exchange, 403, Json.obj("error", e.getMessage()));
+        } catch (CommitRejectedException | IllegalStateException e) {
+            respond(exchange, 409, Json.obj("error", e.getMessage()));
+        } catch (ValidationException e) {
+            respond(exchange, 422, Json.obj("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            respond(exchange, 400, Json.obj("error", e.getMessage()));
+        } catch (RuntimeException e) {
+            respond(exchange, 500, Json.obj("error", String.valueOf(e.getMessage())));
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private Object route(HttpExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
+        if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
+            return login(body(ex));
+        }
+        if (p.length == 3 && p[0].equals("projects")) {
+            String projectId = p[1];
+            SessionId sid = requireSession(ex);
+            switch (p[2]) {
+                case "share":
+                    if (method.equals("POST")) {
+                        return share(sid, projectId, body(ex));
+                    }
+                    break;
+                case "checkout":
+                    if (method.equals("GET")) {
+                        return encodeCheckout(server.checkout(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT)));
+                    }
+                    break;
+                case "checkoutVersion":
+                    if (method.equals("GET")) {
+                        return encodeCheckout(server.checkoutVersion(sid, projectId, VersionId.of(q.get("version"))));
+                    }
+                    break;
+                case "head":
+                    if (method.equals("GET")) {
+                        VersionId head = server.headOf(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT));
+                        return Json.obj("version", head.value());
+                    }
+                    break;
+                case "commit":
+                    if (method.equals("POST")) {
+                        return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), body(ex));
+                    }
+                    break;
+                case "changes":
+                    if (method.equals("GET")) {
+                        List<AbstractOperation> ops = server.getChanges(
+                                sid, projectId, VersionId.of(q.get("from")), VersionId.of(q.get("to")));
+                        return Json.obj("operations", WireCodec.encodeOps(ops));
+                    }
+                    break;
+                case "history":
+                    if (method.equals("GET")) {
+                        return history(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT));
+                    }
+                    break;
+                case "branches":
+                    if (method.equals("GET")) {
+                        List<String> names = new ArrayList<>();
+                        for (Branch b : server.getBranches(sid, projectId)) {
+                            names.add(b.name());
+                        }
+                        return Json.obj("branches", names);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        throw new IllegalArgumentException("no route: " + method + " /" + String.join("/", p));
+    }
+
+    // ---- handlers --------------------------------------------------------------
+
+    private Object login(Map<String, Object> body) {
+        Session s = sessions.login(new Credentials((String) body.get("username"), (String) body.get("password")));
+        return Json.obj("sessionId", s.id().value(), "username", s.username());
+    }
+
+    private Object share(SessionId sid, String projectId, Map<String, Object> body) {
+        Version v = server.share(sid, projectId,
+                WireCodec.decodeProject(body.get("initial")), WireCodec.decodeLog(body.get("log")));
+        return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    private Object commit(SessionId sid, String projectId, String branch, Map<String, Object> body) {
+        VersionId expectedBase = VersionId.of((String) body.get("expectedBase"));
+        ChangePackage cp = WireCodec.decodeChangePackage(body.get("changePackage"));
+        LogMessage log = WireCodec.decodeLog(body.get("log"));
+        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log);
+        return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    private Object history(SessionId sid, String projectId, String branch) {
+        List<Object> rows = new ArrayList<>();
+        for (Version v : server.getHistory(sid, projectId, branch)) {
+            ChangePackage cp = v.changePackage();
+            LogMessage log = cp == null ? null : cp.logMessage();
+            rows.add(Json.obj(
+                    "id", v.id().value(),
+                    "branch", v.branch(),
+                    "author", log == null ? null : log.author(),
+                    "message", log == null ? null : log.message(),
+                    "operations", (long) (cp == null ? 0 : cp.size()),
+                    "hasSnapshot", v.hasSnapshot()));
+        }
+        return Json.obj("versions", rows);
+    }
+
+    private static Map<String, Object> encodeCheckout(CheckoutResult r) {
+        return Json.obj(
+                "project", WireCodec.encodeProject(r.project()),
+                "version", r.version().value(),
+                "branch", r.branch());
+    }
+
+    // ---- HTTP plumbing ---------------------------------------------------------
+
+    private SessionId requireSession(HttpExchange ex) {
+        String value = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+        if (value == null || value.isEmpty()) {
+            throw new AuthenticationException("missing " + SESSION_HEADER);
+        }
+        return new SessionId(value);
+    }
+
+    private Map<String, Object> body(HttpExchange ex) throws IOException {
+        byte[] bytes = ex.getRequestBody().readAllBytes();
+        if (bytes.length == 0) {
+            return Map.of();
+        }
+        return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    private void respond(HttpExchange ex, int status, Object body) throws IOException {
+        byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    private static Map<String, String> parseQuery(String raw) {
+        Map<String, String> q = new LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) {
+            return q;
+        }
+        for (String pair : raw.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq < 0) {
+                q.put(URLDecoder.decode(pair, StandardCharsets.UTF_8), "");
+            } else {
+                q.put(URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
+                        URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
+            }
+        }
+        return q;
+    }
+}

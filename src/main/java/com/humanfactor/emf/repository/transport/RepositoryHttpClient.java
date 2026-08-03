@@ -1,0 +1,198 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import javax.net.ssl.SSLContext;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The remote repository client (spec §3.2): drives a {@link RepositoryHttpServer} over
+ * JSON/HTTP(S), returning domain objects so callers work in terms of the same types they
+ * would use in-process. It authenticates once via {@link #login} and carries the resulting
+ * session token on every request.
+ *
+ * <p>Server-side failures are mapped back to their original exception types
+ * ({@link AuthenticationException}, {@link AccessDeniedException},
+ * {@link CommitRejectedException}, {@link ValidationException}, …), so a remote commit that is
+ * rejected for a stale base throws exactly what an in-process commit would — the property that
+ * lets client logic (e.g. the sync/update loop) be transport-agnostic.
+ */
+public final class RepositoryHttpClient {
+
+    private static final String SESSION_HEADER = "X-Session-Id";
+
+    private final URI base;
+    private final HttpClient http;
+    private volatile String sessionId;
+
+    public RepositoryHttpClient(URI baseUri, HttpClient http) {
+        this.base = baseUri;
+        this.http = http;
+    }
+
+    /** Builds a client with an HTTPS trust configuration (the production path). */
+    public static RepositoryHttpClient https(URI baseUri, SSLContext tls) {
+        return new RepositoryHttpClient(baseUri, HttpClient.newBuilder().sslContext(tls).build());
+    }
+
+    public String sessionId() {
+        return sessionId;
+    }
+
+    /** Reuses an existing session token (e.g. one obtained out of band). */
+    public RepositoryHttpClient useSession(String sessionId) {
+        this.sessionId = sessionId;
+        return this;
+    }
+
+    // ---- calls -----------------------------------------------------------------
+
+    public String login(String username, String password) {
+        Map<String, Object> resp = post("/login", Json.obj("username", username, "password", password));
+        this.sessionId = (String) resp.get("sessionId");
+        return sessionId;
+    }
+
+    public VersionId share(String projectId, Project initial, LogMessage log) {
+        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
+                Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log)));
+        return VersionId.of((String) resp.get("version"));
+    }
+
+    public CheckoutResult checkout(String projectId, String branch) {
+        return decodeCheckout(get("/projects/" + seg(projectId) + "/checkout?branch=" + q(branch)));
+    }
+
+    public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+        return decodeCheckout(get("/projects/" + seg(projectId) + "/checkoutVersion?version=" + q(version.value())));
+    }
+
+    public VersionId headOf(String projectId, String branch) {
+        return VersionId.of((String) get("/projects/" + seg(projectId) + "/head?branch=" + q(branch)).get("version"));
+    }
+
+    public VersionId commit(String projectId, String branch, VersionId expectedBase,
+                            ChangePackage changePackage, LogMessage log) {
+        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
+                Json.obj("expectedBase", expectedBase.value(),
+                        "changePackage", WireCodec.encodeChangePackage(changePackage),
+                        "log", WireCodec.encodeLog(log)));
+        return VersionId.of((String) resp.get("version"));
+    }
+
+    public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
+        Map<String, Object> resp = get(
+                "/projects/" + seg(projectId) + "/changes?from=" + q(from.value()) + "&to=" + q(to.value()));
+        return WireCodec.decodeOps(resp.get("operations"));
+    }
+
+    public List<VersionSummary> history(String projectId, String branch) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/history?branch=" + q(branch));
+        List<VersionSummary> out = new ArrayList<>();
+        for (Object row : asList(resp.get("versions"))) {
+            Map<?, ?> m = (Map<?, ?>) row;
+            out.add(new VersionSummary(
+                    VersionId.of((String) m.get("id")),
+                    (String) m.get("branch"),
+                    (String) m.get("author"),
+                    (String) m.get("message"),
+                    ((Number) m.get("operations")).intValue(),
+                    Boolean.TRUE.equals(m.get("hasSnapshot"))));
+        }
+        return out;
+    }
+
+    public List<String> branches(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/branches");
+        List<String> out = new ArrayList<>();
+        for (Object name : asList(resp.get("branches"))) {
+            out.add((String) name);
+        }
+        return out;
+    }
+
+    // ---- HTTP plumbing ---------------------------------------------------------
+
+    private CheckoutResult decodeCheckout(Map<String, Object> resp) {
+        return new CheckoutResult(
+                WireCodec.decodeProject(resp.get("project")),
+                VersionId.of((String) resp.get("version")),
+                (String) resp.get("branch"));
+    }
+
+    private Map<String, Object> get(String pathAndQuery) {
+        return send(HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET());
+    }
+
+    private Map<String, Object> post(String path, Map<String, Object> body) {
+        return send(HttpRequest.newBuilder(base.resolve(path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8)));
+    }
+
+    private Map<String, Object> send(HttpRequest.Builder builder) {
+        if (sessionId != null) {
+            builder.header(SESSION_HEADER, sessionId);
+        }
+        HttpResponse<String> resp;
+        try {
+            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new TransportException("transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+        Map<String, Object> json = resp.body() == null || resp.body().isEmpty()
+                ? Map.of() : Json.parseObject(resp.body());
+        int status = resp.statusCode();
+        if (status / 100 == 2) {
+            return json;
+        }
+        throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)));
+    }
+
+    /** Reconstructs the server-side exception type from the HTTP status. */
+    private static RuntimeException mapError(int status, String message) {
+        return switch (status) {
+            case 401 -> new AuthenticationException(message);
+            case 403 -> new AccessDeniedException(message);
+            case 409 -> new CommitRejectedException(message);
+            case 422 -> new ValidationException(message);
+            case 400, 404 -> new IllegalArgumentException(message);
+            default -> new TransportException("server error " + status + ": " + message);
+        };
+    }
+
+    private static String seg(String pathSegment) {
+        return q(pathSegment);
+    }
+
+    private static String q(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> asList(Object o) {
+        return o == null ? List.of() : (List<Object>) o;
+    }
+}

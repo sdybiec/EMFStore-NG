@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 175 tests, all green.**
+binding — 185 tests, all green.**
 
 ## Module layout (current)
 
@@ -83,6 +83,10 @@ src/main/java/com/humanfactor/emf/repository/
                 + runnable REPL main
   gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
                 Tiers B/C) + GatewayRequest/GatewayResponse
+  transport/    JSON/HTTP(S) client↔server transport (§3.2, §14.7):
+                RepositoryHttpServer (JDK jdk.httpserver, TLS) + RepositoryHttpClient
+                (java.net.http remote stub) over WireCodec + Json (dependency-free
+                codec) + Tls; the transport seam a binary binding (Hessian) slots behind
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
@@ -228,7 +232,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (175 tests)
+## What the tests verify (185 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -412,17 +416,35 @@ Everything pluggable, with its default and production binding, in one place:
 | Update notifications (§14.5) | `NotificationTransport` | `InMemoryNotificationTransport` | WebSocket/SSE gateway |
 | Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | object store |
 | Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
+| Client↔server transport (§3.2, §14.7) | service-interface binding (`RepositoryHttpServer`/`RepositoryHttpClient` + `WireCodec`) | JSON over HTTPS (JDK-only) | JSON/HTTPS default; binary (Hessian/gRPC) drops in behind the same seam |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**175 tests, all green**), across 24 packages: the operation algebra, client change
+(**185 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
-migration, CLI/gateway frontends, the §14 robustness/scale/compatibility features, and the
-EMF integration layer (mapper, notification recorder, command-stack listener, write-through
-project, Cambium migration adapter, Tessera partitioning adapter, EMF Validation integrity
-binding).
+migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
+robustness/scale/compatibility features, and the EMF integration layer (mapper, notification
+recorder, command-stack listener, write-through project, Cambium migration adapter, Tessera
+partitioning adapter, EMF Validation integrity binding).
+
+The **JSON/HTTPS transport** (`transport/` package, spec §3.2/§14.7) is the first networking
+increment beyond the in-process service: `RepositoryHttpServer` binds the
+`SecuredRepositoryService` to a socket over TLS (JDK `jdk.httpserver`), and
+`RepositoryHttpClient` is a remote stub that speaks the same protocol from
+`java.net.http`, returning domain objects and re-throwing the server's exception types
+(stale-base → `CommitRejectedException`, etc.) so client logic is transport-agnostic. A
+dependency-free `WireCodec`/`Json` carries the whole operation taxonomy — including typed
+attribute values and nested composites — with no reflective deserialization, the safe-by-
+construction property that motivates JSON as the interoperable default. It is deliberately a
+pluggable **seam** (encode/decode isolated in `WireCodec`), so a binary binding such as
+Hessian can slot in behind it. Verified against a real embedded TLS server (self-signed cert):
+share/commit/checkout/history over HTTPS, the full taxonomy round-tripping over the wire,
+server errors mapping back to the original exception types, and an untrusting client being
+refused at the TLS handshake. Not yet wired: idempotent-commit tokens through the secured
+layer (§14.3), streaming for very large payloads, and edge rate limiting — the natural next
+transport increments.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

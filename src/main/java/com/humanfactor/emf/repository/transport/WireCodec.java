@@ -1,0 +1,338 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Translates the domain wire types to and from JSON-able structures (the plain
+ * {@link Map}/{@link List}/scalar model {@link Json} reads and writes). This is the fixed
+ * schema of the JSON/HTTPS transport (spec §3.2): the whole operation taxonomy (§4.2), model
+ * elements and their typed attribute values, projects, change packages, and log messages.
+ *
+ * <p>Because decoding is a closed {@code switch} over known type tags — never reflective
+ * instantiation — a malicious payload can at worst produce a well-typed but rejected value;
+ * it cannot load or construct arbitrary classes.
+ */
+public final class WireCodec {
+
+    private WireCodec() {
+    }
+
+    // ---- Project ---------------------------------------------------------------
+
+    public static Map<String, Object> encodeProject(Project project) {
+        List<Object> elements = new ArrayList<>();
+        for (ModelElementId id : project.elementIds()) {
+            elements.add(encodeElement(project.element(id)));
+        }
+        return Json.obj("elements", elements);
+    }
+
+    public static Project decodeProject(Object json) {
+        InMemoryProject project = new InMemoryProject();
+        for (Object element : asList(asMap(json).get("elements"))) {
+            project.addElement(decodeElement(element));
+        }
+        return project;
+    }
+
+    // ---- ModelElement ----------------------------------------------------------
+
+    public static Map<String, Object> encodeElement(ModelElement element) {
+        Map<String, Object> attributes = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> a : element.attributes().entrySet()) {
+            attributes.put(a.getKey(), encodeValue(a.getValue()));
+        }
+        Map<String, Object> references = new LinkedHashMap<>();
+        for (Map.Entry<String, List<ModelElementId>> r : element.allReferences().entrySet()) {
+            if (!r.getValue().isEmpty()) {
+                references.put(r.getKey(), encodeIds(r.getValue()));
+            }
+        }
+        return Json.obj(
+                "id", element.id().value(),
+                "type", element.type(),
+                "attributes", attributes,
+                "references", references);
+    }
+
+    public static ModelElement decodeElement(Object json) {
+        Map<String, Object> m = asMap(json);
+        ModelElement element = ModelElement.create(ModelElementId.fromString(str(m, "id")), (String) m.get("type"));
+        for (Map.Entry<String, Object> a : asMap(m.getOrDefault("attributes", Map.of())).entrySet()) {
+            element.setAttribute(a.getKey(), decodeValue(a.getValue()));
+        }
+        for (Map.Entry<String, Object> r : asMap(m.getOrDefault("references", Map.of())).entrySet()) {
+            element.references(r.getKey()).addAll(decodeIds(r.getValue()));
+        }
+        return element;
+    }
+
+    // ---- typed attribute value -------------------------------------------------
+
+    /** Encodes an attribute value with a kind tag so its exact Java type round-trips. */
+    static Object encodeValue(Object v) {
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof String s) {
+            return Json.obj("k", "s", "v", s);
+        }
+        if (v instanceof Boolean b) {
+            return Json.obj("k", "b", "v", b);
+        }
+        if (v instanceof Integer i) {
+            return Json.obj("k", "i", "v", (long) i);
+        }
+        if (v instanceof Long l) {
+            return Json.obj("k", "l", "v", l);
+        }
+        if (v instanceof Short sh) {
+            return Json.obj("k", "sh", "v", (long) sh);
+        }
+        if (v instanceof Byte by) {
+            return Json.obj("k", "by", "v", (long) by);
+        }
+        if (v instanceof Double d) {
+            return Json.obj("k", "d", "v", d);
+        }
+        if (v instanceof Float f) {
+            return Json.obj("k", "f", "v", (double) f);
+        }
+        if (v instanceof Character c) {
+            return Json.obj("k", "c", "v", String.valueOf(c));
+        }
+        if (v instanceof BigInteger bi) {
+            return Json.obj("k", "bi", "v", bi.toString());
+        }
+        if (v instanceof BigDecimal bd) {
+            return Json.obj("k", "bd", "v", bd.toString());
+        }
+        if (v instanceof Instant t) {
+            return Json.obj("k", "t", "v", t.toString());
+        }
+        // Unknown value type: carry its string form (enums, custom datatypes).
+        return Json.obj("k", "s", "v", v.toString());
+    }
+
+    static Object decodeValue(Object json) {
+        if (json == null) {
+            return null;
+        }
+        Map<String, Object> m = asMap(json);
+        String k = str(m, "k");
+        Object v = m.get("v");
+        return switch (k) {
+            case "s" -> (String) v;
+            case "b" -> (Boolean) v;
+            case "i" -> (int) num(v).longValue();
+            case "l" -> num(v).longValue();
+            case "sh" -> (short) num(v).longValue();
+            case "by" -> (byte) num(v).longValue();
+            case "d" -> num(v).doubleValue();
+            case "f" -> (float) num(v).doubleValue();
+            case "c" -> ((String) v).charAt(0);
+            case "bi" -> new BigInteger((String) v);
+            case "bd" -> new BigDecimal((String) v);
+            case "t" -> Instant.parse((String) v);
+            default -> throw new IllegalArgumentException("unknown value kind: " + k);
+        };
+    }
+
+    // ---- ChangePackage / LogMessage --------------------------------------------
+
+    public static Map<String, Object> encodeChangePackage(ChangePackage cp) {
+        return Json.obj(
+                "operations", encodeOps(cp.operations()),
+                "logMessage", encodeLog(cp.logMessage()));
+    }
+
+    public static ChangePackage decodeChangePackage(Object json) {
+        Map<String, Object> m = asMap(json);
+        return new ChangePackage(decodeOps(m.get("operations")), decodeLog(m.get("logMessage")));
+    }
+
+    public static Map<String, Object> encodeLog(LogMessage log) {
+        return Json.obj(
+                "author", log.author(),
+                "timestamp", log.timestamp() == null ? null : log.timestamp().toString(),
+                "message", log.message());
+    }
+
+    public static LogMessage decodeLog(Object json) {
+        Map<String, Object> m = asMap(json);
+        String ts = (String) m.get("timestamp");
+        return new LogMessage((String) m.get("author"), ts == null ? null : Instant.parse(ts),
+                (String) m.get("message"));
+    }
+
+    // ---- operation taxonomy (spec §4.2) ----------------------------------------
+
+    public static List<Object> encodeOps(List<AbstractOperation> ops) {
+        List<Object> out = new ArrayList<>(ops.size());
+        for (AbstractOperation op : ops) {
+            out.add(encodeOp(op));
+        }
+        return out;
+    }
+
+    public static List<AbstractOperation> decodeOps(Object json) {
+        List<AbstractOperation> out = new ArrayList<>();
+        for (Object op : asList(json)) {
+            out.add(decodeOp(op));
+        }
+        return out;
+    }
+
+    public static Map<String, Object> encodeOp(AbstractOperation op) {
+        // MReferenceMoveOperation must precede MultiReferenceOperation (it is a subtype).
+        if (op instanceof AttributeOperation a) {
+            return Json.obj("op", "attribute",
+                    "element", a.modelElementId().value(), "feature", a.featureName(),
+                    "oldValue", encodeValue(a.oldValue()), "newValue", encodeValue(a.newValue()));
+        }
+        if (op instanceof MReferenceMoveOperation mv) {
+            return Json.obj("op", "moveRef",
+                    "element", mv.modelElementId().value(), "feature", mv.featureName(),
+                    "value", mv.value().value(),
+                    "oldIndex", (long) mv.oldIndex(), "newIndex", (long) mv.newIndex());
+        }
+        if (op instanceof MultiReferenceOperation mr) {
+            return Json.obj("op", "multiRef",
+                    "element", mr.modelElementId().value(), "feature", mr.featureName(),
+                    "bidirectional", mr.bidirectional(), "opposite", mr.oppositeFeature(),
+                    "isAdd", mr.isAdd(), "index", (long) mr.index(), "values", encodeIds(mr.values()));
+        }
+        if (op instanceof SingleReferenceOperation sr) {
+            return Json.obj("op", "singleRef",
+                    "element", sr.modelElementId().value(), "feature", sr.featureName(),
+                    "bidirectional", sr.bidirectional(), "opposite", sr.oppositeFeature(),
+                    "oldValue", sr.oldValue() == null ? null : sr.oldValue().value(),
+                    "newValue", sr.newValue() == null ? null : sr.newValue().value());
+        }
+        if (op instanceof CreateDeleteOperation cd) {
+            List<Object> elements = new ArrayList<>();
+            for (ModelElement e : cd.elements()) {
+                elements.add(encodeElement(e));
+            }
+            return Json.obj("op", "createDelete", "isDelete", cd.isDelete(), "elements", elements);
+        }
+        if (op instanceof CompositeOperation c) {
+            return Json.obj("op", "composite",
+                    "representative", c.modelElementId() == null ? null : c.modelElementId().value(),
+                    "subOperations", encodeOps(c.subOperations()));
+        }
+        throw new IllegalArgumentException("cannot encode operation type " + op.getClass());
+    }
+
+    public static AbstractOperation decodeOp(Object json) {
+        Map<String, Object> m = asMap(json);
+        String op = str(m, "op");
+        return switch (op) {
+            case "attribute" -> new AttributeOperation(
+                    id(m, "element"), str(m, "feature"), decodeValue(m.get("oldValue")), decodeValue(m.get("newValue")));
+            case "moveRef" -> new MReferenceMoveOperation(
+                    id(m, "element"), str(m, "feature"), id(m, "value"), intt(m, "oldIndex"), intt(m, "newIndex"));
+            case "multiRef" -> new MultiReferenceOperation(
+                    id(m, "element"), str(m, "feature"), bool(m, "bidirectional"), (String) m.get("opposite"),
+                    bool(m, "isAdd"), intt(m, "index"), decodeIds(m.get("values")));
+            case "singleRef" -> new SingleReferenceOperation(
+                    id(m, "element"), str(m, "feature"), bool(m, "bidirectional"), (String) m.get("opposite"),
+                    optId(m.get("oldValue")), optId(m.get("newValue")));
+            case "createDelete" -> new CreateDeleteOperation(decodeElements(m.get("elements")), bool(m, "isDelete"));
+            case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
+            default -> throw new IllegalArgumentException("unknown operation tag: " + op);
+        };
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    private static List<Object> encodeIds(List<ModelElementId> ids) {
+        List<Object> out = new ArrayList<>(ids.size());
+        for (ModelElementId id : ids) {
+            out.add(id.value());
+        }
+        return out;
+    }
+
+    private static List<ModelElementId> decodeIds(Object json) {
+        List<ModelElementId> out = new ArrayList<>();
+        for (Object id : asList(json)) {
+            out.add(ModelElementId.fromString((String) id));
+        }
+        return out;
+    }
+
+    private static List<ModelElement> decodeElements(Object json) {
+        List<ModelElement> out = new ArrayList<>();
+        for (Object e : asList(json)) {
+            out.add(decodeElement(e));
+        }
+        return out;
+    }
+
+    private static ModelElementId id(Map<String, Object> m, String key) {
+        return ModelElementId.fromString(str(m, key));
+    }
+
+    private static ModelElementId optId(Object value) {
+        return value == null ? null : ModelElementId.fromString((String) value);
+    }
+
+    private static String str(Map<String, Object> m, String key) {
+        return (String) m.get(key);
+    }
+
+    private static boolean bool(Map<String, Object> m, String key) {
+        return Boolean.TRUE.equals(m.get(key));
+    }
+
+    private static int intt(Map<String, Object> m, String key) {
+        return num(m.get(key)).intValue();
+    }
+
+    private static Number num(Object v) {
+        if (!(v instanceof Number n)) {
+            throw new IllegalArgumentException("expected number, got " + v);
+        }
+        return n;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object o) {
+        if (!(o instanceof Map)) {
+            throw new IllegalArgumentException("expected JSON object, got " + o);
+        }
+        return (Map<String, Object>) o;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> asList(Object o) {
+        if (o == null) {
+            return List.of();
+        }
+        if (!(o instanceof List)) {
+            throw new IllegalArgumentException("expected JSON array, got " + o);
+        }
+        return (List<Object>) o;
+    }
+}
