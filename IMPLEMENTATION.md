@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 349 tests, all green.**
+binding — 351 tests, all green.**
 
 ## Module layout (current)
 
@@ -48,7 +48,8 @@ src/main/java/com/humanfactor/emf/repository/
   change/       ChangePackage, LogMessage  (§4.3)
   version/      VersionId, Version, Branch, Snapshot  (the version tree, §4.3)
   client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
-                ProjectSpace (§3.1), DurablePendingLog (§14.2)
+                ProjectSpace (§3.1), DurablePendingLog (§14.2, sync-each or
+                group-commit fsync via ProjectSpace.DurabilityMode + flush())
   server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
                 VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
                 commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
@@ -274,7 +275,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (349 tests)
+## What the tests verify (351 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -478,7 +479,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**349 tests, all green**), across 26 packages: the operation algebra, client change
+(**351 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -652,14 +653,23 @@ for the real gutenberg `.xmi` in the sibling Cambium project) through the mapper
 `loadXmi(rs, uri, Path)` (streams a large instance instead of buffering it as a `String`). Two workloads probe
 the flow that previously had *no* performance coverage: a **durable-pending-log** micro (record + `recover`)
 and the full **offline-commit cycle** (check out → record N edits durably → reopen via `ProjectSpace.recover`
-→ `SynchronizationController.commit`), phase-timed. The result is a clear, actionable bottleneck: the
-per-record `fsync` in `DurablePendingLog` costs **~380× an in-memory record** (~1,100 vs ~410,000 ops/s on a
-1,000-book model), and it **dominates the offline cycle — ~195 ms of ~207 ms (94%)** for a 200-edit burst,
-with checkout (~2 ms), reopen (~5 ms), and commit-encode+server (~4 ms) all negligible beside it. So offline
-edit throughput is disk-`fsync`-bound at ~1k ops/s, not the ~400k the in-memory path allows — group-committing
-the log (batch the `fsync` across N ops or flush before the network commit rather than per record) is the
-obvious next optimization, and the benchmark now measures it. (A secondary note: each pending record is ~480
-serialized bytes — Java `ObjectOutputStream` overhead — a second lever if the log ever becomes size-bound.)
+→ `SynchronizationController.commit`), phase-timed. The benchmark found a clear bottleneck: the original
+per-record `fsync` in `DurablePendingLog` cost **~280× an in-memory record** (~1,000 vs ~285,000 ops/s on a
+1,000-book model) and **dominated the offline cycle — ~195 ms of ~207 ms (94%)** for a 200-edit burst, with
+checkout (~2 ms), reopen (~5 ms), and commit-encode+server (~4 ms) negligible beside it. Offline edit
+throughput was disk-`fsync`-bound at ~1k ops/s.
+
+*Group-commit fixes it.* `DurablePendingLog` gained a fsync policy (`ProjectSpace.DurabilityMode` —
+`SYNC_EACH`, the unchanged default, or `GROUP_COMMIT`): under group-commit `append` only <em>writes</em> the
+record — so it is durable across a process restart (the §14.2 property: the bytes are in the file), which
+`DurabilityTest` verifies even without an explicit flush — and the `fsync` is batched into an explicit
+`ProjectSpace.flush()` save point, amortizing one fsync over the whole burst. A power loss can only drop
+records written since the last flush; a torn tail is still discarded on recovery, unchanged. Re-measured:
+group-commit records at **~62,000 ops/s — ~61× the sync-each ~1,000** (now serialization-bound, not
+fsync-bound), the offline cycle's record phase drops from **~195 ms to ~6 ms (~32×)**, and the **full cycle
+from ~207 ms to ~18 ms (~11×, 4.8 → 54 cycles/s)** — the phases are now balanced (checkout ~2.5, record ~6,
+reopen ~5, commit ~4.5 ms) with no single dominator. (Remaining lever: each pending record is ~480 serialized
+bytes of Java `ObjectOutputStream` overhead, which now bounds both record and recover.)
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

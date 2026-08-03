@@ -21,9 +21,13 @@ class DurabilityTest {
     private final ModelElementId book = ModelElementId.fromString("book");
 
     private ProjectSpace recordedSpace(Path dir) {
+        return recordedSpace(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
+    }
+
+    private ProjectSpace recordedSpace(Path dir, ProjectSpace.DurabilityMode mode) {
         InMemoryProject project = new InMemoryProject();
         ProjectSpace ps = new ProjectSpace("p1", project, VersionId.of("v1"));
-        ps.enableDurability(dir);
+        ps.enableDurability(dir, mode);
         ApiChangeRecorder rec = new ApiChangeRecorder();
         rec.install(ps);
         rec.create(ModelElement.create(book, "Book"));
@@ -46,6 +50,28 @@ class DurabilityTest {
         assertEquals(original.project(), recovered.project());
         assertEquals("EMF, 2nd ed", ((InMemoryProject) recovered.project())
                 .element(book).getAttribute("title"));
+    }
+
+    @Test
+    void groupCommitPendingSurvivesRestartAfterFlush(@TempDir Path dir) {
+        ProjectSpace original = recordedSpace(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
+        original.flush(); // the save point that fsyncs the batch
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+        assertEquals(original.pendingOperations(), recovered.pendingOperations());
+        assertEquals(original.project(), recovered.project());
+    }
+
+    @Test
+    void groupCommitRecordsSurviveAProcessRestartEvenWithoutAnExplicitFlush(@TempDir Path dir) {
+        // Group-commit writes each record (no per-op fsync), so the bytes are already in the file: a
+        // *process* restart still recovers them — the §14.2 "survives a restart" property. Only a power
+        // loss before the next flush() could drop the un-fsync'd tail.
+        ProjectSpace original = recordedSpace(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
+        // deliberately no flush()
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+        assertEquals(original.pendingOperations(), recovered.pendingOperations());
     }
 
     @Test

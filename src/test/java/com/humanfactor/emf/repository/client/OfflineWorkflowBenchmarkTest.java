@@ -88,41 +88,49 @@ class OfflineWorkflowBenchmarkTest {
 
     // ---- workload 1: the durable pending log ----------------------------------
 
-    private void durableLogWorkload(Path dir) {
+    private void durableLogWorkload(Path base) {
+        Path eachDir = base.resolve("each");
+        Path groupDir = base.resolve("group");
+
         // In-memory record (no durability): the floor.
-        long inMemNs = time(() -> {
+        long inMemNs = time(() -> recordBurst(new ProjectSpace("log", oneElementProject(), VersionId.of("base"))));
+
+        // Sync-each: fsync after every op (the original behavior).
+        long eachNs = time(() -> {
             ProjectSpace ps = new ProjectSpace("log", oneElementProject(), VersionId.of("base"));
-            ApiChangeRecorder recorder = new ApiChangeRecorder();
-            recorder.install(ps);
-            for (int i = 0; i < logOps; i++) {
-                recorder.setAttribute(ELEMENT, "f" + i, "v" + i);
-            }
+            ps.enableDurability(eachDir, ProjectSpace.DurabilityMode.SYNC_EACH);
+            recordBurst(ps);
         });
 
-        // Durable record: each top-level op is appended and fsync'd.
-        long durableNs = time(() -> {
+        // Group-commit: write every op, one fsync for the whole burst at the save point.
+        long groupNs = time(() -> {
             ProjectSpace ps = new ProjectSpace("log", oneElementProject(), VersionId.of("base"));
-            ps.enableDurability(dir);
-            ApiChangeRecorder recorder = new ApiChangeRecorder();
-            recorder.install(ps);
-            for (int i = 0; i < logOps; i++) {
-                recorder.setAttribute(ELEMENT, "f" + i, "v" + i);
-            }
+            ps.enableDurability(groupDir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
+            recordBurst(ps);
+            ps.flush();
         });
-        long logBytes = size(dir.resolve("pending.log"));
 
-        // Recover: read the whole log back and replay it onto a fresh base.
-        long recoverNs = time(() -> ProjectSpace.recover(dir, oneElementProject()));
+        long logBytes = size(groupDir.resolve("pending.log"));
+        long recoverNs = time(() -> ProjectSpace.recover(groupDir, oneElementProject()));
 
-        System.out.println("durable pending log:");
-        System.out.printf("  in-memory record          %,10.0f ops/s%n", rate(logOps, inMemNs));
-        System.out.printf("  durable record (fsync)    %,10.0f ops/s   (%.1fx the in-memory cost, %.1f MB/s)%n",
-                rate(logOps, durableNs), inMemNs == 0 ? 0 : (double) durableNs / inMemNs,
-                logBytes / 1e6 / (durableNs / 1e9));
-        System.out.printf("  recover (readAll+replay)  %,10.0f ops/s   (%,d log bytes, %.1f bytes/op)%n",
+        System.out.printf("durable pending log (%,d ops):%n", logOps);
+        System.out.printf("  in-memory record            %,10.0f ops/s%n", rate(logOps, inMemNs));
+        System.out.printf("  sync-each (fsync per op)    %,10.0f ops/s   (%.0fx slower than in-memory)%n",
+                rate(logOps, eachNs), (double) eachNs / inMemNs);
+        System.out.printf("  group-commit (1 fsync)      %,10.0f ops/s   (%.0fx faster than sync-each)%n",
+                rate(logOps, groupNs), (double) eachNs / groupNs);
+        System.out.printf("  recover (readAll+replay)    %,10.0f ops/s   (%,d log bytes, %.0f bytes/op)%n",
                 rate(logOps, recoverNs), logBytes, logBytes / (double) logOps);
 
-        assertTrue(rate(logOps, durableNs) > 0);
+        assertTrue(rate(logOps, groupNs) > rate(logOps, eachNs), "group-commit should beat sync-each");
+    }
+
+    private void recordBurst(ProjectSpace ps) {
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(ps);
+        for (int i = 0; i < logOps; i++) {
+            recorder.setAttribute(ELEMENT, "f" + i, "v" + i);
+        }
     }
 
     // ---- workload 2: the offline-commit cycle ---------------------------------
@@ -150,7 +158,7 @@ class OfflineWorkflowBenchmarkTest {
         double wallSeconds = (System.nanoTime() - wall) / 1e9;
 
         Arrays.sort(total);
-        System.out.printf("offline-commit cycle (%,d cycles, %,d edits each, per-phase mean):%n",
+        System.out.printf("offline-commit cycle, group-commit (%,d cycles, %,d edits each, per-phase mean):%n",
                 cycles, changeSetOps);
         System.out.printf("  checkout + load model     %8.2f ms%n", meanMs(checkout));
         System.out.printf("  record %,d edits (durable) %8.2f ms%n", changeSetOps, meanMs(record));
@@ -171,16 +179,17 @@ class OfflineWorkflowBenchmarkTest {
         VersionId base = service.share("g", baseProject.copy(), log).id();
         phases[0] = System.nanoTime() - t;
 
-        // Phase 1 — record N edits offline, durably.
+        // Phase 1 — record N edits offline, durably (group-commit: write each, one fsync at the save point).
         t = System.nanoTime();
         ProjectSpace ps = new ProjectSpace("g", workingCopy, base);
-        ps.enableDurability(dir);
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
         ApiChangeRecorder recorder = new ApiChangeRecorder();
         recorder.install(ps);
         for (int j = 0; j < changeSetOps; j++) {
             ModelElementId book = ModelElementId.fromString("b" + (j % modelBooks));
             recorder.setAttribute(book, "title", "Edit " + cycle + "-" + j);
         }
+        ps.flush(); // save point: one fsync makes the whole burst power-durable
         phases[1] = System.nanoTime() - t;
 
         // Phase 2 — reopen: recover base + pending from the durable log.

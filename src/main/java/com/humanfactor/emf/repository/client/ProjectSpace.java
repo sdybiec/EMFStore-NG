@@ -125,19 +125,44 @@ public final class ProjectSpace {
 
     // ---- durability (spec §14.2) ----------------------------------------------
 
-    /**
-     * Enables crash-recoverable persistence of the pending list under {@code dir}.
-     * Subsequent top-level operations are appended durably as they are recorded.
-     */
+    /** How the durable pending log fsyncs (spec §14.2). */
+    public enum DurabilityMode {
+        /** fsync after every recorded operation — survives a power loss, but fsync-bound. */
+        SYNC_EACH,
+        /**
+         * Write each operation (durable across a process restart) but batch the fsync into
+         * {@link #flush()} — one fsync amortized over many records. Far higher offline-edit
+         * throughput; a power loss can drop records written since the last {@code flush}.
+         */
+        GROUP_COMMIT
+    }
+
+    /** Enables crash-recoverable persistence under {@code dir} with a per-record fsync (spec §14.2). */
     public void enableDurability(Path dir) {
+        enableDurability(dir, DurabilityMode.SYNC_EACH);
+    }
+
+    /**
+     * Enables crash-recoverable persistence of the pending list under {@code dir} with the given
+     * fsync policy. Under {@link DurabilityMode#GROUP_COMMIT} call {@link #flush()} at save points
+     * (idle, app close, before a sync) to bound what a power loss could drop.
+     */
+    public void enableDurability(Path dir, DurabilityMode mode) {
         try {
             java.nio.file.Files.createDirectories(dir);
             this.durabilityDir = dir;
-            this.log = new DurablePendingLog(dir.resolve("pending.log"));
+            this.log = new DurablePendingLog(dir.resolve("pending.log"), mode == DurabilityMode.SYNC_EACH);
             writeHeader();
             rewriteLog(); // persist anything already pending
         } catch (IOException e) {
             throw new UncheckedIOException("cannot enable durability at " + dir, e);
+        }
+    }
+
+    /** Forces any group-committed pending records to disk (a power-loss sync point; else a no-op). */
+    public void flush() {
+        if (log != null) {
+            log.flush();
         }
     }
 
@@ -177,5 +202,6 @@ public final class ProjectSpace {
         for (AbstractOperation op : pending) {
             log.append(op);
         }
+        log.flush(); // make the rewritten batch durable (a no-op under sync-each)
     }
 }
