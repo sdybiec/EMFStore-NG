@@ -13,6 +13,7 @@ import com.caucho.hessian.io.SerializerFactory;
 
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.util.List;
 
 /**
@@ -33,14 +34,32 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     private final RepositoryEndpoint proxy;
 
     public HessianRpcClient(URI base) {
-        this(base, HessianDomainSerializerFactory.serializerFactory());
+        this(base, HessianDomainSerializerFactory.serializerFactory(), null);
     }
 
     public HessianRpcClient(URI base, SerializerFactory serializers) {
+        this(base, serializers, null);
+    }
+
+    /**
+     * Routes RPC over the given {@link HttpClient} — supply one built with an {@code SSLContext} to
+     * run RPC over TLS (and pick up its timeout / HTTP-2 configuration), so it shares the transport's
+     * TLS with the streaming path.
+     */
+    public HessianRpcClient(URI base, HttpClient http) {
+        this(base, HessianDomainSerializerFactory.serializerFactory(),
+                new JavaNetHessianConnectionFactory(http));
+    }
+
+    private HessianRpcClient(URI base, SerializerFactory serializers,
+                             JavaNetHessianConnectionFactory connections) {
         HessianProxyFactory factory = new HessianProxyFactory();
         factory.setSerializerFactory(serializers); // domain serializers + type-allowlist guard
         factory.setConnectTimeout(5_000);
         factory.setReadTimeout(30_000);
+        if (connections != null) {
+            factory.setConnectionFactory(connections); // ride our java.net.http (TLS) stack
+        }
         try {
             this.proxy = (RepositoryEndpoint) factory.create(RepositoryEndpoint.class, base.toString());
         } catch (MalformedURLException e) {

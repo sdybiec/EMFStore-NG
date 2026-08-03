@@ -13,6 +13,8 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import com.caucho.hessian.io.SerializerFactory;
 
+import javax.net.ssl.SSLContext;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -57,10 +59,16 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
         this(base, HttpClient.newHttpClient());
     }
 
+    /** Builds a TLS client: one {@link SSLContext}-backed {@link HttpClient} drives both wires. */
+    public HybridRepositoryClient(URI base, SSLContext tls) {
+        this(base, HttpClient.newBuilder().sslContext(tls).build());
+    }
+
     public HybridRepositoryClient(URI base, HttpClient http) {
         this.base = base;
         this.http = http;
-        this.rpc = new HessianRpcClient(base.resolve("/rpc"));
+        // The RPC path rides the same HttpClient, so it shares the streaming path's TLS configuration.
+        this.rpc = new HessianRpcClient(base.resolve("/rpc"), http);
     }
 
     /** Sets the operation count at or above which a commit streams instead of using RPC. */

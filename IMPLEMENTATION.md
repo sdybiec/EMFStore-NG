@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 340 tests, all green.**
+binding — 342 tests, all green.**
 
 ## Module layout (current)
 
@@ -265,7 +265,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (340 tests)
+## What the tests verify (342 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -469,7 +469,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**340 tests, all green**), across 26 packages: the operation algebra, client change
+(**342 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -537,7 +537,13 @@ frame at a time (never one buffered graph) and an arbitrarily large change set s
 way, while the chatty calls stay cheap over binary RPC. Verified over real sockets: a 1-operation
 commit goes via RPC and a 3-operation commit streams (the client reports which transport it used), the
 full taxonomy round-trips through the framed commit + change streams, lock round-trips via RPC, and a
-stale streamed commit is rejected through the frame protocol.
+stale streamed commit is rejected through the frame protocol. *Both wires ride one TLS `SSLContext`*:
+the server binds over `HttpsServer`, and the client drives one `SSLContext`-backed `java.net.http.HttpClient`
+— natively for the streaming paths, and through `JavaNetHessianConnectionFactory` (a `HessianConnectionFactory`
+that reroutes `HessianProxyFactory` off its default `URLConnection` stack) for the RPC path — so RPC and
+framed streaming share the same handshake. Verified over a real self-signed HTTPS socket: `headOf` and a
+small `commit` go through RPC over TLS, a large `commit` streams over TLS, `getChanges` streams back over
+TLS, and a client without the cert in its trust store is refused at the handshake.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

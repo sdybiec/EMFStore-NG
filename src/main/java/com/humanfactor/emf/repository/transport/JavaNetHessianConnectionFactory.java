@@ -1,0 +1,130 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.caucho.hessian.client.HessianConnection;
+import com.caucho.hessian.client.HessianConnectionFactory;
+import com.caucho.hessian.client.HessianProxyFactory;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Routes {@link HessianProxyFactory} RPC over a {@link java.net.http.HttpClient} instead of Hessian's
+ * default {@code URLConnection} stack. This is what lets the RPC path share the transport's TLS (and
+ * timeout / HTTP-2) configuration: hand it an {@code HttpClient} built with an {@code SSLContext} and
+ * every Hessian call rides that TLS, exactly like the streaming path.
+ *
+ * <p>Hessian's {@link HessianConnection} is request-then-response ({@code getOutputStream} →
+ * {@code sendRequest} → {@code getInputStream}); {@code HttpClient} is one-shot, so the request body
+ * is buffered and dispatched on {@code sendRequest}.
+ */
+final class JavaNetHessianConnectionFactory implements HessianConnectionFactory {
+
+    /** Headers java.net.http forbids callers from setting; Hessian occasionally offers them. */
+    private static final Set<String> RESTRICTED = Set.of(
+            "connection", "content-length", "date", "expect", "from", "host", "upgrade", "via", "warning");
+
+    private final HttpClient http;
+
+    JavaNetHessianConnectionFactory(HttpClient http) {
+        this.http = http;
+    }
+
+    @Override
+    public void setHessianProxyFactory(HessianProxyFactory factory) {
+        // no shared state needed
+    }
+
+    @Override
+    public HessianConnection open(URL url) throws IOException {
+        try {
+            return new Connection(http, url.toURI());
+        } catch (URISyntaxException e) {
+            throw new IOException("bad Hessian URL " + url, e);
+        }
+    }
+
+    private static final class Connection implements HessianConnection {
+
+        private final HttpClient http;
+        private final URI uri;
+        private final ByteArrayOutputStream requestBody = new ByteArrayOutputStream();
+        private final Map<String, String> headers = new LinkedHashMap<>();
+        private HttpResponse<byte[]> response;
+
+        Connection(HttpClient http, URI uri) {
+            this.http = http;
+            this.uri = uri;
+        }
+
+        @Override
+        public void addHeader(String name, String value) {
+            headers.put(name, value);
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return requestBody;
+        }
+
+        @Override
+        public void sendRequest() throws IOException {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody.toByteArray()));
+            headers.forEach((name, value) -> {
+                if (!RESTRICTED.contains(name.toLowerCase())) {
+                    try {
+                        builder.header(name, value);
+                    } catch (IllegalArgumentException ignored) {
+                        // java.net.http rejected the header; skip it
+                    }
+                }
+            });
+            try {
+                response = http.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted sending Hessian request to " + uri, e);
+            }
+        }
+
+        @Override
+        public int getStatusCode() {
+            return response.statusCode();
+        }
+
+        @Override
+        public String getStatusMessage() {
+            return "HTTP " + response.statusCode();
+        }
+
+        @Override
+        public String getContentEncoding() {
+            return response.headers().firstValue("content-encoding").orElse(null);
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return new ByteArrayInputStream(response.body());
+        }
+
+        @Override
+        public void close() {
+        }
+
+        @Override
+        public void destroy() {
+        }
+    }
+}

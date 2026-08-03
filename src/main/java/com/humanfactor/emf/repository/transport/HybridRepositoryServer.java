@@ -14,6 +14,10 @@ import com.caucho.hessian.io.SerializerFactory;
 import com.caucho.hessian.server.HessianSkeleton;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+
+import javax.net.ssl.SSLContext;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,10 +54,21 @@ public final class HybridRepositoryServer {
     private final SerializerFactory frameSerializers = HessianTypeAllowlist.strict().serializerFactory();
 
     public HybridRepositoryServer(RepositoryEndpoint endpoint, int port) {
+        this(endpoint, port, null);
+    }
+
+    /** Serves over HTTPS when {@code tls} is non-null (the production configuration), else plaintext. */
+    public HybridRepositoryServer(RepositoryEndpoint endpoint, int port, SSLContext tls) {
         this.endpoint = endpoint;
         this.skeleton = new HessianSkeleton(endpoint, RepositoryEndpoint.class);
         try {
-            this.http = HttpServer.create(new InetSocketAddress(port), 0);
+            if (tls != null) {
+                HttpsServer https = HttpsServer.create(new InetSocketAddress(port), 0);
+                https.setHttpsConfigurator(new HttpsConfigurator(tls));
+                this.http = https;
+            } else {
+                this.http = HttpServer.create(new InetSocketAddress(port), 0);
+            }
         } catch (IOException e) {
             throw new TransportException("cannot bind hybrid server on port " + port, e);
         }
