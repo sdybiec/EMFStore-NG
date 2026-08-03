@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 189 tests, all green.**
+binding — 193 tests, all green.**
 
 ## Module layout (current)
 
@@ -233,7 +233,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (189 tests)
+## What the tests verify (193 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -422,7 +422,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**189 tests, all green**), across 25 packages: the operation algebra, client change
+(**193 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
@@ -457,8 +457,20 @@ interface, so the same optimistic commit/update and locked-sync code drives eith
 by a test where the controller commits, updates, and locked-syncs entirely through the HTTPS
 client (the transport adds `lock`/`unlock` endpoints; lock ownership is the authenticated
 session principal, and a lock held by another client surfaces as `423 Locked` →
-`LockUnavailableException`). Not yet wired: streaming for very large payloads and edge rate
-limiting — the natural next transport increments.
+`LockUnavailableException`).
+
+**Large change packages stream** (spec §3.2): a commit over the stream threshold (or
+`commitStream`) is sent as NDJSON — one header line, then one operation per line — so neither
+side buffers the whole package as a single JSON string/tree. The client emits lines lazily
+(`BodyPublishers.ofByteArrays` over a per-operation iterator) and the server parses them
+incrementally into the operation list, with a per-commit cap as a DoS backstop (the body is
+fully drained before an over-limit stream is rejected, so the client still gets a clean
+response). The final `ChangePackage` is still materialized — the versioning engine commits
+atomically — so this streams the *transfer and parse*, not the storage. Verified: a streamed
+commit matches a buffered one, a 5,000-operation package round-trips, `commit` auto-streams
+above the threshold, and an over-cap stream is rejected without advancing the branch. Not yet
+wired: streaming for snapshot/BLOB payloads and edge rate limiting — the next transport
+increments.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

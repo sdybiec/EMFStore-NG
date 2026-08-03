@@ -26,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -45,10 +46,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private static final String SESSION_HEADER = "X-Session-Id";
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */
+    private static final int DEFAULT_STREAM_THRESHOLD = 1024;
 
     private final URI base;
     private final HttpClient http;
     private volatile String sessionId;
+    private volatile int streamThreshold = DEFAULT_STREAM_THRESHOLD;
 
     public RepositoryHttpClient(URI baseUri, HttpClient http) {
         this.base = baseUri;
@@ -96,6 +100,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return VersionId.of((String) get("/projects/" + seg(projectId) + "/head?branch=" + q(branch)).get("version"));
     }
 
+    /** Lowers/raises the operation count above which a commit auto-streams as NDJSON. */
+    public RepositoryHttpClient withStreamThreshold(int operations) {
+        this.streamThreshold = operations;
+        return this;
+    }
+
     public VersionId commit(String projectId, String branch, VersionId expectedBase,
                             ChangePackage changePackage, LogMessage log) {
         return commit(projectId, branch, expectedBase, changePackage, log, (CommitToken) null);
@@ -104,16 +114,22 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     /**
      * Optimistic commit carrying an idempotency token (spec §14.3): retrying with the same
      * {@code token} after a lost response returns the already-committed version rather than
-     * appending a duplicate. A {@code null} token behaves like the plain commit.
+     * appending a duplicate. A {@code null} token behaves like the plain commit. Large packages
+     * (over the stream threshold) are transferred as NDJSON automatically.
      */
     public VersionId commit(String projectId, String branch, VersionId expectedBase,
                             ChangePackage changePackage, LogMessage log, CommitToken token) {
-        Map<String, String> headers = token == null ? Map.of() : Map.of(IDEMPOTENCY_HEADER, token.value());
-        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
-                Json.obj("expectedBase", expectedBase.value(),
-                        "changePackage", WireCodec.encodeChangePackage(changePackage),
-                        "log", WireCodec.encodeLog(log)),
-                headers);
+        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, token, false);
+        return VersionId.of((String) resp.get("version"));
+    }
+
+    /**
+     * Forces the streaming (NDJSON) commit path regardless of size (spec §3.2): the header and
+     * each operation are sent as their own line so neither side buffers the whole change package.
+     */
+    public VersionId commitStream(String projectId, String branch, VersionId expectedBase,
+                                  ChangePackage changePackage, LogMessage log, CommitToken token) {
+        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, token, true);
         return VersionId.of((String) resp.get("version"));
     }
 
@@ -124,17 +140,61 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      * (id/branch/sequence from the server; tree links resolve server-side). The {@code owner}
      * argument is advisory — the server owns the lock under the authenticated session identity —
      * so a {@link com.humanfactor.emf.repository.client.SynchronizationController} drives this
-     * client exactly as it drives the in-process service.
+     * client exactly as it drives the in-process service, and large sync commits auto-stream.
      */
     @Override
     public Version commit(String projectId, String branch, VersionId expectedBase,
                           ChangePackage changePackage, LogMessage log, String owner) {
-        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
-                Json.obj("expectedBase", expectedBase.value(),
-                        "changePackage", WireCodec.encodeChangePackage(changePackage),
-                        "log", WireCodec.encodeLog(log)));
+        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, null, false);
         return new Version(VersionId.of((String) resp.get("version")), (String) resp.get("branch"),
                 ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
+    }
+
+    private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
+                                         ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream) {
+        if (forceStream || cp.size() >= streamThreshold) {
+            return sendCommitStream(projectId, branch, expectedBase, cp, log, token);
+        }
+        Map<String, String> headers = token == null ? Map.of() : Map.of(IDEMPOTENCY_HEADER, token.value());
+        return post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
+                Json.obj("expectedBase", expectedBase.value(),
+                        "changePackage", WireCodec.encodeChangePackage(cp),
+                        "log", WireCodec.encodeLog(log)),
+                headers);
+    }
+
+    /** Streams the change package as NDJSON: one header line, then one operation per line. */
+    private Map<String, Object> sendCommitStream(String projectId, String branch, VersionId expectedBase,
+                                                 ChangePackage cp, LogMessage log, CommitToken token) {
+        Object header = Json.obj("expectedBase", expectedBase.value(), "log", WireCodec.encodeLog(log));
+        Iterable<byte[]> lines = () -> ndjson(header, cp.operations());
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        base.resolve("/projects/" + seg(projectId) + "/commit-stream?branch=" + q(branch)))
+                .header("Content-Type", "application/x-ndjson")
+                .POST(HttpRequest.BodyPublishers.ofByteArrays(lines));
+        if (token != null) {
+            builder.header(IDEMPOTENCY_HEADER, token.value());
+        }
+        return send(builder);
+    }
+
+    /** A lazy NDJSON line iterator: the header, then one line per operation, encoded on demand. */
+    private static Iterator<byte[]> ndjson(Object header, List<AbstractOperation> ops) {
+        return new Iterator<>() {
+            private int i = -1; // -1 = header not yet emitted
+
+            @Override
+            public boolean hasNext() {
+                return i < ops.size();
+            }
+
+            @Override
+            public byte[] next() {
+                String json = i < 0 ? Json.write(header) : Json.write(WireCodec.encodeOp(ops.get(i)));
+                i++;
+                return (json + "\n").getBytes(StandardCharsets.UTF_8);
+            }
+        };
     }
 
     @Override

@@ -26,7 +26,9 @@ import com.sun.net.httpserver.HttpsServer;
 
 import javax.net.ssl.SSLContext;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -57,10 +59,13 @@ public final class RepositoryHttpServer {
 
     private static final String SESSION_HEADER = "X-Session-Id";
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+    /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
+    private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
 
     private final SecuredRepositoryService server;
     private final SessionManager sessions;
     private final HttpServer http;
+    private int maxStreamedOperations = DEFAULT_MAX_STREAMED_OPS;
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -83,6 +88,12 @@ public final class RepositoryHttpServer {
             throw new TransportException("cannot bind repository server on port " + port, e);
         }
         http.createContext("/", this::dispatch);
+    }
+
+    /** Caps how many operations one streamed commit may carry (DoS backstop). */
+    public RepositoryHttpServer maxStreamedOperations(int max) {
+        this.maxStreamedOperations = max;
+        return this;
     }
 
     public RepositoryHttpServer start() {
@@ -160,6 +171,11 @@ public final class RepositoryHttpServer {
                         return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
                     }
                     break;
+                case "commit-stream":
+                    if (method.equals("POST")) {
+                        return commitStream(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
+                    }
+                    break;
                 case "changes":
                     if (method.equals("GET")) {
                         List<AbstractOperation> ops = server.getChanges(
@@ -219,6 +235,55 @@ public final class RepositoryHttpServer {
         LogMessage log = WireCodec.decodeLog(body.get("log"));
         Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex));
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    /**
+     * Streaming commit (spec §3.2): the request body is NDJSON — one header line
+     * ({@code expectedBase}, {@code log}), then one operation per line — parsed incrementally so
+     * the whole change package is never held as a single JSON string/tree. A per-commit cap
+     * bounds memory against a hostile client; the body is fully drained before rejecting so the
+     * client still receives a clean response.
+     */
+    private Object commitStream(SessionId sid, String projectId, String branch, HttpExchange ex) throws IOException {
+        VersionId expectedBase;
+        LogMessage log;
+        List<AbstractOperation> operations = new ArrayList<>();
+        boolean overflow = false;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(ex.getRequestBody(), StandardCharsets.UTF_8))) {
+            String headerLine = nextNonBlank(reader);
+            if (headerLine == null) {
+                throw new IllegalArgumentException("empty commit stream");
+            }
+            Map<String, Object> header = Json.parseObject(headerLine);
+            expectedBase = VersionId.of((String) header.get("expectedBase"));
+            log = WireCodec.decodeLog(header.get("log"));
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if (line.isBlank()) {
+                    continue;
+                }
+                if (overflow || operations.size() >= maxStreamedOperations) {
+                    overflow = true; // keep draining the body so the client's send completes cleanly
+                    continue;
+                }
+                operations.add(WireCodec.decodeOp(Json.parse(line)));
+            }
+        }
+        if (overflow) {
+            throw new ValidationException("streamed change package exceeds the "
+                    + maxStreamedOperations + "-operation limit");
+        }
+        Version v = server.commit(sid, projectId, branch, expectedBase,
+                new ChangePackage(operations, log), log, idempotencyToken(ex));
+        return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    private static String nextNonBlank(BufferedReader reader) throws IOException {
+        for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+            if (!line.isBlank()) {
+                return line;
+            }
+        }
+        return null;
     }
 
     /** The optional idempotency key (spec §14.3): a retry with the same key is de-duplicated. */
