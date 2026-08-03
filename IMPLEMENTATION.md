@@ -66,7 +66,8 @@ src/main/java/com/humanfactor/emf/emfstore/
   history/      HistoryBrowser view-model (§6.3): VersionInfo/Diff/ChangeSummary,
                 OperationStats
   integrity/    IntegrityConstraint SPI + ReferentialIntegrityConstraint,
-                IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod)
+                IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod,
+                see emf/EmfValidationConstraint)
   mining/       RepositoryMiner + MiningReport (§11)
   admin/        AdminService (audited, §13.1), AuditLog, RetentionPolicy +
                 QuotaPolicy (+defaults), MaintenanceMode, ServerMetrics
@@ -92,7 +93,8 @@ src/main/java/com/humanfactor/emf/emfstore/
                 (§4.1/§6.1); EmfElementIds; NotificationChangeRecorder
                 (EMF-notification-driven ChangeRecorder, §5.2); CommandStack-
                 ChangeRecorder (command-stack listener → auto-composite, §5.4);
-                EmfProject + EmfModelElement (write-through EMF-backed Project).
+                EmfProject + EmfModelElement (write-through EMF-backed Project);
+                EmfValidationConstraint (EMF Validation → IntegrityConstraint, §8.5).
                 EMF deps are 'provided', so the core stays Eclipse-free.
 src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
                     ProjectSpace, crash-recoverable durability (§14.2),
@@ -187,13 +189,26 @@ only a small sink seam on `NotificationChangeRecorder` (translated ops route thr
 single-edit command is not wrapped, separate commands stay separate, and the grouped
 composite replays to the mapped EMF state.
 
+Seventh increment landed: the **EMF Validation integrity binding** (`EmfValidationConstraint`,
+spec §8.5). It implements the `IntegrityConstraint` SPI by materializing the project state as
+an EMF resource under the metamodel and validating each root with an EMF `Diagnostician` — the
+standard EMF Validation entry point. The default `Diagnostician` runs the intrinsic constraints
+(required features, multiplicity bounds, datatype value constraints) plus any `EValidator`
+registered for the package; injecting a `Diagnostician` backed by a domain `EValidator` plugs
+in generated/OCL constraints without touching the core. Each leaf `Diagnostic` at or above the
+severity threshold becomes one `IntegrityViolation`, its offending elements resolved from the
+diagnostic's data back to `ModelElementId`s. Verified against a real EMF runtime: an intrinsic
+required-feature constraint flags an unset `title`, a custom `EValidator` domain rule is
+surfaced as a violation, a clean model reports nothing, and it composes with
+`ReferentialIntegrityConstraint` in one `IntegrityChecker`.
+
 With the mapper, the notification recorder, the command-stack listener, the write-through
-project, the Cambium adapter, and the Tessera adapter, the EMF integration layer is
-functionally complete: EMF models can be checked in, edited as ordinary `EObject`s through
-`EditingDomain` commands with correctly-scoped composites recorded and applied directly,
-versioned, migrated across metamodel versions, partitioned for large-model handling, and
-materialized back to EMF/XMI. Remaining polish: the LDAP / EMF Validation production
-bindings over their existing SPIs.
+project, the Cambium adapter, the Tessera adapter, and the EMF Validation binding, the EMF
+integration layer is functionally complete: EMF models can be checked in, edited as ordinary
+`EObject`s through `EditingDomain` commands with correctly-scoped composites recorded and
+applied directly, versioned, migrated across metamodel versions, partitioned for large-model
+handling, validated with EMF Validation, and materialized back to EMF/XMI. Remaining polish:
+the LDAP production authentication binding over the existing `AuthenticationStrategy` SPI.
 
 ## What the tests verify (140 tests)
 
@@ -359,7 +374,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Authentication (§10) | `AuthenticationStrategy` | `InMemoryAuthenticationStrategy` | LDAP |
 | Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
 | Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
-| Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | EMF Validation |
+| Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
 | Quotas (§13.2) | `QuotaPolicy` | `UnlimitedQuotaPolicy` | `MaxVersionsQuotaPolicy` / custom |
 | Metamodel migration (§13.4) | `MigrationStrategy` | `AttributeRenameMigration` (example) | `CambiumMigrationStrategy` over `ModelUpgrader` |
@@ -373,18 +388,19 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**159 tests, all green**), across 27 packages: the operation algebra, client change
+(**163 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security, history/mining, administration, migration, CLI/gateway frontends, the
 §14 robustness/scale/compatibility features, and the EMF integration layer (mapper,
 notification recorder, command-stack listener, write-through project, Cambium migration
-adapter, Tessera partitioning adapter).
+adapter, Tessera partitioning adapter, EMF Validation integrity binding).
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1); the RCP merge/history
-UIs, LDAP, and EMF Validation plug into the SPIs above. The EMF/Ecore binding (mapper,
-notification + command-stack recorders, write-through project), the Cambium migration
-adapter, and the Tessera partitioning adapter are landed (against a real EMF runtime, EMF as
-a `provided` dependency); the Cambium evolution runtime and the Tessera fragmentation
-strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams. Browser-based
-editing (Tier B) is a v1 non-goal (§1.2).
+UIs and LDAP plug into the SPIs above. The EMF/Ecore binding (mapper, notification +
+command-stack recorders, write-through project), the Cambium migration adapter, the Tessera
+partitioning adapter, and the EMF Validation integrity binding are landed (against a real EMF
+runtime, EMF as a `provided` dependency); the Cambium evolution runtime and the Tessera
+fragmentation strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams, and a
+domain `EValidator` binds behind the injected `Diagnostician`. Browser-based editing (Tier B)
+is a v1 non-goal (§1.2).
