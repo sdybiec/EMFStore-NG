@@ -31,7 +31,9 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -60,6 +62,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private final HttpClient http;
     private volatile String sessionId;
     private volatile int streamThreshold = DEFAULT_STREAM_THRESHOLD;
+    private volatile Duration requestTimeout; // null ⇒ no per-request deadline
 
     public RepositoryHttpClient(URI baseUri, HttpClient http) {
         this.base = baseUri;
@@ -69,6 +72,33 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     /** Builds a client with an HTTPS trust configuration (the production path). */
     public static RepositoryHttpClient https(URI baseUri, SSLContext tls) {
         return new RepositoryHttpClient(baseUri, HttpClient.newBuilder().sslContext(tls).build());
+    }
+
+    /**
+     * Builds an HTTPS client with connection and request timeouts (spec §14.7). {@code connectTimeout}
+     * bounds how long establishing the TCP/TLS connection may take; {@code requestTimeout} bounds how
+     * long each individual request may take once sent (a hung or slow server fails with a
+     * {@link TransportException} whose cause is an {@link HttpTimeoutException} instead of blocking
+     * forever). Either may be {@code null} to leave it unbounded.
+     */
+    public static RepositoryHttpClient https(URI baseUri, SSLContext tls,
+                                             Duration connectTimeout, Duration requestTimeout) {
+        HttpClient.Builder builder = HttpClient.newBuilder().sslContext(tls);
+        if (connectTimeout != null) {
+            builder.connectTimeout(connectTimeout);
+        }
+        return new RepositoryHttpClient(baseUri, builder.build()).withRequestTimeout(requestTimeout);
+    }
+
+    /**
+     * Sets the per-request timeout applied to every call (spec §14.7): if a response is not received
+     * within this duration the call fails rather than hanging. {@code null} clears it. Connect
+     * timeout is a property of the underlying {@link HttpClient} (see {@link #https(URI, SSLContext,
+     * Duration, Duration)} or supply your own client).
+     */
+    public RepositoryHttpClient withRequestTimeout(Duration requestTimeout) {
+        this.requestTimeout = requestTimeout;
+        return this;
     }
 
     public String sessionId() {
@@ -293,9 +323,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         if (sessionId != null) {
             builder.header(SESSION_HEADER, sessionId);
         }
+        applyRequestTimeout(builder);
         HttpResponse<InputStream> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (HttpTimeoutException e) {
+            throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
             throw new TransportException("transport failure calling " + base, e);
         } catch (InterruptedException e) {
@@ -329,9 +362,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         if (sessionId != null) {
             builder.header(SESSION_HEADER, sessionId);
         }
+        applyRequestTimeout(builder);
         HttpResponse<InputStream> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (HttpTimeoutException e) {
+            throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
             throw new TransportException("transport failure calling " + base, e);
         } catch (InterruptedException e) {
@@ -388,9 +424,12 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         if (sessionId != null) {
             builder.header(SESSION_HEADER, sessionId);
         }
+        applyRequestTimeout(builder);
         HttpResponse<String> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (HttpTimeoutException e) {
+            throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
             throw new TransportException("transport failure calling " + base, e);
         } catch (InterruptedException e) {
@@ -419,6 +458,14 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             case 400, 404 -> new IllegalArgumentException(message);
             default -> new TransportException("server error " + status + ": " + message);
         };
+    }
+
+    /** Applies the configured per-request deadline, if any, to a request builder before sending. */
+    private void applyRequestTimeout(HttpRequest.Builder builder) {
+        Duration timeout = requestTimeout;
+        if (timeout != null) {
+            builder.timeout(timeout);
+        }
     }
 
     private static String seg(String pathSegment) {

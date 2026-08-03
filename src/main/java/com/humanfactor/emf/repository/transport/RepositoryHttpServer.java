@@ -42,10 +42,16 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
@@ -62,8 +68,15 @@ import java.util.function.Supplier;
  *
  * <p>Idempotent commit is wired: a client may send an {@code X-Idempotency-Key} header, which
  * becomes the {@link CommitToken} so a retried commit after a lost response is de-duplicated
- * (spec §14.3). Not yet wired here (deliberate follow-ups): streaming for very large payloads
- * and edge rate limiting (§14.7).
+ * (spec §14.3).
+ *
+ * <p>Connection and timeout tuning (spec §14.7): the {@linkplain #RepositoryHttpServer(
+ * SecuredRepositoryService, SessionManager, int, SSLContext, int) connection backlog} bounds the
+ * kernel accept queue, {@link #withWorkerThreads}/{@link #withExecutor} serve connections on a
+ * bounded pool (concurrently, instead of one-at-a-time on the dispatcher thread),
+ * {@link #withGracefulStopSeconds} drains in-flight exchanges on shutdown, and
+ * {@link #tuneRequestProcessingLimits} caps how long a single request/response may take (a
+ * slow-client backstop).
  */
 public final class RepositoryHttpServer {
 
@@ -86,6 +99,9 @@ public final class RepositoryHttpServer {
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private final RequestCounters counters = new RequestCounters();
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
+    private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
+    private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
+    private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -94,15 +110,25 @@ public final class RepositoryHttpServer {
 
     /** Starts an HTTPS server when {@code tls} is non-null (the production configuration). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port, SSLContext tls) {
+        this(server, sessions, port, tls, 0);
+    }
+
+    /**
+     * Full constructor with an explicit connection {@code backlog} — the maximum number of pending
+     * inbound connections the OS queues before refusing new ones (spec §14.7). {@code 0} selects
+     * the system default. TLS is applied when {@code tls} is non-null (the production path).
+     */
+    public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port,
+                                SSLContext tls, int backlog) {
         this.server = server;
         this.sessions = sessions;
         try {
             if (tls != null) {
-                HttpsServer https = HttpsServer.create(new InetSocketAddress(port), 0);
+                HttpsServer https = HttpsServer.create(new InetSocketAddress(port), backlog);
                 https.setHttpsConfigurator(new HttpsConfigurator(tls));
                 this.http = https;
             } else {
-                this.http = HttpServer.create(new InetSocketAddress(port), 0);
+                this.http = HttpServer.create(new InetSocketAddress(port), backlog);
             }
         } catch (IOException e) {
             throw new TransportException("cannot bind repository server on port " + port, e);
@@ -147,13 +173,84 @@ public final class RepositoryHttpServer {
         return this;
     }
 
+    /**
+     * Serves requests on a fixed pool of {@code threads} daemon workers (spec §14.7) instead of the
+     * JDK default, which runs every exchange on the single dispatcher thread — so slow or
+     * concurrent clients no longer serialize behind one another, and the pool bounds how many run
+     * at once. The pool is owned by this server and shut down by {@link #stop()}. Must be called
+     * before {@link #start()}.
+     */
+    public RepositoryHttpServer withWorkerThreads(int threads) {
+        if (threads < 1) {
+            throw new IllegalArgumentException("worker threads must be >= 1: " + threads);
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(threads, namedDaemonFactory());
+        this.executor = pool;
+        this.ownedExecutor = pool;
+        return this;
+    }
+
+    /**
+     * Serves requests on a caller-supplied {@link Executor} (spec §14.7) — e.g. a shared or
+     * instrumented pool. The caller owns its lifecycle; {@link #stop()} will not shut it down.
+     * Must be called before {@link #start()}.
+     */
+    public RepositoryHttpServer withExecutor(Executor executor) {
+        this.executor = executor;
+        this.ownedExecutor = null; // caller-owned — do not shut down on stop()
+        return this;
+    }
+
+    /**
+     * On {@link #stop()}, waits up to {@code seconds} for in-flight exchanges to complete before
+     * forcing the socket closed (spec §14.7) — a graceful drain so a shutdown mid-request does not
+     * sever a client. {@code 0} (the default) stops immediately.
+     */
+    public RepositoryHttpServer withGracefulStopSeconds(int seconds) {
+        if (seconds < 0) {
+            throw new IllegalArgumentException("graceful stop seconds must be >= 0: " + seconds);
+        }
+        this.gracefulStopSeconds = seconds;
+        return this;
+    }
+
+    /**
+     * Caps how long the JDK HTTP server allows a single request to be received and a single
+     * response to be sent (spec §14.7) — the slow-client / slowloris backstop. Because the JDK
+     * {@code jdk.httpserver} exposes these only as the process-global system properties
+     * {@code sun.net.httpserver.maxReqTime} / {@code maxRspTime}, this is a <em>static</em> setting
+     * that affects every server in the JVM and must be applied <em>before the first</em> server is
+     * created (the properties are read once). {@code null} leaves a limit unset (no cap).
+     */
+    public static void tuneRequestProcessingLimits(Duration maxRequest, Duration maxResponse) {
+        if (maxRequest != null) {
+            System.setProperty("sun.net.httpserver.maxReqTime", String.valueOf(Math.max(1, maxRequest.toSeconds())));
+        }
+        if (maxResponse != null) {
+            System.setProperty("sun.net.httpserver.maxRspTime", String.valueOf(Math.max(1, maxResponse.toSeconds())));
+        }
+    }
+
     public RepositoryHttpServer start() {
+        http.setExecutor(executor); // null ⇒ JDK default (dispatcher-thread) executor
         http.start();
         return this;
     }
 
     public void stop() {
-        http.stop(0);
+        http.stop(gracefulStopSeconds);
+        if (ownedExecutor != null) {
+            ownedExecutor.shutdown(); // release the worker pool we created
+        }
+    }
+
+    private static ThreadFactory namedDaemonFactory() {
+        AtomicInteger seq = new AtomicInteger();
+        return runnable -> {
+            Thread t = new Thread(runnable, "vellum-http-" + seq.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
     }
 
     /** The bound port (useful when constructed with port 0 for an ephemeral port). */

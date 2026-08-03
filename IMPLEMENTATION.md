@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 235 tests, all green.**
+binding — 241 tests, all green.**
 
 ## Module layout (current)
 
@@ -92,9 +92,11 @@ src/main/java/com/humanfactor/emf/repository/
   gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
                 Tiers B/C) + GatewayRequest/GatewayResponse
   transport/    JSON/HTTP(S) client↔server transport (§3.2, §14.7):
-                RepositoryHttpServer (JDK jdk.httpserver, TLS) + RepositoryHttpClient
-                (java.net.http remote stub) over WireCodec + Json (dependency-free
-                codec) + Tls; the transport seam a binary binding (Hessian) slots behind
+                RepositoryHttpServer (JDK jdk.httpserver, TLS; tunable connection
+                backlog, worker-pool executor, graceful-drain stop, request/response
+                time limits) + RepositoryHttpClient (java.net.http remote stub; connect
+                + per-request timeouts) over WireCodec + Json (dependency-free codec)
+                + Tls; the transport seam a binary binding (Hessian) slots behind
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
@@ -244,7 +246,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (235 tests)
+## What the tests verify (241 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -440,7 +442,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**235 tests, all green**), across 26 packages: the operation algebra, client change
+(**241 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -530,9 +532,22 @@ stuffing). An over-limit request is rejected with `429 → RateLimitedException`
 `Retry-After` hint, without touching the service. Verified: per-session requests are throttled
 past the limit, and one throttled client does not starve another (each key has its own budget).
 
-With commit, checkout, and blob streaming plus edge rate limiting, the transport covers the
-large-payload and abuse-protection concerns from §14; the remaining transport hardening
-(quota enforcement keyed to identity, connection/timeout tuning) layers on the same edge.
+**Connection and timeout tuning is wired** (spec §14.7): the server takes an explicit connection
+backlog (constructor), serves requests on a bounded worker pool via `withWorkerThreads(n)` /
+`withExecutor(...)` — instead of the JDK default that runs every exchange on the single dispatcher
+thread, so slow or concurrent clients no longer serialize — drains in-flight exchanges on
+`withGracefulStopSeconds(n)`, and caps per-request/response processing time via the static
+`tuneRequestProcessingLimits(...)` (the `jdk.httpserver` slow-client backstop). The client bounds
+each call with `withRequestTimeout(...)` and a connect timeout through the
+`https(uri, tls, connect, request)` factory, so a hung server fails fast with a
+`TransportException` (cause `HttpTimeoutException`) instead of blocking forever. Verified: requests
+run on the named worker pool (and the default executor does not), the backlog constructor serves,
+a graceful stop returns cleanly and the endpoint stops serving, and a 250&nbsp;ms request timeout
+fails fast against a server that hangs for seconds.
+
+With commit, checkout, and blob streaming, edge rate limiting, and connection/timeout tuning, the
+transport covers the large-payload, abuse-protection, and slow-client concerns from §14; the
+remaining hardening (quota enforcement keyed to identity) layers on the same edge.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

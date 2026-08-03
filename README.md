@@ -53,7 +53,7 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **235 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **241 tests,
 all green** — across **26 packages**, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint), shared JDBC stores for horizontal scale, and a real production binding behind every
@@ -99,7 +99,7 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 **Frontends & transport**
 - `cli` — headless CLI over the Core SDK
 - `gateway` — framework-agnostic REST/JSON seam (read/query routes)
-- `transport` — JSON/HTTP(S) client↔server transport: a JDK-only TLS server (`RepositoryHttpServer`), a remote client stub (`RepositoryHttpClient`), and a dependency-free JSON wire codec for the operation taxonomy. Both the in-process service and the remote client implement the `RepositoryEndpoint` interface, so the sync controller (commit / update / locked sync, with idempotent commit) runs **unchanged over the network** — the pluggable seam a binary binding (e.g. Hessian) drops in behind
+- `transport` — JSON/HTTP(S) client↔server transport: a JDK-only TLS server (`RepositoryHttpServer`, with a tunable connection backlog, worker-pool executor, graceful-drain shutdown, and request/response time limits), a remote client stub (`RepositoryHttpClient`, with connect and per-request timeouts), and a dependency-free JSON wire codec for the operation taxonomy. Both the in-process service and the remote client implement the `RepositoryEndpoint` interface, so the sync controller (commit / update / locked sync, with idempotent commit) runs **unchanged over the network** — the pluggable seam a binary binding (e.g. Hessian) drops in behind
 
 **EMF integration layer** (EMF as a `provided` dependency)
 - `emf` — EMF `Resource` ⇄ `Project` mapper, notification + command-stack recorders, write-through EMF-backed project, EMF Validation constraint
