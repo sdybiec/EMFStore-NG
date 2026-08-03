@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.ProjectQuotaExceededException;
 import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
@@ -315,8 +316,9 @@ public final class RepositoryHttpServer {
         if (e instanceof PayloadTooLargeException) {
             return 413; // Payload Too Large
         }
-        if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException) {
-            return 402; // Payment Required — a cumulative quota (identity or tenant) is exhausted
+        if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
+                || e instanceof ProjectQuotaExceededException) {
+            return 402; // Payment Required — a cumulative quota (identity/tenant/project) is exhausted
         }
         if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
             return 409;
@@ -334,6 +336,9 @@ public final class RepositoryHttpServer {
     private static String quotaScope(RuntimeException e) {
         if (e instanceof TenantQuotaExceededException) {
             return "tenant";
+        }
+        if (e instanceof ProjectQuotaExceededException) {
+            return "project";
         }
         if (e instanceof IdentityQuotaExceededException) {
             return "identity";

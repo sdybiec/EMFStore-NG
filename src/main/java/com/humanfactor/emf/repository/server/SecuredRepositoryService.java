@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -33,6 +34,7 @@ public final class SecuredRepositoryService {
     private IdentityQuota identityQuota = new UnlimitedIdentityQuota();
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
+    private CommitQuota projectQuota = new UnlimitedCommitQuota();
 
     public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
                                     AuthorizationStrategy authorization) {
@@ -64,6 +66,19 @@ public final class SecuredRepositoryService {
         return this;
     }
 
+    /**
+     * Enforces a per-project commit quota (spec §13.2, §14.7): every commit is also reserved against
+     * the target project's budget — a cap on the total commits and/or operations one project may
+     * accumulate, regardless of who writes them (a bound on the size of a project's history). Layered
+     * alongside the identity and tenant quotas — all must admit the commit, and all are refunded if
+     * it is rejected. The subject is the project id directly, so no resolver is needed. Defaults to
+     * {@link UnlimitedCommitQuota} (off).
+     */
+    public SecuredRepositoryService withProjectQuota(CommitQuota projectQuota) {
+        this.projectQuota = projectQuota;
+        return this;
+    }
+
     /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
@@ -72,6 +87,11 @@ public final class SecuredRepositoryService {
     /** The confirmed usage of the caller's tenant against the tenant quota (spec §13.2). */
     public QuotaUsage tenantQuotaUsage(SessionId sid) {
         return tenantQuota.usage(tenantResolver.tenantOf(sessions.resolve(sid).username()));
+    }
+
+    /** A project's confirmed usage against the project quota (spec §13.2). */
+    public QuotaUsage projectQuotaUsage(String projectId) {
+        return projectQuota.usage(projectId);
     }
 
     /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
@@ -138,25 +158,25 @@ public final class SecuredRepositoryService {
         Session session = guard(sid, projectId, Action.WRITE);
         String user = session.username();
         int operations = cp.size();
-        // Reserve against both the caller's identity budget and the caller's tenant budget; confirm
-        // only if the commit actually lands. A rejected commit (e.g. stale base) or an exhausted
-        // tenant ceiling releases every reservation, so nothing is charged unless the commit sticks.
-        CommitQuota.Reservation identityReservation = identityQuota.reserve(user, operations);
-        CommitQuota.Reservation tenantReservation;
+        // Reserve against every configured budget — identity, tenant, and project — before applying
+        // the commit, and confirm only if it actually lands. If any reservation is refused, or the
+        // commit is rejected (e.g. a stale base), every held reservation is released, so nothing is
+        // charged unless the commit sticks.
+        List<CommitQuota.Reservation> reservations = new ArrayList<>(3);
         try {
-            tenantReservation = tenantQuota.reserve(tenantResolver.tenantOf(user), operations);
-        } catch (RuntimeException tenantOverBudget) {
-            identityReservation.cancel(); // the identity hold must not linger when the tenant refuses
-            throw tenantOverBudget;
+            reservations.add(identityQuota.reserve(user, operations));
+            reservations.add(tenantQuota.reserve(tenantResolver.tenantOf(user), operations));
+            reservations.add(projectQuota.reserve(projectId, operations));
+        } catch (RuntimeException overBudget) {
+            reservations.forEach(CommitQuota.Reservation::cancel);
+            throw overBudget;
         }
         try {
             Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token);
-            identityReservation.confirm();
-            tenantReservation.confirm();
+            reservations.forEach(CommitQuota.Reservation::confirm);
             return v;
         } catch (RuntimeException e) {
-            identityReservation.cancel();
-            tenantReservation.cancel();
+            reservations.forEach(CommitQuota.Reservation::cancel);
             throw e;
         }
     }

@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 269 tests, all green.**
+binding — 278 tests, all green.**
 
 ## Module layout (current)
 
@@ -56,11 +56,13 @@ src/main/java/com/humanfactor/emf/repository/
                 distributed locking), CommitCoordinator SPI (+Local, shared
                 JdbcCommitCoordinator for distributed commit-under-lock),
                 CommitTokenStore SPI (+InMemory, shared JdbcCommitTokenStore for
-                fleet-wide idempotency), CommitQuota SPI: identity-scoped
-                (+Unlimited/InMemory, shared JdbcIdentityQuota) and tenant-scoped
-                (+UnlimitedCommitQuota/InMemoryTenantQuota, shared JdbcTenantQuota)
-                over a TenantResolver (+Single/Map) for fleet-wide per-identity and
-                per-tenant budgets §13.2, RepositoryEndpoint (sync contract §7)
+                fleet-wide idempotency), CommitQuota SPI keyed by subject —
+                identity-scoped (+Unlimited/InMemory, shared JdbcIdentityQuota),
+                tenant-scoped (+UnlimitedCommitQuota/InMemoryTenantQuota, shared
+                JdbcTenantQuota) over a TenantResolver (+Single/Map), and
+                project-scoped (+InMemoryProjectQuota, shared JdbcProjectQuota) —
+                for fleet-wide per-identity/-tenant/-project budgets §13.2,
+                RepositoryEndpoint (sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -250,7 +252,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (269 tests)
+## What the tests verify (278 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -444,11 +446,12 @@ Everything pluggable, with its default and production binding, in one place:
 | Client↔server transport (§3.2, §14.7) | service-interface binding (`RepositoryHttpServer`/`RepositoryHttpClient` + `WireCodec`) | JSON over HTTPS (JDK-only) | JSON/HTTPS default; binary (Hessian/gRPC) drops in behind the same seam |
 | Identity quota (§13.2, §14.7) | `IdentityQuota` (a `CommitQuota`) | `UnlimitedIdentityQuota` (off) / `InMemoryIdentityQuota` | `JdbcIdentityQuota` (shared, fleet-wide per-identity budget) |
 | Tenant quota (§13.2, §14.7) | `CommitQuota` + `TenantResolver` | `UnlimitedCommitQuota` (off) / `InMemoryTenantQuota`; `SingleTenantResolver` / `MapTenantResolver` | `JdbcTenantQuota` (shared, fleet-wide per-tenant budget, own table) |
+| Project quota (§13.2, §14.7) | `CommitQuota` | `UnlimitedCommitQuota` (off) / `InMemoryProjectQuota` | `JdbcProjectQuota` (shared, fleet-wide per-project budget, own table) |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**269 tests, all green**), across 26 packages: the operation algebra, client change
+(**278 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -586,8 +589,21 @@ tenant table does not collide with an identity quota over the same datasource, t
 readable per caller, and each scope's 402 maps back to its own exception type over the wire
 (buffered and streamed).
 
+**Per-project quota completes the set** (spec §13.2, §14.7): the same `CommitQuota` contract keyed by
+*project id* caps the total commits and/or operations one project may accumulate — a bound on the
+size of a project's history — regardless of who writes. Because the project id is a direct commit
+argument, no resolver is needed: `SecuredRepositoryService.withProjectQuota(...)` just reserves the
+projectId. The commit path now reserves against all three budgets (identity, tenant, project) in one
+list and confirms or cancels them together, so any one refusal — or a rejected commit — releases
+every hold. `InMemoryProjectQuota` / `JdbcProjectQuota` are the same thin facades over the shared
+engine on their own `project_quota` table, throwing `ProjectQuotaExceededException` (402 with
+`X-Quota-Scope: project`). Verified: a project is capped independently of other projects, a
+rejected commit consumes no project quota, all three JDBC quotas coexist on one datasource without
+key collision, and the project 402 maps back to its own type (buffered and streamed) while an
+identity overrun on the same server still maps to the identity type.
+
 With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
-identity- *and* tenant-keyed quota enforcement, the transport and secured service cover the
+identity-, tenant-, *and* project-keyed quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
