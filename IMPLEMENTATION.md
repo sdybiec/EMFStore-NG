@@ -598,6 +598,24 @@ and reporting the median round removes that bias. A deliberately loose 0.4×–2
 only on an order-of-magnitude regression (per-request class reloading, a serializer factory rebuilt per
 call), never on ordinary variance.
 
+*Profiling the `getChanges` serialization* (`GetChangesSerializationProfile`, a standalone JFR harness)
+isolates the change-set marshalling the RPC path does — `Hessian2Output.writeObject(List<Operation>)` on the
+server, `Hessian2Input.readObject()` on the client — and times each direction over a 2,000-operation change
+set. **Decode runs ~3.7× slower than encode** (≈2.5 µs/op vs ≈0.6 µs/op; 10.6 vs 44.5 MB/s). JFR pins why:
+the timer-based execution sampler is throttled in the sandbox (a handful of samples), but *allocation*
+sampling gives ~10k samples, and **≈55% of all decode allocation is `Throwable.fillInStackTrace`** — Hessian
+throws and catches an exception per object on the read hot path. Two sites: `CollectionDeserializer.createList()`
+calls `Class.newInstance()` on the immutable `List.of(...)` type (no no-arg constructor) → `NoSuchMethodException`
+(the larger share, ~3,988 samples) before falling back to `ArrayList`; and `UnsafeDeserializer.readObject`
+calls `Class.newInstance()` on each operation class (also no public no-arg ctor) → `InstantiationException`
+(~1,543) before falling back to `Unsafe.allocateInstance`. The encode path allocates *zero* stack traces —
+this is entirely a read-side cost. Fix directions follow directly: write list/map fields with
+`CollectionSerializer.setSendJavaType(false)` so the reader defaults to `ArrayList`/`HashMap` without probing
+the immutable type, and give the operation taxonomy custom Hessian deserializers (as the records already have)
+so construction is a direct constructor call instead of a failing `newInstance` probe. Run it with:
+`java -XX:StartFlightRecording=filename=dec.jfr,settings=profile -Dmode=decode -cp <cp>
+com.humanfactor.emf.repository.transport.GetChangesSerializationProfile`, then `jfr view allocation-by-class dec.jfr`.
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
