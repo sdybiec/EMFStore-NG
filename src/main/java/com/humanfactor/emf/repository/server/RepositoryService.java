@@ -34,7 +34,7 @@ public final class RepositoryService implements RepositoryEndpoint {
 
     private final VersioningEngine engine;
     private LockManager locks = new LockManager();
-    private final Map<String, Object> monitors = new ConcurrentHashMap<>();
+    private CommitCoordinator commitCoordinator = new LocalCommitCoordinator();
     private final Map<String, Map<CommitToken, Version>> commitTokens = new ConcurrentHashMap<>();
     private CommitValidator validator = new CommitValidator();
     private NotificationTransport notifications;
@@ -61,6 +61,16 @@ public final class RepositoryService implements RepositoryEndpoint {
      */
     public RepositoryService withLockManager(LockManager lockManager) {
         this.locks = lockManager;
+        return this;
+    }
+
+    /**
+     * Serializes the commit-under-lock critical section with the given {@link CommitCoordinator}
+     * (spec §7.1). Supply a {@link JdbcCommitCoordinator} so concurrent commits are serialized
+     * across a node fleet, not just within one JVM.
+     */
+    public RepositoryService withCommitCoordinator(CommitCoordinator coordinator) {
+        this.commitCoordinator = coordinator;
         return this;
     }
 
@@ -121,7 +131,10 @@ public final class RepositoryService implements RepositoryEndpoint {
      */
     public Version commit(String projectId, String branchName, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, String owner, CommitToken token) {
-        synchronized (monitor(projectId)) {
+        // The critical section is serialized per project — within one JVM by the default
+        // coordinator, or fleet-wide by a JdbcCommitCoordinator over a shared datastore — so the
+        // lock check, head check, and append cannot interleave across nodes into a lost update.
+        return commitCoordinator.inCriticalSection(projectId, () -> {
             if (token != null) {
                 Version existing = commitTokens
                         .computeIfAbsent(projectId, k -> new ConcurrentHashMap<>()).get(token);
@@ -145,7 +158,7 @@ public final class RepositoryService implements RepositoryEndpoint {
                 notifications.publish(new VersionEvent(projectId, branchName, created.id()));
             }
             return created;
-        }
+        });
     }
 
     /** The current head version of a branch (spec §7.2 update). */
@@ -161,10 +174,6 @@ public final class RepositoryService implements RepositoryEndpoint {
 
     public void releaseLock(String projectId, LockToken token) {
         locks.release(projectId, token);
-    }
-
-    private Object monitor(String projectId) {
-        return monitors.computeIfAbsent(projectId, k -> new Object());
     }
 
     public Project resolve(String projectId, VersionId version) {

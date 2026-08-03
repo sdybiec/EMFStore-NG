@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 213 tests, all green.**
+binding — 215 tests, all green.**
 
 ## Module layout (current)
 
@@ -53,7 +53,9 @@ src/main/java/com/humanfactor/emf/repository/
                 VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
                 commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
                 over LockStore SPI (+InMemory, shared JdbcLockStore for
-                distributed locking), RepositoryEndpoint (sync contract §7)
+                distributed locking), CommitCoordinator SPI (+Local, shared
+                JdbcCommitCoordinator for distributed commit-under-lock),
+                RepositoryEndpoint (sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -236,7 +238,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (213 tests)
+## What the tests verify (215 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -410,6 +412,7 @@ Everything pluggable, with its default and production binding, in one place:
 | LDAP bind seam (§10) | `DirectoryBinder` | in-memory fake directory (test) | `JndiDirectoryBinder` (JDK JNDI simple bind) |
 | Session store (§14.7, horizontal scale) | `SessionStore` | `InMemorySessionStore` (single node) | `JdbcSessionStore` (shared across the fleet) |
 | Sync lock store (§7.3, horizontal scale) | `LockStore` | `InMemoryLockStore` (single node) | `JdbcLockStore` (row-locked, shared) |
+| Commit critical section (§7.1, horizontal scale) | `CommitCoordinator` | `LocalCommitCoordinator` (per-JVM monitor) | `JdbcCommitCoordinator` (row-locked, fleet-wide) |
 | Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
 | Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
@@ -427,13 +430,13 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**213 tests, all green**), across 25 packages: the operation algebra, client change
+(**215 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
 JSON/HTTPS client↔server transport, the §14 robustness/scale/compatibility features (incl. a
-shared `LockStore` for distributed sync locking), and the EMF integration layer (mapper,
-notification
+shared `LockStore` for distributed sync locking and a `CommitCoordinator` that serializes
+commit-under-lock across a node fleet), and the EMF integration layer (mapper, notification
 recorder, command-stack listener, write-through project, Cambium migration adapter, Tessera
 partitioning adapter, EMF Validation integrity binding).
 
