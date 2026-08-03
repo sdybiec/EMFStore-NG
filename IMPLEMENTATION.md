@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 342 tests, all green.**
+binding — 345 tests, all green.**
 
 ## Module layout (current)
 
@@ -114,8 +114,13 @@ src/main/java/com/humanfactor/emf/repository/
                 + per-request timeouts) over WireCodec + Json (dependency-free codec)
                 + Tls; plus the Hessian binary binding behind the same RepositoryEndpoint
                 seam — HessianRepositoryServer + RemoteRepositoryService over WireCodec +
-                Hessian-2, guarded by HessianTypeAllowlist (whitelist deserialization).
-                Hessian is a `provided` dependency (opt-in, like EMF)
+                Hessian-2, guarded by HessianTypeAllowlist (whitelist deserialization);
+                RPC variant (HessianRpcServer/Client) + hybrid (HybridRepositoryServer/
+                Client, RPC + framed streaming, both wires over one TLS SSLContext via
+                JavaNetHessianConnectionFactory) + a Jetty 12 jakarta.servlet deployment
+                (JettyHessianServer + VellumHessianServlet wrapping HessianSkeleton,
+                plaintext/TLS). Hessian is a `provided` dependency (opt-in, like EMF);
+                jakarta.servlet-api + jetty-ee10-servlet are `provided` too
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
@@ -265,7 +270,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (342 tests)
+## What the tests verify (345 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -469,7 +474,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**342 tests, all green**), across 26 packages: the operation algebra, client change
+(**345 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -544,6 +549,21 @@ that reroutes `HessianProxyFactory` off its default `URLConnection` stack) for t
 framed streaming share the same handshake. Verified over a real self-signed HTTPS socket: `headOf` and a
 small `commit` go through RPC over TLS, a large `commit` streams over TLS, `getChanges` streams back over
 TLS, and a client without the cert in its trust store is refused at the handshake.
+
+*The RPC endpoint also stands up on a real Jetty 12 (`jakarta.servlet`) container*
+(`JettyHessianServer` + `VellumHessianServlet`): because `HessianSkeleton` is servlet-namespace-agnostic
+(`invoke(InputStream, OutputStream, SerializerFactory)`), the Jakarta deployment needs *no* jar rewriting
+— `VellumHessianServlet` is a ~15-line `jakarta.servlet.http.HttpServlet` that wraps the skeleton, mounted
+on an embedded Jetty 12 EE10 server (an ephemeral port, plaintext or over a Jetty `SslConnectionFactory`
+from the same `SSLContext`). Both `jakarta.servlet-api` and `jetty-ee10-servlet` are `provided`, so the
+JDK-only core never sees a servlet API or a container — a deployer opts in exactly as with EMF and Hessian.
+Verified over real Jetty sockets: the full raw-domain taxonomy round-trips through the servlet, locks
+round-trip, and both the JDK `HessianRpcClient` and the TLS `java.net.http` client stack reach it. The
+Eclipse Transformer is *not* needed for this — it is exercised in a separate, CI-verified proof
+(`HessianJakartaTransformTest`, driving the transformer embedded, no `System.exit`) showing that Caucho's
+own `com.caucho.hessian.server.HessianServlet` ports `javax.servlet`→`jakarta.servlet` cleanly (its
+superclass flips, and the output loads as a genuine Jakarta servlet) — the trivial string-replacement port,
+for anyone who would rather subclass Caucho's servlet than wrap the skeleton.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

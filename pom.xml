@@ -57,12 +57,37 @@
       <version>4.0.66</version>
       <scope>provided</scope>
     </dependency>
+    <!-- Jakarta servlet deployment of the Hessian RPC endpoint (transport/JettyHessianServer +
+         VellumHessianServlet only). Both 'provided': the JDK-only core never sees a servlet API or a
+         container, and a deployer opts into the Jakarta/Jetty deployment exactly as EMF and Hessian
+         are opted in. jetty-ee10-servlet is the Jetty 12 EE10 (Servlet 6 / jakarta.servlet) container. -->
+    <dependency>
+      <groupId>jakarta.servlet</groupId>
+      <artifactId>jakarta.servlet-api</artifactId>
+      <version>6.0.0</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.ee10</groupId>
+      <artifactId>jetty-ee10-servlet</artifactId>
+      <version>12.0.16</version>
+      <scope>provided</scope>
+    </dependency>
     <!-- Test-only JDBC driver to exercise the JdbcPersistenceProvider (§12 extension
          point); the provider itself depends only on java.sql, no vendor lock-in. -->
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
       <version>2.2.224</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- Test-only Eclipse Transformer: the transform-proof test drives it (embedded, no System.exit)
+         to port the Caucho hessian jar javax.servlet -> jakarta.servlet, proving Caucho's own
+         HessianServlet re-namespaces cleanly for those who prefer subclassing it over the skeleton. -->
+    <dependency>
+      <groupId>org.eclipse.transformer</groupId>
+      <artifactId>org.eclipse.transformer.cli</artifactId>
+      <version>0.5.0</version>
       <scope>test</scope>
     </dependency>
     <!-- Test-only embedded LDAP server (UnboundID InMemoryDirectoryServer) to exercise
