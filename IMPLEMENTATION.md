@@ -74,6 +74,8 @@ src/main/java/com/humanfactor/emf/emfstore/
                 MigrationService (re-baseline; Cambium = prod binding)
   cambium/      ModelUpgrader SPI (Cambium UpgradingResourceSet seam) +
                 CambiumMigrationStrategy (Project ⇄ EMF-stream adapter, §13.4)
+  tessera/      FragmentationPolicy SPI (Tessera isFragmenting seam) +
+                TesseraPartitioningStrategy (EReference → core-split adapter, §14.4)
   cli/          Cli — headless command frontend over the Core SDK (§3.2, Tier A)
                 + runnable REPL main
   gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
@@ -156,12 +158,26 @@ Verified against a real EMF runtime: a version-stamped `title → name` upgrade 
 project's state, leaves the input untouched, and re-baselines the branch head through
 `MigrationService` (older history preserved read-only under the old schema).
 
-With the mapper, the notification recorder, the write-through project, and the Cambium
-adapter, the EMF integration layer is functionally in place: EMF models can be checked in,
-edited as ordinary `EObject`s with operations recorded and applied directly, versioned,
-migrated across metamodel versions, and materialized back to EMF/XMI. Remaining polish: an
-EMF command-stack listener to auto-group composites, and the Tessera partitioning adapter
-over its SPI.
+Fifth increment landed: the **Tessera partitioning adapter** (`tessera/` package, spec
+§14.4). `TesseraPartitioningStrategy` implements the core `PartitioningStrategy` SPI and
+bridges Tessera's EMF-metamodel fragmentation decision to the repository's
+metamodel-agnostic split: it scans the metamodel's *containment* references, asks a
+`FragmentationPolicy` (the one-method Tessera seam, mirroring Tessera's
+`PartitioningStrategy.isFragmenting(EReference)`) which of them fragment, and delegates to
+the core `ContainmentFragmentingStrategy` with the resulting feature-name sets. The
+production binding is a Tessera `com.humanfactor.emf.partitioning.strategy.PartitioningStrategy`
+(built from Ecore `EAnnotation`s and/or its programmatic designation API); the versioning
+engine sees only the SPI it already knows. Verified against a real EMF runtime with a
+dynamic Book/Chapter/Section metamodel: fragmenting on `chapters` splits at chapter
+boundaries (sections stay inside their chapter), fragmenting on nothing yields one
+whole-project partition, and fragmenting on every containment gives total partitioning.
+
+With the mapper, the notification recorder, the write-through project, the Cambium adapter,
+and the Tessera adapter, the EMF integration layer is functionally in place: EMF models can
+be checked in, edited as ordinary `EObject`s with operations recorded and applied directly,
+versioned, migrated across metamodel versions, partitioned for large-model handling, and
+materialized back to EMF/XMI. Remaining polish: an EMF command-stack listener to auto-group
+composites, and the LDAP / EMF Validation production bindings over their SPIs.
 
 ## What the tests verify (140 tests)
 
@@ -332,7 +348,8 @@ Everything pluggable, with its default and production binding, in one place:
 | Quotas (§13.2) | `QuotaPolicy` | `UnlimitedQuotaPolicy` | `MaxVersionsQuotaPolicy` / custom |
 | Metamodel migration (§13.4) | `MigrationStrategy` | `AttributeRenameMigration` (example) | `CambiumMigrationStrategy` over `ModelUpgrader` |
 | Cambium upgrade seam (§13.4) | `ModelUpgrader` | reference EMF-level rename (test) | Cambium `UpgradingResourceSet` / `EModelEvolutionModelUpgrader` |
-| Large-model partitioning (§14.4) | `PartitioningStrategy` | `NoPartitioningStrategy` | Tessera `ContainmentFragmenting` |
+| Large-model partitioning (§14.4) | `PartitioningStrategy` | `NoPartitioningStrategy` / `ContainmentFragmentingStrategy` | `TesseraPartitioningStrategy` over `FragmentationPolicy` |
+| Tessera fragmentation seam (§14.4) | `FragmentationPolicy` | policy lambda over containment refs | Tessera `PartitioningStrategy.isFragmenting` |
 | Update notifications (§14.5) | `NotificationTransport` | `InMemoryNotificationTransport` | WebSocket/SSE gateway |
 | Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | object store |
 | Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
@@ -340,16 +357,17 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**152 tests, all green**), across 26 packages: the operation algebra, client change
+(**155 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security, history/mining, administration, migration, CLI/gateway frontends, the
 §14 robustness/scale/compatibility features, and the EMF integration layer (mapper,
-notification recorder, write-through project, Cambium migration adapter).
+notification recorder, write-through project, Cambium migration adapter, Tessera
+partitioning adapter).
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1); the RCP merge/history
-UIs, LDAP, EMF Validation, and the Cambium evolution runtime and Tessera partitioning
-bindings plug into the SPIs above. The EMF/Ecore binding and the Cambium migration adapter
-are landed (against a real EMF runtime, EMF as a `provided` dependency); the Cambium
-evolution runtime and Tessera partitioning bind behind the `ModelUpgrader` and
-`PartitioningStrategy` SPIs. Browser-based editing (Tier B) is a v1 non-goal (§1.2).
+UIs, LDAP, and EMF Validation plug into the SPIs above. The EMF/Ecore binding, the Cambium
+migration adapter, and the Tessera partitioning adapter are landed (against a real EMF
+runtime, EMF as a `provided` dependency); the Cambium evolution runtime and the Tessera
+fragmentation strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams.
+Browser-based editing (Tier B) is a v1 non-goal (§1.2).
