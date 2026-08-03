@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.blob.BlobRef;
+import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -30,6 +32,7 @@ import javax.net.ssl.SSLContext;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -66,10 +69,15 @@ public final class RepositoryHttpServer {
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
     private static final Object HANDLED = new Object();
 
+    /** Default per-blob upload cap (spec §14.7): a DoS backstop on streamed binary payloads. */
+    private static final long DEFAULT_MAX_BLOB_BYTES = 256L * 1024 * 1024;
+
     private final SecuredRepositoryService server;
     private final SessionManager sessions;
     private final HttpServer http;
     private int maxStreamedOperations = DEFAULT_MAX_STREAMED_OPS;
+    private BlobStore blobs; // null ⇒ blob endpoints disabled
+    private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -97,6 +105,18 @@ public final class RepositoryHttpServer {
     /** Caps how many operations one streamed commit may carry (DoS backstop). */
     public RepositoryHttpServer maxStreamedOperations(int max) {
         this.maxStreamedOperations = max;
+        return this;
+    }
+
+    /** Enables the streaming blob endpoints ({@code /blobs}) backed by the given store (spec §14.6). */
+    public RepositoryHttpServer withBlobStore(BlobStore blobStore) {
+        this.blobs = blobStore;
+        return this;
+    }
+
+    /** Caps the size of a single streamed blob upload (DoS backstop). */
+    public RepositoryHttpServer maxBlobBytes(long max) {
+        this.maxBlobBytes = max;
         return this;
     }
 
@@ -131,6 +151,8 @@ public final class RepositoryHttpServer {
             respond(exchange, 403, Json.obj("error", e.getMessage()));
         } catch (LockUnavailableException e) {
             respond(exchange, 423, Json.obj("error", e.getMessage())); // 423 Locked
+        } catch (PayloadTooLargeException e) {
+            respond(exchange, 413, Json.obj("error", e.getMessage())); // 413 Payload Too Large
         } catch (CommitRejectedException | IllegalStateException e) {
             respond(exchange, 409, Json.obj("error", e.getMessage()));
         } catch (ValidationException e) {
@@ -147,6 +169,15 @@ public final class RepositoryHttpServer {
     private Object route(HttpExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
         if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
             return login(body(ex));
+        }
+        if (blobs != null && p.length >= 1 && p[0].equals("blobs")) {
+            sessions.resolve(requireSession(ex)); // blob access requires a live session (spec §14.6)
+            if (method.equals("POST") && p.length == 1) {
+                return putBlob(ex);
+            }
+            if (method.equals("GET") && p.length == 2) {
+                return getBlob(ex, p[1]);
+            }
         }
         if (p.length == 3 && p[0].equals("projects")) {
             String projectId = p[1];
@@ -355,6 +386,68 @@ public final class RepositoryHttpServer {
 
     private static void writeLine(OutputStream os, Object json) throws IOException {
         os.write((Json.write(json) + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    // ---- blob streaming (spec §14.6) -------------------------------------------
+
+    /**
+     * Streams a blob upload straight into the store (spec §14.6): the request body is read
+     * through a size-capped stream so an over-sized upload is rejected without buffering it. The
+     * store is content-addressed, so upload is idempotent (identical content dedups to one blob).
+     */
+    private Object putBlob(HttpExchange ex) throws IOException {
+        try {
+            BlobRef ref = blobs.put(new CappedInputStream(ex.getRequestBody(), maxBlobBytes));
+            return Json.obj("ref", ref.hash());
+        } catch (PayloadTooLargeException tooBig) {
+            ex.getRequestBody().readAllBytes(); // drain the rest so the client's send completes cleanly
+            throw tooBig;
+        }
+    }
+
+    /** Streams a blob download out as raw bytes over a chunked response, or 404 if absent. */
+    private Object getBlob(HttpExchange ex, String hash) throws IOException {
+        BlobRef ref = new BlobRef(hash);
+        if (!blobs.contains(ref)) {
+            respond(ex, 404, Json.obj("error", "no such blob: " + hash));
+            return HANDLED;
+        }
+        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        ex.sendResponseHeaders(200, 0); // chunked
+        try (InputStream in = blobs.open(ref); OutputStream os = ex.getResponseBody()) {
+            in.transferTo(os);
+        }
+        return HANDLED;
+    }
+
+    /** Wraps a stream so reading past {@code cap} bytes throws instead of buffering the excess. */
+    private static final class CappedInputStream extends InputStream {
+        private final InputStream in;
+        private final long cap;
+        private long read;
+
+        CappedInputStream(InputStream in, long cap) {
+            this.in = in;
+            this.cap = cap;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0 && ++read > cap) {
+                throw new PayloadTooLargeException("blob exceeds the " + cap + "-byte limit");
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buffer, int off, int len) throws IOException {
+            int n = in.read(buffer, off, len);
+            if (n > 0 && (read += n) > cap) {
+                throw new PayloadTooLargeException("blob exceeds the " + cap + "-byte limit");
+            }
+            return n;
+        }
     }
 
     // ---- HTTP plumbing ---------------------------------------------------------

@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 197 tests, all green.**
+binding — 202 tests, all green.**
 
 ## Module layout (current)
 
@@ -91,7 +91,8 @@ src/main/java/com/humanfactor/emf/repository/
   validation/   CommitValidator (trust boundary §14.1) + ValidationException
   protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
                 RateLimiter (§14.7)
-  blob/         BlobStore + InMemoryBlobStore (content-addressed, dedup+GC, §14.6)
+  blob/         BlobStore (+ streaming put(InputStream)/open seam) + InMemoryBlobStore
+                (content-addressed, dedup+GC, §14.6); streamed over transport /blobs
   event/        NotificationTransport + InMemory + VersionEvent (§14.5)
   partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
                 ContainmentFragmenting, Partition
@@ -233,7 +234,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (197 tests)
+## What the tests verify (202 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -422,7 +423,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**197 tests, all green**), across 25 packages: the operation algebra, client change
+(**202 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
@@ -476,9 +477,18 @@ line — which the server writes element-by-element and the client decodes eleme
 so a large project is never buffered whole in either direction. The checkout is resolved before
 any bytes are sent, so authorization/lookup failures still map cleanly to their status codes.
 Verified result-identical to a buffered checkout, on a 5,000-element project, for a specific
-version, and with a 403 mapping back to `AccessDeniedException` through the streaming path. Not
-yet wired: streaming for BLOB payloads (§14.6) and edge rate limiting — the next transport
-increments.
+version, and with a 403 mapping back to `AccessDeniedException` through the streaming path.
+
+**Binary blobs stream too** (spec §14.6): a `/blobs` upload streams the request body straight
+into the content-addressed store through a size-capped stream (`putBlob`, dedup means upload is
+idempotent), and `/blobs/{hash}` streams the bytes back over a chunked octet-stream response
+(`getBlob` to a byte array or an `OutputStream` sink). The `BlobStore` SPI gained streaming
+`put(InputStream)`/`open(BlobRef)` default methods so a production filesystem/object store can
+stream straight to storage while the in-memory default buffers; blob access requires a live
+session, an over-cap upload is drained then rejected with `413 → PayloadTooLargeException`, and
+a missing blob is `404`. Verified: round-trip + dedup, an 8&nbsp;MiB blob streamed up (from an
+`InputStream`) and down (into an `OutputStream`), a missing blob 404, unauthenticated rejection,
+and the size cap. Not yet wired: edge rate limiting — the next transport increment.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.blob.BlobRef;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
@@ -20,9 +21,11 @@ import com.humanfactor.emf.repository.version.VersionId;
 import javax.net.ssl.SSLContext;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -258,6 +261,59 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return out;
     }
 
+    // ---- blob streaming (spec §14.6) -------------------------------------------
+
+    /** Uploads a blob and returns its content-addressed reference (deduplicated server-side). */
+    public BlobRef putBlob(byte[] data) {
+        return putBlob(HttpRequest.BodyPublishers.ofByteArray(data));
+    }
+
+    /** Streams a blob upload from an {@link InputStream} without buffering it whole (spec §3.2). */
+    public BlobRef putBlob(InputStream data) {
+        return putBlob(HttpRequest.BodyPublishers.ofInputStream(() -> data));
+    }
+
+    private BlobRef putBlob(HttpRequest.BodyPublisher body) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/blobs"))
+                .header("Content-Type", "application/octet-stream")
+                .POST(body);
+        return new BlobRef((String) send(builder).get("ref"));
+    }
+
+    /** Downloads a blob's bytes. */
+    public byte[] getBlob(BlobRef ref) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        getBlob(ref, out);
+        return out.toByteArray();
+    }
+
+    /** Streams a blob download straight into {@code sink} without buffering it whole (spec §3.2). */
+    public void getBlob(BlobRef ref, OutputStream sink) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/blobs/" + seg(ref.hash()))).GET();
+        if (sessionId != null) {
+            builder.header(SESSION_HEADER, sessionId);
+        }
+        HttpResponse<InputStream> resp;
+        try {
+            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException e) {
+            throw new TransportException("transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+        try (InputStream in = resp.body()) {
+            if (resp.statusCode() / 100 != 2) {
+                String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                Map<String, Object> json = body.isEmpty() ? Map.of() : Json.parseObject(body);
+                throw mapError(resp.statusCode(), String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())));
+            }
+            in.transferTo(sink);
+        } catch (IOException e) {
+            throw new TransportException("failure reading blob stream from " + base, e);
+        }
+    }
+
     // ---- HTTP plumbing ---------------------------------------------------------
 
     private CheckoutResult decodeCheckout(Map<String, Object> resp) {
@@ -356,6 +412,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             case 401 -> new AuthenticationException(message);
             case 403 -> new AccessDeniedException(message);
             case 409 -> new CommitRejectedException(message);
+            case 413 -> new PayloadTooLargeException(message);
             case 422 -> new ValidationException(message);
             case 423 -> new LockUnavailableException(message);
             case 400, 404 -> new IllegalArgumentException(message);

@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.blob;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.Set;
 
 /**
@@ -19,4 +23,27 @@ public interface BlobStore {
 
     /** Removes blobs no longer referenced by any retained version; returns count collected. */
     int gc(Set<BlobRef> reachable);
+
+    /**
+     * Streams a blob in from {@code data} and returns its reference (spec §14.6). The default
+     * buffers the stream, so it inherits any bound the caller placed on the stream; a production
+     * store (filesystem/object store) overrides this to stream straight to storage while hashing,
+     * never holding the whole blob in memory.
+     */
+    default BlobRef put(InputStream data) {
+        try {
+            return put(data.readAllBytes());
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read blob stream", e);
+        }
+    }
+
+    /**
+     * Opens a blob for streaming out, or {@code null} if absent (spec §14.6). The default wraps
+     * the in-memory bytes; a production store returns a stream backed directly by storage.
+     */
+    default InputStream open(BlobRef ref) {
+        byte[] data = get(ref);
+        return data == null ? null : new ByteArrayInputStream(data);
+    }
 }
