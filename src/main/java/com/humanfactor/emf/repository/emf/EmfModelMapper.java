@@ -17,13 +17,18 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,15 +47,36 @@ import java.util.function.Function;
  */
 public final class EmfModelMapper {
 
-    /** A ResourceSet configured for XMI and the given metamodels. */
+    /** A ResourceSet configured for XMI instances, {@code .ecore} metamodels, and the given metamodels. */
     public ResourceSet newResourceSet(EPackage... metamodels) {
         ResourceSet rs = new ResourceSetImpl();
-        rs.getResourceFactoryRegistry().getExtensionToFactoryMap()
-                .put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+        Map<String, Object> factories = rs.getResourceFactoryRegistry().getExtensionToFactoryMap();
+        factories.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+        factories.put("ecore", new EcoreResourceFactoryImpl()); // so an .ecore metamodel can be loaded too
         for (EPackage metamodel : metamodels) {
             rs.getPackageRegistry().put(metamodel.getNsURI(), metamodel);
         }
         return rs;
+    }
+
+    /**
+     * Loads an {@code .ecore} metamodel, registers every {@link EPackage} it defines by nsURI in the
+     * resource set (so instances loaded into the same set resolve their types), and returns the roots.
+     * The share/checkout methods still take an {@code EPackage}; this is the file-based way to obtain one.
+     */
+    public List<EPackage> loadMetamodel(ResourceSet resourceSet, URI ecoreUri) {
+        Resource resource = resourceSet.getResource(ecoreUri, true);
+        List<EPackage> packages = new ArrayList<>();
+        for (EObject root : resource.getContents()) {
+            if (root instanceof EPackage ePackage) {
+                resourceSet.getPackageRegistry().put(ePackage.getNsURI(), ePackage);
+                packages.add(ePackage);
+            }
+        }
+        if (packages.isEmpty()) {
+            throw new IllegalArgumentException("no EPackage found in " + ecoreUri);
+        }
+        return packages;
     }
 
     // ---- EMF Resource -> Project ----------------------------------------------
@@ -171,6 +197,20 @@ public final class EmfModelMapper {
             return resource;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot load XMI", e);
+        }
+    }
+
+    /**
+     * Loads an XMI instance from a file, streamed rather than buffered as a {@link String} — the path to
+     * take for a large model (a big {@code .xmi} should not be read into a heap {@code String} first).
+     */
+    public XMIResource loadXmi(ResourceSet resourceSet, URI uri, Path xmiFile) {
+        XMIResource resource = (XMIResource) resourceSet.createResource(uri);
+        try (InputStream in = Files.newInputStream(xmiFile)) {
+            resource.load(in, Map.of());
+            return resource;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot load XMI from " + xmiFile, e);
         }
     }
 }

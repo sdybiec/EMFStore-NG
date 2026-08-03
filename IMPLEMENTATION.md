@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 347 tests, all green.**
+binding — 349 tests, all green.**
 
 ## Module layout (current)
 
@@ -137,7 +137,8 @@ src/main/java/com/humanfactor/emf/repository/
                 ContainmentFragmenting, Partition
   server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
   emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
-                (§4.1/§6.1); EmfElementIds; NotificationChangeRecorder
+                (§4.1/§6.1), incl. file-based loaders loadMetamodel(.ecore) +
+                loadXmi(Path) for large instances; EmfElementIds; NotificationChangeRecorder
                 (EMF-notification-driven ChangeRecorder, §5.2); CommandStack-
                 ChangeRecorder (command-stack listener → auto-composite, §5.4);
                 EmfProject + EmfModelElement (write-through EMF-backed Project);
@@ -273,7 +274,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (347 tests)
+## What the tests verify (349 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -477,7 +478,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**347 tests, all green**), across 26 packages: the operation algebra, client change
+(**349 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -642,6 +643,23 @@ untyped. Maps differ from lists in one respect: an untyped map defaults to an un
 when it denies a hostile class and degrades it to a map. Verified: `Map.of` round-trips without throwing,
 domain field-map insertion order survives (`LinkedHashMap`), the allowlist guard still refuses to construct
 denied types, and decode stays at ≈0.4 µs/op (maps were never the bottleneck).
+
+*The offline client workflow is benchmarked against a real EMF model* (`OfflineWorkflowBenchmarkTest`, opt-in
+via `-Dvellum.bench=true`). It loads an **Extended Library** metamodel from `src/test/resources/models/library.ecore`
+and a "Project Gutenberg" instance (`GutenbergModel`, a deterministic, size-scalable generator that stands in
+for the real gutenberg `.xmi` in the sibling Cambium project) through the mapper's new file-based entry points
+— `EmfModelMapper.loadMetamodel(rs, ecoreUri)` (registers the `.ecore` factory + every `EPackage`) and
+`loadXmi(rs, uri, Path)` (streams a large instance instead of buffering it as a `String`). Two workloads probe
+the flow that previously had *no* performance coverage: a **durable-pending-log** micro (record + `recover`)
+and the full **offline-commit cycle** (check out → record N edits durably → reopen via `ProjectSpace.recover`
+→ `SynchronizationController.commit`), phase-timed. The result is a clear, actionable bottleneck: the
+per-record `fsync` in `DurablePendingLog` costs **~380× an in-memory record** (~1,100 vs ~410,000 ops/s on a
+1,000-book model), and it **dominates the offline cycle — ~195 ms of ~207 ms (94%)** for a 200-edit burst,
+with checkout (~2 ms), reopen (~5 ms), and commit-encode+server (~4 ms) all negligible beside it. So offline
+edit throughput is disk-`fsync`-bound at ~1k ops/s, not the ~400k the in-memory path allows — group-committing
+the log (batch the `fsync` across N ops or flush before the network commit rather than per record) is the
+obvious next optimization, and the benchmark now measures it. (A secondary note: each pending record is ~480
+serialized bytes — Java `ObjectOutputStream` overhead — a second lever if the log ever becomes size-bound.)
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
