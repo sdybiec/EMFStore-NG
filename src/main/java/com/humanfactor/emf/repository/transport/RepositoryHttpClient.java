@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.server.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.ProjectQuotaExceededException;
 import com.humanfactor.emf.repository.server.RoleQuotaExceededException;
 import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
@@ -468,6 +469,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 case "branch" -> new BranchQuotaExceededException(message);
                 case "role" -> new RoleQuotaExceededException(message);
                 case "window" -> new WindowedQuotaExceededException(message);
+                case "operation-type" -> new OperationTypeQuotaExceededException(message);
                 default -> new IdentityQuotaExceededException(message);
             };
             case 403 -> new AccessDeniedException(message);

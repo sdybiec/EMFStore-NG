@@ -18,7 +18,9 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Guards every {@link RepositoryService} call with authentication and authorization
@@ -39,6 +41,8 @@ public final class SecuredRepositoryService {
     private CommitQuota roleQuota = new UnlimitedCommitQuota();
     private RoleResolver roleResolver = (identity, projectId) -> AclRoleResolver.NO_ROLE;
     private CommitQuota windowQuota = new UnlimitedCommitQuota();
+    private CommitQuota operationTypeQuota = new UnlimitedCommitQuota();
+    private OperationClassifier operationClassifier = OperationClassifier.byLeafType();
 
     /** The single subject the repository-wide time-window quota is keyed by. */
     private static final String WINDOW_SUBJECT = "repository";
@@ -125,6 +129,27 @@ public final class SecuredRepositoryService {
         return this;
     }
 
+    /**
+     * Enforces a per-operation-type commit quota (spec §4.2, §13.2, §14.7): each commit is charged
+     * against a budget per kind of operation it carries (attribute edits, reference changes,
+     * create/delete, …), so a specific kind of change can be capped independently of total volume —
+     * e.g. bounding bulk deletes. A commit reserves each type it contains, weighted by that type's
+     * count; composites are flattened to their leaves and classified by {@code classifier}. Defaults
+     * to {@link UnlimitedCommitQuota} (off) with the {@link OperationClassifier#byLeafType()}
+     * classifier.
+     */
+    public SecuredRepositoryService withOperationTypeQuota(CommitQuota operationTypeQuota) {
+        return withOperationTypeQuota(operationTypeQuota, OperationClassifier.byLeafType());
+    }
+
+    /** As {@link #withOperationTypeQuota(CommitQuota)}, with a custom operation classifier. */
+    public SecuredRepositoryService withOperationTypeQuota(CommitQuota operationTypeQuota,
+                                                           OperationClassifier classifier) {
+        this.operationTypeQuota = operationTypeQuota;
+        this.operationClassifier = classifier;
+        return this;
+    }
+
     /** The authenticated caller's confirmed identity-quota usage (spec §13.2) — for admin/metrics. */
     public QuotaUsage quotaUsage(SessionId sid) {
         return identityQuota.usage(sessions.resolve(sid).username());
@@ -153,6 +178,31 @@ public final class SecuredRepositoryService {
     /** Confirmed usage of the current time window against the repository-wide windowed quota (spec §13.2). */
     public QuotaUsage windowQuotaUsage() {
         return windowQuota.usage(WINDOW_SUBJECT);
+    }
+
+    /** An operation type's confirmed usage against the per-operation-type quota (spec §4.2, §13.2). */
+    public QuotaUsage operationTypeQuotaUsage(String operationType) {
+        return operationTypeQuota.usage(operationType);
+    }
+
+    /** Flattens composites and tallies leaf operations by their classifier key. */
+    private Map<String, Integer> operationTypeCounts(ChangePackage cp) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (AbstractOperation op : cp.operations()) {
+            tallyLeaves(op, counts);
+        }
+        return counts;
+    }
+
+    private void tallyLeaves(AbstractOperation op, Map<String, Integer> counts) {
+        List<AbstractOperation> subs = op.subOperations();
+        if (subs.isEmpty()) {
+            counts.merge(operationClassifier.classify(op), 1, Integer::sum);
+        } else {
+            for (AbstractOperation sub : subs) {
+                tallyLeaves(sub, counts);
+            }
+        }
     }
 
     /** The composite subject key that scopes a branch quota to one {@code (project, branch)} pair. */
@@ -224,11 +274,12 @@ public final class SecuredRepositoryService {
         Session session = guard(sid, projectId, Action.WRITE);
         String user = session.username();
         int operations = cp.size();
-        // Reserve against every configured budget — identity, tenant, project, branch, role, and the
-        // repository-wide time window — before applying the commit, and confirm only if it actually
-        // lands. If any reservation is refused, or the commit is rejected (e.g. a stale base), every
-        // held reservation is released, so nothing is charged unless the commit sticks.
-        List<CommitQuota.Reservation> reservations = new ArrayList<>(6);
+        // Reserve against every configured budget — the subject scopes (identity, tenant, project,
+        // branch, role), the repository-wide time window, and one reservation per operation type the
+        // commit carries — before applying it, and confirm only if it actually lands. If any
+        // reservation is refused, or the commit is rejected (e.g. a stale base), every held
+        // reservation is released, so nothing is charged unless the commit sticks.
+        List<CommitQuota.Reservation> reservations = new ArrayList<>();
         try {
             reservations.add(identityQuota.reserve(user, operations));
             reservations.add(tenantQuota.reserve(tenantResolver.tenantOf(user), operations));
@@ -236,6 +287,9 @@ public final class SecuredRepositoryService {
             reservations.add(branchQuota.reserve(branchSubject(projectId, branch), operations));
             reservations.add(roleQuota.reserve(roleResolver.roleOf(user, projectId), operations));
             reservations.add(windowQuota.reserve(WINDOW_SUBJECT, operations));
+            for (Map.Entry<String, Integer> type : operationTypeCounts(cp).entrySet()) {
+                reservations.add(operationTypeQuota.reserve(type.getKey(), type.getValue()));
+            }
         } catch (RuntimeException overBudget) {
             reservations.forEach(CommitQuota.Reservation::cancel);
             throw overBudget;
