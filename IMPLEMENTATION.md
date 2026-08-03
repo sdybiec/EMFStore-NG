@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 223 tests, all green.**
+binding — 226 tests, all green.**
 
 ## Module layout (current)
 
@@ -77,8 +77,10 @@ src/main/java/com/humanfactor/emf/repository/
                 IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod,
                 see emf/EmfValidationConstraint)
   mining/       RepositoryMiner + MiningReport (§11)
-  admin/        AdminService (audited, §13.1), AuditLog, RetentionPolicy +
-                QuotaPolicy (+defaults), MaintenanceMode, ServerMetrics
+  admin/        AdminService (audited, §13.1), AuditLog (+InMemory) with
+                ShippingAuditLog → AuditSink (+JsonLinesAuditSink) for log
+                shipping (§13.5), RetentionPolicy + QuotaPolicy (+defaults),
+                MaintenanceMode, ServerMetrics
   migration/    MigrationStrategy SPI (§13.4) + AttributeRenameMigration,
                 MigrationService (re-baseline; Cambium = prod binding)
   cambium/      ModelUpgrader SPI (Cambium UpgradingResourceSet seam) +
@@ -241,7 +243,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (223 tests)
+## What the tests verify (226 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -420,6 +422,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
 | Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
+| Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
 | Quotas (§13.2) | `QuotaPolicy` | `UnlimitedQuotaPolicy` | `MaxVersionsQuotaPolicy` / custom |
 | Metamodel migration (§13.4) | `MigrationStrategy` | `AttributeRenameMigration` (example) | `CambiumMigrationStrategy` over `ModelUpgrader` |
@@ -434,15 +437,15 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**223 tests, all green**), across 26 packages: the operation algebra, client change
+(**226 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
 JSON/HTTPS client↔server transport, the §14 robustness/scale/compatibility features (incl. a
 shared `LockStore` for distributed sync locking, a `CommitCoordinator` that serializes
 commit-under-lock across a node fleet, and a shared `CommitTokenStore` for fleet-wide
-exactly-once commit, and a Prometheus `/metrics` scrape endpoint for observability export),
-and the EMF integration layer (mapper, notification
+exactly-once commit, and a Prometheus `/metrics` scrape endpoint and
+audit-log shipping for observability export), and the EMF integration layer (mapper, notification
 recorder, command-stack listener, write-through project, Cambium migration adapter, Tessera
 partitioning adapter, EMF Validation integrity binding).
 

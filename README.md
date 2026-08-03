@@ -53,7 +53,7 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **223 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **226 tests,
 all green** — across **26 packages**, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint), shared JDBC stores for horizontal scale, and a real production binding behind every
@@ -85,7 +85,7 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `history` — history / diff view-model
 - `integrity` — model-integrity constraints + soft conflicts
 - `mining` — repository-mining API
-- `admin` — audited admin service, retention/quota, maintenance mode, metrics
+- `admin` — audited admin service (with audit-log shipping to a JSON-lines sink), retention/quota, maintenance mode, metrics
 - `migration` — metamodel-migration strategy + re-baseline service
 
 **Robustness & scale (§14)**
