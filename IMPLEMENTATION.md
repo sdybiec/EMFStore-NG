@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 187 tests, all green.**
+binding — 189 tests, all green.**
 
 ## Module layout (current)
 
@@ -51,7 +51,8 @@ src/main/java/com/humanfactor/emf/repository/
                 ProjectSpace (§3.1), DurablePendingLog (§14.2)
   server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
                 VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
-                commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
+                commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8),
+                RepositoryEndpoint (transport-agnostic sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -232,7 +233,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (187 tests)
+## What the tests verify (189 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -421,7 +422,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**187 tests, all green**), across 25 packages: the operation algebra, client change
+(**189 tests, all green**), across 25 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding), history/mining, administration,
 migration, CLI/gateway frontends, a JSON/HTTPS client↔server transport, the §14
@@ -446,8 +447,18 @@ refused at the TLS handshake. **Idempotent commit is wired end to end** (spec §
 may send an `X-Idempotency-Key` header, which the server turns into a `CommitToken` and passes
 through `SecuredRepositoryService`, so a retried commit after a lost response returns the
 already-committed version instead of appending a duplicate (verified both at the secured layer
-and over the wire). Not yet wired: streaming for very large payloads and edge rate limiting —
-the natural next transport increments.
+and over the wire).
+
+The **client sync protocol runs unchanged over the network**: the server operations a
+synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
+as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
+remote `RepositoryHttpClient` implement. `SynchronizationController` depends only on that
+interface, so the same optimistic commit/update and locked-sync code drives either — verified
+by a test where the controller commits, updates, and locked-syncs entirely through the HTTPS
+client (the transport adds `lock`/`unlock` endpoints; lock ownership is the authenticated
+session principal, and a lock held by another client surfaces as `423 Locked` →
+`LockUnavailableException`). Not yet wired: streaming for very large payloads and edge rate
+limiting — the natural next transport increments.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

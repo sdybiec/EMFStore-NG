@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.validation.ValidationException;
@@ -110,6 +111,8 @@ public final class RepositoryHttpServer {
             respond(exchange, 401, Json.obj("error", e.getMessage()));
         } catch (AccessDeniedException e) {
             respond(exchange, 403, Json.obj("error", e.getMessage()));
+        } catch (LockUnavailableException e) {
+            respond(exchange, 423, Json.obj("error", e.getMessage())); // 423 Locked
         } catch (CommitRejectedException | IllegalStateException e) {
             respond(exchange, 409, Json.obj("error", e.getMessage()));
         } catch (ValidationException e) {
@@ -176,6 +179,17 @@ public final class RepositoryHttpServer {
                             names.add(b.name());
                         }
                         return Json.obj("branches", names);
+                    }
+                    break;
+                case "lock":
+                    if (method.equals("POST")) {
+                        return Json.obj("token", WireCodec.encodeLock(server.acquireLock(sid, projectId)));
+                    }
+                    break;
+                case "unlock":
+                    if (method.equals("POST")) {
+                        server.releaseLock(sid, projectId, WireCodec.decodeLock(body(ex).get("token")));
+                        return Json.obj("released", true);
                     }
                     break;
                 default:

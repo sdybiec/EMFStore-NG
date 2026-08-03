@@ -11,7 +11,7 @@ import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
-import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -27,19 +27,19 @@ import java.util.UUID;
  */
 public final class SynchronizationController {
 
-    private final RepositoryService server;
+    private final RepositoryEndpoint server;
     private final ProjectSpace projectSpace;
     private final String branch;
     private final ConflictDetection conflictDetection;
     private final String clientId;
     private final Merger merger = new Merger();
 
-    public SynchronizationController(RepositoryService server, ProjectSpace projectSpace) {
+    public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace) {
         this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
                 "client-" + UUID.randomUUID());
     }
 
-    public SynchronizationController(RepositoryService server, ProjectSpace projectSpace,
+    public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace,
                                      String branch, ConflictDetection conflictDetection, String clientId) {
         this.server = server;
         this.projectSpace = projectSpace;

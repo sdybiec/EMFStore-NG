@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * protocols (spec §7), and trust-boundary validation (spec §14.1) wrap these calls in
  * later phases.
  */
-public final class RepositoryService {
+public final class RepositoryService implements RepositoryEndpoint {
 
     /** Result of a checkout: a materialized project at a given version/branch. */
     public record CheckoutResult(Project project, VersionId version, String branch) {

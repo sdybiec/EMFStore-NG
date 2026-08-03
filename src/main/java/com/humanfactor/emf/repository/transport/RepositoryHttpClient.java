@@ -8,8 +8,12 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.net.ssl.SSLContext;
@@ -37,7 +41,7 @@ import java.util.Map;
  * rejected for a stale base throws exactly what an in-process commit would — the property that
  * lets client logic (e.g. the sync/update loop) be transport-agnostic.
  */
-public final class RepositoryHttpClient {
+public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private static final String SESSION_HEADER = "X-Session-Id";
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
@@ -94,7 +98,7 @@ public final class RepositoryHttpClient {
 
     public VersionId commit(String projectId, String branch, VersionId expectedBase,
                             ChangePackage changePackage, LogMessage log) {
-        return commit(projectId, branch, expectedBase, changePackage, log, null);
+        return commit(projectId, branch, expectedBase, changePackage, log, (CommitToken) null);
     }
 
     /**
@@ -113,6 +117,37 @@ public final class RepositoryHttpClient {
         return VersionId.of((String) resp.get("version"));
     }
 
+    // ---- RepositoryEndpoint (the transport-agnostic sync contract) -------------
+
+    /**
+     * Optimistic commit as the {@link RepositoryEndpoint}, returning a receipt {@link Version}
+     * (id/branch/sequence from the server; tree links resolve server-side). The {@code owner}
+     * argument is advisory — the server owns the lock under the authenticated session identity —
+     * so a {@link com.humanfactor.emf.repository.client.SynchronizationController} drives this
+     * client exactly as it drives the in-process service.
+     */
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner) {
+        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
+                Json.obj("expectedBase", expectedBase.value(),
+                        "changePackage", WireCodec.encodeChangePackage(changePackage),
+                        "log", WireCodec.encodeLog(log)));
+        return new Version(VersionId.of((String) resp.get("version")), (String) resp.get("branch"),
+                ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
+    }
+
+    @Override
+    public LockToken acquireLock(String projectId, String owner) {
+        return WireCodec.decodeLock(post("/projects/" + seg(projectId) + "/lock", Json.obj()).get("token"));
+    }
+
+    @Override
+    public void releaseLock(String projectId, LockToken token) {
+        post("/projects/" + seg(projectId) + "/unlock", Json.obj("token", WireCodec.encodeLock(token)));
+    }
+
+    @Override
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         Map<String, Object> resp = get(
                 "/projects/" + seg(projectId) + "/changes?from=" + q(from.value()) + "&to=" + q(to.value()));
@@ -198,6 +233,7 @@ public final class RepositoryHttpClient {
             case 403 -> new AccessDeniedException(message);
             case 409 -> new CommitRejectedException(message);
             case 422 -> new ValidationException(message);
+            case 423 -> new LockUnavailableException(message);
             case 400, 404 -> new IllegalArgumentException(message);
             default -> new TransportException("server error " + status + ": " + message);
         };

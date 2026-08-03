@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.server.LockManager.LockToken;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -183,6 +184,22 @@ public final class WireCodec {
         String ts = (String) m.get("timestamp");
         return new LogMessage((String) m.get("author"), ts == null ? null : Instant.parse(ts),
                 (String) m.get("message"));
+    }
+
+    // ---- sync lock token (spec §7.3) -------------------------------------------
+
+    public static Map<String, Object> encodeLock(LockToken token) {
+        return Json.obj(
+                "projectId", token.projectId(),
+                "owner", token.owner(),
+                "expiresAt", token.expiresAt(),
+                "id", token.id());
+    }
+
+    public static LockToken decodeLock(Object json) {
+        Map<String, Object> m = asMap(json);
+        return new LockToken(str(m, "projectId"), str(m, "owner"),
+                num(m.get("expiresAt")).longValue(), num(m.get("id")).longValue());
     }
 
     // ---- operation taxonomy (spec §4.2) ----------------------------------------
