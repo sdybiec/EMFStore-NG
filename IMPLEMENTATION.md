@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 241 tests, all green.**
+binding — 257 tests, all green.**
 
 ## Module layout (current)
 
@@ -56,7 +56,9 @@ src/main/java/com/humanfactor/emf/repository/
                 distributed locking), CommitCoordinator SPI (+Local, shared
                 JdbcCommitCoordinator for distributed commit-under-lock),
                 CommitTokenStore SPI (+InMemory, shared JdbcCommitTokenStore for
-                fleet-wide idempotency), RepositoryEndpoint (sync contract §7)
+                fleet-wide idempotency), IdentityQuota SPI (+Unlimited/InMemory,
+                shared JdbcIdentityQuota for fleet-wide per-identity budgets §13.2),
+                RepositoryEndpoint (sync contract §7)
   client/       …plus SynchronizationController (commit/update/sync §7),
                 ConflictDetection seam, AlwaysConflictDetection (§8.3),
                 FineGrainedConflictDetection (Phase 4 adapter)
@@ -246,7 +248,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (241 tests)
+## What the tests verify (257 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -438,11 +440,12 @@ Everything pluggable, with its default and production binding, in one place:
 | Large-value storage (§14.6) | `BlobStore` | `InMemoryBlobStore` | `FilesystemBlobStore` (streaming, disk-backed, content-addressed) → object store |
 | Commit validation (§14.1) | `CommitValidator` | bounded + create-before-use | + EMF metamodel-type check |
 | Client↔server transport (§3.2, §14.7) | service-interface binding (`RepositoryHttpServer`/`RepositoryHttpClient` + `WireCodec`) | JSON over HTTPS (JDK-only) | JSON/HTTPS default; binary (Hessian/gRPC) drops in behind the same seam |
+| Identity quota (§13.2, §14.7) | `IdentityQuota` | `UnlimitedIdentityQuota` (off) / `InMemoryIdentityQuota` | `JdbcIdentityQuota` (shared, fleet-wide per-identity budget) |
 
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**241 tests, all green**), across 26 packages: the operation algebra, client change
+(**257 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -545,9 +548,27 @@ run on the named worker pool (and the default executor does not), the backlog co
 a graceful stop returns cleanly and the endpoint stops serving, and a 250&nbsp;ms request timeout
 fails fast against a server that hangs for seconds.
 
-With commit, checkout, and blob streaming, edge rate limiting, and connection/timeout tuning, the
-transport covers the large-payload, abuse-protection, and slow-client concerns from §14; the
-remaining hardening (quota enforcement keyed to identity) layers on the same edge.
+**Identity-keyed quota enforcement is wired** (spec §13.2, §14.7): `SecuredRepositoryService`
+`.withIdentityQuota(...)` charges every commit to the authenticated caller's *cumulative* budget —
+total commits and/or total operations — regardless of which project it targets, so one principal
+cannot exhaust shared storage across every project it can reach. Distinct from the short-window
+rate limiter (flow control) and the per-project `QuotaPolicy`: this is a lifetime budget attributed
+to *who* is writing. Enforcement is a two-phase reservation, so it is both race-safe and refunded
+on failure — `reserve(identity, ops)` atomically checks and holds capacity, the commit path
+`confirm`s it once the version lands or `cancel`s it if the commit is rejected (e.g. a stale base),
+so a failed commit costs no quota and two concurrent commits from one identity cannot both slip a
+bare pre-check. The `InMemoryIdentityQuota` default guards a single node; the shared
+`JdbcIdentityQuota` enforces one budget fleet-wide (reservations serialize on the identity's
+`SELECT … FOR UPDATE` row, so no node dodges the cap by writing through another). Over the
+transport an exhausted budget maps to `402 → IdentityQuotaExceededException`. Verified: confirmed
+usage accrues while cancelled reservations refund, an over-budget commit is rejected while a
+stale-base rejection consumes no quota, 16 threads racing one budget grant exactly the cap (no
+over-count), the JDBC binding shares and refunds across two nodes, and the 402 maps back over both
+the buffered and streamed commit paths.
+
+With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
+identity-keyed quota enforcement, the transport and secured service cover the large-payload,
+abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding

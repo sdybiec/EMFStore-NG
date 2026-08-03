@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
@@ -449,6 +450,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private static RuntimeException mapError(int status, String message) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
+            case 402 -> new IdentityQuotaExceededException(message);
             case 403 -> new AccessDeniedException(message);
             case 409 -> new CommitRejectedException(message);
             case 413 -> new PayloadTooLargeException(message);

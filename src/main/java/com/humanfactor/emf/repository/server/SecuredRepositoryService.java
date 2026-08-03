@@ -30,12 +30,28 @@ public final class SecuredRepositoryService {
     private final RepositoryService delegate;
     private final SessionManager sessions;
     private final AuthorizationStrategy authorization;
+    private IdentityQuota identityQuota = new UnlimitedIdentityQuota();
 
     public SecuredRepositoryService(RepositoryService delegate, SessionManager sessions,
                                     AuthorizationStrategy authorization) {
         this.delegate = delegate;
         this.sessions = sessions;
         this.authorization = authorization;
+    }
+
+    /**
+     * Enforces an identity-keyed commit quota (spec §13.2, §14.7): every commit is reserved against
+     * the authenticated caller's cumulative budget before it is applied and confirmed only once it
+     * lands, so a rejected commit consumes nothing. Defaults to {@link UnlimitedIdentityQuota} (off).
+     */
+    public SecuredRepositoryService withIdentityQuota(IdentityQuota identityQuota) {
+        this.identityQuota = identityQuota;
+        return this;
+    }
+
+    /** The authenticated caller's confirmed quota usage (spec §13.2) — for admin/metrics surfaces. */
+    public QuotaUsage quotaUsage(SessionId sid) {
+        return identityQuota.usage(sessions.resolve(sid).username());
     }
 
     /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
@@ -100,7 +116,17 @@ public final class SecuredRepositoryService {
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, CommitToken token) {
         Session session = guard(sid, projectId, Action.WRITE);
-        return delegate.commit(projectId, branch, expectedBase, cp, log, session.username(), token);
+        // Reserve against the caller's identity budget, then confirm only if the commit actually
+        // lands — a rejected commit (e.g. stale base) releases the reservation and costs no quota.
+        IdentityQuota.Reservation reservation = identityQuota.reserve(session.username(), cp.size());
+        try {
+            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, session.username(), token);
+            reservation.confirm();
+            return v;
+        } catch (RuntimeException e) {
+            reservation.cancel();
+            throw e;
+        }
     }
 
     public Branch createBranch(SessionId sid, String projectId, VersionId from, String name) {
