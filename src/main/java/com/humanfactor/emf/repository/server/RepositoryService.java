@@ -33,7 +33,7 @@ public final class RepositoryService implements RepositoryEndpoint {
     }
 
     private final VersioningEngine engine;
-    private final LockManager locks = new LockManager();
+    private LockManager locks = new LockManager();
     private final Map<String, Object> monitors = new ConcurrentHashMap<>();
     private final Map<String, Map<CommitToken, Version>> commitTokens = new ConcurrentHashMap<>();
     private CommitValidator validator = new CommitValidator();
@@ -52,6 +52,15 @@ public final class RepositoryService implements RepositoryEndpoint {
     /** Attaches a notification transport; new versions are published best-effort (spec §14.5). */
     public RepositoryService withNotifications(NotificationTransport notifications) {
         this.notifications = notifications;
+        return this;
+    }
+
+    /**
+     * Uses the given {@link LockManager} for {@code sync} locks (spec §7.3). Supply one backed by
+     * a shared {@link LockStore} ({@link JdbcLockStore}) so locks are honored across a node fleet.
+     */
+    public RepositoryService withLockManager(LockManager lockManager) {
+        this.locks = lockManager;
         return this;
     }
 
