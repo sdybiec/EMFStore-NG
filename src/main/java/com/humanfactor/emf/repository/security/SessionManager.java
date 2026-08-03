@@ -1,13 +1,15 @@
 package com.humanfactor.emf.repository.security;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
  * Issues and validates sessions (spec §10, §14.7). A session has a bounded lifetime;
  * {@link #resolve} rejects a missing or expired session. Time is injected so expiry is
  * deterministically testable.
+ *
+ * <p>Sessions live in a pluggable {@link SessionStore}: the default is single-node in memory,
+ * but a fleet of server nodes shares one {@link JdbcSessionStore} so a session opened on any
+ * node resolves on every node (spec §14 horizontal scale).
  */
 public final class SessionManager {
 
@@ -16,16 +18,27 @@ public final class SessionManager {
     private final AuthenticationStrategy authentication;
     private final long ttlMillis;
     private final LongSupplier clock;
-    private final Map<SessionId, Session> sessions = new ConcurrentHashMap<>();
+    private final SessionStore store;
 
     public SessionManager(AuthenticationStrategy authentication) {
-        this(authentication, DEFAULT_TTL_MILLIS, System::currentTimeMillis);
+        this(authentication, DEFAULT_TTL_MILLIS, System::currentTimeMillis, new InMemorySessionStore());
+    }
+
+    /** Uses a shared {@link SessionStore} (e.g. {@link JdbcSessionStore}) with default lifetime. */
+    public SessionManager(AuthenticationStrategy authentication, SessionStore store) {
+        this(authentication, DEFAULT_TTL_MILLIS, System::currentTimeMillis, store);
     }
 
     public SessionManager(AuthenticationStrategy authentication, long ttlMillis, LongSupplier clock) {
+        this(authentication, ttlMillis, clock, new InMemorySessionStore());
+    }
+
+    public SessionManager(AuthenticationStrategy authentication, long ttlMillis, LongSupplier clock,
+                          SessionStore store) {
         this.authentication = authentication;
         this.ttlMillis = ttlMillis;
         this.clock = clock;
+        this.store = store;
     }
 
     /** Authenticates the credentials and opens a new session. */
@@ -33,18 +46,18 @@ public final class SessionManager {
         String username = authentication.authenticate(credentials);
         long now = clock.getAsLong();
         Session session = new Session(SessionId.create(), username, now, now + ttlMillis);
-        sessions.put(session.id(), session);
+        store.save(session);
         return session;
     }
 
     /** Resolves a live session, rejecting a missing or expired one. */
     public Session resolve(SessionId id) {
-        Session session = sessions.get(id);
+        Session session = store.find(id);
         if (session == null) {
             throw new AuthenticationException("no such session: " + id);
         }
         if (session.isExpired(clock.getAsLong())) {
-            sessions.remove(id);
+            store.delete(id);
             throw new AuthenticationException("session expired: " + id);
         }
         return session;
@@ -55,12 +68,12 @@ public final class SessionManager {
         Session current = resolve(id);
         long now = clock.getAsLong();
         Session extended = new Session(current.id(), current.username(), now, now + ttlMillis);
-        sessions.put(id, extended);
+        store.save(extended);
         return extended;
     }
 
     /** Invalidates a session (logout / admin force-logout, spec §13.3). */
     public void logout(SessionId id) {
-        sessions.remove(id);
+        store.delete(id);
     }
 }
