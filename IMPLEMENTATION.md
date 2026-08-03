@@ -34,7 +34,8 @@ mvn package     # build the jar
 | **10 — Robustness, scale & compatibility**: trust-boundary validation, idempotent commit, format negotiation, BLOBs, eventing, partitioning, rate limit | ✅ done |
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
-**All 11 phases complete — 140 tests, all green.**
+**All 11 phases complete, plus the full EMF integration layer and every SPI production
+binding — 171 tests, all green.**
 
 ## Module layout (current)
 
@@ -60,8 +61,9 @@ src/main/java/com/humanfactor/emf/emfstore/
   merge/        Merger (two-phase, §9), Decision, MergeChoice, MergeResult,
                 HeadlessMergePolicy (§3.2) + Abort/PreferLocal/PreferIncoming
   security/     AuthenticationStrategy (+InMemory) & SessionManager (§10/§14.7),
-                AuthorizationStrategy + AclAuthorizationStrategy, Role/Action,
-                Credentials/Session (LDAP = production authn default)
+                LdapAuthenticationStrategy (production default) over DirectoryBinder
+                seam + JndiDirectoryBinder (JDK JNDI), AuthorizationStrategy +
+                AclAuthorizationStrategy, Role/Action, Credentials/Session
   server/       …plus SecuredRepositoryService guarding all calls (§10)
   history/      HistoryBrowser view-model (§6.3): VersionInfo/Diff/ChangeSummary,
                 OperationStats
@@ -207,10 +209,26 @@ project, the Cambium adapter, the Tessera adapter, and the EMF Validation bindin
 integration layer is functionally complete: EMF models can be checked in, edited as ordinary
 `EObject`s through `EditingDomain` commands with correctly-scoped composites recorded and
 applied directly, versioned, migrated across metamodel versions, partitioned for large-model
-handling, validated with EMF Validation, and materialized back to EMF/XMI. Remaining polish:
-the LDAP production authentication binding over the existing `AuthenticationStrategy` SPI.
+handling, validated with EMF Validation, and materialized back to EMF/XMI.
 
-## What the tests verify (140 tests)
+Eighth increment landed: the **LDAP production authentication binding** (`security/`
+package, spec §10). `LdapAuthenticationStrategy` implements the `AuthenticationStrategy` SPI
+and authenticates by binding to the directory as the user — the standard, safe LDAP flow. It
+builds the user's DN from a pattern (`uid={0},ou=people,…` or an AD `{0}@corp` UPN) with the
+username RFC 4514-escaped so it can't alter the DN, then binds through the one-method
+`DirectoryBinder` seam. The production binding, `JndiDirectoryBinder`, is a simple bind over
+JDK JNDI (`javax.naming`, no external dependency); tests substitute an in-memory directory.
+Security-critical: an empty password is rejected before contacting the directory (an empty
+password can be an anonymous bind that "succeeds"), and a directory outage surfaces as
+`DirectoryException`, never as a silent login. Verified: valid credentials bind and return
+the principal, wrong/unknown credentials are rejected, the empty-password guard never reaches
+the directory, an injection-style username is escaped into the DN, the strategy plugs into
+`SessionManager`, and an outage is not mistaken for a rejection.
+
+This completes the SPI production bindings: every pluggable seam in the table below now has
+both its default and a real production binding wired and tested.
+
+## What the tests verify (171 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -371,7 +389,8 @@ Everything pluggable, with its default and production binding, in one place:
 | Conflict detection (§8.3) | `ConflictDetectionStrategy` | `FineGrainedConflictStrategy` | custom strategy |
 | Update-time conflict check (§7.2) | `ConflictDetection` | `FineGrainedConflictDetection` | — |
 | Headless merge (§3.2) | `HeadlessMergePolicy` | `AbortOnHardConflictPolicy` | RCP interactive merge UI |
-| Authentication (§10) | `AuthenticationStrategy` | `InMemoryAuthenticationStrategy` | LDAP |
+| Authentication (§10) | `AuthenticationStrategy` | `InMemoryAuthenticationStrategy` | `LdapAuthenticationStrategy` over `DirectoryBinder` |
+| LDAP bind seam (§10) | `DirectoryBinder` | in-memory fake directory (test) | `JndiDirectoryBinder` (JDK JNDI simple bind) |
 | Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
 | Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
@@ -388,19 +407,22 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**163 tests, all green**), across 27 packages: the operation algebra, client change
+(**171 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
-security, history/mining, administration, migration, CLI/gateway frontends, the
-§14 robustness/scale/compatibility features, and the EMF integration layer (mapper,
-notification recorder, command-stack listener, write-through project, Cambium migration
-adapter, Tessera partitioning adapter, EMF Validation integrity binding).
+security (incl. the LDAP production authentication binding), history/mining, administration,
+migration, CLI/gateway frontends, the §14 robustness/scale/compatibility features, and the
+EMF integration layer (mapper, notification recorder, command-stack listener, write-through
+project, Cambium migration adapter, Tessera partitioning adapter, EMF Validation integrity
+binding).
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
-EMF-independent by design (the algebra is metamodel-agnostic, §4.1); the RCP merge/history
-UIs and LDAP plug into the SPIs above. The EMF/Ecore binding (mapper, notification +
-command-stack recorders, write-through project), the Cambium migration adapter, the Tessera
-partitioning adapter, and the EMF Validation integrity binding are landed (against a real EMF
-runtime, EMF as a `provided` dependency); the Cambium evolution runtime and the Tessera
-fragmentation strategy bind behind the `ModelUpgrader` and `FragmentationPolicy` seams, and a
-domain `EValidator` binds behind the injected `Diagnostician`. Browser-based editing (Tier B)
-is a v1 non-goal (§1.2).
+EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding
+(mapper, notification + command-stack recorders, write-through project), the Cambium
+migration adapter, the Tessera partitioning adapter, the EMF Validation integrity binding,
+and the LDAP authentication binding are all landed and tested — the EMF ones against a real
+EMF runtime (EMF as a `provided` dependency), LDAP over JDK JNDI with an in-memory directory
+in tests. The remaining external runtimes bind behind their seams: the Cambium evolution
+runtime behind `ModelUpgrader`, the Tessera fragmentation strategy behind `FragmentationPolicy`,
+a domain `EValidator` behind the injected `Diagnostician`, and a live directory behind
+`DirectoryBinder`. What is not built: the RCP merge/history UIs (spec-only), and browser-based
+editing (Tier B), a v1 non-goal (§1.2).
