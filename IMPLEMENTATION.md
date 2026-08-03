@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 337 tests, all green.**
+binding — 340 tests, all green.**
 
 ## Module layout (current)
 
@@ -265,7 +265,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (337 tests)
+## What the tests verify (340 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -469,7 +469,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**337 tests, all green**), across 26 packages: the operation algebra, client change
+(**340 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -527,6 +527,17 @@ values, shared references), a stale commit re-throws as `CommitRejectedException
 fault, and the guard refuses to construct a class outside the allowed packages. The trade-offs vs
 the neutral-map binding — it forgoes streaming (RPC buffers the whole graph) and costs the custom
 serializer factory — are why the neutral-map binding remains the production default.
+
+*A hybrid resolves the RPC-vs-streaming trade-off* (`HybridRepositoryServer`/`HybridRepositoryClient`):
+one server on one port with an RPC context (`/rpc`, `HessianSkeleton`) for the small chatty calls
+(`headOf`/`acquireLock`/`releaseLock` and sub-threshold `commit`s) and length-framed streaming
+contexts (`/commit-stream`, `/changes-stream`, via `HessianFrames`) for the bulk transfers. The
+client routes each `RepositoryEndpoint` call by size, so a large change package is written one bounded
+frame at a time (never one buffered graph) and an arbitrarily large change set streams back the same
+way, while the chatty calls stay cheap over binary RPC. Verified over real sockets: a 1-operation
+commit goes via RPC and a 3-operation commit streams (the client reports which transport it used), the
+full taxonomy round-trips through the framed commit + change streams, lock round-trips via RPC, and a
+stale streamed commit is rejected through the frame protocol.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
