@@ -601,18 +601,26 @@ call), never on ordinary variance.
 *Profiling the `getChanges` serialization* (`GetChangesSerializationProfile`, a standalone JFR harness)
 isolates the change-set marshalling the RPC path does — `Hessian2Output.writeObject(List<Operation>)` on the
 server, `Hessian2Input.readObject()` on the client — and times each direction over a 2,000-operation change
-set. **Decode runs ~3.7× slower than encode** (≈2.5 µs/op vs ≈0.6 µs/op; 10.6 vs 44.5 MB/s). JFR pins why:
+set. **Decode ran ~3.7× slower than encode** (≈2.3 µs/op vs ≈0.6 µs/op; 11.5 vs 44.5 MB/s). JFR pins why:
 the timer-based execution sampler is throttled in the sandbox (a handful of samples), but *allocation*
-sampling gives ~10k samples, and **≈55% of all decode allocation is `Throwable.fillInStackTrace`** — Hessian
-throws and catches an exception per object on the read hot path. Two sites: `CollectionDeserializer.createList()`
-calls `Class.newInstance()` on the immutable `List.of(...)` type (no no-arg constructor) → `NoSuchMethodException`
-(the larger share, ~3,988 samples) before falling back to `ArrayList`; and `UnsafeDeserializer.readObject`
-calls `Class.newInstance()` on each operation class (also no public no-arg ctor) → `InstantiationException`
-(~1,543) before falling back to `Unsafe.allocateInstance`. The encode path allocates *zero* stack traces —
-this is entirely a read-side cost. Fix directions follow directly: write list/map fields with
-`CollectionSerializer.setSendJavaType(false)` so the reader defaults to `ArrayList`/`HashMap` without probing
-the immutable type, and give the operation taxonomy custom Hessian deserializers (as the records already have)
-so construction is a direct constructor call instead of a failing `newInstance` probe. Run it with:
+sampling gives ~10k samples, and **≈55% of all decode allocation was `Throwable.fillInStackTrace`** — Hessian
+threw and caught an exception per collection on the read hot path. The site is
+`CollectionDeserializer.createList()`, which calls `Class.newInstance()` on the collection's declared type; for
+the domain's JDK immutable collections (`List.of(...)`, no no-arg constructor) that throws — `NoSuchMethodException`
+or `InstantiationException` — and fills in a stack trace before falling back to `ArrayList`. The encode path
+allocated *zero* stack traces, so this was entirely a read-side cost.
+
+The fix took one wrong turn worth recording. The obvious lever, `CollectionSerializer.setSendJavaType(false)`,
+does **not** work: `CollectionSerializer.writeObject` hard-codes emitting the runtime class name for *any*
+`java.util` collection other than a plain `ArrayList`, regardless of that flag — so the concrete immutable type
+still reached the reader and the probe still fired (verified: bytes unchanged, exceptions unchanged). The
+effective fix is a small custom serializer (`HessianDomainSerializerFactory.COLLECTION_SERIALIZER`) that writes
+the list **untyped** (`writeListBegin(size, null)`); the reader then builds an `ArrayList` directly, no
+`newInstance` probe, no exception. (List equality is content-based, so the receive-side type is irrelevant; the
+whole suite still round-trips, shared references included.) Re-profiled result: `fillInStackTrace` drops to
+**zero**, and **decode goes from ≈2,317 to ≈419 ns/op — a ~5.5× speedup** (11.5 → 61.9 MB/s), so decode is now
+*faster* than encode. (The end-to-end deployment benchmark is dominated by HTTP round-trip on its small
+payloads, so this shows up on large change sets, which is exactly what `getChanges` streams.) Reproduce with:
 `java -XX:StartFlightRecording=filename=dec.jfr,settings=profile -Dmode=decode -cp <cp>
 com.humanfactor.emf.repository.transport.GetChangesSerializationProfile`, then `jfr view allocation-by-class dec.jfr`.
 

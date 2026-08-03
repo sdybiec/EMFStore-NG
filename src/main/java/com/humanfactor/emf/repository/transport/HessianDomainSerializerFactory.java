@@ -6,7 +6,6 @@ import com.caucho.hessian.io.AbstractHessianOutput;
 import com.caucho.hessian.io.AbstractSerializer;
 import com.caucho.hessian.io.AbstractSerializerFactory;
 import com.caucho.hessian.io.ClassFactory;
-import com.caucho.hessian.io.CollectionSerializer;
 import com.caucho.hessian.io.Deserializer;
 import com.caucho.hessian.io.MapSerializer;
 import com.caucho.hessian.io.Serializer;
@@ -38,8 +37,10 @@ import java.util.Map;
  *       {@code InaccessibleObjectException} under the module system. Written as an
  *       {@code epochSecond}/{@code nano} map.</li>
  *   <li><b>JDK immutable collections</b> ({@code List.of}/{@code List.copyOf} inside
- *       {@code ChangePackage}/{@code Version}) — the default picks the reflective serializer and
- *       fails. Forced through Hessian's element-wise {@link CollectionSerializer}/{@link MapSerializer}.</li>
+ *       {@code ChangePackage}/{@code Version}) — the default picks the reflective serializer and fails.
+ *       Lists are written by a small <em>untyped</em> element-wise serializer (so the reader rebuilds an
+ *       {@code ArrayList} without a per-collection {@code Class.newInstance()} probe — see
+ *       {@link #COLLECTION_SERIALIZER}); maps go through Hessian's element-wise {@link MapSerializer}.</li>
  * </ul>
  *
  * <p>{@link #serializerFactory()} bundles this with the type-allowlist guard (whitelist mode +
@@ -59,7 +60,7 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
             return new MapSerializer(); // element-wise; handles Map.of / Map.copyOf
         }
         if (Collection.class.isAssignableFrom(cl)) {
-            return new CollectionSerializer(); // element-wise; handles List.of / List.copyOf
+            return COLLECTION_SERIALIZER; // untyped element-wise list; handles List.of / List.copyOf
         }
         return null; // fall through to Hessian's default (Unsafe) for ordinary classes
     }
@@ -74,6 +75,32 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
         }
         return null;
     }
+
+    // A collection serializer that writes the list *without* its concrete type. Hessian's built-in
+    // CollectionSerializer always emits the runtime class name for any java.util collection other than
+    // ArrayList (setSendJavaType(false) does NOT suppress it — see CollectionSerializer.writeObject),
+    // and the reader then calls Class.newInstance() on that class in CollectionDeserializer.createList().
+    // For the domain's JDK immutable collections (List.of / List.copyOf) that has no no-arg constructor,
+    // so the call throws — and fills in a stack trace — on every collection before falling back to
+    // ArrayList. Profiling showed this exception path was ~55% of getChanges decode allocation. Emitting
+    // an untyped list makes the reader build an ArrayList directly: no probe, no per-collection exception.
+    // (List equality is content-based, so the concrete receive-side type is irrelevant.)
+    private static final Serializer COLLECTION_SERIALIZER = new AbstractSerializer() {
+        @Override
+        public void writeObject(Object obj, AbstractHessianOutput out) throws IOException {
+            if (out.addRef(obj)) {
+                return; // already emitted earlier in the stream — write a back-reference (as Hessian does)
+            }
+            Collection<?> collection = (Collection<?>) obj;
+            boolean hasEnd = out.writeListBegin(collection.size(), null); // null type ⇒ reader uses ArrayList
+            for (Object element : collection) {
+                out.writeObject(element);
+            }
+            if (hasEnd) {
+                out.writeListEnd();
+            }
+        }
+    };
 
     /** A fully configured factory: the domain serializers plus the strict type-allowlist guard. */
     public static SerializerFactory serializerFactory() {
