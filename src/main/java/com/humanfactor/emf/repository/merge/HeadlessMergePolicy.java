@@ -6,7 +6,8 @@ package com.humanfactor.emf.repository.merge;
  * asking the user.
  *
  * <p>Shipped policies: {@link AbortOnHardConflictPolicy} (default), {@link PreferLocalPolicy},
- * {@link PreferIncomingPolicy}.
+ * {@link PreferIncomingPolicy}, and {@link InteractiveMergePolicy} — which implements this same seam by
+ * asking a per-decision prompt, the way an interactive merge UI resolves each conflict with the user.
  */
 public interface HeadlessMergePolicy {
 

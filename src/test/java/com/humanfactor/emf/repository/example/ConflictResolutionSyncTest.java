@@ -9,6 +9,8 @@ import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.emf.EmfProject;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -42,8 +44,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Fine-grained detection is per element <em>and feature</em>: concurrent edits to <em>different</em>
  * features of the same book merge cleanly, while overlapping edits to the <em>same</em> feature are a hard
- * conflict. A conflict is resolved by re-recording the workspace under a policy — keep the local edit
- * ({@link PreferLocalPolicy}) or take the incoming one ({@link PreferIncomingPolicy}).
+ * conflict. A conflict is resolved by re-recording the workspace under a policy — a blanket headless rule
+ * (keep the local edit, {@link PreferLocalPolicy}, or take the incoming one, {@link PreferIncomingPolicy}),
+ * or an {@link InteractiveMergePolicy} that asks the user to resolve <em>each</em> decision on its own, so
+ * one merge can keep local for one collision and take incoming for the next.
  */
 class ConflictResolutionSyncTest {
 
@@ -133,6 +137,44 @@ class ConflictResolutionSyncTest {
         // And B's live EMF model carries the incoming value too.
         var emfBook = b.resource.getEObject("b0");
         assertEquals("from-A", emfBook.eGet(emfBook.eClass().getEStructuralFeature("title")));
+    }
+
+    /**
+     * Interactive merge: two independent collisions in one update, resolved <em>differently</em> — the
+     * per-conflict choice a merge UI gives a user, which no single blanket policy can express.
+     */
+    @Test
+    void interactiveMergeResolvesEachConflictOnItsOwn() {
+        ModelElementId book1 = ModelElementId.fromString("b1");
+        Client a = checkout("A");
+        Client b = checkout("B");
+
+        // A retitles two books and commits.
+        a.recorder.setAttribute(book0, "title", "A-b0");
+        a.recorder.setAttribute(book1, "title", "A-b1");
+        a.controller.commit(log);
+
+        // B retitles the same two books — two independent collisions on this update.
+        b.recorder.setAttribute(book0, "title", "B-b0");
+        b.recorder.setAttribute(book1, "title", "B-b1");
+
+        // The "user" answers each decision on its own: keep mine for b0, take theirs for b1.
+        InteractiveMergePolicy policy = new InteractiveMergePolicy(decision -> {
+            ModelElementId element = decision.localOperations().get(0).modelElementId();
+            return element.equals(book0) ? MergeChoice.ACCEPT_LOCAL : MergeChoice.ACCEPT_INCOMING;
+        });
+        assertEquals(UpdateResult.Status.MERGED, b.controller.update(policy).status());
+
+        // Two separate decisions were raised — one per colliding book — and answered independently.
+        assertEquals(2, policy.presented().size());
+        assertEquals("B-b0", b.project.element(book0).getAttribute("title")); // b0: local kept
+        assertEquals("A-b1", b.project.element(book1).getAttribute("title")); // b1: incoming taken
+
+        // B commits the one edit it kept; the server carries the split outcome.
+        assertEquals(CommitResult.Status.COMMITTED, b.controller.commit(log).status());
+        var head = service.checkout("gutenberg").project();
+        assertEquals("B-b0", head.element(book0).getAttribute("title"));
+        assertEquals("A-b1", head.element(book1).getAttribute("title"));
     }
 
     private record Client(EmfProject project, XMIResource resource,
