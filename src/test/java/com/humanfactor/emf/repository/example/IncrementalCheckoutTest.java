@@ -11,7 +11,9 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;
+import com.humanfactor.emf.repository.emf.StructuredEmfRepository.ConflictResolution;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.StructuredSync;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -234,6 +236,64 @@ class IncrementalCheckoutTest {
         Project onDisk = perModel.read(workspace, sync.layout());
         assertEquals("Household Tales", onDisk.element(id(TALES)).getAttribute("title"));   // local edit persisted
         assertEquals("Den lille Havfrue", onDisk.element(id(MERMAID)).getAttribute("title")); // remote edit persisted
+    }
+
+    @Test
+    void resolvingAHardConflictKeepsTheChosenSideAndReMaterializes() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        // B and A edit the SAME attribute of the SAME element — a hard conflict on Mermaid.title.
+        AbstractOperation bEdit = new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "B's Mermaid");
+        bEdit.apply(local);
+        space.record(bEdit);
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "A's Mermaid")), log), log);
+
+        // Resolve each conflict interactively — keep the local side.
+        ConflictResolution resolution = repo.resolve(controller, workspace, structurePkg,
+                URI.createURI("vellum:/ws"), co.layout(), decision -> MergeChoice.ACCEPT_LOCAL);
+
+        assertEquals(UpdateResult.Status.MERGED, resolution.sync().result().status());
+        assertEquals(1, resolution.decisions().size()); // exactly one hard conflict was put to the resolver
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), resolution.sync().rewritten());
+        assertEquals("B's Mermaid",
+                perModel.read(workspace, resolution.sync().layout()).element(id(MERMAID)).getAttribute("title"));
+    }
+
+    @Test
+    void abortingResolutionLeavesTheWorkspaceUntouched() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        AbstractOperation bEdit = new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "B's Mermaid");
+        bEdit.apply(local);
+        space.record(bEdit);
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "A's Mermaid")), log), log);
+
+        // The resolver returns null on the first conflict — the whole merge aborts.
+        ConflictResolution resolution = repo.resolve(controller, workspace, structurePkg,
+                URI.createURI("vellum:/ws"), co.layout(), decision -> null);
+
+        assertEquals(UpdateResult.Status.CONFLICT, resolution.sync().result().status());
+        assertTrue(resolution.sync().rewritten().isEmpty());
+        assertTrue(resolution.sync().removed().isEmpty());
+        // The split resources on disk still hold the original v0 content — nothing was written.
+        assertEquals("The Little Mermaid",
+                perModel.read(workspace, resolution.sync().layout()).element(id(MERMAID)).getAttribute("title"));
     }
 
     // ---- flow helpers ----------------------------------------------------------

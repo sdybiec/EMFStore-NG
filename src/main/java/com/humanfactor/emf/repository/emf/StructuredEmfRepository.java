@@ -4,7 +4,9 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -205,14 +207,18 @@ public final class StructuredEmfRepository {
      * <p>Which files changed is computed by diffing the project the split resources currently hold against the
      * integrated project — so it is correct across a plain update <em>and</em> a merge (which also transforms
      * local pending ops), where the server-side {@code getChanges} delta alone would miss the merged-pending
-     * edits. On {@code UP_TO_DATE} or an aborted {@code CONFLICT} the integrated project is unchanged, so
-     * nothing is rewritten. {@code workspace} must currently hold {@code current}, the layout last materialized.
+     * edits. Only a completed pull ({@code UPDATED} or {@code MERGED}) re-materializes; {@code UP_TO_DATE} and
+     * an aborted {@code CONFLICT} leave the workspace exactly as it was (the merge contract keeps the project
+     * untouched on abort). {@code workspace} must currently hold {@code current}, the layout last materialized.
      */
     public StructuredSync update(SynchronizationController controller, ResourceSet workspace,
                                  EPackage structurePkg, URI baseUri, ProjectLayout current,
                                  HeadlessMergePolicy policy) {
         Project onDisk = perModel.read(workspace, current);      // what the split resources currently hold
         UpdateResult result = controller.update(policy);         // pull + integrate/merge into the unified project
+        if (result.status() != UpdateResult.Status.UPDATED && result.status() != UpdateResult.Status.MERGED) {
+            return unchanged(result, current); // nothing pulled, or the merge aborted — workspace left as-is
+        }
         Project integrated = controller.projectSpace().project();
         Set<ModelElementId> changed = diff(onDisk, integrated);
 
@@ -226,6 +232,36 @@ public final class StructuredEmfRepository {
         ProjectLayout layout = perModel.write(integrated, workspace, structurePkg, baseUri);
         ResourceDelta delta = classifyResources(layout, workspace, current, () -> changed);
         return new StructuredSync(result, layout, delta.rewritten(), delta.reused(), delta.removed());
+    }
+
+    /** A no-op sync outcome: the workspace was left as {@code current} (nothing rewritten or removed). */
+    private static StructuredSync unchanged(UpdateResult result, ProjectLayout current) {
+        return new StructuredSync(result, current, Set.of(),
+                new LinkedHashSet<>(current.instanceUris()), Set.of());
+    }
+
+    /** A conflict-resolving sync: its {@link StructuredSync} plus the decisions put to the resolver. */
+    public record ConflictResolution(StructuredSync sync, List<Decision> decisions) {
+    }
+
+    /**
+     * Drives the sync loop with <b>interactive, per-conflict resolution</b> (spec §9.1): where the headless
+     * {@link #update(SynchronizationController, ResourceSet, EPackage, URI, ProjectLayout, HeadlessMergePolicy)}
+     * overload resolves the whole merge by one fixed rule, this asks {@code resolver} to decide <em>each</em>
+     * hard conflict on its own — the seam an interactive merge UI implements — so one sync can keep the local
+     * side of one collision and take the incoming side of the next. The resolver returns {@code null} to abort
+     * (the workspace is then left untouched, {@link StructuredSync#result()} is {@code CONFLICT}).
+     *
+     * <p>Returns the {@link StructuredSync} — re-materialized to reflect the resolved merge, so only the models
+     * a kept edit touched are rewritten — alongside the {@link Decision}s presented, in the order they arose,
+     * for the caller to review, log, or replay.
+     */
+    public ConflictResolution resolve(SynchronizationController controller, ResourceSet workspace,
+                                      EPackage structurePkg, URI baseUri, ProjectLayout current,
+                                      InteractiveMergePolicy.MergeChoicePrompt resolver) {
+        InteractiveMergePolicy policy = new InteractiveMergePolicy(resolver);
+        StructuredSync sync = update(controller, workspace, structurePkg, baseUri, current, policy);
+        return new ConflictResolution(sync, policy.presented());
     }
 
     /** Element ids whose presence, type, attributes, or references differ between two projects. */

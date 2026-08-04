@@ -267,9 +267,20 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   is computed by **diffing the project the resources currently hold against the integrated project**, not
   from the server delta: this stays correct across a merge, where the delta alone would miss the transformed
   local-pending edits. Returns `StructuredSync(result, layout, rewritten, reused, removed)`; on `UP_TO_DATE`
-  or an aborted `CONFLICT` nothing is rewritten. Verified: a plain pull re-materializes only the pulled
-  model, and a non-conflicting merge re-materializes **both** the locally-edited and the remotely-edited
-  model while leaving the structure resource reused.
+  or an aborted `CONFLICT` nothing is rewritten (only a completed `UPDATED`/`MERGED` pull re-materializes;
+  an aborted merge leaves the workspace exactly as it was). Verified: a plain pull re-materializes only the
+  pulled model, and a non-conflicting merge re-materializes **both** the locally-edited and the
+  remotely-edited model while leaving the structure resource reused.
+- **Interactive conflict resolution — implemented** as `resolve(controller, workspace, structurePkg,
+  baseUri, currentLayout, resolver)`. Where the sync-loop overload resolves the whole merge by one fixed
+  `HeadlessMergePolicy`, this drives an `InteractiveMergePolicy` that asks the caller's `resolver` to decide
+  **each** hard conflict (spec §9.1) — the seam an interactive merge UI implements — so one sync can keep the
+  local side of one collision and take the incoming side of the next. Returns
+  `ConflictResolution(sync, decisions)`: the re-materialized `StructuredSync` (only the models a kept edit
+  touched are rewritten) plus the `Decision`s presented, in order, for review/log/replay. A resolver that
+  returns `null` aborts, leaving the workspace untouched. Verified: resolving a hard `Mermaid.title`
+  collision in favor of the local side rewrites only the Andersen model and keeps the local value; an
+  aborting resolver leaves the split resources at their original content.
 
 ## Validation rules (where enforced)
 
