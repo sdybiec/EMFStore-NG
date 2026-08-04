@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.server.SnapshotSource;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.HttpConnectionFactory;
@@ -30,6 +31,9 @@ public final class JettyHessianServer {
     /** The context path the RPC servlet is mounted at. */
     public static final String RPC_PATH = "/rpc";
 
+    /** The context path the streaming-checkout servlet is mounted at (when the endpoint can serve snapshots). */
+    public static final String CHECKOUT_PATH = "/checkout";
+
     private final Server server;
     private final ServerConnector connector;
 
@@ -53,6 +57,12 @@ public final class JettyHessianServer {
 
         ServletContextHandler context = new ServletContextHandler("/");
         context.addServlet(new VellumHessianServlet(endpoint), RPC_PATH);
+        // If the endpoint can also serve whole-project snapshots (a RepositoryService does), mount the
+        // streaming-checkout servlet beside the RPC one, so a fresh client bootstraps its baseline over
+        // the wire (at CHECKOUT_PATH) and syncs over RPC (at RPC_PATH) against the same host.
+        if (endpoint instanceof SnapshotSource snapshots) {
+            context.addServlet(new SnapshotStreamServlet(snapshots), CHECKOUT_PATH);
+        }
         server.setHandler(context);
     }
 

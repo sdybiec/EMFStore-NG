@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 358 tests, all green.**
+binding — 364 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (358 tests)
+## What the tests verify (364 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**358 tests, all green**), across 26 packages: the operation algebra, client change
+(**364 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -723,18 +723,28 @@ its local model exclusively through an `emf.edit` `EditingDomain` + `SetCommand`
 operations; it works up an offline batch (two commands, then an undo), commits it over Hessian RPC, later
 redoes and commits again, and a `RealtimeSynchronizer` peer converges on every net state in real time. The
 point: the very operation-based recording that makes an EMF.Edit command undoable locally is what travels
-the wire, so undo/redo are *just more operations* — no special network protocol for them. Five example
-tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec → `EEnumLiteral`),
-`TwoClientSyncTest` (server shares the library; two clients check out into write-through `EmfProject`s;
-A edits a book's title and category and commits; B updates and sees both — enum included, in-process),
-`RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time polling and
-recorder suspension), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
+the wire, so undo/redo are *just more operations* — no special network protocol for them. The **streaming
+remote-checkout** then retires the last local-file shortcut: the Jetty deployment mounts a
+`SnapshotStreamServlet` beside its RPC servlet (over a new `SnapshotSource` seam that `RepositoryService`
+implements), and a fresh client bootstraps the *entire* library over the wire through a
+`SnapshotStreamClient` — the whole 22,565-book / 7,204-writer corpus as NDJSON, one model element per line,
+never one buffered body — reconstructs it into a live EMF model, and syncs over Hessian RPC from there, with
+only the schema (`library220.ecore`) loaded locally. The server is now the single source of the instance.
+Seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+`EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
+`EmfProject`s; A edits a book's title and category and commits; B updates and sees both — enum included,
+in-process), `RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time
+polling and recorder suspension), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
 `BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and
-undo/redo replay as further operations, in-process), and `EditingDomainSyncOverJettyTest` (that command-stack
-editing with do/undo/redo driven over Jetty Hessian RPC, a realtime peer converging on each commit). One
-EMF-semantics note surfaced: setting an enum to its *default* literal (`Mystery`, value 0) leaves the feature
-`eIsSet`-false, so it reads back as unset — the metamodel-agnostic layer distinguishes null from a
-default-valued enum, worth handling as the tutorial grows.
+undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (that command-stack
+editing with do/undo/redo driven over Jetty Hessian RPC, a realtime peer converging on each commit), and
+`StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus over the wire — no vendored file
+— then commit and update between each other); the transport layer adds `JettySnapshotStreamTest` (the
+streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
+version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
+to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false, so it reads back as unset —
+the metamodel-agnostic layer distinguishes null from a default-valued enum, worth handling as the tutorial
+grows.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

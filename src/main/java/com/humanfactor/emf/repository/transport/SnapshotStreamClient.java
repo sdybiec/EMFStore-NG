@@ -1,0 +1,106 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+/**
+ * The client that bootstraps a fresh workspace from a {@link SnapshotStreamServlet} (spec §3.2): a
+ * streaming GET of the full project snapshot as NDJSON, decoded element-by-element into an
+ * {@link InMemoryProject}, so a large checkout is never held as one buffered body. This is the piece
+ * that lets a client start from the server's copy of a model instead of a local baseline: pair it with
+ * a {@link HessianRpcClient} on the same host — one streams the initial checkout, the other carries the
+ * ongoing {@code commit}/{@code update}/{@code sync} — and a client needs nothing on disk to begin.
+ *
+ * <p>Give it a {@code java.net.http.HttpClient} built with an {@code SSLContext} to stream over TLS
+ * (sharing the deployment's handshake); the default is a plain client for the plaintext endpoint.
+ */
+public final class SnapshotStreamClient {
+
+    private final URI checkoutEndpoint;
+    private final HttpClient http;
+
+    /** Streams from {@code checkoutEndpoint} (e.g. {@code http://host:port/checkout}) over plaintext. */
+    public SnapshotStreamClient(URI checkoutEndpoint) {
+        this(checkoutEndpoint, HttpClient.newHttpClient());
+    }
+
+    /** Streams over the given HTTP client — supply one with an {@code SSLContext} for a TLS endpoint. */
+    public SnapshotStreamClient(URI checkoutEndpoint, HttpClient http) {
+        this.checkoutEndpoint = checkoutEndpoint;
+        this.http = http;
+    }
+
+    /** Streams the full snapshot at the head of {@code branch}. */
+    public CheckoutResult checkout(String projectId, String branch) {
+        return receive(query(SnapshotStreamServlet.PROJECT_PARAM, projectId,
+                SnapshotStreamServlet.BRANCH_PARAM, branch));
+    }
+
+    /** Streams the full snapshot at a specific {@code version}. */
+    public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+        return receive(query(SnapshotStreamServlet.PROJECT_PARAM, projectId,
+                SnapshotStreamServlet.VERSION_PARAM, version.value()));
+    }
+
+    private CheckoutResult receive(String query) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET().build();
+        HttpResponse<InputStream> response;
+        try {
+            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException e) {
+            throw new TransportException("transport failure streaming checkout from " + checkoutEndpoint, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted streaming checkout from " + checkoutEndpoint, e);
+        }
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            if (response.statusCode() / 100 != 2) {
+                throw new TransportException("checkout stream failed (" + response.statusCode() + "): "
+                        + firstNonBlank(reader));
+            }
+            Map<String, Object> header = Json.parseObject(reader.readLine());
+            InMemoryProject project = new InMemoryProject();
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if (!line.isBlank()) {
+                    project.addElement(WireCodec.decodeElement(Json.parse(line)));
+                }
+            }
+            String branch = (String) header.get("branch");
+            return new CheckoutResult(project, VersionId.of((String) header.get("version")),
+                    branch == null || branch.isEmpty() ? null : branch);
+        } catch (IOException e) {
+            throw new TransportException("failure reading checkout stream from " + checkoutEndpoint, e);
+        }
+    }
+
+    private static String firstNonBlank(BufferedReader reader) throws IOException {
+        for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+            if (!line.isBlank()) {
+                return line.trim();
+            }
+        }
+        return "no detail";
+    }
+
+    private static String query(String k1, String v1, String k2, String v2) {
+        return enc(k1) + "=" + enc(v1) + "&" + enc(k2) + "=" + enc(v2);
+    }
+
+    private static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
+    }
+}
