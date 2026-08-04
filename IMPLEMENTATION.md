@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 445 tests, all green.**
+binding — 449 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (445 tests)
+## What the tests verify (449 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -465,6 +465,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Key-usage audit (§14.5, §13.5) | `KeyUsageLog` + `AuditingTenantKeyring` | `InMemoryKeyUsageLog` (queryable) | forward to `ShippingAuditLog` → NDJSON SIEM sink |
 | Key-compromise revocation (§14.5) | `TenantKeyring.revoke` (fail-closed) | `InMemoryTenantKeyring.revoke`, `KeyRevokedException` | KMS key-state `DISABLED`/`revoked` + re-encryption |
 | Crypto agility (§14.5) | `CipherSuite` (per-generation algorithm) | `AesGcmCipherSuite` / `ChaCha20CipherSuite`, `rotate(tenant, suite)` | additional/post-quantum suites behind the same seam |
+| Post-quantum suite (§14.5) | `CipherSuite` (hybrid AEAD) | `PostQuantumCipherSuite` + `HybridPayloadCipher` (AES-GCM ∘ ChaCha20, HKDF legs) | lattice KEM/AEAD (ML-KEM) leg behind the same seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -489,7 +490,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**445 tests, all green**), across 27 packages: the operation algebra, client change
+(**449 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -747,7 +748,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-four example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-five example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -945,7 +946,18 @@ history reading through; a re-encryption pass (`reencode`) then migrates every v
 `retireOldKeys` can drop the AES-GCM generation with everything still readable (proving the data was migrated,
 not that AES-GCM is quietly still in use), and `currentSuite` reports the live algorithm; retiring the old
 algorithm before re-encrypting strands the old-algorithm data, the same cautionary rule as key rotation at the
-algorithm level);
+algorithm level), and
+`PostQuantumCipherSuiteSyncTest` (the migration target the agility seam promised: a `PostQuantumCipherSuite`
+seals under a `HybridPayloadCipher` — an AES-256-GCM leg cascaded with a ChaCha20-Poly1305 leg, the two
+leg-keys derived from one stored key by HKDF (HMAC-SHA-256) — so an adversary must break *both* primitives to
+recover plaintext (the harvest-now-decrypt-later defence: a quantum attack eroding one family leaves the other
+protecting the data); the library migrates to it with the same rotate → `reencode` → `retireOldKeys` flow with
+everything still reading and the bytes at rest doubly enciphered, breaking only the outer ChaCha20 leg is shown
+to recover the inner AES-GCM ciphertext and *not* the plaintext (still opaque, still needing the second break),
+the HKDF leg-key derivation is deterministic so a cipher the keyring rebuilds from the stored key opens what an
+earlier instance sealed (with a wrong key and a tampered blob both rejected since each leg authenticates), and
+the PQ suite is distinct from the classical ones — a hybrid blob can't be opened by a plain AES-GCM cipher; a
+real lattice KEM/AEAD (ML-KEM) drops into a leg behind the same `CipherSuite` seam once the platform ships one);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
