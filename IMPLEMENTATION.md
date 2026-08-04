@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 482 tests, all green.**
+binding — 486 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (482 tests)
+## What the tests verify (486 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -497,7 +497,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**482 tests, all green**), across 28 packages: the operation algebra, client change
+(**486 tests, all green**), across 28 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -812,8 +812,13 @@ A **design spike** (`StructureManipulationSpikeTest` over `structure.ecore`) val
 names and hierarchically organizes the multiple models it holds. It confirms the `structure` metamodel
 (`ProjectStructure` / `Folder` / `Model`) loads well-formed, and that create / rename / move-across-folders
 ride the existing operation algebra while concurrent structural edits go through the real `Merger` (a rename
-and a move of the same model coexist; two renames collide and resolve by policy). Exploratory, not a shipped
-capability.
+and a move of the same model coexist; two renames collide and resolve by policy). The **resource-per-model
+serialization** is then implemented for real as `emf.ResourcePerModelMapper` and exercised by
+`ResourcePerModelSerializationTest` (over a small `catalog.ecore`): a project holding several models organized
+by `structure` folders writes to one `project.structure` resource plus one `XMIResource` per model at a
+folder-path URI, cross-model references and each `Model.root` serialize as cross-resource `href`s, and the
+split layout round-trips to one unified `Project`. Exploratory design validation, not (yet) wired into the
+shipped share/checkout path.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

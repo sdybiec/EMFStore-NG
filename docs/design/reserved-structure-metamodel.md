@@ -3,9 +3,10 @@
 **Status:** draft / sketch · **Scope:** how a project names and hierarchically organizes the
 multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
 §8 (conflict/merge), §6.1 (EMF mapping).
-**Validated by** `src/test/resources/models/structure.ecore` +
-`StructureManipulationSpikeTest` (metamodel loads; create / rename / move / merge run on the real
-operation algebra and `Merger`).
+**Validated by** `structure.ecore` + `StructureManipulationSpikeTest` (metamodel loads; create /
+rename / move / merge run on the real operation algebra and `Merger`), and the resource-per-model
+serialization is implemented as `emf.ResourcePerModelMapper`, exercised by
+`ResourcePerModelSerializationTest` (+ `catalog.ecore`).
 
 ## Problem
 
@@ -200,10 +201,20 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
 
 ## Serialization & partitioning (the edge — option C)
 
-- **Resource-per-model.** Extend `EmfModelMapper` (today `1 Project ⇄ 1 XMIResource`) so each `Model`
-  node materializes its domain tree (from `Model.root`) into **its own `XMIResource`**, with the URI
-  path = the folder chain (`Fiction/Grimm.xmi`). The `structure` package itself serializes to one
-  small `project.structure` resource. Cross-model references become EMF cross-resource `href`s.
+- **Resource-per-model — implemented** as `emf.ResourcePerModelMapper` (companion to the
+  `1 Project ⇄ 1 XMIResource` `EmfModelMapper`). `write(project, rs, structurePkg, baseUri)`
+  materializes every EObject in one `ResourceSet`, then anchors the `ProjectStructure` root into a
+  `project.structure` resource and each `Model.root` domain tree into **its own `XMIResource`** at a URI
+  whose path is the folder chain (`Fiction/Grimm.xmi`, `Fiction/Classics/Andersen.xmi`). Setting the
+  `container` edge lets EMF's eOpposite nest the structure tree; domain containment nests each model.
+  A `Model.root` and any cross-model domain reference are written as cross-resource `href`s and resolved
+  by `read(...)`, so the split layout round-trips to one unified `Project`. Verified end to end,
+  including a book in one model authored by a writer in another.
+  > **Id constraint (from the round-trip):** an element id must be XMI-safe — a **UUID is fine, but an id
+  > that looks like a URI is not**. EMF writes a same-resource reference as the bare id (`author="<id>"`),
+  > and an id like `grimm:jacob` is then reparsed on load as a `scheme:opaque` URI and fails to resolve.
+  > (Cross-resource refs are written `path#fragment`, so a colon *after* the `#` is harmless.) The default
+  > `ModelElementId.create()` (random UUID) satisfies this; the constraint only bites hand-picked ids.
 - **Partition boundaries.** Make `Model.root` (and/or `Folder.contents`) *fragmenting* in the Tessera
   `FragmentationPolicy`, so each model becomes a `Partition`. A client can then **stream-checkout a
   single model or subtree** via `SnapshotStreamServlet` instead of the whole project.
