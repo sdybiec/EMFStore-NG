@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 414 tests, all green.**
+binding — 417 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (414 tests)
+## What the tests verify (417 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**414 tests, all green**), across 26 packages: the operation algebra, client change
+(**417 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -739,7 +739,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Twenty-six example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Twenty-seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -862,7 +862,17 @@ so the retry returns the *original* version even though its base is now stale, n
 (exactly-once), while a genuinely new request under a fresh token advances the head as normal; and **edge rate
 limiting** — a fixed-window `RateLimiter` (an injected clock, keyed by session then client IP) throttles at the
 transport edge before routing or authentication, so an abusive client's fourth read inside the window is
-refused with `RateLimitedException` (HTTP 429) and served again the moment the window rolls over); the
+refused with `RateLimitedException` (HTTP 429) and served again the moment the window rolls over), and
+`MultiTenantIsolationSyncTest` (one `SecuredRepositoryService` — a shared SaaS control plane — serves two
+tenants, Acme and Globex, and walls them off on the two axes a tenant must never leak across: **data
+isolation** — a `MapTenantResolver` maps identities to tenants and each tenant's projects are owned through
+the per-project ACL, so a caller from another tenant, however well authenticated, is refused every read and
+write with `AccessDeniedException`, and the refusal is authorization not existence (a project the neighbour
+has never heard of is refused the same way, so the wall never leaks which projects a tenant owns); and
+**budget isolation** — the same tenant-keyed `InMemoryTenantQuota` gives each tenant its own aggregate commit
+budget, so Acme exhausting its ceiling (`TenantQuotaExceededException` on the third commit) leaves Globex's
+identical budget untouched, while two teammates *inside* Acme share that one budget — the boundary is drawn
+over the identities, not between them); the
 transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
