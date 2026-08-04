@@ -834,6 +834,11 @@ Java-serialized / AES-GCM-sealed layout, and the `versions` + `branches` rows), 
 coordinate a fleet against one shared store (the per-project `commit_latch` mutex, leased locks, idempotency
 tokens, and per-subject quota rows — all `SELECT … FOR UPDATE`), and the lock-free checkout/resolve read path
 (nearest snapshot + forward replay, bounded by the snapshot cadence, consistent by append-only immutability).
+Building on it, the [history/audit projection design note](docs/design/history-audit-projection.md) sketches a
+first CQRS query side: an async, rebuildable read model (`commit_log` + `commit_elements`) that tails the
+append-only version log by `seq` and answers history, blame, and audit queries without decoding version
+blobs — off the commit path, eventually consistent with a checkpoint staleness gate, and inside the tenant
+encryption boundary.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
