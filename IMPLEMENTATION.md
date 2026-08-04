@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 453 tests, all green.**
+binding — 457 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (453 tests)
+## What the tests verify (457 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -467,6 +467,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Crypto agility (§14.5) | `CipherSuite` (per-generation algorithm) | `AesGcmCipherSuite` / `ChaCha20CipherSuite`, `rotate(tenant, suite)` | additional/post-quantum suites behind the same seam |
 | Post-quantum suite (§14.5) | `CipherSuite` (hybrid AEAD) | `PostQuantumCipherSuite` + `HybridPayloadCipher` (AES-GCM ∘ ChaCha20, HKDF legs) | lattice KEM/AEAD (ML-KEM) leg behind the same seam |
 | Post-quantum KEM (§14.5) | `KeyEncapsulation` + `PostQuantumKeyEncapsulation` | `DhKemKeyEncapsulation` X25519 + X448 hybrid, KEM/DEM envelope | ML-KEM leg behind the `KeyEncapsulation` seam |
+| Post-quantum signature (§14.5) | `SignatureScheme` + `PostQuantumSignatureScheme` | `EdDsaSignatureScheme` Ed25519 + Ed448 dual-signature | ML-DSA leg behind the `SignatureScheme` seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -491,7 +492,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**453 tests, all green**), across 27 packages: the operation algebra, client change
+(**457 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -749,7 +750,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-six example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -968,7 +969,18 @@ combined secret (harvest-now-decrypt-later, applied to key transport/escrow); th
 AES-GCM wrap of the data key (the KEM/DEM envelope), and the end-to-end case delivers a wrapped key that, once
 decapsulated with both leg private keys, decrypts the encrypted-at-rest library — while a recipient holding only
 one leg's key (the other broken) is refused with `CipherException`, encapsulation is fresh per call and
-tamper-evident, and the PQ leg is pluggable behind the `KeyEncapsulation` seam so a real ML-KEM drops in);
+tamper-evident, and the PQ leg is pluggable behind the `KeyEncapsulation` seam so a real ML-KEM drops in), and
+`PostQuantumSignatureSyncTest` (the third crypto pillar after confidentiality and key transport — the
+*authenticity* of a commit, the layer a quantum computer attacks by forging classical signatures (Shor breaks
+RSA/ECDSA/EdDSA): a `PostQuantumSignatureScheme` signs the canonical bytes of a real `ChangePackage` with two
+independent `EdDsaSignatureScheme` legs — Ed25519 (classical) and Ed448 (standing in for a lattice ML-DSA) —
+that verify only *together* (a dual/composite signature), so a signed commit is attributable and
+tamper-evident: altering one operation's value or presenting a different signer's key both fail verification;
+a forger who has broken only one scheme (wielding the committer's key on that leg but not the other) still
+can't produce a signature that verifies — both directions shown — so forging history requires breaking both;
+EdDSA is deterministic so re-signing a commit is byte-identical while a different commit signs differently
+(the signature binds the message); and the second leg is pluggable behind the `SignatureScheme` seam so a real
+ML-DSA drops in);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
