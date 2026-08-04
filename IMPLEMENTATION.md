@@ -842,7 +842,12 @@ encryption boundary. The [real-time pub/sub design note](docs/design/realtime-pu
 sketches a fleet-capable, SSE-fronted binding for the existing `NotificationTransport` seam: it pushes thin
 "project advanced to vM" hints (bridged across nodes by tailing the shared `versions` log, or Postgres
 `LISTEN/NOTIFY`) so clients pull promptly instead of polling — best-effort by design, since `update` stays
-authoritative, with `subscribe` authorized like a read and never coupled to the commit path.
+authoritative, with `subscribe` authorized like a read and never coupled to the commit path. Finally, the
+[production-readiness assessment](docs/design/production-readiness.md) is a P0/P1/P2 gap analysis of the
+administrative and operational features still needed to run Vellum as a service — the security/correctness
+layer is production-grade, the operability layer is the gap — with deep-dives on the two sharpest risks: the
+Java-serialization blob format (needs a versioned format behind `VersionCodec`) and deletion under an
+append-only log (crypto-shredding per-tenant keys as a first-class, audited tenant-delete).
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

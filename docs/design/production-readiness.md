@@ -1,0 +1,136 @@
+# Design note — Production-readiness assessment
+
+**Status:** assessment / roadmap (gap analysis, not built) · **Scope:** what administrative and operational
+capability Vellum still needs to run as a production service, prioritized P0/P1/P2, with have-vs-need per
+item and two deep-dives on the sharpest risks · **Related:** the persistence, history-audit, real-time
+pub/sub, and admin-UI design notes; spec §12–§14.
+**Grounded in** `server/JavaSerializationVersionCodec.java`, `version/Version.java:19`,
+`server/Jdbc*` (schema DDL), `admin/*` (AdminService, ShippingAuditLog, RetentionPolicy, ServerMetrics),
+`crypto/{EncryptingVersionCodec,TenantKeyring}.java`, `server/JdbcCommitCoordinator.java`.
+
+## The shape of the gap
+
+Vellum's **security and correctness** layer is production-grade; its **operability** layer is thin. The work
+to be production-ready is almost entirely day-1/day-2 operational plumbing, not new domain features.
+
+Already production-grade — do **not** rebuild:
+
+- encryption at rest with rotation / escrow / HSM / post-quantum; signed commits + chain-of-custody;
+- eight quota scopes with two-phase reservation; fleet-wide commit coordination + idempotent commits;
+- per-tenant isolation; a Prometheus exporter and `admin.ServerMetrics`;
+- an `admin` package with more ops scaffolding than a young project usually has: `AdminService` (operator-
+  gated), `MaintenanceMode` (quiesce a project), a `RetentionPolicy` family (history GC by max length), and
+  an admin audit trail with a **shipping** sink (`ShippingAuditLog` → SIEM).
+
+Everything below is the missing operability, in priority order.
+
+## P0 — production blockers (do not ship without these)
+
+| Capability | Have | Need |
+|---|---|---|
+| **Durable, evolution-safe blob format** ⚠️ | Java serialization, `serialVersionUID=1L` | A versioned wire format (or strict serialization-compat + a format-migration path) — see deep-dive A |
+| **Versioned DB schema migrations** | `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store | Flyway/Liquibase-style versioned migrations on boot, with rollback |
+| **Structured logging** | *none* | slf4j + JSON logs, correlation ids threaded commit → coordinator → persistence, per-node, shippable |
+| **Health / readiness / drain** | `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) | cheap `/healthz`·`/readyz` (DB + keyring/HSM reachable); **node drain** (finish in-flight commits, release locks, deregister) for rolling deploys |
+| **Backup / restore / DR — tested** | append-only store (easy to copy) | point-in-time backup, a *rehearsed* restore, RPO/RTO; **key** backup/DR — ⚠️ key loss = data loss (deep-dive B) |
+| **Configuration & secrets** | Java `withX` builders only | external config (env/file precedence, startup validation); Vault/KMS/env for DB creds, TLS keys, keyring master |
+
+The two ⚠️ items are Vellum-specific sharp edges and have deep-dives below; the other four are standard
+survivability plumbing that simply isn't present yet.
+
+## P1 — operational maturity (soon after launch)
+
+| Capability | Have | Need |
+|---|---|---|
+| Distributed tracing | metrics only | OpenTelemetry spans across the commit path + fleet (latch wait vs persistence vs cipher) |
+| Alerting / SLOs | Prometheus exporter | Grafana + alerts on commit latency, latch wait, lock contention, quota rejections, cipher latency/failures, checkout replay depth; **security events** (denied key-opens, auth-failure spikes) off `ShippingAuditLog` → SIEM |
+| Retention *execution* & GC | `RetentionPolicy` / `retentionCandidates` *identify* | safe executor (archive-then-delete, respect snapshots + branch ancestry) + orphan-version cleanup (the insert-before-advance crash window) |
+| Tenant lifecycle | per-tenant keys, tenant quota | provision / suspend / **delete** — delete via crypto-shred (deep-dive B), audited |
+| Admin job orchestration | synchronous admin calls | tracked, resumable, idempotent **jobs** for key-rotation→reencode campaigns, migration/rebaseline, bulk re-ACL, with progress + audit |
+| Resilience | throws / fail-closed | retry/backoff/circuit-breakers around DB and keyring/HSM; TLS/cert lifecycle; connection-pool tuning |
+| API docs & deploy artifacts | — | OpenAPI for the HTTP transport; container images + Helm/IaC for reproducible deploys |
+
+## P2 — scale, polish, governance
+
+- **Capacity & load-shedding.** 429 exists via the windowed quota, but not connection/DoS-level throttling at
+  the gateway; add autoscaling signals. Document the inherent characteristic: the commit coordinator is a
+  **per-project serialization point** (`JdbcCommitCoordinator`) — a single hot project is single-writer by
+  design; measure and publish that ceiling.
+- **Chaos/fault-injection testing**; a read-replica story for the store.
+- **Governance**: WORM/retention for audit trails, data residency, legal hold; supply chain (SBOM, artifact
+  signing, dependency/vuln scanning).
+- **Admin control UI/CLI** (its own design note) — rides *on top of* the P0/P1 admin-API work, so it is the
+  last mile, not the first.
+
+## Deep-dive A — the serialization / blob-format risk (the scariest P0)
+
+`JdbcPersistenceProvider` stores each `Version` as bytes from `JavaSerializationVersionCodec`
+(`ObjectOutputStream.writeObject`), and `Version`/`ChangePackage`/operations declare `serialVersionUID = 1L`.
+That means **the on-disk format is the Java class shape**. Rename a field, change a type, reorder an
+operation class hierarchy — and `decode` of *historical* versions already in the store can fail or silently
+misread. This is not a hypothetical: it turns every routine refactor of a domain class into a potential
+unreadable-history incident, and it blocks confident evolution of the very types the product is built on.
+
+Options, roughly in order of robustness:
+
+1. **A versioned, explicit wire format** (e.g., a tagged binary or protobuf-style schema) behind the existing
+   `VersionCodec` seam, with a format-version byte and per-version upgraders. The `VersionCodec` indirection
+   (already used by `EncryptingVersionCodec`) means this can be introduced without touching the engine.
+2. **Serialization-compatibility discipline** — freeze the serialized classes, use `serialPersistentFields`
+   / custom `readObject`, and a compatibility test that decodes golden blobs from every prior release. Cheap
+   to start, brittle long-term.
+3. **Re-encode on read/upgrade** — a migration pass (like `reencode`, but format→format) that rewrites old
+   blobs to the new format; pairs with (1) for a clean cutover.
+
+Recommendation: adopt (1) behind `VersionCodec` and keep a golden-blob compatibility test in CI from now on.
+Until then, treat any change to `Version`/`ChangePackage`/operation classes as a format-breaking change.
+
+## Deep-dive B — deletion under an append-only log (a design strength, if built)
+
+Append-only immutable history conflicts with right-to-erasure / tenant-delete — you cannot mutate the log to
+remove data. Vellum has an elegant escape hatch it should make first-class: **crypto-shredding**. Because
+`EncryptingVersionCodec` seals every version with the tenant's key from the `TenantKeyring`, destroying that
+tenant's key (all generations) renders the tenant's entire encrypted history permanently unreadable —
+effective, irreversible deletion **without touching the append-only log**.
+
+To make it production-grade:
+
+- a first-class, **audited** "delete tenant" operation that revokes + destroys every key generation for the
+  tenant (reusing the revocation machinery), records the action in the admin audit trail, and reports what
+  became unreadable;
+- guardrails: escrow/backup interplay (a shredded key must be gone from escrow too, or it isn't deleted),
+  irreversibility confirmation, and a grace/hold window for legal hold;
+- a caveat to document: shredding requires the project to have been sealed under a tenant key — unencrypted
+  or shared-key data has no crypto-shred path and needs a different story.
+
+This turns the append-only-vs-erasure tension (which usually blocks compliance for event-sourced systems)
+into a Vellum advantage.
+
+## Two design strengths that change the priority math
+
+1. **Append-only immutable versions** make backup ("copy a log"), recovery, and integrity verification far
+   easier than a mutable store.
+2. **Crypto-shredding** (deep-dive B) resolves the erasure/immutability tension that usually blocks
+   compliance for append-only systems.
+
+## Sequencing
+
+```text
+P0  (survivability, gates everything)
+  1. versioned blob format behind VersionCodec + golden-blob CI test   ← unblocks all future refactors
+  2. versioned DB schema migrations
+  3. structured logging + correlation ids
+  4. health/readiness + node drain
+  5. backup/restore/DR (incl. key DR), rehearsed
+  6. config + secrets management
+P1  (day-2 ops)
+  tracing · alerting/SLOs + SIEM · retention execution + orphan GC ·
+  tenant lifecycle (crypto-shred delete) · admin job orchestration · resilience · OpenAPI + deploy artifacts
+P2  (scale + governance)
+  load-shedding/capacity · chaos · WORM/residency/legal-hold · supply chain · admin control UI/CLI
+```
+
+**Bottom line:** the security/correctness layer is production-grade; the operability layer is the gap. Fix
+the **blob-format** and **schema-migration** risks first (they gate every release), add the basic
+survivability plumbing (logging, health/drain, backup-DR, config/secrets), then day-2 ops. The admin UI is
+real work but it is the last mile — it rides on the admin API these P0/P1 items build out.
