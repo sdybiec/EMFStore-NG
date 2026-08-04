@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.emf.StructuredEmfRepository.ConflictResolu
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.StructuredSync;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent;
+import com.humanfactor.emf.repository.merge.MergeAuditExport;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -336,6 +337,12 @@ class IncrementalCheckoutTest {
         assertEquals(List.of(MERMAID), conflict.localElements());
         assertEquals(List.of(MERMAID), conflict.incomingElements());
         assertTrue(audit.aborted().isEmpty());
+
+        // The trail exports to a portable, digest-sealed bundle that verifies against its own seal.
+        MergeAuditExport export = audit.export();
+        assertEquals(1, export.events().size());
+        assertTrue(export.isIntact());
+        assertTrue(export.verify(export.digest()));
     }
 
     @Test

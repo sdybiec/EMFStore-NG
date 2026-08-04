@@ -290,6 +290,15 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   a collision a client discarded* — a merge silently drops one side of every hard conflict. Verified: an
   `ACCEPT_INCOMING` resolution logs one `merged` event naming the conflict, the kept side, and the rewritten
   Andersen file; an aborted merge logs one `conflict` event with an `ABORT` choice and an unchanged base.
+- **Merge-audit export — implemented** as `InMemoryMergeAuditLog.export()` → `MergeAuditExport` (`merge`
+  package). The trail exports to a portable, self-contained bundle: the ordered events, their deterministic
+  `canonical` serialization, and a `digest` (SHA-256 by default; `export(algorithm)` selects another) that
+  **seals** the canonical form. A recipient who holds the digest out of band recomputes it and detects any
+  alteration — a flipped conflict choice, a changed outcome, a dropped record — via `verify(expectedDigest)`;
+  `isIntact()` checks internal self-consistency. Unlike the crypto-signed `CustodyBundle`, this is an
+  integrity checksum, not an attributable signature — enough to make an audit trail portable and
+  self-verifying. Verified: an untouched export verifies against its own digest and is deterministic, while a
+  trail with one flipped choice — or a dropped record — no longer matches the original seal.
 
 ## Validation rules (where enforced)
 

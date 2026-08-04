@@ -21,6 +21,16 @@ public final class InMemoryMergeAuditLog implements MergeAuditLog {
         }
     }
 
+    /** A portable, digest-sealed export of the whole trail (spec §14.5), SHA-256. */
+    public MergeAuditExport export() {
+        return MergeAuditExport.of(events());
+    }
+
+    /** A portable, digest-sealed export of the whole trail, sealed with the named digest algorithm. */
+    public MergeAuditExport export(String algorithm) {
+        return MergeAuditExport.of(events(), algorithm);
+    }
+
     /** The merges that were aborted (a hard conflict left unresolved), in order. */
     public List<MergeAuditEvent> aborted() {
         synchronized (events) {

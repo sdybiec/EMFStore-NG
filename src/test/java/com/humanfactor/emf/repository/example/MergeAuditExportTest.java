@@ -1,0 +1,72 @@
+package com.humanfactor.emf.repository.example;
+
+import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
+import com.humanfactor.emf.repository.merge.MergeAuditEvent;
+import com.humanfactor.emf.repository.merge.MergeAuditEvent.ConflictRecord;
+import com.humanfactor.emf.repository.merge.MergeAuditExport;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The portable, tamper-evident merge-audit export ({@link MergeAuditExport}; design note
+ * {@code docs/design/reserved-structure-metamodel.md}). A merge audit trail exports to a self-contained
+ * bundle whose digest seals the ordered events, so a third party can recompute it and detect any alteration —
+ * a flipped conflict choice, a dropped record — without trusting the sender.
+ */
+class MergeAuditExportTest {
+
+    private final InMemoryMergeAuditLog log = new InMemoryMergeAuditLog();
+
+    @Test
+    void theExportSealsTheTrailAndVerifiesAgainstItsDigest() {
+        log.record(merged("v0", "v1", "ACCEPT_LOCAL", "vellum:/ws/Fiction/Grimm.xmi"));
+        log.record(aborted("v1", "v1"));
+
+        MergeAuditExport export = log.export();
+
+        assertEquals(2, export.events().size());
+        assertEquals("SHA-256", export.algorithm());
+        assertTrue(export.isIntact());                 // stored canonical/digest are self-consistent
+        assertTrue(export.verify(export.digest()));    // recomputing from the events reproduces the seal
+        // The digest is deterministic: exporting the same events again yields the same seal.
+        assertEquals(export.digest(), MergeAuditExport.of(export.events()).digest());
+    }
+
+    @Test
+    void aTamperedTrailNoLongerMatchesTheOriginalSeal() {
+        log.record(merged("v0", "v1", "ACCEPT_LOCAL", "vellum:/ws/Fiction/Grimm.xmi"));
+        log.record(merged("v1", "v2", "ACCEPT_INCOMING", "vellum:/ws/Fiction/Classics/Andersen.xmi"));
+        MergeAuditExport original = log.export();
+
+        // Flip one conflict's kept side — the kind of alteration the seal exists to catch.
+        List<MergeAuditEvent> tampered = List.of(
+                merged("v0", "v1", "ACCEPT_INCOMING", "vellum:/ws/Fiction/Grimm.xmi"), // choice flipped
+                original.events().get(1));
+        MergeAuditExport forged = MergeAuditExport.of(tampered);
+
+        assertNotEquals(original.digest(), forged.digest());
+        assertFalse(forged.verify(original.digest())); // the tampered trail fails the original seal
+        assertTrue(original.verify(original.digest())); // the untouched trail still verifies
+
+        // Dropping a record is caught too.
+        MergeAuditExport truncated = MergeAuditExport.of(List.of(original.events().get(0)));
+        assertFalse(truncated.verify(original.digest()));
+    }
+
+    private static MergeAuditEvent merged(String from, String to, String choice, String rewritten) {
+        return new MergeAuditEvent("merged", 1_000L, from, to,
+                List.of(new ConflictRecord(List.of("m-1"), List.of("m-1"), choice)), List.of(rewritten));
+    }
+
+    private static MergeAuditEvent aborted(String from, String to) {
+        return new MergeAuditEvent("conflict", 2_000L, from, to,
+                List.of(new ConflictRecord(List.of("m-1"), List.of("m-1"), "ABORT")), List.of());
+    }
+}
