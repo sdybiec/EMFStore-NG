@@ -42,7 +42,7 @@ public final class EmfModelElement implements ModelElement {
     @Override
     public Object getAttribute(String feature) {
         EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
-        return f instanceof EAttribute && !f.isMany() && eo.eIsSet(f) ? eo.eGet(f) : null;
+        return f instanceof EAttribute && !f.isMany() && eo.eIsSet(f) ? EmfEnums.toStorable(f, eo.eGet(f)) : null;
     }
 
     @Override
@@ -54,7 +54,7 @@ public final class EmfModelElement implements ModelElement {
         if (value == null) {
             eo.eUnset(f);
         } else {
-            eo.eSet(f, value);
+            eo.eSet(f, EmfEnums.toEmf(f, value));
         }
     }
 
@@ -74,7 +74,7 @@ public final class EmfModelElement implements ModelElement {
         Map<String, Object> out = new LinkedHashMap<>();
         for (EAttribute a : eo.eClass().getEAllAttributes()) {
             if (eo.eIsSet(a) && !a.isMany()) {
-                out.put(a.getName(), eo.eGet(a));
+                out.put(a.getName(), EmfEnums.toStorable(a, eo.eGet(a)));
             }
         }
         return out;

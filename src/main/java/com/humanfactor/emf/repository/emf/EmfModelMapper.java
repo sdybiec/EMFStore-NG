@@ -98,7 +98,7 @@ public final class EmfModelMapper {
         ModelElement element = ModelElement.create(idFn.apply(eo), eo.eClass().getName());
         for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
             if (eo.eIsSet(attribute) && !attribute.isMany()) {
-                element.setAttribute(attribute.getName(), eo.eGet(attribute));
+                element.setAttribute(attribute.getName(), EmfEnums.toStorable(attribute, eo.eGet(attribute)));
             }
         }
         for (EReference reference : eo.eClass().getEAllReferences()) {
@@ -134,7 +134,7 @@ public final class EmfModelMapper {
             for (Map.Entry<String, Object> attr : element.attributes().entrySet()) {
                 EStructuralFeature feature = eClass.getEStructuralFeature(attr.getKey());
                 if (feature instanceof EAttribute && !feature.isMany()) {
-                    eo.eSet(feature, attr.getValue());
+                    eo.eSet(feature, EmfEnums.toEmf(feature, attr.getValue()));
                 }
             }
         }

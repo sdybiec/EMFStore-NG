@@ -1,0 +1,890 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<com.humanfactor.emf.emodel.manager.test.library:Library xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:com.humanfactor.emf.emodel.manager.test.library="http://www.humanfactor.com/Library/2.2.0" xmi:id="library" name="Project Gutenberg eBook Library">
+  <writers xmi:id="w0" firstName="Laura F." lastName="Kready" books="b0" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w1" firstName="L. Adams (Lily Moresby Adams)" lastName="Beck" books="b1" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w2" firstName="Kathleen Thompson" lastName="Norris" books="b2" birthYear="1880" deathYear="1966"/>
+  <writers xmi:id="w3" firstName="Arthur" lastName="Sullivan" books="b3" birthYear="1842" deathYear="1900"/>
+  <writers xmi:id="w4" firstName="Robert Ranke" lastName="Graves" books="b4" birthYear="1895" deathYear="1985"/>
+  <writers xmi:id="w5" firstName="Horatio" lastName="Alger" books="b5" birthYear="1832" deathYear="1899"/>
+  <writers xmi:id="w6" firstName="Edward Bulwer Lytton" lastName="Lytton" books="b6 b210" birthYear="1803" deathYear="1873"/>
+  <writers xmi:id="w7" firstName="Finley Peter" lastName="Dunne" books="b7" birthYear="1867" deathYear="1936"/>
+  <writers xmi:id="w8" firstName="Owen" lastName="Wister" books="b8" birthYear="1860" deathYear="1938"/>
+  <writers xmi:id="w9" firstName="Louis" lastName="Becke" books="b9" birthYear="1855" deathYear="1913"/>
+  <writers xmi:id="w10" firstName="" lastName="Various" books="b10 b39 b64 b73 b92 b93 b123 b129 b139 b171 b183 b206 b211 b239 b285 b339 b365 b375 b377 b386 b396 b404 b405 b434 b457 b473 b494" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w11" firstName="Thomas Henry" lastName="Huxley" books="b11 b305 b437" birthYear="1825" deathYear="1895"/>
+  <writers xmi:id="w12" firstName="William" lastName="Shakespeare" books="b12 b154" birthYear="1564" deathYear="1616"/>
+  <writers xmi:id="w13" firstName="Meriwether" lastName="Lewis" books="b13" birthYear="1774" deathYear="1809"/>
+  <writers xmi:id="w14" firstName="Alice Hale" lastName="Burnett" books="b14" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w15" firstName="John H." lastName="Stokes" books="b15" birthYear="1885" deathYear="1961"/>
+  <writers xmi:id="w16" firstName="Frank" lastName="Marryat" books="b16" birthYear="1826" deathYear="1855"/>
+  <writers xmi:id="w17" firstName="Thornton W. (Thornton Waldo)" lastName="Burgess" books="b17 b146" birthYear="1874" deathYear="1965"/>
+  <writers xmi:id="w18" firstName="William" lastName="Winter" books="b18" birthYear="1836" deathYear="1917"/>
+  <writers xmi:id="w19" firstName="John Lothrop" lastName="Motley" books="b19 b43 b162 b262" birthYear="1814" deathYear="1877"/>
+  <writers xmi:id="w20" firstName="T. Martin" lastName="Wood" books="b20" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w21" firstName="Robert Hugh" lastName="Benson" books="b21" birthYear="1871" deathYear="1914"/>
+  <writers xmi:id="w22" firstName="Lucy Fitch" lastName="Perkins" books="b22" birthYear="1865" deathYear="1937"/>
+  <writers xmi:id="w23" firstName="Dion Clayton" lastName="Calthrop" books="b23" birthYear="1878" deathYear="1937"/>
+  <writers xmi:id="w24" firstName="" lastName="Anonymous" books="b24 b242 b274 b302 b321 b359 b361 b417 b431 b443" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w25" firstName="Helen" lastName="Keller" books="b25" birthYear="1880" deathYear="1968"/>
+  <writers xmi:id="w26" firstName="Anatole" lastName="France" books="b26 b490" birthYear="1844" deathYear="1924"/>
+  <writers xmi:id="w27" firstName="Frederick Augustus" lastName="Voigt" books="b27" birthYear="1892" deathYear="1957"/>
+  <writers xmi:id="w28" firstName="William" lastName="Congreve" books="b28" birthYear="1670" deathYear="1729"/>
+  <writers xmi:id="w29" firstName="Arthur Conan" lastName="Doyle" books="b29 b135 b203 b319" birthYear="1859" deathYear="1930"/>
+  <writers xmi:id="w30" firstName="Benjamin" lastName="Disraeli" books="b30 b75" birthYear="1804" deathYear="1881"/>
+  <writers xmi:id="w31" firstName="Arthur Scott" lastName="Bailey" books="b31 b125" birthYear="1877" deathYear="1949"/>
+  <writers xmi:id="w32" firstName="William Makepeace" lastName="Thackeray" books="b32 b299" birthYear="1811" deathYear="1863"/>
+  <writers xmi:id="w33" firstName="Willis J." lastName="Abbot" books="b33" birthYear="1863" deathYear="1934"/>
+  <writers xmi:id="w34" firstName="L. Frank (Lyman Frank)" lastName="Baum" books="b34" birthYear="1856" deathYear="1919"/>
+  <writers xmi:id="w35" firstName="An" lastName="Elector" books="b35" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w36" firstName="George H. (George Herbert)" lastName="Carpenter" books="b36" birthYear="1865" deathYear="1939"/>
+  <writers xmi:id="w37" firstName="Nannie R." lastName="Glass" books="b37" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w38" firstName="George Bernard" lastName="Shaw" books="b38" birthYear="1856" deathYear="1950"/>
+  <writers xmi:id="w39" firstName="La Salle Corbell" lastName="Pickett" books="b40" birthYear="1848" deathYear="1931"/>
+  <writers xmi:id="w40" firstName="Francis Brett" lastName="Young" books="b41" birthYear="1884" deathYear="1954"/>
+  <writers xmi:id="w41" firstName="Thomas" lastName="De Quincey" books="b42" birthYear="1785" deathYear="1859"/>
+  <writers xmi:id="w42" firstName="Miller Reese" lastName="Hutchinson" books="b44" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w43" firstName="Ambrose" lastName="Bierce" books="b45" birthYear="1842" deathYear="1914"/>
+  <writers xmi:id="w44" firstName="Emily" lastName="Dickinson" books="b46" birthYear="1830" deathYear="1886"/>
+  <writers xmi:id="w45" firstName="George Manville" lastName="Fenn" books="b47 b76" birthYear="1831" deathYear="1909"/>
+  <writers xmi:id="w46" firstName="Mrs Mary Spring" lastName="Corning" books="b48" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w47" firstName="Ella" lastName="Rodman" books="b49" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w48" firstName="Charles" lastName="Garvice" books="b50" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w49" firstName="" lastName="Arachne" books="b51" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w50" firstName="M. R. (Montague Rhodes)" lastName="James" books="b52" birthYear="1862" deathYear="1936"/>
+  <writers xmi:id="w51" firstName="R. Talbot" lastName="Kelly" books="b53" birthYear="1861" deathYear="1934"/>
+  <writers xmi:id="w52" firstName="George Henry" lastName="Borrow" books="b54" birthYear="1803" deathYear="1881"/>
+  <writers xmi:id="w53" firstName="Abbie Phillips" lastName="Walker" books="b55" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w54" firstName="Walt" lastName="Whitman" books="b56 b354" birthYear="1819" deathYear="1892"/>
+  <writers xmi:id="w55" firstName="Ethel Allen" lastName="Murphy" books="b57" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w56" firstName="Laura Lee" lastName="Hope" books="b58 b403" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w57" firstName="J. Macdonald (James Macdonald)" lastName="Oxley" books="b59" birthYear="1855" deathYear="1907"/>
+  <writers xmi:id="w58" firstName="A. M. (Albert Moore)" lastName="Reese" books="b60" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w59" firstName="Alexandre" lastName="Dumas pÃ¨re" books="b61" birthYear="1802" deathYear="1870"/>
+  <writers xmi:id="w60" firstName="Louisa May" lastName="Alcott" books="b62" birthYear="1832" deathYear="1888"/>
+  <writers xmi:id="w61" firstName="Anthony" lastName="Trollope" books="b63 b391" birthYear="1815" deathYear="1882"/>
+  <writers xmi:id="w62" firstName="Georg" lastName="Ebers" books="b65 b448" birthYear="1837" deathYear="1898"/>
+  <writers xmi:id="w63" firstName="Ann" lastName="Wilson" books="b66" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w64" firstName="Mary Jane" lastName="Holmes" books="b67 b390" birthYear="1825" deathYear="1907"/>
+  <writers xmi:id="w65" firstName="Virginia Carter" lastName="Castleman" books="b68" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w66" firstName="Edgar Rice" lastName="Burroughs" books="b69 b212" birthYear="1875" deathYear="1950"/>
+  <writers xmi:id="w67" firstName="Myrtle" lastName="Reed" books="b70 b112" birthYear="1874" deathYear="1911"/>
+  <writers xmi:id="w68" firstName="Gerard" lastName="Fowke" books="b71" birthYear="1855" deathYear="1933"/>
+  <writers xmi:id="w69" firstName="Emile Joseph" lastName="Dillon" books="b72" birthYear="1854" deathYear="1933"/>
+  <writers xmi:id="w70" firstName="" lastName="Lucian of Samosata" books="b74 b116" birthYear="120" deathYear="180"/>
+  <writers xmi:id="w71" firstName="Alan Edward" lastName="Nourse" books="b77" birthYear="1928" deathYear="1992"/>
+  <writers xmi:id="w72" firstName="Clair W. (Clair Wallace)" lastName="Hayes" books="b78" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w73" firstName="John Austin" lastName="Stevens" books="b79" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w74" firstName="Anthony" lastName="Hope" books="b80" birthYear="1863" deathYear="1933"/>
+  <writers xmi:id="w75" firstName="John" lastName="Galsworthy" books="b81" birthYear="1867" deathYear="1933"/>
+  <writers xmi:id="w76" firstName="" lastName="Unknown" books="b82 b173 b379 b468" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w77" firstName="George" lastName="Meredith" books="b83 b174" birthYear="1828" deathYear="1909"/>
+  <writers xmi:id="w78" firstName="James D. (James Daniel)" lastName="Richardson" books="b84" birthYear="1843" deathYear="1914"/>
+  <writers xmi:id="w79" firstName="L. M. (Lucy Maud)" lastName="Montgomery" books="b85" birthYear="1874" deathYear="1942"/>
+  <writers xmi:id="w80" firstName="T. (Thomas)" lastName="Troward" books="b86" birthYear="1847" deathYear="1916"/>
+  <writers xmi:id="w81" firstName="Robert Rives" lastName="La Monte" books="b87" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w82" firstName="Robert Edward" lastName="Sanderson" books="b88" birthYear="1828" deathYear="1913"/>
+  <writers xmi:id="w83" firstName="Abraham" lastName="Lincoln" books="b89" birthYear="1809" deathYear="1865"/>
+  <writers xmi:id="w84" firstName="Peter B. (Peter Bernard)" lastName="Kyne" books="b90" birthYear="1880" deathYear="1957"/>
+  <writers xmi:id="w85" firstName="Edmund" lastName="Burke" books="b91" birthYear="1729" deathYear="1797"/>
+  <writers xmi:id="w86" firstName="John" lastName="Morley" books="b94" birthYear="1838" deathYear="1923"/>
+  <writers xmi:id="w87" firstName="Daniel" lastName="Defoe" books="b95 b167" birthYear="1661" deathYear="1731"/>
+  <writers xmi:id="w88" firstName="Charles Morton" lastName="Aikman" books="b96" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w89" firstName="Emily Sarah" lastName="Holt" books="b97" birthYear="1836" deathYear="1893"/>
+  <writers xmi:id="w90" firstName="Francis C. (Francis Channing)" lastName="Woodworth" books="b98" birthYear="1812" deathYear="1859"/>
+  <writers xmi:id="w91" firstName="Zoe Anderson" lastName="Norris" books="b99" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w92" firstName="Stella George Stern" lastName="Perry" books="b100" birthYear="1877" deathYear="1956"/>
+  <writers xmi:id="w93" firstName="Mark" lastName="Twain" books="b101 b199 b485" birthYear="1835" deathYear="1910"/>
+  <writers xmi:id="w94" firstName="Harry" lastName="Collingwood" books="b102" birthYear="1851" deathYear="1922"/>
+  <writers xmi:id="w95" firstName="William Maxwell" lastName="Evarts" books="b103" birthYear="1818" deathYear="1901"/>
+  <writers xmi:id="w96" firstName="Buckingham" lastName="Smith" books="b104" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w97" firstName="R. Austin (Richard Austin)" lastName="Freeman" books="b105" birthYear="1862" deathYear="1943"/>
+  <writers xmi:id="w98" firstName="Edwin" lastName="Lefevre" books="b106" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w99" firstName="Walter" lastName="Scott" books="b107 b216 b250" birthYear="1771" deathYear="1832"/>
+  <writers xmi:id="w100" firstName="Alice Caldwell Hegan" lastName="Rice" books="b108 b335" birthYear="1870" deathYear="1942"/>
+  <writers xmi:id="w101" firstName="William Holmes" lastName="McGuffey" books="b109" birthYear="1800" deathYear="1873"/>
+  <writers xmi:id="w102" firstName="Maria" lastName="Montessori" books="b110" birthYear="1870" deathYear="1952"/>
+  <writers xmi:id="w103" firstName="M." lastName="Jacson" books="b111" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w104" firstName="James Oliver" lastName="Curwood" books="b113 b465" birthYear="1879" deathYear="1927"/>
+  <writers xmi:id="w105" firstName="Harold" lastName="MacGrath" books="b114" birthYear="1871" deathYear="1932"/>
+  <writers xmi:id="w106" firstName="Annie Hamilton" lastName="Donnell" books="b115" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w107" firstName="Robert Smythe" lastName="Hichens" books="b117" birthYear="1864" deathYear="1950"/>
+  <writers xmi:id="w108" firstName="Charles Monroe" lastName="Sheldon" books="b118" birthYear="1857" deathYear="1946"/>
+  <writers xmi:id="w109" firstName="Mrs. (Margaret)" lastName="Oliphant" books="b119" birthYear="1828" deathYear="1897"/>
+  <writers xmi:id="w110" firstName="Joseph A. (Joseph Alexander)" lastName="Altsheler" books="b120" birthYear="1862" deathYear="1919"/>
+  <writers xmi:id="w111" firstName="Ed" lastName="Krol" books="b121" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w112" firstName="St. George William Joseph" lastName="Stock" books="b122" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w113" firstName="George P." lastName="Watson" books="b124" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w114" firstName="Frederick" lastName="Marryat" books="b126" birthYear="1792" deathYear="1848"/>
+  <writers xmi:id="w115" firstName="Ruth Edna" lastName="Kelley" books="b127" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w116" firstName="Charles" lastName="Dickens" books="b128 b209 b352 b422 b441" birthYear="1812" deathYear="1870"/>
+  <writers xmi:id="w117" firstName="Charles Dudley" lastName="Warner" books="b130 b252 b398" birthYear="1829" deathYear="1900"/>
+  <writers xmi:id="w118" firstName="Nathaniel" lastName="Hawthorne" books="b131 b256" birthYear="1804" deathYear="1864"/>
+  <writers xmi:id="w119" firstName="Elizabeth" lastName="Miller" books="b132" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w120" firstName="Noah [pseud.]" lastName="Lott" books="b133" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w121" firstName="W. C. (William Crary)" lastName="Brownell" books="b134" birthYear="1851" deathYear="1928"/>
+  <writers xmi:id="w122" firstName="David" lastName="Grayson" books="b136 b387" birthYear="1870" deathYear="1946"/>
+  <writers xmi:id="w123" firstName="" lastName="United States" books="b137" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w124" firstName="Frances Hodgson" lastName="Burnett" books="b138" birthYear="1849" deathYear="1924"/>
+  <writers xmi:id="w125" firstName="Samuel" lastName="Pepys" books="b140" birthYear="1633" deathYear="1703"/>
+  <writers xmi:id="w126" firstName="" lastName="Shoghi Effendi" books="b141" birthYear="1897" deathYear="1957"/>
+  <writers xmi:id="w127" firstName="Graph" lastName="Waldeyer" books="b142" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w128" firstName="Charles H. (Charles Henry)" lastName="Bennett" books="b143" birthYear="1829" deathYear="1867"/>
+  <writers xmi:id="w129" firstName="HonorÃ© de" lastName="Balzac" books="b144 b324" birthYear="1799" deathYear="1850"/>
+  <writers xmi:id="w130" firstName="Georges" lastName="Ohnet" books="b145" birthYear="1848" deathYear="1918"/>
+  <writers xmi:id="w131" firstName="Chas." lastName="Wilkes" books="b147" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w132" firstName="Ãmile" lastName="Zola" books="b148" birthYear="1840" deathYear="1902"/>
+  <writers xmi:id="w133" firstName="B. M." lastName="Bower" books="b149" birthYear="1871" deathYear="1940"/>
+  <writers xmi:id="w134" firstName="Fanny Greye la" lastName="Spina" books="b150" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w135" firstName="Dillon" lastName="Wallace" books="b151" birthYear="1863" deathYear="1939"/>
+  <writers xmi:id="w136" firstName="Oliver" lastName="Huckel" books="b152" birthYear="1864" deathYear="1940"/>
+  <writers xmi:id="w137" firstName="Louis de Rouvroy" lastName="Saint-Simon" books="b153" birthYear="1675" deathYear="1755"/>
+  <writers xmi:id="w138" firstName="Charles James" lastName="Lever" books="b155" birthYear="1806" deathYear="1872"/>
+  <writers xmi:id="w139" firstName="Gilbert" lastName="Parker" books="b156 b237 b247 b272 b401" birthYear="1860" deathYear="1932"/>
+  <writers xmi:id="w140" firstName="Marcus Tullius" lastName="Cicero" books="b157" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w141" firstName="Andrew" lastName="Lang" books="b158 b478" birthYear="1844" deathYear="1912"/>
+  <writers xmi:id="w142" firstName="Samuel" lastName="Vaknin" books="b159 b428" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w143" firstName="David" lastName="Collins" books="b160" birthYear="1754" deathYear="1810"/>
+  <writers xmi:id="w144" firstName="Johann Christoph Friedrich von" lastName="Schiller" books="b161" birthYear="1759" deathYear="1805"/>
+  <writers xmi:id="w145" firstName="" lastName="Work Projects Administration" books="b163 b427" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w146" firstName="Frank" lastName="Crane" books="b164" birthYear="1861" deathYear="1928"/>
+  <writers xmi:id="w147" firstName="FranÃ§oise-AthÃ©naÃ¯s de Rochechouart de Mortemart" lastName="Montespan" books="b165" birthYear="1641" deathYear="1707"/>
+  <writers xmi:id="w148" firstName="A. M. (Alice Muriel)" lastName="Williamson" books="b166 b353" birthYear="1869" deathYear="1933"/>
+  <writers xmi:id="w149" firstName="" lastName="MoliÃ¨re" books="b168" birthYear="1622" deathYear="1673"/>
+  <writers xmi:id="w150" firstName="Jean" lastName="Ingelow" books="b169" birthYear="1820" deathYear="1897"/>
+  <writers xmi:id="w151" firstName="S. D. (Samuel Dickey)" lastName="Gordon" books="b170" birthYear="1859" deathYear="1936"/>
+  <writers xmi:id="w152" firstName="James" lastName="De Mille" books="b172" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w153" firstName="Mayne" lastName="Reid" books="b175" birthYear="1818" deathYear="1883"/>
+  <writers xmi:id="w154" firstName="Clayton" lastName="Hamilton" books="b176" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w155" firstName="J. Breckenridge (John Breckenridge)" lastName="Ellis" books="b177" birthYear="1870" deathYear="1956"/>
+  <writers xmi:id="w156" firstName="Ellis" lastName="Wynne" books="b178" birthYear="1671" deathYear="1734"/>
+  <writers xmi:id="w157" firstName="Paul" lastName="Dickey" books="b179" birthYear="1885" deathYear="1933"/>
+  <writers xmi:id="w158" firstName="Mary Gardiner" lastName="Horsford" books="b180" birthYear="1824" deathYear="1855"/>
+  <writers xmi:id="w159" firstName="Susan" lastName="Warner" books="b181" birthYear="1819" deathYear="1885"/>
+  <writers xmi:id="w160" firstName="Ada" lastName="Cambridge" books="b182" birthYear="1844" deathYear="1926"/>
+  <writers xmi:id="w161" firstName="George" lastName="Colman" books="b184" birthYear="1762" deathYear="1836"/>
+  <writers xmi:id="w162" firstName="6th cent. B.C." lastName="Sunzi" books="b185" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w163" firstName="FÃ 'iz" lastName="El-Ghusein" books="b186" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w164" firstName="John" lastName="Milton" books="b187" birthYear="1608" deathYear="1674"/>
+  <writers xmi:id="w165" firstName="Eva" lastName="Hope" books="b188" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w166" firstName="Edgar" lastName="Jepson" books="b189" birthYear="1863" deathYear="1938"/>
+  <writers xmi:id="w167" firstName="Anicius Manlius Severinus" lastName="Boethius" books="b190" birthYear="480" deathYear="525"/>
+  <writers xmi:id="w168" firstName="Booth" lastName="Tarkington" books="b191" birthYear="1869" deathYear="1946"/>
+  <writers xmi:id="w169" firstName="Annie F. (Annie Fellows)" lastName="Johnston" books="b192" birthYear="1863" deathYear="1931"/>
+  <writers xmi:id="w170" firstName="Patrick" lastName="Henry" books="b193" birthYear="1736" deathYear="1799"/>
+  <writers xmi:id="w171" firstName="Emerson" lastName="Hough" books="b194" birthYear="1857" deathYear="1923"/>
+  <writers xmi:id="w172" firstName="George" lastName="Gissing" books="b195" birthYear="1857" deathYear="1903"/>
+  <writers xmi:id="w173" firstName="Grant Milnor" lastName="Hyde" books="b196" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w174" firstName="AbbÃ©" lastName="PrÃ©vost" books="b197" birthYear="1697" deathYear="1763"/>
+  <writers xmi:id="w175" firstName="R. M. (Robert Michael)" lastName="Ballantyne" books="b198 b263 b291" birthYear="1825" deathYear="1894"/>
+  <writers xmi:id="w176" firstName="Thomas Frognall" lastName="Dibdin" books="b200" birthYear="1776" deathYear="1847"/>
+  <writers xmi:id="w177" firstName="Robert" lastName="MacMicking" books="b201" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w178" firstName="Thomas Edward" lastName="Purdom" books="b202" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w179" firstName="Robert Louis" lastName="Stevenson" books="b204" birthYear="1850" deathYear="1894"/>
+  <writers xmi:id="w180" firstName="Mary Mapes" lastName="Dodge" books="b205" birthYear="1831" deathYear="1905"/>
+  <writers xmi:id="w181" firstName="H. G. (Herbert George)" lastName="Wells" books="b207" birthYear="1866" deathYear="1946"/>
+  <writers xmi:id="w182" firstName="Louis Joseph" lastName="Vance" books="b208" birthYear="1879" deathYear="1933"/>
+  <writers xmi:id="w183" firstName="Cory" lastName="Doctorow" books="b213" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w184" firstName="Elizabeth Cleghorn" lastName="Gaskell" books="b214 b492" birthYear="1810" deathYear="1865"/>
+  <writers xmi:id="w185" firstName="Rev. John Gerardus" lastName="Fagg" books="b215" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w186" firstName="Oliver" lastName="Goldsmith" books="b217" birthYear="1730" deathYear="1774"/>
+  <writers xmi:id="w187" firstName="Anna Katharine" lastName="Green" books="b218 b498" birthYear="1846" deathYear="1935"/>
+  <writers xmi:id="w188" firstName="Aleister" lastName="Crowley" books="b219" birthYear="1875" deathYear="1947"/>
+  <writers xmi:id="w189" firstName="Miguel de" lastName="Cervantes Saavedra" books="b220" birthYear="1547" deathYear="1616"/>
+  <writers xmi:id="w190" firstName="Francis" lastName="Beaumont" books="b221" birthYear="1584" deathYear="1616"/>
+  <writers xmi:id="w191" firstName="George" lastName="Collingridge" books="b222" birthYear="1847" deathYear="1931"/>
+  <writers xmi:id="w192" firstName="W. W. (William Wymark)" lastName="Jacobs" books="b223 b368 b486" birthYear="1863" deathYear="1943"/>
+  <writers xmi:id="w193" firstName="Andrew" lastName="Kippis" books="b224" birthYear="1725" deathYear="1795"/>
+  <writers xmi:id="w194" firstName="Edward" lastName="Stratemeyer" books="b225" birthYear="1862" deathYear="1930"/>
+  <writers xmi:id="w195" firstName="Maurice" lastName="Leblanc" books="b226" birthYear="1864" deathYear="1941"/>
+  <writers xmi:id="w196" firstName="Stewart Edward" lastName="White" books="b227" birthYear="1873" deathYear="1946"/>
+  <writers xmi:id="w197" firstName="Jack" lastName="London" books="b228 b306" birthYear="1876" deathYear="1916"/>
+  <writers xmi:id="w198" firstName="Thomas Babington Macaulay" lastName="Macaulay" books="b229" birthYear="1800" deathYear="1859"/>
+  <writers xmi:id="w199" firstName="Harriet" lastName="Martineau" books="b230" birthYear="1802" deathYear="1876"/>
+  <writers xmi:id="w200" firstName="D. P." lastName="Thompson" books="b231 b462" birthYear="1795" deathYear="1868"/>
+  <writers xmi:id="w201" firstName="Kate" lastName="Chopin" books="b232" birthYear="1850" deathYear="1904"/>
+  <writers xmi:id="w202" firstName="Richard" lastName="McGowan" books="b233" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w203" firstName="Evelyn" lastName="Everett-Green" books="b234" birthYear="1856" deathYear="1932"/>
+  <writers xmi:id="w204" firstName="Thomas" lastName="Hardy" books="b235 b330" birthYear="1840" deathYear="1928"/>
+  <writers xmi:id="w205" firstName="Maude Ward" lastName="Lafferty" books="b236" birthYear="1869" deathYear="1962"/>
+  <writers xmi:id="w206" firstName="D. H. (David Herbert)" lastName="Lawrence" books="b238 b459" birthYear="1885" deathYear="1930"/>
+  <writers xmi:id="w207" firstName="Henry David" lastName="Thoreau" books="b240" birthYear="1817" deathYear="1862"/>
+  <writers xmi:id="w208" firstName="" lastName="Woman's Institute of Domestic Arts and Sciences" books="b241" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w209" firstName="G. K. (Gilbert Keith)" lastName="Chesterton" books="b243 b469" birthYear="1874" deathYear="1936"/>
+  <writers xmi:id="w210" firstName="Dutton" lastName="Cook" books="b244" birthYear="1829" deathYear="1883"/>
+  <writers xmi:id="w211" firstName="James P." lastName="Smythe" books="b245" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w212" firstName="Edmund S." lastName="Lorenz" books="b246" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w213" firstName="" lastName="A. L. O. E." books="b248" birthYear="1821" deathYear="1893"/>
+  <writers xmi:id="w214" firstName="Clarence Edgar" lastName="Johnson" books="b249" birthYear="1906" deathYear="1994"/>
+  <writers xmi:id="w215" firstName="Franz" lastName="Liszt" books="b251" birthYear="1811" deathYear="1886"/>
+  <writers xmi:id="w216" firstName="Edgar Lee" lastName="Masters" books="b253" birthYear="1868" deathYear="1950"/>
+  <writers xmi:id="w217" firstName="George" lastName="Edmundson" books="b254" birthYear="1848" deathYear="1930"/>
+  <writers xmi:id="w218" firstName="J. (Joseph)" lastName="Wells" books="b255" birthYear="1855" deathYear="1929"/>
+  <writers xmi:id="w219" firstName="William F." lastName="Drannan" books="b257" birthYear="1832" deathYear="1913"/>
+  <writers xmi:id="w220" firstName="Madeline" lastName="Leslie" books="b258" birthYear="1815" deathYear="1893"/>
+  <writers xmi:id="w221" firstName="F. F. (Frederick Frye)" lastName="Rockwell" books="b259" birthYear="1884" deathYear="1976"/>
+  <writers xmi:id="w222" firstName="Elizabeth" lastName="Spencer" books="b260" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w223" firstName="Wilkie" lastName="Collins" books="b261 b316 b329" birthYear="1824" deathYear="1889"/>
+  <writers xmi:id="w224" firstName="H. Rider (Henry Rider)" lastName="Haggard" books="b264 b406" birthYear="1856" deathYear="1925"/>
+  <writers xmi:id="w225" firstName="Herbert Allen" lastName="Giles" books="b265" birthYear="1845" deathYear="1935"/>
+  <writers xmi:id="w226" firstName="William" lastName="Wake" books="b266 b340" birthYear="1657" deathYear="1737"/>
+  <writers xmi:id="w227" firstName="Thomas" lastName="Carlyle" books="b267 b452" birthYear="1795" deathYear="1881"/>
+  <writers xmi:id="w228" firstName="E. R." lastName="Billings" books="b268" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w229" firstName="Frank Richard" lastName="Stockton" books="b269" birthYear="1834" deathYear="1902"/>
+  <writers xmi:id="w230" firstName="Mary Hartwell" lastName="Catherwood" books="b270" birthYear="1847" deathYear="1902"/>
+  <writers xmi:id="w231" firstName="Charles Egbert (AKA Mary Noailles Murfree)" lastName="Craddock" books="b271" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w232" firstName="William" lastName="Beebe" books="b273" birthYear="1877" deathYear="1962"/>
+  <writers xmi:id="w233" firstName="Nathaniel Southgate" lastName="Shaler" books="b275" birthYear="1841" deathYear="1906"/>
+  <writers xmi:id="w234" firstName="Washington" lastName="Matthews" books="b276" birthYear="1843" deathYear="1905"/>
+  <writers xmi:id="w235" firstName="John" lastName="Marshall" books="b277" birthYear="1755" deathYear="1835"/>
+  <writers xmi:id="w236" firstName="Harold Bell" lastName="Wright" books="b278" birthYear="1872" deathYear="1944"/>
+  <writers xmi:id="w237" firstName="Goold" lastName="Brown" books="b279" birthYear="1791" deathYear="1857"/>
+  <writers xmi:id="w238" firstName="Robert W. (Robert William)" lastName="Service" books="b280" birthYear="1874" deathYear="1958"/>
+  <writers xmi:id="w239" firstName="Philipp" lastName="Melanchthon" books="b281" birthYear="1497" deathYear="1560"/>
+  <writers xmi:id="w240" firstName="Mary Ashley" lastName="Townsend" books="b282" birthYear="1832" deathYear="1901"/>
+  <writers xmi:id="w241" firstName="H. Irving (Harrie Irving)" lastName="Hancock" books="b283 b286" birthYear="1868" deathYear="1922"/>
+  <writers xmi:id="w242" firstName="" lastName="United States. Central Intelligence Agency" books="b284" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w243" firstName="George Bird" lastName="Grinnell" books="b287" birthYear="1849" deathYear="1938"/>
+  <writers xmi:id="w244" firstName="James Owen" lastName="Dorsey" books="b288" birthYear="1848" deathYear="1895"/>
+  <writers xmi:id="w245" firstName="Catharine Parr Strickland" lastName="Traill" books="b289" birthYear="1802" deathYear="1899"/>
+  <writers xmi:id="w246" firstName="James Whitcomb" lastName="Riley" books="b290" birthYear="1849" deathYear="1916"/>
+  <writers xmi:id="w247" firstName="Arthur" lastName="Schnitzler" books="b292" birthYear="1862" deathYear="1931"/>
+  <writers xmi:id="w248" firstName="Nellie L." lastName="McClung" books="b293" birthYear="1873" deathYear="1951"/>
+  <writers xmi:id="w249" firstName="Frank" lastName="Norris" books="b294" birthYear="1870" deathYear="1902"/>
+  <writers xmi:id="w250" firstName="Arthur Thomas" lastName="Quiller-Couch" books="b295" birthYear="1863" deathYear="1944"/>
+  <writers xmi:id="w251" firstName="Elias" lastName="Owen" books="b296" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w252" firstName="George (George Augustus)" lastName="Moore" books="b297 b399" birthYear="1852" deathYear="1933"/>
+  <writers xmi:id="w253" firstName="J. M." lastName="Farrar" books="b298" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w254" firstName="Josephine Dodge Daskam" lastName="Bacon" books="b300" birthYear="1876" deathYear="1961"/>
+  <writers xmi:id="w255" firstName="Agatha" lastName="Christie" books="b301" birthYear="1890" deathYear="1976"/>
+  <writers xmi:id="w256" firstName="Thomas A." lastName="Wise" books="b303" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w257" firstName="Madame de (Anne-Louise-Germaine)" lastName="StaÃ«l" books="b304" birthYear="1766" deathYear="1817"/>
+  <writers xmi:id="w258" firstName="Percy Bysshe" lastName="Shelley" books="b307" birthYear="1792" deathYear="1822"/>
+  <writers xmi:id="w259" firstName="Nahum" lastName="Slouschz" books="b308" birthYear="1872" deathYear="1966"/>
+  <writers xmi:id="w260" firstName="E. L. (Edward Lloyd)" lastName="Lomax" books="b309" birthYear="1852" deathYear="1916"/>
+  <writers xmi:id="w261" firstName="Edgar Fahs" lastName="Smith" books="b310" birthYear="1854" deathYear="1928"/>
+  <writers xmi:id="w262" firstName="Talbot Baines" lastName="Reed" books="b311 b444" birthYear="1852" deathYear="1893"/>
+  <writers xmi:id="w263" firstName="Garrett P. (Garrett Putman)" lastName="Serviss" books="b312" birthYear="1851" deathYear="1929"/>
+  <writers xmi:id="w264" firstName="George" lastName="Chapman" books="b313" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w265" firstName="Ellen Gould Harmon" lastName="White" books="b314" birthYear="1827" deathYear="1915"/>
+  <writers xmi:id="w266" firstName="William Allan" lastName="Nielson" books="b315" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w267" firstName="Mary Eleanor Wilkins" lastName="Freeman" books="b317 b495" birthYear="1852" deathYear="1930"/>
+  <writers xmi:id="w268" firstName="" lastName="Calamity Jane" books="b318" birthYear="1852" deathYear="1903"/>
+  <writers xmi:id="w269" firstName="Richard Harding" lastName="Davis" books="b320 b363" birthYear="1864" deathYear="1916"/>
+  <writers xmi:id="w270" firstName="Arthur G. (Arthur George)" lastName="Doughty" books="b322" birthYear="1860" deathYear="1936"/>
+  <writers xmi:id="w271" firstName="Robert W. (Robert William)" lastName="Chambers" books="b323 b345 b436" birthYear="1865" deathYear="1933"/>
+  <writers xmi:id="w272" firstName="Victor" lastName="Hugo" books="b325" birthYear="1802" deathYear="1885"/>
+  <writers xmi:id="w273" firstName="E. Temple (Ernest Temple)" lastName="Thurston" books="b326" birthYear="1879" deathYear="1933"/>
+  <writers xmi:id="w274" firstName="Richard Francis" lastName="Burton" books="b327" birthYear="1821" deathYear="1890"/>
+  <writers xmi:id="w275" firstName="William Henry Giles" lastName="Kingston" books="b328" birthYear="1814" deathYear="1880"/>
+  <writers xmi:id="w276" firstName="James Burgess" lastName="Stetson" books="b331" birthYear="1832" deathYear="1912"/>
+  <writers xmi:id="w277" firstName="Charles E. (Charles Edward)" lastName="Bolton" books="b332" birthYear="1841" deathYear="1901"/>
+  <writers xmi:id="w278" firstName="John" lastName="Mandeville" books="b333" birthYear="1300" deathYear="1399"/>
+  <writers xmi:id="w279" firstName="" lastName="Petronius Arbiter" books="b334 b412" birthYear="20" deathYear="66"/>
+  <writers xmi:id="w280" firstName="750? BC-650? BC" lastName="Homer" books="b336" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w281" firstName="Egerton" lastName="Castle" books="b337" birthYear="1858" deathYear="1920"/>
+  <writers xmi:id="w282" firstName="Allan" lastName="Hoben" books="b338" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w283" firstName="William H." lastName="Davies" books="b341" birthYear="1871" deathYear="1940"/>
+  <writers xmi:id="w284" firstName="Grenville" lastName="Kleiser" books="b342" birthYear="1868" deathYear="1953"/>
+  <writers xmi:id="w285" firstName="May Kellogg" lastName="Sullivan" books="b343" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w286" firstName="William C. (William Christian)" lastName="Bullitt" books="b344" birthYear="1891" deathYear="1967"/>
+  <writers xmi:id="w287" firstName="Eben E. (Eben Eugene)" lastName="Rexford" books="b346" birthYear="1848" deathYear="1916"/>
+  <writers xmi:id="w288" firstName="" lastName="American Anti-Slavery Society" books="b347" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w289" firstName="Max" lastName="Brand" books="b348" birthYear="1892" deathYear="1944"/>
+  <writers xmi:id="w290" firstName="John Lort" lastName="Stokes" books="b349" birthYear="1812" deathYear="1885"/>
+  <writers xmi:id="w291" firstName="E." lastName="Cherubini" books="b350" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w292" firstName="Will N. (William Nathaniel)" lastName="Harben" books="b351" birthYear="1858" deathYear="1919"/>
+  <writers xmi:id="w293" firstName="Samuel A. (Samuel Arthur)" lastName="Derieux" books="b355" birthYear="1881" deathYear="1922"/>
+  <writers xmi:id="w294" firstName="Henry" lastName="Fielding" books="b356" birthYear="1707" deathYear="1754"/>
+  <writers xmi:id="w295" firstName="John" lastName="Bunyan" books="b357" birthYear="1628" deathYear="1688"/>
+  <writers xmi:id="w296" firstName="" lastName="Canada" books="b358" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w297" firstName="George Henry" lastName="Blore" books="b360" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w298" firstName="Steve" lastName="Solomon" books="b362" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w299" firstName="Ernest Henry" lastName="Shackleton" books="b364" birthYear="1874" deathYear="1922"/>
+  <writers xmi:id="w300" firstName="James" lastName="Baikie" books="b366" birthYear="1866" deathYear="1931"/>
+  <writers xmi:id="w301" firstName="David" lastName="Belasco" books="b367" birthYear="1853" deathYear="1931"/>
+  <writers xmi:id="w302" firstName="Bliss" lastName="Carman" books="b369" birthYear="1861" deathYear="1929"/>
+  <writers xmi:id="w303" firstName="Basil Hall" lastName="Chamberlain" books="b370" birthYear="1850" deathYear="1935"/>
+  <writers xmi:id="w304" firstName="Blackwood Ketcham" lastName="Benson" books="b371" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w305" firstName="A. Ethelwyn" lastName="Wetherald" books="b372" birthYear="1857" deathYear="1940"/>
+  <writers xmi:id="w306" firstName="FranÃ§ois" lastName="CoppÃ©e" books="b373" birthYear="1842" deathYear="1908"/>
+  <writers xmi:id="w307" firstName="George" lastName="MacDonald" books="b374" birthYear="1824" deathYear="1905"/>
+  <writers xmi:id="w308" firstName="Stephen" lastName="Hawes" books="b376" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w309" firstName="Arthur Judson" lastName="Brown" books="b378" birthYear="1856" deathYear="1963"/>
+  <writers xmi:id="w310" firstName="John N." lastName="Reynolds" books="b380" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w311" firstName="Cynthia" lastName="Stockley" books="b381" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w312" firstName="Jean-Jacques" lastName="Rousseau" books="b382" birthYear="1712" deathYear="1778"/>
+  <writers xmi:id="w313" firstName="" lastName="United States. Council of National Defense. Highway Transport Committee" books="b383" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w314" firstName="Elinore Pruitt" lastName="Stewart" books="b384" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w315" firstName="Richard Francis" lastName="Weymouth" books="b385" birthYear="1822" deathYear="1902"/>
+  <writers xmi:id="w316" firstName="Bertrand" lastName="Russell" books="b388" birthYear="1872" deathYear="1970"/>
+  <writers xmi:id="w317" firstName="Archibald" lastName="Alison" books="b389" birthYear="1792" deathYear="1867"/>
+  <writers xmi:id="w318" firstName="Andre" lastName="Norton" books="b392" birthYear="1912" deathYear="2005"/>
+  <writers xmi:id="w319" firstName="Frank Eugen" lastName="Dalton" books="b393" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w320" firstName="William" lastName="Godwin" books="b394" birthYear="1756" deathYear="1836"/>
+  <writers xmi:id="w321" firstName="Winston" lastName="Churchill" books="b395 b423" birthYear="1871" deathYear="1947"/>
+  <writers xmi:id="w322" firstName="Edith" lastName="Wharton" books="b397 b402" birthYear="1862" deathYear="1937"/>
+  <writers xmi:id="w323" firstName="Elbert" lastName="Hubbard" books="b400" birthYear="1856" deathYear="1915"/>
+  <writers xmi:id="w324" firstName="John" lastName="Dryden" books="b407" birthYear="1631" deathYear="1700"/>
+  <writers xmi:id="w325" firstName="Joan" lastName="Conquest" books="b408" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w326" firstName="AndrÃ©" lastName="Theuriet" books="b409" birthYear="1833" deathYear="1907"/>
+  <writers xmi:id="w327" firstName="Bret" lastName="Harte" books="b410" birthYear="1836" deathYear="1902"/>
+  <writers xmi:id="w328" firstName="Pierre" lastName="Corneille" books="b411" birthYear="1606" deathYear="1684"/>
+  <writers xmi:id="w329" firstName="Robert" lastName="Seymour" books="b413" birthYear="1800" deathYear="1836"/>
+  <writers xmi:id="w330" firstName="Henry A. (Henry Augustus)" lastName="Shute" books="b414" birthYear="1856" deathYear="1943"/>
+  <writers xmi:id="w331" firstName="Richard Boyle" lastName="Bernard" books="b415" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w332" firstName="Francis" lastName="Jammes" books="b416" birthYear="1868" deathYear="1938"/>
+  <writers xmi:id="w333" firstName="Roswell Martin" lastName="Field" books="b418" birthYear="1851" deathYear="1919"/>
+  <writers xmi:id="w334" firstName="John Douglas Sutherland" lastName="Campbell" books="b419" birthYear="1845" deathYear="1914"/>
+  <writers xmi:id="w335" firstName="William John" lastName="Locke" books="b420" birthYear="1863" deathYear="1930"/>
+  <writers xmi:id="w336" firstName="Edgar" lastName="Wallace" books="b421" birthYear="1875" deathYear="1932"/>
+  <writers xmi:id="w337" firstName="Kate Douglas Smith" lastName="Wiggin" books="b424" birthYear="1856" deathYear="1923"/>
+  <writers xmi:id="w338" firstName="Leigh" lastName="Hunt" books="b425" birthYear="1784" deathYear="1859"/>
+  <writers xmi:id="w339" firstName="Thomas" lastName="Moore" books="b426" birthYear="1779" deathYear="1852"/>
+  <writers xmi:id="w340" firstName="Th. (Therese)" lastName="Bentzon" books="b429" birthYear="1840" deathYear="1907"/>
+  <writers xmi:id="w341" firstName="C. K." lastName="Ober" books="b430" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w342" firstName="NiccolÃ²" lastName="Machiavelli" books="b432" birthYear="1469" deathYear="1527"/>
+  <writers xmi:id="w343" firstName="Charlotte Mary" lastName="Yonge" books="b433" birthYear="1823" deathYear="1901"/>
+  <writers xmi:id="w344" firstName="Cornelius" lastName="Mathews" books="b435" birthYear="1817" deathYear="1889"/>
+  <writers xmi:id="w345" firstName="Margaret Collier" lastName="Graham" books="b438" birthYear="1850" deathYear="1910"/>
+  <writers xmi:id="w346" firstName="William" lastName="Roscoe" books="b439" birthYear="1753" deathYear="1831"/>
+  <writers xmi:id="w347" firstName="Richard Arthur" lastName="Austen-Leigh" books="b440" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w348" firstName="Sylvester" lastName="Bliss" books="b442" birthYear="1814" deathYear="1863"/>
+  <writers xmi:id="w349" firstName="Edward Payson" lastName="Roe" books="b445" birthYear="1838" deathYear="1888"/>
+  <writers xmi:id="w350" firstName="Amy" lastName="Lowell" books="b446" birthYear="1874" deathYear="1925"/>
+  <writers xmi:id="w351" firstName="Angela" lastName="Brazil" books="b447" birthYear="1868" deathYear="1947"/>
+  <writers xmi:id="w352" firstName="Howard" lastName="Pyle" books="b449" birthYear="1853" deathYear="1911"/>
+  <writers xmi:id="w353" firstName="August" lastName="Strindberg" books="b450" birthYear="1849" deathYear="1912"/>
+  <writers xmi:id="w354" firstName="George A. (George Alfred)" lastName="Lawrence" books="b451" birthYear="1827" deathYear="1876"/>
+  <writers xmi:id="w355" firstName="Sara Cone" lastName="Bryant" books="b453" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w356" firstName="Arthur" lastName="Schopenhauer" books="b454" birthYear="1788" deathYear="1860"/>
+  <writers xmi:id="w357" firstName="Harold Morrow" lastName="Sherman" books="b455" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w358" firstName="Harold" lastName="Bindloss" books="b456" birthYear="1866" deathYear="1945"/>
+  <writers xmi:id="w359" firstName="Roger" lastName="McGuinn" books="b458" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w360" firstName="Walter" lastName="Pater" books="b460" birthYear="1839" deathYear="1894"/>
+  <writers xmi:id="w361" firstName="Giacomo" lastName="Casanova" books="b461" birthYear="1725" deathYear="1798"/>
+  <writers xmi:id="w362" firstName="John Lyde" lastName="Wilson" books="b463" birthYear="1784" deathYear="1849"/>
+  <writers xmi:id="w363" firstName="Felix" lastName="Mendelssohn" books="b464" birthYear="1809" deathYear="1847"/>
+  <writers xmi:id="w364" firstName="G. A. (George Alfred)" lastName="Henty" books="b466" birthYear="1832" deathYear="1902"/>
+  <writers xmi:id="w365" firstName="Elinor" lastName="Glyn" books="b467" birthYear="1864" deathYear="1943"/>
+  <writers xmi:id="w366" firstName="William MacLeod" lastName="Raine" books="b470" birthYear="1871" deathYear="1954"/>
+  <writers xmi:id="w367" firstName="John Jay" lastName="Smith" books="b471" birthYear="1798" deathYear="1881"/>
+  <writers xmi:id="w368" firstName="Opie Percival" lastName="Read" books="b472" birthYear="1852" deathYear="1939"/>
+  <writers xmi:id="w369" firstName="Charles Wells" lastName="Reeder" books="b474" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w370" firstName="John Lewis" lastName="Burckhardt" books="b475" birthYear="1784" deathYear="1817"/>
+  <writers xmi:id="w371" firstName="Frank Gee" lastName="Patchin" books="b476" birthYear="1861" deathYear="1925"/>
+  <writers xmi:id="w372" firstName="Berthold" lastName="Auerbach" books="b477" birthYear="1812" deathYear="1882"/>
+  <writers xmi:id="w373" firstName="Richard" lastName="Bradley" books="b479" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w374" firstName="T. W. H. (Thomas William Hodgson)" lastName="Crosland" books="b480" birthYear="1865" deathYear="1924"/>
+  <writers xmi:id="w375" firstName="Margaret" lastName="Sidney" books="b481" birthYear="1844" deathYear="1924"/>
+  <writers xmi:id="w376" firstName="Sherard" lastName="Osborn" books="b482" birthYear="1822" deathYear="1875"/>
+  <writers xmi:id="w377" firstName="Peter Mark" lastName="Roget" books="b483" birthYear="1779" deathYear="1869"/>
+  <writers xmi:id="w378" firstName="Ãmile" lastName="Gaboriau" books="b484" birthYear="1832" deathYear="1873"/>
+  <writers xmi:id="w379" firstName="F. Hopkinson" lastName="Smith" books="b487" birthYear="-1" deathYear="-1"/>
+  <writers xmi:id="w380" firstName="Percy" lastName="Goetschius" books="b488" birthYear="1853" deathYear="1943"/>
+  <writers xmi:id="w381" firstName="de Lisieux" lastName="ThÃ©rÃ¨se" books="b489" birthYear="1873" deathYear="1897"/>
+  <writers xmi:id="w382" firstName="James" lastName="Boswell" books="b491" birthYear="1740" deathYear="1795"/>
+  <writers xmi:id="w383" firstName="Richard" lastName="Hakluyt" books="b493" birthYear="1552" deathYear="1616"/>
+  <writers xmi:id="w384" firstName="Henry Handel" lastName="Richardson" books="b496" birthYear="1870" deathYear="1946"/>
+  <writers xmi:id="w385" firstName="Stephen Lucius" lastName="Gwynn" books="b497" birthYear="1864" deathYear="1950"/>
+  <writers xmi:id="w386" firstName="Charles" lastName="Darwin" books="b499" birthYear="1809" deathYear="1882"/>
+  <books xmi:id="b0" title="A Study of Fairy Tales" pages="261" category="Biography" author="w0"/>
+  <books xmi:id="b1" title="The Ladies&#xA;A Shining Constellation of Wit and Beauty" pages="224" category="Biography" author="w1"/>
+  <books xmi:id="b2" title="Harriet and the Piper" pages="275" category="ScienceFiction" author="w2"/>
+  <books xmi:id="b3" title="The Lost Chord" pages="200" category="Biography" author="w3"/>
+  <books xmi:id="b4" title="Fairies and Fusiliers" pages="277" category="Biography" author="w4"/>
+  <books xmi:id="b5" title="Adrift in New York&#xA;Tom and Florence Braving the World" pages="230" author="w5"/>
+  <books xmi:id="b6" title="Kenelm Chillingly â Volume 03" pages="205" category="Biography" author="w6"/>
+  <books xmi:id="b7" title="Mr. Dooley in Peace and in War" pages="279" category="Biography" author="w7"/>
+  <books xmi:id="b8" title="Mother" pages="254" author="w8"/>
+  <books xmi:id="b9" title="By Rock and Pool on an Austral Shore, and Other Stories" pages="126" author="w9"/>
+  <books xmi:id="b10" title="Slavery's Passed Away and Other Songs" pages="228" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b11" title="Evolution of Theology: an Anthropological Study" pages="156" category="ScienceFiction" author="w11"/>
+  <books xmi:id="b12" title="Julius Caesar" pages="212" category="Biography" author="w12"/>
+  <books xmi:id="b13" title="The Journals of Lewis and Clark, 1804-1806" pages="154" author="w13"/>
+  <books xmi:id="b14" title="Hallowe'en at Merryvale" pages="210" category="ScienceFiction" author="w14"/>
+  <books xmi:id="b15" title="The Third Great Plague&#xA;A Discussion of Syphilis for Everyday People" pages="250" category="ScienceFiction" author="w15"/>
+  <books xmi:id="b16" title="Borneo and the Indian Archipelago&#xA;with drawings of costume and scenery" pages="194" category="Biography" author="w16"/>
+  <books xmi:id="b17" title="The Adventures of Paddy Beaver" pages="251" category="ScienceFiction" author="w17"/>
+  <books xmi:id="b18" title="Shadows of the Stage" pages="286" category="ScienceFiction" author="w18"/>
+  <books xmi:id="b19" title="Life and Death of John of Barneveld, Advocate of Holland : with a view of the primary causes and movements of the Thirty Years' War, 1614-17" pages="146" category="Biography" author="w19"/>
+  <books xmi:id="b20" title="George Du Maurier, the Satirist of the Victorians" pages="230" author="w20"/>
+  <books xmi:id="b21" title="Paradoxes of Catholicism" pages="157" category="Biography" author="w21"/>
+  <books xmi:id="b22" title="The Swiss Twins" pages="149" category="ScienceFiction" author="w22"/>
+  <books xmi:id="b23" title="The Pirate's Pocket Book" pages="156" category="ScienceFiction" author="w23"/>
+  <books xmi:id="b24" title="All Four Gospels for Readers" pages="232" author="w24"/>
+  <books xmi:id="b25" title="The Song of the Stone Wall" pages="297" category="ScienceFiction" author="w25"/>
+  <books xmi:id="b26" title="Red Lily, the â Volume 01" pages="106" category="Biography" author="w26"/>
+  <books xmi:id="b27" title="Combed Out" pages="214" author="w27"/>
+  <books xmi:id="b28" title="Love for Love: a Comedy" pages="138" author="w28"/>
+  <books xmi:id="b29" title="The New Revelation" pages="261" author="w29"/>
+  <books xmi:id="b30" title="The Voyage of Captain Popanilla" pages="262" category="Biography" author="w30"/>
+  <books xmi:id="b31" title="The Tale of Jasper Jay&#xA;Tuck-Me-In Tales" pages="218" author="w31"/>
+  <books xmi:id="b32" title="Catherine: a Story" pages="273" category="ScienceFiction" author="w32"/>
+  <books xmi:id="b33" title="The Naval History of the United States&#xA;Volume 1 (of 2)" pages="205" author="w33"/>
+  <books xmi:id="b34" title="The Sea Fairies" pages="271" author="w34"/>
+  <books xmi:id="b35" title="A Review and Exposition, of the Falsehoods and Misrepresentations, of a Pamphlet Addressed to the Republicans of the County of Saratoga, Signed, &quot;A Citizen&quot;" pages="220" category="Biography" author="w35"/>
+  <books xmi:id="b36" title="The Life-Story of Insects" pages="106" category="ScienceFiction" author="w36"/>
+  <books xmi:id="b37" title="The Mountain Spring and Other Poems" pages="102" category="Biography" author="w37"/>
+  <books xmi:id="b38" title="Androcles and the Lion" pages="269" category="Biography" author="w38"/>
+  <books xmi:id="b39" title="Scientific American Supplement, No. 595, May 28, 1887" pages="233" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b40" title="Literary Hearthstones of Dixie" pages="245" category="Biography" author="w39"/>
+  <books xmi:id="b41" title="The Tragic Bride" pages="189" category="ScienceFiction" author="w40"/>
+  <books xmi:id="b42" title="The Posthumous Works of Thomas De Quincey,  Vol. 1" pages="144" author="w41"/>
+  <books xmi:id="b43" title="Rise of the Dutch Republic, the â Complete (1555-84)" pages="274" category="ScienceFiction" author="w19"/>
+  <books xmi:id="b44" title="Transcontinental Telephone Address to Thomas A. Edison" pages="237" author="w42"/>
+  <books xmi:id="b45" title="The Collected Works of Ambrose Bierce â Volume 2: In the Midst of Life: Tales of Soldiers and Civilians" pages="299" author="w43"/>
+  <books xmi:id="b46" title="Poems by Emily Dickinson, Three Series, Complete" pages="291" category="ScienceFiction" author="w44"/>
+  <books xmi:id="b47" title="Quicksilver&#xA;The Boy With No Skid To His Wheel" pages="182" category="ScienceFiction" author="w45"/>
+  <books xmi:id="b48" title="Miss Elliot's Girls" pages="126" author="w46"/>
+  <books xmi:id="b49" title="A Grandmother's Recollections" pages="187" category="Biography" author="w47"/>
+  <books xmi:id="b50" title="Nell, of Shorne Mills&#xA;or, One Heart's Burden" pages="244" author="w48"/>
+  <books xmi:id="b51" title="Cobwebs of Thought" pages="154" category="ScienceFiction" author="w49"/>
+  <books xmi:id="b52" title="Old Testament Legends&#xA;being stories out of some of the less-known apochryphal books of the old testament" pages="205" author="w50"/>
+  <books xmi:id="b53" title="Peeps at Many Lands: Egypt" pages="258" category="ScienceFiction" author="w51"/>
+  <books xmi:id="b54" title="Marsk Stig&#xA;a ballad" pages="209" category="ScienceFiction" author="w52"/>
+  <books xmi:id="b55" title="Sandman's Goodnight Stories" pages="228" author="w53"/>
+  <books xmi:id="b56" title="Leaves of Grass" pages="283" category="ScienceFiction" author="w54"/>
+  <books xmi:id="b57" title="The Angel of Thought and Other Poems&#xA;Impressions from Old Masters" pages="206" author="w55"/>
+  <books xmi:id="b58" title="The Story of a Lamb on Wheels" pages="259" category="Biography" author="w56"/>
+  <books xmi:id="b59" title="The Young Woodsman&#xA;Life in the Forests of Canada" pages="203" category="ScienceFiction" author="w57"/>
+  <books xmi:id="b60" title="Wanderings in the Orient" pages="234" category="ScienceFiction" author="w58"/>
+  <books xmi:id="b61" title="Twenty Years After" pages="119" category="ScienceFiction" author="w59"/>
+  <books xmi:id="b62" title="The Abbot's Ghost, or Maurice Treherne's Temptation&#xA;A Christmas Story" pages="118" category="Biography" author="w60"/>
+  <books xmi:id="b63" title="Linda Tressel" pages="201" category="ScienceFiction" author="w61"/>
+  <books xmi:id="b64" title="Punchinello, Volume 1, No. 07, May 14, 1870" pages="133" author="w10"/>
+  <books xmi:id="b65" title="Sisters, the â Volume 4" pages="241" author="w62"/>
+  <books xmi:id="b66" title="Youngling&#xA;A Terran Empire story" pages="279" category="ScienceFiction" author="w63"/>
+  <books xmi:id="b67" title="Maggie Miller" pages="209" author="w64"/>
+  <books xmi:id="b68" title="Pocahontas.&#xA;A Poem" pages="108" category="ScienceFiction" author="w65"/>
+  <books xmi:id="b69" title="The Efficiency Expert" pages="255" category="ScienceFiction" author="w66"/>
+  <books xmi:id="b70" title="Old Rose and Silver" pages="156" category="Biography" author="w67"/>
+  <books xmi:id="b71" title="Archeological Investigations&#xA;Bureau of American Ethnology, Bulletin 76" pages="128" category="ScienceFiction" author="w68"/>
+  <books xmi:id="b72" title="The Sceptics of the Old Testament: Job - Koheleth - Agur" pages="173" category="Biography" author="w69"/>
+  <books xmi:id="b73" title="The Journal of Negro History, Volume 3, 1918" pages="145" category="Biography" author="w10"/>
+  <books xmi:id="b74" title="Works of Lucian of Samosata â Volume 01" pages="151" author="w70"/>
+  <books xmi:id="b75" title="Venetia" pages="271" author="w30"/>
+  <books xmi:id="b76" title="The Adventures of Don Lavington&#xA;Nolens Volens" pages="244" category="Biography" author="w45"/>
+  <books xmi:id="b77" title="PRoblem" pages="190" category="Biography" author="w71"/>
+  <books xmi:id="b78" title="The Boy Allies at Verdun" pages="195" author="w72"/>
+  <books xmi:id="b79" title="Albert Gallatin&#xA;American Statesmen Series, Vol. XIII" pages="239" category="Biography" author="w73"/>
+  <books xmi:id="b80" title="Dolly Dialogues" pages="291" category="Biography" author="w74"/>
+  <books xmi:id="b81" title="The Complete Essays of John Galsworthy" pages="154" author="w75"/>
+  <books xmi:id="b82" title="Beauty and the Beast" pages="140" author="w76"/>
+  <books xmi:id="b83" title="Evan Harrington â Volume 3" pages="147" category="ScienceFiction" author="w77"/>
+  <books xmi:id="b84" title="A Compilation of the Messages and Papers of the Presidents&#xA;Volume 2, part 1: James Monroe" pages="186" category="Biography" author="w78"/>
+  <books xmi:id="b85" title="Chronicles of Avonlea" pages="201" author="w79"/>
+  <books xmi:id="b86" title="The Edinburgh Lectures on Mental Science" pages="235" category="Biography" author="w80"/>
+  <books xmi:id="b87" title="Socialism: Positive and Negative" pages="233" category="ScienceFiction" author="w81"/>
+  <books xmi:id="b88" title="The Life of the Waiting Soul&#xA;in the Intermediate State" pages="248" category="Biography" author="w82"/>
+  <books xmi:id="b89" title="Abraham Lincoln's Second Inaugural Address" pages="233" category="ScienceFiction" author="w83"/>
+  <books xmi:id="b90" title="Captain Scraggs&#xA;or, The Green-Pea Pirates" pages="272" author="w84"/>
+  <books xmi:id="b91" title="The Works of the Right Honourable Edmund Burke, Vol. 04 (of 12)" pages="217" category="ScienceFiction" author="w85"/>
+  <books xmi:id="b92" title="The American Missionary â Volume 42, No. 02, February, 1888" pages="207" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b93" title="Notes and Queries, Number 07, December 15, 1849" pages="236" author="w10"/>
+  <books xmi:id="b94" title="The Life of William Ewart Gladstone, Vol. 1 (of 3)&#xA;1809-1859" pages="253" category="Biography" author="w86"/>
+  <books xmi:id="b95" title="A Journal of the Plague Year" pages="179" author="w87"/>
+  <books xmi:id="b96" title="Manures and the principles of manuring" pages="267" author="w88"/>
+  <books xmi:id="b97" title="The Gold that Glitters&#xA;The Mistakes of Jenny Lavender" pages="171" category="ScienceFiction" author="w89"/>
+  <books xmi:id="b98" title="Wreaths of Friendship&#xA;A Gift for the Young" pages="145" category="ScienceFiction" author="w90"/>
+  <books xmi:id="b99" title="The Way of the Wind" pages="157" category="ScienceFiction" author="w91"/>
+  <books xmi:id="b100" title="The Sculpture and Mural Decorations of the Exposition&#xA;A Pictorial Survey of the Art of the Panama-Pacific international exposition" pages="171" category="Biography" author="w92"/>
+  <books xmi:id="b101" title="The Prince and the Pauper" pages="203" author="w93"/>
+  <books xmi:id="b102" title="The Log of the Flying Fish&#xA;A Story of Aerial and Submarine Peril and Adventure" pages="234" author="w94"/>
+  <books xmi:id="b103" title="Eulogy on Chief-Justice Chase&#xA;Delivered by William M. Evarts before the Alumni of&#xA;Dartmouth College, at Hanover" pages="299" category="Biography" author="w95"/>
+  <books xmi:id="b104" title="Grammatical Sketch of the Heve Language&#xA;Shea's Library of American Linguistics. Volume III." pages="190" category="Biography" author="w96"/>
+  <books xmi:id="b105" title="The Uttermost Farthing&#xA;A Savant's Vendetta" pages="0" category="Biography" author="w97"/>
+  <books xmi:id="b106" title="The Tipster&#xA;1901, From &quot;Wall Street Stories&quot;" pages="145" category="Biography" author="w98"/>
+  <books xmi:id="b107" title="Minstrelsy of the Scottish Border, Volume 2&#xA;Consisting of Historical and Romantic Ballads, Collected in The&#xA;Southern Counties of Scotland; with a Few of Modern Date, Founded&#xA;Upon Local Tradition" pages="204" category="Biography" author="w99"/>
+  <books xmi:id="b108" title="Lovey Mary" pages="223" category="Biography" author="w100"/>
+  <books xmi:id="b109" title="McGuffey's Fourth Eclectic Reader" pages="212" author="w101"/>
+  <books xmi:id="b110" title="Spontaneous Activity in Education" pages="194" author="w102"/>
+  <books xmi:id="b111" title="The Record of a Regiment of the Line&#xA;Being a Regimental History of the 1st Battalion Devonshire&#xA;Regiment during the Boer War 1899-1902" pages="219" author="w103"/>
+  <books xmi:id="b112" title="Lavender and Old Lace" pages="161" category="Biography" author="w67"/>
+  <books xmi:id="b113" title="Nomads of the North" pages="199" category="Biography" author="w104"/>
+  <books xmi:id="b114" title="Man on the Box" pages="296" author="w105"/>
+  <books xmi:id="b115" title="Rebecca Mary" pages="131" author="w106"/>
+  <books xmi:id="b116" title="Trips to the Moon" pages="172" category="Biography" author="w70"/>
+  <books xmi:id="b117" title="&quot;Fin Tireur&quot;&#xA;1905" pages="274" author="w107"/>
+  <books xmi:id="b118" title="Robert Hardy's Seven Days&#xA;A Dream and Its Consequences" pages="125" category="Biography" author="w108"/>
+  <books xmi:id="b119" title="The Open Door, and the Portrait.&#xA;Stories of the Seen and the Unseen." pages="202" category="Biography" author="w109"/>
+  <books xmi:id="b120" title="The Texan Star&#xA;The Story of a Great Fight for Liberty" pages="173" author="w110"/>
+  <books xmi:id="b121" title="Hitchhiker's Guide to the Internet" pages="195" category="ScienceFiction" author="w111"/>
+  <books xmi:id="b122" title="Guide to Stoicism" pages="271" author="w112"/>
+  <books xmi:id="b123" title="The Mirror of Literature, Amusement, and Instruction&#xA;Volume 10, No. 278, Supplementary Number (1828)" pages="222" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b124" title="Snyder, Does Your Mother Know You're Out?" pages="289" category="Biography" author="w113"/>
+  <books xmi:id="b125" title="The Tale of Timothy Turtle" pages="283" category="Biography" author="w31"/>
+  <books xmi:id="b126" title="The Privateer's-Man&#xA;One hundred Years Ago" pages="276" author="w114"/>
+  <books xmi:id="b127" title="The Book of Hallowe'en" pages="178" author="w115"/>
+  <books xmi:id="b128" title="The Letters of Charles Dickens&#xA;Vol. 3 (of 3), 1836-1870" pages="170" category="Biography" author="w116"/>
+  <books xmi:id="b129" title="The Mirror of Literature, Amusement, and Instruction&#xA;Volume 20, No. 582, December 22, 1832" pages="179" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b130" title="Washington Irving" pages="167" category="ScienceFiction" author="w117"/>
+  <books xmi:id="b131" title="Sketches and Studies" pages="105" category="ScienceFiction" author="w118"/>
+  <books xmi:id="b132" title="The Yoke&#xA;A Romance of the Days when the Lord Redeemed the Children of Israel from the Bondage of Egypt" pages="111" category="ScienceFiction" author="w119"/>
+  <books xmi:id="b133" title="The Silly Syclopedia" pages="266" category="ScienceFiction" author="w120"/>
+  <books xmi:id="b134" title="French Art&#xA;Classic and Contemporary Painting and Sculpture" pages="127" author="w121"/>
+  <books xmi:id="b135" title="His Last Bow" pages="130" category="ScienceFiction" author="w29"/>
+  <books xmi:id="b136" title="The Friendly Road: New Adventures in Contentment" pages="248" category="Biography" author="w122"/>
+  <books xmi:id="b137" title="United States Declaration of Independence" pages="236" category="Biography" author="w123"/>
+  <books xmi:id="b138" title="The Shuttle" pages="287" category="ScienceFiction" author="w124"/>
+  <books xmi:id="b139" title="Punch, or the London Charivari, Volume 99, September 27, 1890" pages="162" author="w10"/>
+  <books xmi:id="b140" title="Diary of Samuel Pepys â Complete 1667 N.S." pages="120" category="ScienceFiction" author="w125"/>
+  <books xmi:id="b141" title="BahÃ¡âÃ­ Administration" pages="228" category="Biography" author="w126"/>
+  <books xmi:id="b142" title="The 4-D Doodler" pages="152" author="w127"/>
+  <books xmi:id="b143" title="The Nine Lives of A Cat&#xA;A Tale of Wonder" pages="188" category="ScienceFiction" author="w128"/>
+  <books xmi:id="b144" title="The Jealousies of a Country Town" pages="153" category="ScienceFiction" author="w129"/>
+  <books xmi:id="b145" title="Images from Ohnet's Serge Panine" pages="274" category="ScienceFiction" author="w130"/>
+  <books xmi:id="b146" title="The Adventures of Prickly Porky" pages="184" author="w17"/>
+  <books xmi:id="b147" title="The Former Philippines thru Foreign Eyes" pages="276" category="Biography" author="w131"/>
+  <books xmi:id="b148" title="L'Assommoir" pages="178" category="Biography" author="w132"/>
+  <books xmi:id="b149" title="Lonesome Land" pages="277" category="ScienceFiction" author="w133"/>
+  <books xmi:id="b150" title="Old Mr. Wiley" pages="237" author="w134"/>
+  <books xmi:id="b151" title="Left on the Labrador&#xA;A Tale of Adventure Down North" pages="134" category="Biography" author="w135"/>
+  <books xmi:id="b152" title="Parsifal&#xA;A Mystical Drama By Richard Wagner Retold In The Spirit Of The Bayreuth Interpretation" pages="156" author="w136"/>
+  <books xmi:id="b153" title="Memoirs of Louis XIV and His Court and of the Regency â Volume 03" pages="235" author="w137"/>
+  <books xmi:id="b154" title="The Merry Wives of Windsor" pages="202" author="w12"/>
+  <books xmi:id="b155" title="Lord Kilgobbin" pages="292" author="w138"/>
+  <books xmi:id="b156" title="The Going of the White Swan" pages="184" category="Biography" author="w139"/>
+  <books xmi:id="b157" title="Treatises on Friendship and Old Age" pages="155" category="Biography" author="w140"/>
+  <books xmi:id="b158" title="Tales of Troy: Ulysses, the sacker of cities" pages="121" category="ScienceFiction" author="w141"/>
+  <books xmi:id="b159" title="Capitalistic Musings" pages="229" category="Biography" author="w142"/>
+  <books xmi:id="b160" title="An Account of the English Colony in New South Wales, Volume 1&#xA;With Remarks on the Dispositions, Customs, Manners, Etc. of The&#xA;Native Inhabitants of That Country. to Which Are Added, Some&#xA;Particulars of New Zealand; Compiled, By Permission, From&#xA;The Mss.         of Lieutenant-Governor King." pages="202" author="w143"/>
+  <books xmi:id="b161" title="The Poems of Schiller â Suppressed poems" pages="241" category="ScienceFiction" author="w144"/>
+  <books xmi:id="b162" title="Rise of the Dutch Republic, the â Volume 25: 1577, part II" pages="143" category="Biography" author="w19"/>
+  <books xmi:id="b163" title="Slave Narratives: A Folk History of Slavery in the United States from Interviews with Former Slaves, Arkansas Narratives, Part 4" pages="294" category="ScienceFiction" author="w145"/>
+  <books xmi:id="b164" title="21.0" pages="265" category="Biography" author="w146"/>
+  <books xmi:id="b165" title="Memoirs of Madame de Montespan â Volume 3" pages="210" author="w147"/>
+  <books xmi:id="b166" title="The Castle Of The Shadows" pages="124" author="w148"/>
+  <books xmi:id="b167" title="The History of the Remarkable Life of John Sheppard&#xA;Containing a Particular Account of His Many Robberies and Escapes" pages="172" category="ScienceFiction" author="w87"/>
+  <books xmi:id="b168" title="Les fourberies de Scapin. English.&#xA;The Impostures of Scapin" pages="148" category="Biography" author="w149"/>
+  <books xmi:id="b169" title="Fated to Be Free" pages="131" category="Biography" author="w150"/>
+  <books xmi:id="b170" title="Quiet Talks on Prayer" pages="159" category="ScienceFiction" author="w151"/>
+  <books xmi:id="b171" title="Notes and Queries, Number 13, January 26, 1850" pages="120" category="Biography" author="w10"/>
+  <books xmi:id="b172" title="The Living Link" pages="277" author="w152"/>
+  <books xmi:id="b173" title="The Dock and the Scaffold" pages="197" category="ScienceFiction" author="w76"/>
+  <books xmi:id="b174" title="The Shaving of Shagpat; an Arabian entertainment â Complete" pages="157" category="ScienceFiction" author="w77"/>
+  <books xmi:id="b175" title="The Boy Hunters" pages="225" category="Biography" author="w153"/>
+  <books xmi:id="b176" title="The Theory of the Theatre" pages="274" author="w154"/>
+  <books xmi:id="b177" title="Lahoma" pages="220" author="w155"/>
+  <books xmi:id="b178" title="The Visions of the Sleeping Bard" pages="146" category="Biography" author="w156"/>
+  <books xmi:id="b179" title="The Ghost Breaker&#xA;A Novel Based Upon the Play" pages="293" author="w157"/>
+  <books xmi:id="b180" title="Indian Legends and Other Poems" pages="198" author="w158"/>
+  <books xmi:id="b181" title="The Gold of Chickaree" pages="227" category="Biography" author="w159"/>
+  <books xmi:id="b182" title="Sisters" pages="285" category="ScienceFiction" author="w160"/>
+  <books xmi:id="b183" title="Notes and Queries, Number 73, March 22, 1851&#xA;A Medium of Inter-communication for Literary Men, Artists,&#xA;Antiquaries, Genealogists, etc." pages="127" author="w10"/>
+  <books xmi:id="b184" title="Broad Grins&#xA;Comprising, With New Additional Tales in Verse, Those&#xA;Formerly Publish'd Under the Title &quot;My Night-Gown and&#xA;Slippers.&quot;" pages="188" category="Biography" author="w161"/>
+  <books xmi:id="b185" title="The Art of War" pages="129" category="ScienceFiction" author="w162"/>
+  <books xmi:id="b186" title="Martyred Armenia" pages="200" author="w163"/>
+  <books xmi:id="b187" title="Paradise Lost" pages="250" category="ScienceFiction" author="w164"/>
+  <books xmi:id="b188" title="Grace Darling&#xA;Heroine of the Farne Islands" pages="284" category="Biography" author="w165"/>
+  <books xmi:id="b189" title="The Loudwater Mystery" pages="102" category="ScienceFiction" author="w166"/>
+  <books xmi:id="b190" title="The Consolation of Philosophy" pages="214" author="w167"/>
+  <books xmi:id="b191" title="Monsieur Beaucaire" pages="164" author="w168"/>
+  <books xmi:id="b192" title="The Little Colonel's House Party" pages="299" author="w169"/>
+  <books xmi:id="b193" title="Give Me Liberty or Give Me Death" pages="102" category="ScienceFiction" author="w170"/>
+  <books xmi:id="b194" title="The Young Alaskans on the Missouri" pages="219" category="ScienceFiction" author="w171"/>
+  <books xmi:id="b195" title="Our Friend the Charlatan" pages="235" category="Biography" author="w172"/>
+  <books xmi:id="b196" title="Newspaper Reporting and Correspondence&#xA;A Manual for Reporters, Correspondents, and Students of Newspaper Writing" pages="247" category="Biography" author="w173"/>
+  <books xmi:id="b197" title="Manon Lescaut" pages="268" category="ScienceFiction" author="w174"/>
+  <books xmi:id="b198" title="Fort Desolation&#xA;Red Indians and Fur Traders of Rupert's Land" pages="271" category="ScienceFiction" author="w175"/>
+  <books xmi:id="b199" title="A Connecticut Yankee in King Arthur's Court, Part 6." pages="124" author="w93"/>
+  <books xmi:id="b200" title="A Bibliographical, Antiquarian and Picturesque Tour in France and Germany, Volume Two" pages="248" category="Biography" author="w176"/>
+  <books xmi:id="b201" title="Recollections of Manilla and the Philippines&#xA;During 1848, 1849 and 1850" pages="264" category="ScienceFiction" author="w177"/>
+  <books xmi:id="b202" title="The Green Beret" pages="211" category="ScienceFiction" author="w178"/>
+  <books xmi:id="b203" title="The Captain of the Polestar" pages="213" category="ScienceFiction" author="w29"/>
+  <books xmi:id="b204" title="Ballads" pages="208" author="w179"/>
+  <books xmi:id="b205" title="Hans Brinker; or, the Silver Skates" pages="169" category="Biography" author="w180"/>
+  <books xmi:id="b206" title="A Cluster of Grapes&#xA;A Book of Twentieth Century Poetry" pages="145" author="w10"/>
+  <books xmi:id="b207" title="What is Coming?" pages="282" category="ScienceFiction" author="w181"/>
+  <books xmi:id="b208" title="Alias the Lone Wolf" pages="187" author="w182"/>
+  <books xmi:id="b209" title="Reprinted Pieces" pages="115" category="ScienceFiction" author="w116"/>
+  <books xmi:id="b210" title="The Disowned â Volume 04" pages="183" author="w6"/>
+  <books xmi:id="b211" title="Great Epochs in American History, Volume I.&#xA;Voyages Of Discovery And Early Explorations: 1000 A.D.-1682" pages="189" category="Biography" author="w10"/>
+  <books xmi:id="b212" title="Son of Tarzan" pages="264" category="Biography" author="w66"/>
+  <books xmi:id="b213" title="Shadow of the Mothaship" pages="170" author="w183"/>
+  <books xmi:id="b214" title="A Dark Night's Work" pages="156" category="Biography" author="w184"/>
+  <books xmi:id="b215" title="Forty Years in South China&#xA;The Life of Rev. John Van Nest Talmage, D.D." pages="253" author="w185"/>
+  <books xmi:id="b216" title="St. Ronan's Well" pages="189" author="w99"/>
+  <books xmi:id="b217" title="An Elegy on the Death of a Mad Dog" pages="213" author="w186"/>
+  <books xmi:id="b218" title="The House of the Whispering Pines" pages="186" category="Biography" author="w187"/>
+  <books xmi:id="b219" title="Household Gods" pages="111" category="ScienceFiction" author="w188"/>
+  <books xmi:id="b220" title="The History of Don Quixote, Volume 2, Part 19" pages="278" category="Biography" author="w189"/>
+  <books xmi:id="b221" title="Wit Without Money&#xA;The Works of Francis Beaumont and John Fletcher" pages="267" category="Biography" author="w190"/>
+  <books xmi:id="b222" title="The First Discovery of Australia and New Guinea&#xA;Being The Narrative of Portuguese and Spanish Discoveries in the Australasian Regions, between the Years 1492-1606, with Descriptions of their Old Charts." pages="226" category="Biography" author="w191"/>
+  <books xmi:id="b223" title="The Toll-House&#xA;Sailor's Knots, Part 7." pages="183" author="w192"/>
+  <books xmi:id="b224" title="Narrative of the Voyages Round the World, Performed by Captain James Cook : with an Account of His Life During the Previous and Intervening Periods" pages="190" category="Biography" author="w193"/>
+  <books xmi:id="b225" title="The Rover Boys on Treasure Isle&#xA;Or, The Strange Cruise of the Steam Yacht" pages="136" author="w194"/>
+  <books xmi:id="b226" title="The Blonde Lady&#xA;Being a Record of the Duel of Wits between ArsÃ¨ne Lupin and the English Detective" pages="266" author="w195"/>
+  <books xmi:id="b227" title="The Leopard Woman" pages="232" category="ScienceFiction" author="w196"/>
+  <books xmi:id="b228" title="Love of Life and Other Stories" pages="123" category="ScienceFiction" author="w197"/>
+  <books xmi:id="b229" title="The History of England, from the Accession&#xA;of James II, Vol2 Chapter 6" pages="193" author="w198"/>
+  <books xmi:id="b230" title="Feats on the Fiord&#xA;The third book in &quot;The Playfellow&quot;" pages="194" author="w199"/>
+  <books xmi:id="b231" title="Gaut Gurley" pages="119" category="Biography" author="w200"/>
+  <books xmi:id="b232" title="At Fault" pages="142" category="Biography" author="w201"/>
+  <books xmi:id="b233" title="Violists" pages="163" category="ScienceFiction" author="w202"/>
+  <books xmi:id="b234" title="The Lord of Dynevor" pages="145" category="ScienceFiction" author="w203"/>
+  <books xmi:id="b235" title="Life's Little Ironies etc." pages="171" category="ScienceFiction" author="w204"/>
+  <books xmi:id="b236" title="A Pioneer Railway of the West" pages="216" author="w205"/>
+  <books xmi:id="b237" title="An Unpardonable Liar" pages="263" category="Biography" author="w139"/>
+  <books xmi:id="b238" title="The Lost Girl" pages="108" category="Biography" author="w206"/>
+  <books xmi:id="b239" title="The Great Round World And What Is Going On In It, Vol. 1. No. 23, April 15, 1897&#xA;A Weekly Magazine for Boys and Girls" pages="207" author="w10"/>
+  <books xmi:id="b240" title="Walden" pages="198" category="ScienceFiction" author="w207"/>
+  <books xmi:id="b241" title="Woman's Institute Library of Cookery&#xA;Volume 1: Essentials of Cookery; Cereals; Bread; Hot Breads" pages="233" category="ScienceFiction" author="w208"/>
+  <books xmi:id="b242" title="The Manual of Heraldry; Fifth Edition&#xA;Being a Concise Description of the Several Terms Used, and Containing a Dictionary of Every Designation in the Science" pages="200" category="ScienceFiction" author="w24"/>
+  <books xmi:id="b243" title="The Man Who Knew Too Much" pages="278" author="w209"/>
+  <books xmi:id="b244" title="Art in England&#xA;Notes and Studies" pages="126" author="w210"/>
+  <books xmi:id="b245" title="Rescuing the Czar&#xA;Two authentic Diaries arranged and translated" pages="252" category="ScienceFiction" author="w211"/>
+  <books xmi:id="b246" title="The Otterbein Hymnal&#xA;For Use in Public and Social Worship" pages="122" category="Biography" author="w212"/>
+  <books xmi:id="b247" title="Donovan Pasha, and Some People of Egypt â Volume 2" pages="118" category="Biography" author="w139"/>
+  <books xmi:id="b248" title="The Crown of Success" pages="119" category="ScienceFiction" author="w213"/>
+  <books xmi:id="b249" title="The Life of Me; an autobiography" pages="119" category="Biography" author="w214"/>
+  <books xmi:id="b250" title="Guy Mannering" pages="102" category="Biography" author="w99"/>
+  <books xmi:id="b251" title="Letters of Franz Liszt -- Volume 2&#xA;from Rome to the End" pages="165" category="ScienceFiction" author="w215"/>
+  <books xmi:id="b252" title="Education of the Negro" pages="140" category="Biography" author="w117"/>
+  <books xmi:id="b253" title="Toward the Gulf" pages="130" category="Biography" author="w216"/>
+  <books xmi:id="b254" title="History of Holland" pages="101" author="w217"/>
+  <books xmi:id="b255" title="The Charm of Oxford" pages="191" category="Biography" author="w218"/>
+  <books xmi:id="b256" title="The Gorgon's Head&#xA;(From: &quot;A Wonder-Book for Girls and Boys&quot;)" pages="281" category="Biography" author="w118"/>
+  <books xmi:id="b257" title="Thirty-One Years on the Plains and in the Mountains, Or, the Last Voice from the Plains" pages="265" category="ScienceFiction" author="w219"/>
+  <books xmi:id="b258" title="Minnie's Pet Monkey" pages="188" category="ScienceFiction" author="w220"/>
+  <books xmi:id="b259" title="Home Vegetable Gardening â a Complete and Practical Guide to the Planting and Care of All Vegetables, Fruits and Berries Worth Growing for Home Use" pages="189" category="Biography" author="w221"/>
+  <books xmi:id="b260" title="I Love You, California" pages="0" category="Biography" author="w222"/>
+  <books xmi:id="b261" title="The Haunted Hotel" pages="247" category="Biography" author="w223"/>
+  <books xmi:id="b262" title="History of the United Netherlands from the Death of William the Silent to the Twelve Year's Truce, 1600" pages="227" category="Biography" author="w19"/>
+  <books xmi:id="b263" title="The Rover of the Andes&#xA;A Tale of Adventure on South America" pages="150" category="ScienceFiction" author="w175"/>
+  <books xmi:id="b264" title="She and Allan" pages="285" category="Biography" author="w224"/>
+  <books xmi:id="b265" title="China and the Chinese" pages="132" category="ScienceFiction" author="w225"/>
+  <books xmi:id="b266" title="The suppressed Gospels and Epistles of the original New Testament of Jesus the Christ, Volume 7, Barnabas" pages="267" author="w226"/>
+  <books xmi:id="b267" title="History of Friedrich II of Prussia â Volume 16" pages="257" category="Biography" author="w227"/>
+  <books xmi:id="b268" title="Tobacco; Its History, Varieties, Culture, Manufacture and Commerce" pages="181" category="ScienceFiction" author="w228"/>
+  <books xmi:id="b269" title="A Bicycle of Cathay" pages="295" author="w229"/>
+  <books xmi:id="b270" title="The Cursed Patois&#xA;From &quot;Mackinac And Lake Stories&quot;, 1899" pages="279" category="ScienceFiction" author="w230"/>
+  <books xmi:id="b271" title="'way Down In Lonesome Cove&#xA;1895" pages="177" category="ScienceFiction" author="w231"/>
+  <books xmi:id="b272" title="At the Sign of the Eagle" pages="178" category="Biography" author="w139"/>
+  <books xmi:id="b273" title="Edge of the Jungle" pages="220" category="Biography" author="w232"/>
+  <books xmi:id="b274" title="The World English Bible (WEB): Jeremiah" pages="115" category="Biography" author="w24"/>
+  <books xmi:id="b275" title="Outlines of the Earth's History&#xA;A Popular Study in Physiography" pages="151" category="ScienceFiction" author="w233"/>
+  <books xmi:id="b276" title="Navajo weavers&#xA;Third Annual Report of the Bureau of Ethnology to the&#xA;Secretary of the Smithsonian Institution, 1881-'82,&#xA;Government Printing Office, Washington, 1884, pages 371-392." pages="289" category="Biography" author="w234"/>
+  <books xmi:id="b277" title="The Life of George Washington, Vol. 5 (of 5)&#xA;Commander in Chief of the American Forces During the War&#xA;which Established the Independence of his Country and First&#xA;President of the United States" pages="159" category="Biography" author="w235"/>
+  <books xmi:id="b278" title="The Winning of Barbara Worth" pages="288" category="ScienceFiction" author="w236"/>
+  <books xmi:id="b279" title="The Grammar of English Grammars" pages="219" category="ScienceFiction" author="w237"/>
+  <books xmi:id="b280" title="The Spell of the Yukon and Other Verses" pages="186" author="w238"/>
+  <books xmi:id="b281" title="Apology of the Augsburg Confession" pages="231" author="w239"/>
+  <books xmi:id="b282" title="The Brother Clerks&#xA;A Tale of New-Orleans" pages="141" author="w240"/>
+  <books xmi:id="b283" title="The Young Engineers in Colorado&#xA;Or, At Railwood Building in Earnest" pages="284" author="w241"/>
+  <books xmi:id="b284" title="The 1992 CIA World Factbook" pages="224" category="Biography" author="w242"/>
+  <books xmi:id="b285" title="An Assessment of the Consequences and Preparations for a Catastrophic California Earthquake: Findings and Actions Taken&#xA;Prepared By Federal Emergency Management Agency" pages="187" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b286" title="The High School Captain of the Team&#xA;Dick &amp; Co. Leading the Athletic Vanguard" pages="199" category="Biography" author="w241"/>
+  <books xmi:id="b287" title="Blackfeet Indian Stories" pages="274" category="ScienceFiction" author="w243"/>
+  <books xmi:id="b288" title="Osage Traditions" pages="150" category="ScienceFiction" author="w244"/>
+  <books xmi:id="b289" title="In the Forest&#xA;Or, pictures of life and scenery in the woods of Canada" pages="128" category="Biography" author="w245"/>
+  <books xmi:id="b290" title="Riley Love-Lyrics" pages="233" category="Biography" author="w246"/>
+  <books xmi:id="b291" title="Saved by the Lifeboat" pages="194" category="Biography" author="w175"/>
+  <books xmi:id="b292" title="Bertha Garlan" pages="266" category="ScienceFiction" author="w247"/>
+  <books xmi:id="b293" title="Sowing Seeds in Danny" pages="288" author="w248"/>
+  <books xmi:id="b294" title="A Man's Woman" pages="156" category="Biography" author="w249"/>
+  <books xmi:id="b295" title="News from the Duchy" pages="265" category="Biography" author="w250"/>
+  <books xmi:id="b296" title="Welsh Folk-Lore&#xA;a Collection of the Folk-Tales and Legends of North Wales" pages="108" category="ScienceFiction" author="w251"/>
+  <books xmi:id="b297" title="Confessions of a Young Man" pages="275" author="w252"/>
+  <books xmi:id="b298" title="Mary Anderson" pages="168" category="Biography" author="w253"/>
+  <books xmi:id="b299" title="The History of Pendennis, Volume 2&#xA;His Fortunes and Misfortunes, His Friends and His Greatest Enemy" pages="184" category="ScienceFiction" author="w32"/>
+  <books xmi:id="b300" title="While Caroline Was Growing" pages="168" category="Biography" author="w254"/>
+  <books xmi:id="b301" title="Secret Adversary" pages="282" author="w255"/>
+  <books xmi:id="b302" title="The Bible, King James version, Book 11: 1 Kings" pages="176" author="w24"/>
+  <books xmi:id="b303" title="A Gentleman from Mississippi" pages="294" category="Biography" author="w256"/>
+  <books xmi:id="b304" title="Ten Years' Exile&#xA;Memoirs of That Interesting Period of the Life of the Baroness De Stael-Holstein, Written by Herself, during the Years 1810, 1811, 1812, and 1813, and Now First Published from the Original Manuscript, by Her Son." pages="175" category="Biography" author="w257"/>
+  <books xmi:id="b305" title="Lectures and Essays" pages="126" author="w11"/>
+  <books xmi:id="b306" title="The Red One" pages="130" category="Biography" author="w197"/>
+  <books xmi:id="b307" title="The Complete Works of Percy Bysshe Shelley â Volume 1" pages="169" category="Biography" author="w258"/>
+  <books xmi:id="b308" title="The Renascence of Hebrew Literature (1743-1885)" pages="282" author="w259"/>
+  <books xmi:id="b309" title="Oregon, Washington and Alaska; Sights and Scenes for the Tourist" pages="213" author="w260"/>
+  <books xmi:id="b310" title="James Cutbush&#xA;An American Chemist, 1788-1823" pages="180" category="Biography" author="w261"/>
+  <books xmi:id="b311" title="Follow My leader&#xA;The Boys of Templeton" pages="173" category="Biography" author="w262"/>
+  <books xmi:id="b312" title="Curiosities of the Sky" pages="295" author="w263"/>
+  <books xmi:id="b313" title="Bussy D'Ambois and The Revenge of Bussy D'Ambois" pages="149" category="Biography" author="w264"/>
+  <books xmi:id="b314" title="The Great Controversy Between Christ and Satan" pages="160" category="Biography" author="w265"/>
+  <books xmi:id="b315" title="The Facts About Shakespeare" pages="122" author="w266"/>
+  <books xmi:id="b316" title="The Dead Alive" pages="265" category="Biography" author="w223"/>
+  <books xmi:id="b317" title="The Wind in the rose-bush and other stories of the supernatural" pages="167" category="ScienceFiction" author="w267"/>
+  <books xmi:id="b318" title="Life and Adventures of Calamity Jane" pages="144" category="ScienceFiction" author="w268"/>
+  <books xmi:id="b319" title="His Last Bow" pages="113" author="w29"/>
+  <books xmi:id="b320" title="Vera, the Medium" pages="107" category="ScienceFiction" author="w269"/>
+  <books xmi:id="b321" title="A Dialogue Between Dean Swift and Tho. Prior, Esq.&#xA;In the Isles of St. Patrick's Church, Dublin, On that&#xA;Memorable Day, October 9th, 1753" pages="180" category="Biography" author="w24"/>
+  <books xmi:id="b322" title="The Acadian Exiles : a Chronicle of the Land of Evangeline" pages="178" category="ScienceFiction" author="w270"/>
+  <books xmi:id="b323" title="The Danger Mark" pages="111" author="w271"/>
+  <books xmi:id="b324" title="The Firm of Nucingen" pages="157" category="Biography" author="w129"/>
+  <books xmi:id="b325" title="La LÃ©gende des SiÃ¨cles" pages="283" category="ScienceFiction" author="w272"/>
+  <books xmi:id="b326" title="Sally Bishop&#xA;A Romance" pages="164" category="ScienceFiction" author="w273"/>
+  <books xmi:id="b327" title="The Land of Midian â Volume 1" pages="217" category="ScienceFiction" author="w274"/>
+  <books xmi:id="b328" title="Our Sailors&#xA;Gallant Deeds of the British Navy during Victoria's Reign" pages="221" author="w275"/>
+  <books xmi:id="b329" title="The Fallen Leaves" pages="201" author="w223"/>
+  <books xmi:id="b330" title="The Well-Beloved" pages="192" category="Biography" author="w204"/>
+  <books xmi:id="b331" title="San Francisco During the Eventful Days of April 1906" pages="278" author="w276"/>
+  <books xmi:id="b332" title="The Harris-Ingram Experiment" pages="127" category="ScienceFiction" author="w277"/>
+  <books xmi:id="b333" title="The Travels of Sir John Mandeville" pages="134" category="ScienceFiction" author="w278"/>
+  <books xmi:id="b334" title="The Satyricon â Complete" pages="169" category="ScienceFiction" author="w279"/>
+  <books xmi:id="b335" title="Miss Mink's Soldier and Other Stories" pages="296" category="ScienceFiction" author="w100"/>
+  <books xmi:id="b336" title="Odysseus, the Hero of Ithaca&#xA;Adapted from the Third Book of the Primary Schools of Athens, Greece" pages="230" author="w280"/>
+  <books xmi:id="b337" title="The Light of Scarthey" pages="102" category="Biography" author="w281"/>
+  <books xmi:id="b338" title="The Minister and the Boy&#xA;A Handbook for Churchmen Engaged in Boys' Work" pages="164" category="Biography" author="w282"/>
+  <books xmi:id="b339" title="Punchinello, Volume 2, No. 37, December 10, 1870" pages="146" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b340" title="The suppressed Gospels and Epistles of the original New Testament of Jesus the Christ, Volume 4, Nicodemus" pages="199" author="w226"/>
+  <books xmi:id="b341" title="Foliage" pages="189" category="Biography" author="w283"/>
+  <books xmi:id="b342" title="Fifteen Thousand Useful Phrases&#xA;A Practical Handbook Of Pertinent Expressions, Striking Similes, Literary, Commercial, Conversational, And Oratorical Terms, For The Embellishment Of Speech And Literature, And The Improvement Of The Vocabulary Of Those Persons Who Read, Write, And Speak English" pages="112" category="ScienceFiction" author="w284"/>
+  <books xmi:id="b343" title="A Woman who went to Alaska" pages="298" author="w285"/>
+  <books xmi:id="b344" title="The Bullitt Mission to Russia" pages="108" category="Biography" author="w286"/>
+  <books xmi:id="b345" title="In Secret" pages="106" category="ScienceFiction" author="w271"/>
+  <books xmi:id="b346" title="Amateur Gardencraft&#xA;A Book for the Home-Maker and Garden Lover" pages="165" category="ScienceFiction" author="w287"/>
+  <books xmi:id="b347" title="The Anti-Slavery Examiner, Part 2 of 4" pages="208" category="ScienceFiction" author="w288"/>
+  <books xmi:id="b348" title="Riders of the Silences" pages="102" category="ScienceFiction" author="w289"/>
+  <books xmi:id="b349" title="Discoveries in Australia, Volume 1.&#xA;With an Account of the Coasts and Rivers Explored and Surveyed During&#xA;The Voyage of H.M.S. Beagle, in the Years 1837-38-39-40-41-42-43.&#xA;By Command of the Lords Commissioners of the Admiralty. Also a Narrative&#xA;Of Captain Owen Stanley's Visits to the Islands in the Arafura Sea." pages="228" author="w290"/>
+  <books xmi:id="b350" title="Pinocchio in Africa" pages="184" category="ScienceFiction" author="w291"/>
+  <books xmi:id="b351" title="Dixie Hart" pages="197" author="w292"/>
+  <books xmi:id="b352" title="Reprinted Pieces" pages="218" author="w116"/>
+  <books xmi:id="b353" title="Winnie Childs&#xA;The Shop Girl" pages="103" author="w148"/>
+  <books xmi:id="b354" title="Drum Taps" pages="109" category="ScienceFiction" author="w54"/>
+  <books xmi:id="b355" title="Frank of Freedom Hill" pages="133" category="Biography" author="w293"/>
+  <books xmi:id="b356" title="Journal of a Voyage to Lisbon â Volume 1" pages="269" category="Biography" author="w294"/>
+  <books xmi:id="b357" title="The Pilgrim's Progress" pages="216" category="ScienceFiction" author="w295"/>
+  <books xmi:id="b358" title="North American Free Trade Agreement, 1992 Oct. 7" pages="211" author="w296"/>
+  <books xmi:id="b359" title="The Bible, King James version, Book 58: Hebrews" pages="197" category="ScienceFiction" author="w24"/>
+  <books xmi:id="b360" title="Victorian Worthies&#xA;Sixteen Biographies" pages="279" category="ScienceFiction" author="w297"/>
+  <books xmi:id="b361" title="Sarukani kassen. English&#xA;Battle of the Monkey &amp; the Crab" pages="268" category="Biography" author="w24"/>
+  <books xmi:id="b362" title="Organic Gardener's Composting" pages="235" category="Biography" author="w298"/>
+  <books xmi:id="b363" title="With the Allies" pages="164" author="w269"/>
+  <books xmi:id="b364" title="My South Polar Expedition" pages="131" category="ScienceFiction" author="w299"/>
+  <books xmi:id="b365" title="The Mirror of Literature, Amusement, and Instruction&#xA;Volume 10, No. 268, August 11, 1827" pages="157" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b366" title="The Sea-Kings of Crete" pages="137" category="Biography" author="w300"/>
+  <books xmi:id="b367" title="The Return of Peter Grimm" pages="230" category="Biography" author="w301"/>
+  <books xmi:id="b368" title="Breaking a Spell&#xA;Odd Craft, Part 6." pages="101" author="w192"/>
+  <books xmi:id="b369" title="More Songs From Vagabondia" pages="268" category="Biography" author="w302"/>
+  <books xmi:id="b370" title="Saru no ikigimo. English&#xA;The Silly Jelly-Fish&#xA;Told in English" pages="201" author="w303"/>
+  <books xmi:id="b371" title="Who Goes There?" pages="180" author="w304"/>
+  <books xmi:id="b372" title="An Algonquin Maiden&#xA;A Romance of the Early Days of Upper Canada" pages="154" category="ScienceFiction" author="w305"/>
+  <books xmi:id="b373" title="Romance of Youth, a â Volume 3" pages="279" author="w306"/>
+  <books xmi:id="b374" title="The Marquis of Lossie" pages="106" category="Biography" author="w307"/>
+  <books xmi:id="b375" title="A Select Collection of Old English Plays, Volume 9" pages="124" author="w10"/>
+  <books xmi:id="b376" title="The Conuercyon of swerers&#xA;(The Conversion of Swearers)" pages="195" category="Biography" author="w308"/>
+  <books xmi:id="b377" title="The Fifteen Comforts of Matrimony: Responses from Men" pages="212" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b378" title="New Forces in Old China" pages="118" author="w309"/>
+  <books xmi:id="b379" title="Ancient Poems, Ballads, and Songs of the Peasantry of England" pages="127" author="w76"/>
+  <books xmi:id="b380" title="The Twin Hells; a thrilling narrative of life in the Kansas and Missouri penitentiaries" pages="114" category="ScienceFiction" author="w310"/>
+  <books xmi:id="b381" title="Blue Aloes&#xA;Stories of South Africa" pages="252" category="Biography" author="w311"/>
+  <books xmi:id="b382" title="Confessions of J. J. Rousseau, the â Volume 03" pages="176" category="ScienceFiction" author="w312"/>
+  <books xmi:id="b383" title="Return-Loads Bureaus To Save Waste In Transportation" pages="253" category="ScienceFiction" author="w313"/>
+  <books xmi:id="b384" title="Letters of a Woman Homesteader" pages="130" author="w314"/>
+  <books xmi:id="b385" title="Weymouth New Testament in Modern Speech, James" pages="256" author="w315"/>
+  <books xmi:id="b386" title="The Mirror of Literature, Amusement, and Instruction&#xA;Volume 20, No. 574, November 3, 1832 Title" pages="284" category="Biography" author="w10"/>
+  <books xmi:id="b387" title="Great Possessions" pages="250" category="ScienceFiction" author="w122"/>
+  <books xmi:id="b388" title="The Practice and Theory of Bolshevism" pages="106" category="Biography" author="w316"/>
+  <books xmi:id="b389" title="Travels in France during the years 1814-15&#xA;Comprising a residence at Paris, during the stay of the allied armies, and at Aix, at the period of the landing of Bonaparte, in two volumes." pages="279" category="Biography" author="w317"/>
+  <books xmi:id="b390" title="The Rector of St. Mark's" pages="257" author="w64"/>
+  <books xmi:id="b391" title="An Eye for an Eye" pages="197" author="w61"/>
+  <books xmi:id="b392" title="The Time Traders" pages="139" author="w318"/>
+  <books xmi:id="b393" title="Swimming Scientifically Taught&#xA;A Practical Manual for Young and Old" pages="118" category="ScienceFiction" author="w319"/>
+  <books xmi:id="b394" title="Four Early Pamphlets" pages="106" category="ScienceFiction" author="w320"/>
+  <books xmi:id="b395" title="Far Country, a â Volume 3" pages="211" category="Biography" author="w321"/>
+  <books xmi:id="b396" title="Masterpieces of Mystery In Four Volumes&#xA;Mystic-Humorous Stories" pages="109" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b397" title="The Descent of Man and Other Stories" pages="245" author="w322"/>
+  <books xmi:id="b398" title="The Complete Writings of Charles Dudley Warner â Volume 3" pages="256" category="Biography" author="w117"/>
+  <books xmi:id="b399" title="The Brook Kerith&#xA;A Syrian story" pages="183" author="w252"/>
+  <books xmi:id="b400" title="John Jacob Astor" pages="149" category="Biography" author="w323"/>
+  <books xmi:id="b401" title="The Lane That Had No Turning, Volume 3" pages="272" author="w139"/>
+  <books xmi:id="b402" title="Early Short Fiction of Edith Wharton" pages="201" category="Biography" author="w322"/>
+  <books xmi:id="b403" title="Bunny Brown and His Sister Sue Keeping Store" pages="165" author="w56"/>
+  <books xmi:id="b404" title="The Great Round World and What Is Going On In It, Vol. 1, No. 41, August 19, 1897&#xA;A Weekly Magazine for Boys and Girls" pages="250" category="Biography" author="w10"/>
+  <books xmi:id="b405" title="Chambers's Edinburgh Journal, No. 437&#xA;Volume 17, New Series, May 15, 1852" pages="243" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b406" title="The Wizard" pages="132" author="w224"/>
+  <books xmi:id="b407" title="All for Love" pages="146" category="Biography" author="w324"/>
+  <books xmi:id="b408" title="Desert Love" pages="299" category="Biography" author="w325"/>
+  <books xmi:id="b409" title="A Woodland Queen â Volume 1" pages="213" category="Biography" author="w326"/>
+  <books xmi:id="b410" title="Tales of the Argonauts" pages="202" author="w327"/>
+  <books xmi:id="b411" title="Polyeucte" pages="221" category="ScienceFiction" author="w328"/>
+  <books xmi:id="b412" title="The Satyricon â Volume 07: Marchena Notes" pages="154" author="w279"/>
+  <books xmi:id="b413" title="Sketches â Complete" pages="117" category="Biography" author="w329"/>
+  <books xmi:id="b414" title="'Sequil'&#xA;Or Things Whitch Aint Finished in the First" pages="166" category="ScienceFiction" author="w330"/>
+  <books xmi:id="b415" title="A tour through some parts of France, Switzerland, Savoy, Germany and Belgium" pages="177" author="w331"/>
+  <books xmi:id="b416" title="Romance of the Rabbit" pages="123" category="Biography" author="w332"/>
+  <books xmi:id="b417" title="Aucassin and Nicolette&#xA;translated from the Old French" pages="264" category="ScienceFiction" author="w24"/>
+  <books xmi:id="b418" title="The Romance of an Old Fool" pages="293" author="w333"/>
+  <books xmi:id="b419" title="Memories of Canada and Scotland â Speeches and Verses" pages="128" author="w334"/>
+  <books xmi:id="b420" title="The Red Planet" pages="221" category="ScienceFiction" author="w335"/>
+  <books xmi:id="b421" title="The Book of All-Power" pages="256" category="Biography" author="w336"/>
+  <books xmi:id="b422" title="A Christmas Carol" pages="151" category="Biography" author="w116"/>
+  <books xmi:id="b423" title="Inside of the Cup, the â Volume 07" pages="120" category="ScienceFiction" author="w321"/>
+  <books xmi:id="b424" title="The Diary of a Goose Girl" pages="183" category="Biography" author="w337"/>
+  <books xmi:id="b425" title="Stories from the Italian Poets: with Lives of the Writers, Volume 1" pages="189" author="w338"/>
+  <books xmi:id="b426" title="Life of Lord Byron, Vol. 1 (of 6)&#xA;With His Letters and Journals" pages="283" category="Biography" author="w339"/>
+  <books xmi:id="b427" title="Slave Narratives: a Folk History of Slavery in the United States&#xA;From Interviews with Former Slaves&#xA;Maryland Narratives" pages="242" category="Biography" author="w145"/>
+  <books xmi:id="b428" title="E-books and E-publishing" pages="196" author="w142"/>
+  <books xmi:id="b429" title="Jacqueline â Volume 2" pages="216" author="w340"/>
+  <books xmi:id="b430" title="Out of the Fog" pages="246" category="ScienceFiction" author="w341"/>
+  <books xmi:id="b431" title="Tame Animals" pages="181" category="ScienceFiction" author="w24"/>
+  <books xmi:id="b432" title="Machiavelli, Volume I" pages="103" category="Biography" author="w342"/>
+  <books xmi:id="b433" title="The Heir of Redclyffe" pages="139" category="ScienceFiction" author="w343"/>
+  <books xmi:id="b434" title="Notes and Queries, Index of Volume 2, May-December, 1850&#xA;A Medium of Inter-Communication for Literary Men, Artists, Antiquaries, Genealogists, Etc." pages="116" category="Biography" author="w10"/>
+  <books xmi:id="b435" title="The Indian Fairy Book&#xA;From the Original Legends" pages="175" author="w344"/>
+  <books xmi:id="b436" title="Between Friends" pages="199" author="w271"/>
+  <books xmi:id="b437" title="Geological Contemporaneity and Persistent Types of Life" pages="298" category="ScienceFiction" author="w11"/>
+  <books xmi:id="b438" title="The Wizard's Daughter and Other Stories" pages="149" category="ScienceFiction" author="w345"/>
+  <books xmi:id="b439" title="The Peacock 'At Home' AND The Butterfly's Ball AND The Fancy Fair" pages="252" category="ScienceFiction" author="w346"/>
+  <books xmi:id="b440" title="Jane Austen, Her Life and Letters&#xA;A Family Record" pages="116" category="ScienceFiction" author="w347"/>
+  <books xmi:id="b441" title="Three Ghost Stories" pages="284" category="Biography" author="w116"/>
+  <books xmi:id="b442" title="A Brief Commentary on the Apocalypse" pages="129" category="Biography" author="w348"/>
+  <books xmi:id="b443" title="The World English Bible (WEB): 2 Thessalonians" pages="260" category="Biography" author="w24"/>
+  <books xmi:id="b444" title="The Willoughby Captains" pages="263" category="Biography" author="w262"/>
+  <books xmi:id="b445" title="A Day of Fate" pages="177" category="Biography" author="w349"/>
+  <books xmi:id="b446" title="Men, Women and Ghosts" pages="148" author="w350"/>
+  <books xmi:id="b447" title="The Jolliest School of All" pages="153" category="ScienceFiction" author="w351"/>
+  <books xmi:id="b448" title="In the Fire of the Forge â Volume 06" pages="165" category="Biography" author="w62"/>
+  <books xmi:id="b449" title="Twilight Land" pages="109" category="ScienceFiction" author="w352"/>
+  <books xmi:id="b450" title="Lucky Pehr" pages="290" category="ScienceFiction" author="w353"/>
+  <books xmi:id="b451" title="Sword and Gown&#xA;A Novel" pages="254" author="w354"/>
+  <books xmi:id="b452" title="History of Friedrich II of Prussia â Volume 21" pages="220" category="Biography" author="w227"/>
+  <books xmi:id="b453" title="How to Tell Stories to Children, And Some Stories to Tell" pages="188" author="w355"/>
+  <books xmi:id="b454" title="The Essays of Arthur Schopenhauer; Religion, a Dialogue, Etc." pages="139" category="Biography" author="w356"/>
+  <books xmi:id="b455" title="Over the Line" pages="273" author="w357"/>
+  <books xmi:id="b456" title="The Cattle-Baron's Daughter" pages="252" category="Biography" author="w358"/>
+  <books xmi:id="b457" title="The American Missionary â Volume 42, No. 10, October, 1888" pages="139" category="Biography" author="w10"/>
+  <books xmi:id="b458" title="Roddy McCorley" pages="208" author="w359"/>
+  <books xmi:id="b459" title="Twilight in Italy" pages="249" author="w206"/>
+  <books xmi:id="b460" title="Marius the Epicurean â Volume 2" pages="192" category="ScienceFiction" author="w360"/>
+  <books xmi:id="b461" title="Memoirs of Casanova â Volume 03: Military Career" pages="237" category="Biography" author="w361"/>
+  <books xmi:id="b462" title="The Rangers; or, The Tory's Daughter&#xA;A tale illustrative of the revolutionary history of Vermont" pages="123" category="Biography" author="w200"/>
+  <books xmi:id="b463" title="The Code of Honor, Or, Rules for the Government of Principals and Seconds in Duelling" pages="151" category="ScienceFiction" author="w362"/>
+  <books xmi:id="b464" title="Hark!  The Herald Angels Sing" pages="202" author="w363"/>
+  <books xmi:id="b465" title="Isobel : a Romance of the Northern Trail" pages="107" category="Biography" author="w104"/>
+  <books xmi:id="b466" title="Wulf the Saxon&#xA;A Story of the Norman Conquest" pages="131" category="ScienceFiction" author="w364"/>
+  <books xmi:id="b467" title="Three Weeks" pages="273" category="ScienceFiction" author="w365"/>
+  <books xmi:id="b468" title="The Arctic Queen" pages="177" category="ScienceFiction" author="w76"/>
+  <books xmi:id="b469" title="Robert Browning" pages="130" category="Biography" author="w209"/>
+  <books xmi:id="b470" title="Crooked Trails and Straight" pages="117" author="w366"/>
+  <books xmi:id="b471" title="American Historical and Literary Antiquities, Part 10" pages="258" category="Biography" author="w367"/>
+  <books xmi:id="b472" title="An Arkansas Planter" pages="198" author="w368"/>
+  <books xmi:id="b473" title="St. Nicholas Magazine for Boys and Girls, V. 5, Nov 1877-Nov 1878&#xA;Scribner's Illustrated" pages="225" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b474" title="Government Documents in Small Libraries&#xA;Reprinted from Report of Board of Library Commissioners&#xA;of Ohio for the Year ending November 15, 1909." pages="299" category="Biography" author="w369"/>
+  <books xmi:id="b475" title="Travels in Syria and the Holy Land" pages="259" category="ScienceFiction" author="w370"/>
+  <books xmi:id="b476" title="The Pony Rider Boys in the Ozarks&#xA;Or, the Secret of Ruby Mountain" pages="289" category="Biography" author="w371"/>
+  <books xmi:id="b477" title="Christian Gellert's Last Christmas&#xA;From &quot;German Tales&quot; Published by the American Publishers' Corporation" pages="239" category="Biography" author="w372"/>
+  <books xmi:id="b478" title="John Knox and the Reformation" pages="121" category="Biography" author="w141"/>
+  <books xmi:id="b479" title="The Country Housewife and Lady's Director in the Management of a House, and the Delights and Profits of a Farm" pages="205" category="ScienceFiction" author="w373"/>
+  <books xmi:id="b480" title="The Motor Car Dumpy Book&#xA;The Dumpy Books for Children #32" pages="240" author="w374"/>
+  <books xmi:id="b481" title="Five Little Peppers Midway" pages="280" category="Biography" author="w375"/>
+  <books xmi:id="b482" title="Stray Leaves from an Arctic Journal;&#xA;or, Eighteen Months in the Polar Regions, in Search of Sir&#xA;John Franklin's Expedition, in the Years 1850-51" pages="122" category="Biography" author="w376"/>
+  <books xmi:id="b483" title="Roget's Thesaurus of English Words and Phrases" pages="188" author="w377"/>
+  <books xmi:id="b484" title="The Count's Millions" pages="145" author="w378"/>
+  <books xmi:id="b485" title="Roughing It, Part 3." pages="177" category="ScienceFiction" author="w93"/>
+  <books xmi:id="b486" title="The Convert&#xA;Deep Waters, Part 5." pages="183" author="w192"/>
+  <books xmi:id="b487" title="Abijah's Bubble&#xA;1909" pages="149" category="Biography" author="w379"/>
+  <books xmi:id="b488" title="Lessons in Music Form&#xA;A Manual of Analysis of All the Structural Factors and&#xA;Designs Employed in Musical Composition" pages="107" author="w380"/>
+  <books xmi:id="b489" title="The Story of a Soul (L'Histoire d'une Ãme): The Autobiography of St. ThÃ©rÃ¨se of Lisieux&#xA;With Additional Writings and Sayings of St. ThÃ©rÃ¨se" pages="119" category="Biography" author="w381"/>
+  <books xmi:id="b490" title="The Life of Joan of Arc, Vol. 1 and 2" pages="119" author="w26"/>
+  <books xmi:id="b491" title="Life of Johnson, Volume 5&#xA;Tour to the Hebrides (1773) and Journey into North Wales (1774)" pages="279" author="w382"/>
+  <books xmi:id="b492" title="North and South" pages="248" author="w184"/>
+  <books xmi:id="b493" title="Discovery of Muscovy" pages="124" author="w383"/>
+  <books xmi:id="b494" title="Punchinello, Volume 1, No. 11, June 11, 1870" pages="128" category="ScienceFiction" author="w10"/>
+  <books xmi:id="b495" title="The Jamesons" pages="238" author="w267"/>
+  <books xmi:id="b496" title="Australia Felix" pages="198" category="ScienceFiction" author="w384"/>
+  <books xmi:id="b497" title="The Life of the Rt. Hon. Sir Charles W. Dilke, Volume 1" pages="250" category="Biography" author="w385"/>
+  <books xmi:id="b498" title="The Circular Study" pages="252" author="w187"/>
+  <books xmi:id="b499" title="The Variation of Animals and Plants Under Domestication, Vol. I." pages="107" author="w386"/>
+</com.humanfactor.emf.emodel.manager.test.library:Library>

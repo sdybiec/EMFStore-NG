@@ -70,7 +70,7 @@ public final class EmfProject implements Project {
         for (Map.Entry<String, Object> attr : element.attributes().entrySet()) {
             EStructuralFeature f = eo.eClass().getEStructuralFeature(attr.getKey());
             if (f instanceof EAttribute && !f.isMany()) {
-                eo.eSet(f, attr.getValue());
+                eo.eSet(f, EmfEnums.toEmf(f, attr.getValue()));
             }
         }
         for (Map.Entry<String, List<ModelElementId>> ref : element.allReferences().entrySet()) {

@@ -111,7 +111,8 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         }
         switch (n.getEventType()) {
             case Notification.SET, Notification.UNSET -> record(new AttributeOperation(
-                    ids.of(owner), attribute.getName(), n.getOldValue(), n.getNewValue()));
+                    ids.of(owner), attribute.getName(),
+                    EmfEnums.toStorable(attribute, n.getOldValue()), EmfEnums.toStorable(attribute, n.getNewValue())));
             default -> { /* ignore */ }
         }
     }
