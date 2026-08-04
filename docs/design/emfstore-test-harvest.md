@@ -1,7 +1,7 @@
 # Harvesting EMFStore's client test coverage
 
-**Status:** Tiers 1–2 (conflict/merge + operation semantics) landed. 55 harvested cases across 14 classes,
-all green.
+**Status:** all three tiers landed (conflict/merge + operation semantics + notification recording). 68
+harvested cases across 19 classes plus a topology torture metamodel, all green.
 
 The original EMFStore client suite (`eclipse-emfstore/org.eclipse.emf.emfstore.core`) carries ~579
 `@Test` methods of hard-won edge-case coverage. This note records how — and how far — that coverage can be
@@ -119,6 +119,35 @@ explicit set-reference operation type), and the recording-layer tests (`Operatio
 case passed first-run against Vellum's algebra, confirming it faithfully implements the same apply/reverse
 contract (including `null`-unset and subtree create/delete) for the modelled operation types.
 
+## Tier 3 — notification recording (landed)
+
+Thirteen cases from `changetracking.test`, run against Vellum's `emf.NotificationChangeRecorder`: edit a
+live EMF model and assert the operations the recorder translates the notifications into. This is the one tier
+that needed **new infrastructure** — `src/test/resources/models/topology.ecore`, a `Node` metamodel whose
+references deliberately span a plain 1:1, a 1:1 / 1:N / N:M opposite pair, and containment (the analog of
+EMFStore's `TestElement`) — plus `NotificationHarvestSupport`, which installs the recorder over a live
+resource and reads back the pending operations.
+
+- `AttributeNotificationHarvestTest` (3), `SingleReferenceNotificationHarvestTest` (2),
+  `MoveNotificationHarvestTest` (1) — the one-sided cases: a set/unset/change or a move records exactly one
+  operation of the expected shape.
+- `TopologyNotificationHarvestTest` (5) — from the `Topology1to1/1toN/Nto1/NtoN` tests: editing a
+  bidirectional reference.
+- `ContainmentNotificationHarvestTest` (2) — from `ContainmentNotificationTest`: containment add/remove.
+
+**Findings (recorder behaviour the harvest pinned):**
+
+- **Bidirectional edits record both sides.** EMFStore records one op per bidirectional edit and relies on EMF
+  to maintain the opposite on replay. Vellum's operations do not auto-maintain opposites (opposite metadata
+  is for the conflict detector), so the recorder records *both* notifications EMF fires — and that is exactly
+  what makes replay reproduce the bidirectional state (`bothRecordedOperationsReplayToTheBidirectionalState`
+  confirms it). A 1:1, 1:N, N:1, or N:M edit is therefore two operations.
+- **Containment add/remove is asymmetric.** An add folds the container-side opposite (`parent`) into the
+  containment notification — two ops (`Create` + `MultiReference` add). A remove clears the container with its
+  own SET notification — three ops (`SingleReference` `parent → null`, `MultiReference` remove, `Delete`).
+- **No-opposite edits stay single.** A plain single reference, an attribute, and a move each record exactly
+  one operation.
+
 ## What the harvest surfaced (the point of doing it)
 
 A behavioral **divergence** that is easy to miss without the upstream cases as a foil:
@@ -138,12 +167,19 @@ The slice took a small, bounded effort per case once the substrate existed: read
 map the EMF manipulation to direct operations, assert Vellum's semantics. Substrate is a one-time cost and
 is now paid.
 
-Recommended order from here:
-1. ~~**Finish conflict/merge**~~ — **done** (Tier 1): the `conflictdetection.test` catalog and the
-   `*MergeTest` family, 37 cases total including the POC.
+All three planned tiers are complete:
+1. ~~**Conflict/merge**~~ — **done** (Tier 1): the `conflictdetection.test` catalog and the `*MergeTest`
+   family, 37 cases total including the POC.
 2. ~~**Operation semantics**~~ — **done** (Tier 2): the `recording.test` operation edge cases, 18 cases.
-3. **Notification recording** — `changetracking.test` topology cases against `NotificationChangeRecorder`
-   (needs a small EMF torture `.ecore` to complement the core-level conventions). The remaining tier, and
-   the only one that needs new infrastructure rather than just the existing substrate.
+3. ~~**Notification recording**~~ — **done** (Tier 3): the `changetracking.test` topology cases against
+   `NotificationChangeRecorder`, over a new `topology.ecore`, 13 cases.
 
-Realistic yield for tier 3: on the order of another 50–100 cases in the `emf` recording layer.
+**Total: 68 harvested cases**, and — as important as the count — a documented set of behavioural divergences
+and recorder properties (graded vs binary conflict verdicts, convergent same-value/remove edits, incoming
+wins a delete merge, both-sides recording of bidirectional edits, the containment add/remove asymmetry) that
+are now pinned by test rather than left implicit.
+
+**Deliberately not harvested** (out of scope for these tiers): the `ESTest` framework/mocks, the UI and
+Hessian-server bundles, EMF-`Resource` persistence, `MultiAttribute`/`Map`/`MultiReferenceSet` operation
+types (no Vellum analog), and the recorder *plumbing* tests (`OperationManagerTest`, `SimpleOperationObserverTest`)
+as distinct from the notification-translation tests harvested in Tier 3.
