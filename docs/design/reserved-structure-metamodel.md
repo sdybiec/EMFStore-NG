@@ -281,6 +281,15 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   returns `null` aborts, leaving the workspace untouched. Verified: resolving a hard `Mermaid.title`
   collision in favor of the local side rewrites only the Andersen model and keeps the local value; an
   aborting resolver leaves the split resources at their original content.
+- **Merge audit log — implemented** as a `resolve(...)` overload taking a `MergeAuditLog` (`merge` package:
+  `MergeAuditLog` / `InMemoryMergeAuditLog` / `MergeAuditEvent`, mirroring the crypto `KeyUsageLog` seam).
+  Each sync records one append-only `MergeAuditEvent`: the outcome (`merged` / `updated` / `up-to-date` /
+  `conflict`), timestamp (from an injectable `Clock`), the base version moved from→to, every hard conflict
+  with the element ids involved and **the side that was kept** (`ACCEPT_LOCAL` / `ACCEPT_INCOMING` /
+  `ABORT`), and which resources the resolved merge rewrote. This is the provenance trail for *which side of
+  a collision a client discarded* — a merge silently drops one side of every hard conflict. Verified: an
+  `ACCEPT_INCOMING` resolution logs one `merged` event naming the conflict, the kept side, and the rewritten
+  Andersen file; an aborted merge logs one `conflict` event with an `ABORT` choice and an unchanged base.
 
 ## Validation rules (where enforced)
 

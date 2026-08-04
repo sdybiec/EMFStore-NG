@@ -13,6 +13,8 @@ import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.ConflictResolution;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.StructuredSync;
+import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
+import com.humanfactor.emf.repository.merge.MergeAuditEvent;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -35,7 +37,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
@@ -294,6 +298,73 @@ class IncrementalCheckoutTest {
         // The split resources on disk still hold the original v0 content — nothing was written.
         assertEquals("The Little Mermaid",
                 perModel.read(workspace, resolution.sync().layout()).element(id(MERMAID)).getAttribute("title"));
+    }
+
+    @Test
+    void theMergeAuditLogRecordsWhichSideEachConflictKept() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        AbstractOperation bEdit = new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "B's Mermaid");
+        bEdit.apply(local);
+        space.record(bEdit);
+        Version remote = service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "A's Mermaid")), log), log);
+
+        InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
+        Clock clock = Clock.fixed(Instant.ofEpochMilli(9_000), ZoneOffset.UTC);
+        repo.resolve(controller, workspace, structurePkg, URI.createURI("vellum:/ws"), co.layout(),
+                decision -> MergeChoice.ACCEPT_INCOMING, audit, clock);
+
+        // One merged event is recorded, carrying the conflict, the side kept, and the file rewritten.
+        assertEquals(1, audit.events().size());
+        MergeAuditEvent event = audit.events().get(0);
+        assertEquals("merged", event.outcome());
+        assertEquals(9_000L, event.timestamp());
+        assertEquals(shared.id().value(), event.fromVersion());
+        assertEquals(remote.id().value(), event.toVersion());
+        assertEquals(List.of("vellum:/ws/Fiction/Classics/Andersen.xmi"), event.rewritten());
+        assertEquals(1, event.conflicts().size());
+        MergeAuditEvent.ConflictRecord conflict = event.conflicts().get(0);
+        assertEquals("ACCEPT_INCOMING", conflict.choice());
+        assertEquals(List.of(MERMAID), conflict.localElements());
+        assertEquals(List.of(MERMAID), conflict.incomingElements());
+        assertTrue(audit.aborted().isEmpty());
+    }
+
+    @Test
+    void theMergeAuditLogRecordsAnAbortedMerge() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        AbstractOperation bEdit = new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "B's Mermaid");
+        bEdit.apply(local);
+        space.record(bEdit);
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "A's Mermaid")), log), log);
+
+        InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
+        repo.resolve(controller, workspace, structurePkg, URI.createURI("vellum:/ws"), co.layout(),
+                decision -> null, audit); // abort at the first conflict
+
+        assertEquals(1, audit.aborted().size());
+        MergeAuditEvent event = audit.aborted().get(0);
+        assertEquals("conflict", event.outcome());
+        assertTrue(event.rewritten().isEmpty());
+        assertEquals("ABORT", event.conflicts().get(0).choice());
+        assertEquals(shared.id().value(), event.toVersion()); // base unchanged — the merge was aborted
     }
 
     // ---- flow helpers ----------------------------------------------------------

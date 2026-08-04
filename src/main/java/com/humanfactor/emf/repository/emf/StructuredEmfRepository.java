@@ -7,6 +7,9 @@ import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeAuditEvent;
+import com.humanfactor.emf.repository.merge.MergeAuditLog;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -27,6 +30,8 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 
+import java.time.Clock;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -262,6 +267,60 @@ public final class StructuredEmfRepository {
         InteractiveMergePolicy policy = new InteractiveMergePolicy(resolver);
         StructuredSync sync = update(controller, workspace, structurePkg, baseUri, current, policy);
         return new ConflictResolution(sync, policy.presented());
+    }
+
+    /**
+     * The interactive {@link #resolve(SynchronizationController, ResourceSet, EPackage, URI, ProjectLayout,
+     * InteractiveMergePolicy.MergeChoicePrompt) resolve} that also writes an append-only
+     * {@link MergeAuditEvent} to {@code audit} (spec §9, §14.5). The event records the outcome, the base
+     * version moved from and to, each hard conflict with the side that was kept ({@code ACCEPT_LOCAL} /
+     * {@code ACCEPT_INCOMING} / {@code ABORT}), and which resources the resolved merge rewrote — the trail
+     * that answers, after the fact, which side of a collision the client discarded. One event is recorded per
+     * sync, including a clean pull ({@code updated}) or an aborted merge ({@code conflict}).
+     */
+    public ConflictResolution resolve(SynchronizationController controller, ResourceSet workspace,
+                                      EPackage structurePkg, URI baseUri, ProjectLayout current,
+                                      InteractiveMergePolicy.MergeChoicePrompt resolver, MergeAuditLog audit) {
+        return resolve(controller, workspace, structurePkg, baseUri, current, resolver, audit, Clock.systemUTC());
+    }
+
+    /** As {@link #resolve(SynchronizationController, ResourceSet, EPackage, URI, ProjectLayout,
+     * InteractiveMergePolicy.MergeChoicePrompt, MergeAuditLog)}, stamping events from {@code clock}. */
+    public ConflictResolution resolve(SynchronizationController controller, ResourceSet workspace,
+                                      EPackage structurePkg, URI baseUri, ProjectLayout current,
+                                      InteractiveMergePolicy.MergeChoicePrompt resolver, MergeAuditLog audit,
+                                      Clock clock) {
+        VersionId from = controller.projectSpace().baseVersion();
+        List<MergeAuditEvent.ConflictRecord> conflicts = new ArrayList<>();
+        InteractiveMergePolicy.MergeChoicePrompt recording = decision -> {
+            MergeChoice choice = resolver.choose(decision);
+            conflicts.add(new MergeAuditEvent.ConflictRecord(
+                    elementIds(decision.localOperations()), elementIds(decision.incomingOperations()),
+                    choice == null ? "ABORT" : choice.name()));
+            return choice;
+        };
+        ConflictResolution resolution = resolve(controller, workspace, structurePkg, baseUri, current, recording);
+
+        VersionId to = controller.projectSpace().baseVersion();
+        List<String> rewritten = new ArrayList<>();
+        for (URI uri : resolution.sync().rewritten()) {
+            rewritten.add(uri.toString());
+        }
+        audit.record(new MergeAuditEvent(
+                resolution.sync().result().status().name().toLowerCase(java.util.Locale.ROOT),
+                clock.millis(), from.value(), to.value(), conflicts, rewritten));
+        return resolution;
+    }
+
+    /** The (non-null) target element ids of a decision's operations, as strings. */
+    private static List<String> elementIds(List<AbstractOperation> operations) {
+        List<String> ids = new ArrayList<>();
+        for (AbstractOperation op : operations) {
+            if (op.modelElementId() != null) {
+                ids.add(op.modelElementId().value());
+            }
+        }
+        return ids;
     }
 
     /** Element ids whose presence, type, attributes, or references differ between two projects. */
