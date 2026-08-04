@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 457 tests, all green.**
+binding — 461 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (457 tests)
+## What the tests verify (461 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -468,6 +468,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Post-quantum suite (§14.5) | `CipherSuite` (hybrid AEAD) | `PostQuantumCipherSuite` + `HybridPayloadCipher` (AES-GCM ∘ ChaCha20, HKDF legs) | lattice KEM/AEAD (ML-KEM) leg behind the same seam |
 | Post-quantum KEM (§14.5) | `KeyEncapsulation` + `PostQuantumKeyEncapsulation` | `DhKemKeyEncapsulation` X25519 + X448 hybrid, KEM/DEM envelope | ML-KEM leg behind the `KeyEncapsulation` seam |
 | Post-quantum signature (§14.5) | `SignatureScheme` + `PostQuantumSignatureScheme` | `EdDsaSignatureScheme` Ed25519 + Ed448 dual-signature | ML-DSA leg behind the `SignatureScheme` seam |
+| Signed-commit verification (§14.5) | `CommitSigner` / `CommitVerifier` + `SigningTrustStore` | context-bound `SignedCommit`, `CommitTrust` outcome | PKI/key-directory trust store, gate on the commit path |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -492,7 +493,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**457 tests, all green**), across 27 packages: the operation algebra, client change
+(**461 tests, all green**), across 28 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -750,7 +751,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-eight example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -980,7 +981,16 @@ a forger who has broken only one scheme (wielding the committer's key on that le
 can't produce a signature that verifies — both directions shown — so forging history requires breaking both;
 EdDSA is deterministic so re-signing a commit is byte-identical while a different commit signs differently
 (the signature binds the message); and the second leg is pluggable behind the `SignatureScheme` seam so a real
-ML-DSA drops in);
+ML-DSA drops in), and
+`SignedCommitVerificationSyncTest` (the signature scheme wired into the commit *workflow*: a `CommitSigner`
+signs a commit's change package bound to its canonical context — project, branch and base version — and a
+`CommitVerifier` checks it against the author's key in a `SigningTrustStore` before it is applied, returning
+`TRUSTED` / `BAD_SIGNATURE` / `UNKNOWN_AUTHOR`; a verified commit is applied to a `RepositoryService` and the
+head reflects it, while an attacker who swaps the operations under alice's signature is `BAD_SIGNATURE` (the
+canonical bytes no longer match), an unregistered author is `UNKNOWN_AUTHOR`, an impostor signing under the
+wrong key while claiming a registered name fails against that author's real key, and a signature replayed onto
+a different branch or project fails because the context is part of the signed bytes — so a change that lands in
+the history is attributable and untampered);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
