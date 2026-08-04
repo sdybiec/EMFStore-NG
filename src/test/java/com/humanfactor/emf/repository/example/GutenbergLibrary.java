@@ -21,7 +21,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,10 +54,10 @@ public final class GutenbergLibrary {
 
     private record RawBook(String title, int pages, String category, int authorIndex) {}
 
-    /** {@code args[0]} = uploaded .library path; {@code args[1]} = sample book count (default 500). */
+    /** {@code args[0]} = uploaded .library path; {@code args[1]} = max books (default: all). */
     public static void main(String[] args) throws Exception {
         Path upload = Path.of(args[0]);
-        int sample = args.length > 1 ? Integer.parseInt(args[1]) : 500;
+        int sample = args.length > 1 ? Integer.parseInt(args[1]) : Integer.MAX_VALUE;
 
         List<RawWriter> writers = new ArrayList<>();
         List<RawBook> books = new ArrayList<>();
@@ -95,26 +94,30 @@ public final class GutenbergLibrary {
         set(library, "name", "Project Gutenberg eBook Library");
         out.getContents().add(library);
 
-        Map<Integer, EObject> writerByIndex = new LinkedHashMap<>();
         EList<EObject> libWriters = list(library, "writers");
         EList<EObject> libBooks = list(library, "books");
+
+        // Emit every writer up front, indexed by original position so book authors resolve by index.
+        List<EObject> writerObjs = new ArrayList<>(writers.size());
+        for (int i = 0; i < writers.size(); i++) {
+            RawWriter w = writers.get(i);
+            EObject eo = EcoreUtil.create(writerClass);
+            out.setID(eo, "w" + i);
+            set(eo, "firstName", w.firstName());
+            set(eo, "lastName", w.lastName());
+            setInt(eo, "birthYear", w.birthYear());
+            setInt(eo, "deathYear", w.deathYear());
+            libWriters.add(eo);
+            writerObjs.add(eo);
+        }
+
+        // Emit every book (up to `sample`), linking each to its author when the reference resolves.
         int emitted = 0;
         for (int i = 0; i < books.size() && emitted < sample; i++) {
             RawBook b = books.get(i);
-            if (b.title() == null || b.authorIndex() < 0 || b.authorIndex() >= writers.size()) {
+            if (b.title() == null) {
                 continue;
             }
-            EObject writer = writerByIndex.computeIfAbsent(b.authorIndex(), idx -> {
-                RawWriter w = writers.get(idx);
-                EObject eo = EcoreUtil.create(writerClass);
-                out.setID(eo, "w" + writerByIndex.size());
-                set(eo, "firstName", w.firstName());
-                set(eo, "lastName", w.lastName());
-                setInt(eo, "birthYear", w.birthYear());
-                setInt(eo, "deathYear", w.deathYear());
-                libWriters.add(eo);
-                return eo;
-            });
             EObject book = EcoreUtil.create(bookClass);
             out.setID(book, "b" + emitted);
             set(book, "title", b.title());
@@ -122,12 +125,14 @@ public final class GutenbergLibrary {
             if (b.category() != null && bookCategory.getEEnumLiteral(b.category()) != null) {
                 set(book, "category", bookCategory.getEEnumLiteral(b.category()).getInstance());
             }
-            book.eSet(bookClass.getEStructuralFeature("author"), writer); // opposite fills writer.books
+            if (b.authorIndex() >= 0 && b.authorIndex() < writerObjs.size()) {
+                book.eSet(bookClass.getEStructuralFeature("author"), writerObjs.get(b.authorIndex())); // opposite fills writer.books
+            }
             libBooks.add(book);
             emitted++;
         }
         out.save(Map.of(XMIResource.OPTION_ENCODING, "UTF-8"));
-        System.out.printf("wrote gutenberg.library: %d books, %d writers%n", emitted, writerByIndex.size());
+        System.out.printf("wrote gutenberg.library: %d books, %d writers%n", emitted, writerObjs.size());
     }
 
     private static String attr(XMLStreamReader r, String name) {

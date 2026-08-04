@@ -705,7 +705,8 @@ on the way back into a live model, applied at every `EObject`↔operation crossi
 `EmfProject`/`EmfModelElement`, and the notification recorder); the curated `library220` metamodel
 (`models/library220.ecore` — the uploaded Gutenberg `Book`/`Writer`/`Library`/`BookCategory`, minus the
 `EFeatureMapEntry` group and external `Person` still to come) with **real vendored data**
-(`models/gutenberg.library`, author names / titles / years extracted from the uploaded instance); and
+(`models/gutenberg.library`, the complete uploaded corpus — all 7,204 writers and 22,565 books, with
+author names / titles / birth-death years / `BookCategory` values extracted from the uploaded instance); and
 `org.eclipse.emf.edit` (`provided`) for the editing story. Three example tests prove the foundation:
 `EnumRoundTripTest` (enum survives EMF → String → binary codec → `EEnumLiteral`), `TwoClientSyncTest`
 (server shares the library; two clients check out into write-through `EmfProject`s; A edits a book's title
