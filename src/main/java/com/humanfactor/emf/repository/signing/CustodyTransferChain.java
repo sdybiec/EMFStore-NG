@@ -57,6 +57,16 @@ public final class CustodyTransferChain {
      */
     public TransferVerification verify(CustodyChain chain, HybridPublicKey originatorKey,
                                        SigningTrustStore custodianKeys) {
+        return verify(chain, originatorKey, custodianKeys, new CustodyRevocationList());
+    }
+
+    /**
+     * Verifies the chain and additionally rejects any hand-off made by a revoked custodian, or a revoked
+     * hand-off itself (spec §14.5): revocation is fail-closed, so a custodian later found compromised breaks the
+     * chain from its hand-off on, even though the signature is intact.
+     */
+    public TransferVerification verify(CustodyChain chain, HybridPublicKey originatorKey,
+                                       SigningTrustStore custodianKeys, CustodyRevocationList revocations) {
         CustodyVerification bundle = custody.verify(chain.bundle(), originatorKey);
         byte[] digest = custody.fingerprint(chain.bundle());
 
@@ -75,6 +85,8 @@ public final class CustodyTransferChain {
                     && Arrays.equals(t.bundleDigest(), digest)         // over the unchanged evidence
                     && Arrays.equals(t.priorLink(), priorLink)         // linked to the previous hand-off
                     && fromKey != null                                 // by a known custodian
+                    && !revocations.isRevoked(t.from())                // whose authority is not revoked
+                    && !revocations.isTransferRevoked(t.signature())   // and the hand-off itself not revoked
                     && scheme.verify(fromKey, canonical(t.from(), t.to(), t.bundleDigest(), t.priorLink()),
                             t.signature());                            // with a valid signature
             if (!ok && firstProblem < 0) {

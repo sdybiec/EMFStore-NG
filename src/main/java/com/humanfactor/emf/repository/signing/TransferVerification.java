@@ -19,4 +19,13 @@ public record TransferVerification(CustodyVerification bundle, boolean chainVali
     public boolean trusted() {
         return bundle.trusted() && chainValid;
     }
+
+    /**
+     * The custody path that remains sound — the holders up to and including the last one before the first
+     * break (the whole path if the chain is intact). So even a broken or revoked chain still attests how far
+     * custody was provably maintained.
+     */
+    public List<String> trustedPath() {
+        return firstProblemIndex < 0 ? custodyPath : custodyPath.subList(0, firstProblemIndex + 1);
+    }
 }
