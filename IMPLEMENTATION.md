@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 429 tests, all green.**
+binding — 433 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (429 tests)
+## What the tests verify (433 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -461,6 +461,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Encryption at rest (§14.5) | `PayloadCipher` / `TenantKeyring` | `AesGcmPayloadCipher` + `InMemoryTenantKeyring` | KMS/HSM-backed keyring behind the same seam |
 | Key rotation (§14.5) | `TenantKeyring` (generations) + `reencode` | `InMemoryTenantKeyring.rotate` / `retireOldKeys`, `VersionedPayloadCipher` | KMS rotation + background re-encryption job |
 | Key escrow & recovery (§14.5) | `EscrowVault` + `EscrowDepositor` / `EscrowRecoveryAgent` | `InMemoryEscrowVault` + RSA-OAEP wrap, keyring `withEscrow` / `restoreGeneration` | KMS/HSM escrow with a custodian-held recovery key |
+| Hardware security module (§14.5) | `HsmDevice` + `HsmTenantKeyring` | `SoftHsmDevice` (in-process, keys by handle) | PKCS#11 token / cloud HSM behind the same seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -485,7 +486,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**429 tests, all green**), across 27 packages: the operation algebra, client change
+(**433 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -743,7 +744,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-one example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -904,8 +905,17 @@ key (an `EscrowRecoveryAgent`) unwraps the vault's deposits and rebuilds the key
 restored, so a server on the recovered keyring reads the whole history again; recovery is gated on that one
 private key (a different key pair's agent is refused with `CipherException`, so a stolen vault is as inert as a
 stolen database) and scoped to the tenant recovered — rebuilding Penguin's keyring reads Penguin's library but
-not Harper's); the
-transport layer adds `JettySnapshotStreamTest` (the
+not Harper's), and
+`HsmEncryptionSyncTest` (the per-tenant data keys never leave a hardware-security-module boundary: an
+`HsmTenantKeyring` over a `SoftHsmDevice` — the dependency-free stand-in for a PKCS#11 token — holds each
+tenant's key *inside* the device, addressable only by an opaque handle, and runs the AES-GCM seal/open in the
+device, so plaintext key material never reaches the JVM heap; it drops into the same `EncryptingVersionCodec`
+seam, so the server round-trips plaintext while the `data` column holds ciphertext (no title at rest) and
+application code holds only a handle; and because the only copy of a key lives in the device, shredding it
+there (`destroyKey`) makes the encrypted-at-rest data permanently unrecoverable — the behavioural proof the
+application never held the key — while a stolen database wired to another device can't open a single version,
+and each tenant's key is an independent in-device object so one tenant's HSM key can't open another's blob);
+the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
 to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false, so it reads back as unset —
