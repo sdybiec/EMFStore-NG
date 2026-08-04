@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.emf.ResourcePerModelMapper;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
+import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -147,6 +149,48 @@ class StructuredShareCheckoutTest {
         EPackage bobStructure = structurePkg(bobRs);
         assertThrows(AccessDeniedException.class,
                 () -> repo.checkout(secured, bob, "library", bobRs, bobStructure, URI.createURI("vellum:/bob")));
+    }
+
+    @Test
+    void theSecuredIncrementalOverloadClassifiesUnderAuthorization() throws Exception {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy()
+                .addUser("alice", "pw").addUser("bob", "pw");
+        SessionManager sessions = new SessionManager(users);
+        SecuredRepositoryService secured = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        SessionId alice = sessions.login(new Credentials("alice", "pw")).id();
+        SessionId bob = sessions.login(new Credentials("bob", "pw")).id();
+
+        // Alice shares and takes a baseline checkout under her session.
+        ResourceSet workspace = catalogResourceSet();
+        ProjectLayout layout = perModel.write(unifiedProject(), workspace, structurePkg(workspace), URI.createURI("vellum:/ws"));
+        repo.share(secured, alice, "library", workspace, layout.structureUri(), log);
+
+        ResourceSet v0Rs = catalogResourceSet();
+        Checkout v0 = repo.checkout(secured, alice, "library", v0Rs, structurePkg(v0Rs), URI.createURI("vellum:/ws"));
+
+        // Edit the Mermaid (Andersen model) and commit.
+        List<AbstractOperation> edit = List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "Den lille Havfrue"));
+        Version edited = secured.commit(alice, "library", Branch.DEFAULT, v0.version(),
+                new ChangePackage(edit, log), log);
+
+        // The secured incremental checkout rewrites only the edited model — the diff read is authorized too.
+        ResourceSet v1Rs = catalogResourceSet();
+        IncrementalCheckout inc = repo.incrementalCheckout(
+                secured, alice, "library", v1Rs, structurePkg(v1Rs), URI.createURI("vellum:/ws"), v0.version(), v0.layout());
+
+        assertEquals(edited.id(), inc.version());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), inc.rewritten());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/project.structure"),
+                URI.createURI("vellum:/ws/Fiction/Grimm.xmi")), inc.reused());
+        assertTrue(inc.removed().isEmpty());
+
+        // Bob, with no role, is refused before any resource is written.
+        ResourceSet bobRs = catalogResourceSet();
+        EPackage bobStructure = structurePkg(bobRs);
+        assertThrows(AccessDeniedException.class, () -> repo.incrementalCheckout(
+                secured, bob, "library", bobRs, bobStructure, URI.createURI("vellum:/bob"), v0.version(), v0.layout()));
     }
 
     // ---- flow helpers ----------------------------------------------------------

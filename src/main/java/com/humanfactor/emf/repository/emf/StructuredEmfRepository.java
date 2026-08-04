@@ -151,6 +151,19 @@ public final class StructuredEmfRepository {
     }
 
     /**
+     * The incremental checkout through a {@link SecuredRepositoryService} under session {@code sid} (spec §10,
+     * §7.2): the same classification, gated by the per-project ACL — a caller without READ is refused before
+     * any resource is written, and the diff read ({@code getChanges}) is authorized under the same session.
+     */
+    public IncrementalCheckout incrementalCheckout(SecuredRepositoryService service, SessionId sid,
+                                                   String projectId, ResourceSet into, EPackage structurePkg,
+                                                   URI baseUri, VersionId from, ProjectLayout current) {
+        CheckoutResult result = service.checkout(sid, projectId);
+        return classify(result, into, structurePkg, baseUri, current,
+                to -> service.getChanges(sid, projectId, from, to));
+    }
+
+    /**
      * The incremental checkout over the network through an already-logged-in {@link RepositoryHttpClient}
      * (spec §7.2): the identical classification — a content edit rewrites only its model's file, a structural
      * change rewrites the tree — runs unchanged over the JSON/HTTPS wire, the diff itself fetched over the
