@@ -13,8 +13,15 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 
@@ -30,6 +37,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -110,6 +118,35 @@ class StructuredShareCheckoutTest {
         assertEquals(URI.createURI("vellum:/v2/Fiction/Brothers-Grimm.xmi"),
                 checkout.layout().modelUris().get(id(GRIMM)));
         assertEquals("Brothers Grimm", perModel.read(clientRs, checkout.layout()).element(id(GRIMM)).getAttribute("name"));
+    }
+
+    @Test
+    void theSecuredOverloadEnforcesAuthorization() throws Exception {
+        // A secured server: alice and bob authenticate, but only the sharer owns the project.
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy()
+                .addUser("alice", "pw").addUser("bob", "pw");
+        SessionManager sessions = new SessionManager(users);
+        SecuredRepositoryService secured = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        SessionId alice = sessions.login(new Credentials("alice", "pw")).id();
+        SessionId bob = sessions.login(new Credentials("bob", "pw")).id();
+
+        // Alice shares the structured workspace under her session — she becomes the project's owner.
+        ResourceSet workspace = catalogResourceSet();
+        ProjectLayout layout = perModel.write(unifiedProject(), workspace, structurePkg(workspace), URI.createURI("vellum:/ws"));
+        Version shared = repo.share(secured, alice, "library", workspace, layout.structureUri(), log);
+
+        // Alice checks out under her session — split resources, content intact.
+        ResourceSet aliceRs = catalogResourceSet();
+        Checkout checkout = repo.checkout(secured, alice, "library", aliceRs, structurePkg(aliceRs), URI.createURI("vellum:/alice"));
+        assertEquals(shared.id(), checkout.version());
+        assertEquals("The Little Mermaid", perModel.read(aliceRs, checkout.layout()).element(id(MERMAID)).getAttribute("title"));
+
+        // Bob has no role on the project — the secured checkout is refused before any resource is written.
+        ResourceSet bobRs = catalogResourceSet();
+        EPackage bobStructure = structurePkg(bobRs);
+        assertThrows(AccessDeniedException.class,
+                () -> repo.checkout(secured, bob, "library", bobRs, bobStructure, URI.createURI("vellum:/bob")));
     }
 
     // ---- flow helpers ----------------------------------------------------------

@@ -3,8 +3,10 @@ package com.humanfactor.emf.repository.emf;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -54,6 +56,30 @@ public final class StructuredEmfRepository {
     public Checkout checkout(RepositoryService service, String projectId, ResourceSet into,
                              EPackage structurePkg, URI baseUri) {
         CheckoutResult result = service.checkout(projectId);
+        ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
+        return new Checkout(result.version(), result.branch(), layout);
+    }
+
+    // ---- secured overloads -----------------------------------------------------
+
+    /**
+     * Shares the structured workspace through a {@link SecuredRepositoryService} under session {@code sid}
+     * (spec §10): the same flow, gated by authentication and the per-project ACL (the sharer becomes the
+     * project's owner).
+     */
+    public Version share(SecuredRepositoryService service, SessionId sid, String projectId,
+                         ResourceSet workspace, URI structureUri, LogMessage log) {
+        Project unified = perModel.read(workspace, structureUri);
+        return service.share(sid, projectId, unified, log);
+    }
+
+    /**
+     * Checks out through a {@link SecuredRepositoryService} under session {@code sid} (spec §10): a caller
+     * without READ on the project is refused before any resource is written.
+     */
+    public Checkout checkout(SecuredRepositoryService service, SessionId sid, String projectId,
+                             ResourceSet into, EPackage structurePkg, URI baseUri) {
+        CheckoutResult result = service.checkout(sid, projectId);
         ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
         return new Checkout(result.version(), result.branch(), layout);
     }

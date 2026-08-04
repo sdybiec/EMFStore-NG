@@ -225,7 +225,9 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   by following `Model.root`) into the one unified `Project` and shares it; `checkout(service, projectId,
   into, structurePkg, baseUri)` resolves the head and materializes it back into split resources. The server
   still versions the single `Project`, so a versioned edit to the structure — e.g. renaming a model —
-  **moves its file** on the next checkout (verified end to end).
+  **moves its file** on the next checkout (verified end to end). Overloads take a `SecuredRepositoryService`
+  + `SessionId`, so the structured flow inherits the per-project ACL (a caller without READ is refused
+  before any resource is written).
 
 ## Validation rules (where enforced)
 
