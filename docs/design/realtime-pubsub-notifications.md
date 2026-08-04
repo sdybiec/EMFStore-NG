@@ -45,9 +45,9 @@ sequenceDiagram
     participant A as Node A (commit)
     C->>B: subscribe(project) over SSE  (authorized like READ)
     Note over A,Store: another client commits → append vM
-    A->>Store: INSERT versions (vM) ; advance head
+    A->>Store: INSERT versions (vM), advance head
     A-->>A: publish(VersionEvent) — async, best-effort, off the commit path
-    Store-->>B: tail sees seq > cursor (or LISTEN/NOTIFY)
+    Store-->>B: tail sees seq past cursor (or LISTEN/NOTIFY)
     B-->>C: SSE hint "head → vM"
     C->>A: update() = headOf + getChanges (authoritative pull)
     A-->>C: the delta (over the sealed, ACL-gated command path)

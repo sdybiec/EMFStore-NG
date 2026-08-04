@@ -134,7 +134,7 @@ sequenceDiagram
     A->>DB: SELECT commit_latch[p] FOR UPDATE (acquire)
     B->>DB: SELECT commit_latch[p] FOR UPDATE (blocks)
     A->>DB: head check (expectedBase == head) ✓
-    A->>DB: INSERT versions ; UPDATE branches.head
+    A->>DB: INSERT versions, UPDATE branches.head
     A->>DB: COMMIT latch txn (release)
     DB-->>B: unblocked
     B->>DB: head check (expectedBase != new head) ✗
