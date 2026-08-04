@@ -8,6 +8,9 @@ pub/sub, and admin-UI design notes; spec §12–§14.
 `server/Jdbc*` (schema DDL), `admin/*` (AdminService, ShippingAuditLog, RetentionPolicy, ServerMetrics),
 `crypto/{EncryptingVersionCodec,TenantKeyring}.java`, `server/JdbcCommitCoordinator.java`.
 
+> Tracked as an issue-ready backlog with checkboxes, ids, acceptance criteria, and dependencies in
+> [`production-readiness-checklist.md`](production-readiness-checklist.md).
+
 ## The shape of the gap
 
 Vellum's **security and correctness** layer is production-grade; its **operability** layer is thin. The work

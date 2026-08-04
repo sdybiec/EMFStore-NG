@@ -1,0 +1,181 @@
+# Production-readiness checklist (tracked backlog)
+
+Trackable backlog derived from [`production-readiness.md`](production-readiness.md). Each entry is
+issue-ready: a stable id, priority, the have→need, acceptance criteria, and dependencies. Check the box when
+an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
+
+> **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
+> risks and are deep-dived in the assessment note.
+
+## Summary
+
+| ✔ | Id | Pri | Title | Status | Depends on |
+|---|---|---|---|---|---|
+| [ ] | PROD-01 | P0 | Versioned, evolution-safe blob format ⚠️ | todo | — |
+| [ ] | PROD-02 | P0 | Versioned DB schema migrations | todo | — |
+| [ ] | PROD-03 | P0 | Structured logging + correlation ids | todo | — |
+| [ ] | PROD-04 | P0 | Health/readiness endpoints + node drain | todo | — |
+| [ ] | PROD-05 | P0 | Backup / restore / DR, incl. key DR ⚠️ | todo | PROD-06 |
+| [ ] | PROD-06 | P0 | Configuration + secrets management | todo | — |
+| [ ] | PROD-07 | P1 | Distributed tracing | todo | PROD-03 |
+| [ ] | PROD-08 | P1 | Alerting / SLOs + security-event SIEM shipping | todo | PROD-03 |
+| [ ] | PROD-09 | P1 | Retention execution + orphan-version GC | todo | PROD-02 |
+| [ ] | PROD-10 | P1 | Tenant lifecycle (provision/suspend/delete via crypto-shred) | todo | PROD-05, PROD-11 |
+| [ ] | PROD-11 | P1 | Admin job orchestration (campaigns) | todo | — |
+| [ ] | PROD-12 | P1 | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning | todo | — |
+| [ ] | PROD-13 | P1 | API docs (OpenAPI) + deploy artifacts | todo | PROD-06 |
+| [ ] | PROD-14 | P2 | Capacity / load-shedding + autoscaling signals | todo | PROD-08 |
+| [ ] | PROD-15 | P2 | Chaos / fault-injection testing + read-replica story | todo | PROD-07 |
+| [ ] | PROD-16 | P2 | Governance: audit WORM/retention, data residency, legal hold | todo | PROD-09 |
+| [ ] | PROD-17 | P2 | Supply chain: SBOM, artifact signing, dependency/vuln scan | todo | — |
+| [ ] | PROD-18 | P2 | Admin control UI / CLI | todo | PROD-11, PROD-13 |
+
+---
+
+## P0 — production blockers
+
+### PROD-01 — Versioned, evolution-safe blob format ⚠️
+- **Have → Need:** Java serialization (`JavaSerializationVersionCodec`, `serialVersionUID=1L`) → a versioned
+  wire format behind the `VersionCodec` seam, so a domain-class refactor can't break decode of historical
+  versions.
+- **Acceptance:**
+  - [ ] a format-version byte + explicit (non-Java-serialization) encoding for `Version`/`ChangePackage`/ops;
+  - [ ] a **golden-blob compatibility test** in CI that decodes stored blobs from every prior release;
+  - [ ] a format-migration/re-encode path (like `reencode`, format→format) for a clean cutover;
+  - [ ] until shipped: a documented rule that any change to `Version`/`ChangePackage`/operation classes is a
+        format-breaking change.
+- **Refs:** `server/JavaSerializationVersionCodec.java`, `version/Version.java:19`, `server/VersionCodec.java`.
+
+### PROD-02 — Versioned DB schema migrations
+- **Have → Need:** `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store → Flyway/Liquibase-style versioned
+  migrations run on boot, with rollback.
+- **Acceptance:**
+  - [ ] a schema-version table + ordered migration scripts covering `projects`/`versions`/`branches`,
+        `commit_latch`, `locks`, `commit_tokens`, and every `*_quota` table;
+  - [ ] boot fails fast on an unmigrated/newer schema; migrations are idempotent and tested on a populated DB;
+  - [ ] documented zero-downtime path for additive changes (e.g. the `seq` column from the history projection).
+- **Refs:** `server/Jdbc{PersistenceProvider,CommitCoordinator,LockStore,CommitTokenStore,*Quota}.java`.
+
+### PROD-03 — Structured logging + correlation ids
+- **Have → Need:** *no logging framework* → slf4j + JSON logs, a correlation id threaded commit → coordinator
+  → persistence, shippable per node.
+- **Acceptance:**
+  - [ ] slf4j facade + a JSON encoder; levels wired; no `System.out`/`printStackTrace`;
+  - [ ] a request/commit correlation id generated at the gateway and propagated through the call chain and
+        into fleet coordination;
+  - [ ] logs carry project/tenant/session context (never secrets or plaintext model content).
+
+### PROD-04 — Health/readiness endpoints + node drain
+- **Have → Need:** `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) → cheap
+  `/healthz`·`/readyz` and a **node** drain lifecycle for rolling deploys.
+- **Acceptance:**
+  - [ ] unauthenticated-cheap `/healthz` (process alive) and `/readyz` (DB + keyring/HSM reachable);
+  - [ ] graceful drain: stop accepting new commits, finish in-flight, release/expire locks, deregister;
+  - [ ] orchestrator manifests wired to the probes.
+- **Refs:** `admin/AdminService.java`, `admin/MaintenanceMode.java`.
+
+### PROD-05 — Backup / restore / DR, incl. key DR ⚠️
+- **Have → Need:** append-only store (easy to copy) → point-in-time backup + a **rehearsed** restore + key
+  backup/DR (key loss = data loss for encrypted tenants).
+- **Acceptance:**
+  - [ ] documented, automated backup of the store (and coordination tables) with an RPO;
+  - [ ] a **tested** restore runbook with an RTO;
+  - [ ] key/keyring backup + escrow DR drilled end-to-end (restore a tenant's data *and* its keys);
+  - [ ] integrity-verification tooling (scan store, verify snapshots/chain/signatures).
+- **Depends on:** PROD-06 (secrets/keyring config). **Refs:** `crypto/{TenantKeyring,EscrowVault}.java`.
+
+### PROD-06 — Configuration + secrets management
+- **Have → Need:** Java `withX` builders only → external config with precedence + startup validation, and a
+  secrets backend for DB creds, TLS keys, keyring master material.
+- **Acceptance:**
+  - [ ] config from env/file with documented precedence, validated on boot (fail fast on invalid/missing);
+  - [ ] no secrets in config files or images; Vault/KMS/env-injection for DB, TLS, keyring;
+  - [ ] a documented config reference for every tunable (snapshot interval, quotas, pool sizes, timeouts).
+
+---
+
+## P1 — operational maturity
+
+### PROD-07 — Distributed tracing
+- **Need:** OpenTelemetry spans across the commit path and fleet (latch wait vs persistence vs cipher vs
+  quota reserve), correlated with PROD-03 ids.
+- **Acceptance:** [ ] spans for commit/checkout/getChanges + coordinator/lock/quota/cipher; [ ] context
+  propagated over the HTTP transport; [ ] exported to an OTLP collector.
+- **Depends on:** PROD-03.
+
+### PROD-08 — Alerting / SLOs + security-event SIEM shipping
+- **Need:** Grafana + alerts on the signals that matter, and security events shipped to a SIEM.
+- **Acceptance:**
+  - [ ] dashboards + alerts: commit latency, latch wait, lock contention, quota rejections, cipher
+        latency/failures, checkout replay depth, error rates;
+  - [ ] SLOs defined (commit p99, availability); paging thresholds;
+  - [ ] `ShippingAuditLog` wired to a SIEM; alerts on denied key-opens and auth-failure spikes.
+- **Depends on:** PROD-03. **Refs:** `admin/ShippingAuditLog.java`, the Prometheus exporter.
+
+### PROD-09 — Retention execution + orphan-version GC
+- **Have → Need:** `RetentionPolicy`/`retentionCandidates` *identify* → a safe executor + orphan cleanup.
+- **Acceptance:**
+  - [ ] archive-then-delete executor that respects snapshots and branch ancestry (never orphan a reachable
+        version);
+  - [ ] cleanup of orphan version rows from the insert-before-advance crash window;
+  - [ ] cold-storage/archival option; every prune audited.
+- **Depends on:** PROD-02. **Refs:** `admin/RetentionPolicy.java`, `admin/AdminService.retentionCandidates`.
+
+### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred)
+- **Need:** first-class tenant provision/suspend/**delete**, with delete implemented as audited crypto-shred.
+- **Acceptance:**
+  - [ ] provision (keys, quotas, ACL seed) and suspend (block writes, keep data);
+  - [ ] **delete = revoke + destroy every key generation** for the tenant (incl. escrow copies), rendering
+        its encrypted history unreadable without mutating the log; audited; irreversible-confirmation + legal-
+        hold window;
+  - [ ] documented caveat: unencrypted/shared-key data has no crypto-shred path.
+- **Depends on:** PROD-05, PROD-11. **Refs:** deep-dive B; `crypto/{EncryptingVersionCodec,TenantKeyring}`.
+
+### PROD-11 — Admin job orchestration (campaigns)
+- **Need:** tracked, resumable, idempotent jobs for long-running fleet actions.
+- **Acceptance:**
+  - [ ] a job model (progress, checkpoint, retry, audit) for key-rotation→reencode, migration/rebaseline,
+        bulk re-ACL, tenant-delete;
+  - [ ] jobs survive node restarts and coordinate across the fleet;
+  - [ ] operator-visible status + cancel.
+
+### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning
+- **Have → Need:** throws / fail-closed → transient-failure handling around DB and keyring/HSM.
+- **Acceptance:** [ ] retry/backoff + circuit-breakers on DB and keyring/HSM calls (fail-closed preserved for
+  crypto); [ ] TLS cert rotation without downtime; [ ] connection-pool sizing/health documented and tuned.
+
+### PROD-13 — API docs (OpenAPI) + deploy artifacts
+- **Need:** an OpenAPI spec for the HTTP transport and reproducible deploy artifacts.
+- **Acceptance:** [ ] OpenAPI for `RepositoryHttpServer` routes + generated client docs; [ ] signed container
+  images; [ ] Helm chart / IaC; [ ] pinned dependencies + reproducible build.
+- **Depends on:** PROD-06.
+
+---
+
+## P2 — scale, polish, governance
+
+### PROD-14 — Capacity / load-shedding + autoscaling signals
+- **Acceptance:** [ ] connection/DoS-level throttling at the gateway (beyond the windowed commit quota);
+  [ ] autoscaling signals; [ ] **document and benchmark the per-project commit-serialization ceiling**
+  (`JdbcCommitCoordinator` is single-writer per project) so hot-project limits are known.
+- **Depends on:** PROD-08.
+
+### PROD-15 — Chaos / fault-injection testing + read-replica story
+- **Acceptance:** [ ] fault injection (DB/keyring/HSM failures, node kills, network partitions) in CI or
+  staging; [ ] a documented read-replica topology for scaling the lock-free read path.
+- **Depends on:** PROD-07.
+
+### PROD-16 — Governance: audit WORM/retention, data residency, legal hold
+- **Acceptance:** [ ] WORM/retention for the audit trails; [ ] data-residency controls (region per
+  tenant/project); [ ] legal-hold that overrides retention and crypto-shred.
+- **Depends on:** PROD-09.
+
+### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan
+- **Acceptance:** [ ] SBOM generated per build; [ ] artifacts signed; [ ] dependency/vuln scanning gating
+  releases.
+
+### PROD-18 — Admin control UI / CLI
+- **Acceptance:** [ ] admin API (read + privileged command) with an operator auth tier and admin-action
+  audit; [ ] CLI over the admin API for privileged actions; [ ] Grafana for observability; [ ] a thin control
+  UI last. See the admin-UI design note.
+- **Depends on:** PROD-11, PROD-13.
