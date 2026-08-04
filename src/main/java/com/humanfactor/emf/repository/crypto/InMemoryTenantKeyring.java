@@ -29,6 +29,21 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
     }
 
     private final Map<String, KeySet> tenants = new ConcurrentHashMap<>();
+    private EscrowDepositor escrowDepositor;
+    private EscrowVault escrowVault;
+
+    /**
+     * Escrows every data key this keyring mints (spec §14.5): each generated key is wrapped under the
+     * escrow key and deposited in {@code vault}, so a lost keyring can be rebuilt by an
+     * {@link EscrowRecoveryAgent}. Any keys already on the ring when escrow is armed are deposited too, so
+     * ordering with {@link #withTenant(String)} does not matter. Returns {@code this} for chaining.
+     */
+    public InMemoryTenantKeyring withEscrow(EscrowDepositor depositor, EscrowVault vault) {
+        this.escrowDepositor = depositor;
+        this.escrowVault = vault;
+        tenants.forEach((tenant, set) -> set.keys.forEach((generation, key) -> escrow(tenant, generation, key)));
+        return this;
+    }
 
     /** Generates and registers a first-generation data key for {@code tenant}; returns {@code this}. */
     public InMemoryTenantKeyring withTenant(String tenant) {
@@ -41,6 +56,21 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
         set.keys.put(1, key);
         set.current = 1;
         tenants.put(tenant, set);
+        escrow(tenant, 1, key);
+        return this;
+    }
+
+    /**
+     * Installs a known key at a specific generation without minting a new one — the primitive an
+     * {@link EscrowRecoveryAgent} uses to rebuild a keyring from escrow. Advances {@code current} to the
+     * highest restored generation. Not itself re-escrowed (the key is already in the vault it came from).
+     */
+    public InMemoryTenantKeyring restoreGeneration(String tenant, int generation, SecretKey key) {
+        KeySet set = tenants.computeIfAbsent(tenant, t -> new KeySet());
+        set.keys.put(generation, key);
+        if (generation > set.current) {
+            set.current = generation;
+        }
         return this;
     }
 
@@ -51,8 +81,10 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
     public InMemoryTenantKeyring rotate(String tenant) {
         KeySet set = required(tenant);
         int next = set.current + 1;
-        set.keys.put(next, generateKey());
+        SecretKey key = generateKey();
+        set.keys.put(next, key);
         set.current = next;
+        escrow(tenant, next, key);
         return this;
     }
 
@@ -78,6 +110,12 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
         Map<Integer, PayloadCipher> byGeneration = new LinkedHashMap<>();
         set.keys.forEach((generation, key) -> byGeneration.put(generation, new AesGcmPayloadCipher(key)));
         return new VersionedPayloadCipher(byGeneration, set.current);
+    }
+
+    private void escrow(String tenant, int generation, SecretKey key) {
+        if (escrowDepositor != null && escrowVault != null) {
+            escrowVault.deposit(tenant, generation, escrowDepositor.wrap(key));
+        }
     }
 
     private KeySet required(String tenant) {

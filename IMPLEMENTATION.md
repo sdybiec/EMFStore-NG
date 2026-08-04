@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 425 tests, all green.**
+binding — 429 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (425 tests)
+## What the tests verify (429 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -460,6 +460,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Version storage codec (§12, §14.5) | `VersionCodec` | `JavaSerializationVersionCodec` (plaintext) | `EncryptingVersionCodec` (per-tenant seal at rest) |
 | Encryption at rest (§14.5) | `PayloadCipher` / `TenantKeyring` | `AesGcmPayloadCipher` + `InMemoryTenantKeyring` | KMS/HSM-backed keyring behind the same seam |
 | Key rotation (§14.5) | `TenantKeyring` (generations) + `reencode` | `InMemoryTenantKeyring.rotate` / `retireOldKeys`, `VersionedPayloadCipher` | KMS rotation + background re-encryption job |
+| Key escrow & recovery (§14.5) | `EscrowVault` + `EscrowDepositor` / `EscrowRecoveryAgent` | `InMemoryEscrowVault` + RSA-OAEP wrap, keyring `withEscrow` / `restoreGeneration` | KMS/HSM escrow with a custodian-held recovery key |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -484,7 +485,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**425 tests, all green**), across 27 packages: the operation algebra, client change
+(**429 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -742,7 +743,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Twenty-nine example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -894,7 +895,16 @@ operator is ready to retire the old key, a re-encryption pass (`JdbcPersistenceP
 every stored version under the current key and `retireOldKeys` drops the superseded generation — and the
 cautionary path is proven too: retiring the old generation *before* re-encrypting strands the old versions
 (`CipherException` on read); rotation is per tenant, so rotating Penguin's key advances only its generation
-count and never disturbs Harper's unrotated key); the
+count and never disturbs Harper's unrotated key), and
+`KeyEscrowRecoverySyncTest` (losing the operational keyring doesn't mean losing the encrypted-at-rest library:
+as each tenant data key is minted, a keyring armed `withEscrow` wraps it under the escrow *public* key (an
+`EscrowDepositor`, RSA-OAEP) and parks it in an `InMemoryEscrowVault` that holds only ciphertext; when the
+keyring is gone — a fresh empty keyring can't open a single blob — the custodian holding the escrow *private*
+key (an `EscrowRecoveryAgent`) unwraps the vault's deposits and rebuilds the keyring, every rotated generation
+restored, so a server on the recovered keyring reads the whole history again; recovery is gated on that one
+private key (a different key pair's agent is refused with `CipherException`, so a stolen vault is as inert as a
+stolen database) and scoped to the tenant recovered — rebuilding Penguin's keyring reads Penguin's library but
+not Harper's); the
 transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
