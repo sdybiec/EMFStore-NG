@@ -18,6 +18,31 @@ its predecessor into it, tree links (`previous`, `sequence`, `branch`), and — 
 (default every 5 versions) and at branch points — a full-state `Snapshot`. State at any version is
 *derived*: nearest ancestor snapshot, replay the deltas forward.
 
+Most versions carry only a delta (Δ); a few carry a full snapshot (★) — at `v0` (share), every
+`snapshotInterval`th version by global sequence (`seq % 5 == 0`), and at each branch point. `seq` is a
+single project-wide counter (`versionCount`), so a new branch's first commit takes the next global number
+and, being a branch point, is always snapshotted:
+
+```mermaid
+flowchart LR
+  v0["v0 ★<br/>share"] --> v1["v1 Δ"] --> v2["v2 Δ"] --> v3["v3 Δ"] --> v4["v4 Δ"] --> v5["v5 ★<br/>seq%5==0"] --> v6["v6 Δ"]
+  v3 --> v7["v7 ★<br/>branch point"] --> v8["v8 Δ"] --> v9["v9 Δ"]
+  mainHead(["main → v6"]) -.-> v6
+  featHead(["feature → v9"]) -.-> v9
+  classDef snap fill:#cfe8d4,stroke:#2e7d32,stroke-width:2px,color:#000;
+  classDef delta fill:#eef1f5,stroke:#7a869a,color:#000;
+  classDef head fill:#fff3cd,stroke:#b8860b,color:#000;
+  class v0,v5,v7 snap
+  class v1,v2,v3,v4,v6,v8,v9 delta
+  class mainHead,featHead head
+```
+
+Arrows point predecessor → successor (the stored link is the reverse, `previous`); the `feature` branch was
+cut from `v3`, so `v3` has two children. **Resolve reads the nearest ancestor snapshot and replays forward:**
+`resolve(v4)` = snapshot `v0` + replay `v1 v2 v3 v4`; `resolve(v6)` = snapshot `v5` + replay `v6`;
+`resolve(v9)` = snapshot `v7` + replay `v8 v9`. The snapshot cadence is what caps that replay window — a
+checkout never replays more than `snapshotInterval` deltas regardless of how long the history is.
+
 The durable schema (`JdbcPersistenceProvider.java:44-50`) is deliberately tiny and vendor-neutral
 (`java.sql` only):
 
