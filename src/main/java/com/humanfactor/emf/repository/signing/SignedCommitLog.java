@@ -15,7 +15,7 @@ import java.util.List;
 public final class SignedCommitLog {
 
     /** One ledger entry: the {@code produced} version and the {@link SignedCommit} that created it. */
-    public record Entry(VersionId produced, SignedCommit commit) {
+    public record Entry(VersionId produced, SignedCommit commit) implements java.io.Serializable {
     }
 
     private final List<Entry> entries = Collections.synchronizedList(new ArrayList<>());

@@ -10,5 +10,5 @@ import com.humanfactor.emf.repository.version.VersionId;
  * signature must validate under the key the trust store holds for that author.
  */
 public record SignedCommit(String author, String projectId, String branch, VersionId base,
-                           ChangePackage change, byte[] signature) {
+                           ChangePackage change, byte[] signature) implements java.io.Serializable {
 }

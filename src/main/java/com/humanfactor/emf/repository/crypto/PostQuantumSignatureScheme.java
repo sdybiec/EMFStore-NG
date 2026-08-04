@@ -16,8 +16,8 @@ import java.util.Arrays;
  */
 public final class PostQuantumSignatureScheme {
 
-    /** A signer's two-scheme public key. */
-    public record HybridPublicKey(PublicKey classical, PublicKey pq) {
+    /** A signer's two-scheme public key. Serializable so it can travel in a portable custody bundle. */
+    public record HybridPublicKey(PublicKey classical, PublicKey pq) implements java.io.Serializable {
     }
 
     /** A signer's two-scheme key pair; a verifier needs only {@link #publicKey()}. */
