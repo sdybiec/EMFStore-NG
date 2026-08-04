@@ -111,6 +111,48 @@ class MergeAuditExportTest {
         assertTrue(consolidated.events().isEmpty());
     }
 
+    @Test
+    void mergeConsolidatesTrailsInTimeOrder() {
+        MergeAuditExport a = MergeAuditExport.of(List.of(at(300), at(100)));
+        MergeAuditExport b = MergeAuditExport.of(List.of(at(200)));
+
+        MergeAuditExport all = MergeAuditExport.merge(a, b);
+
+        assertTrue(all.isIntact());
+        assertEquals(List.of(100L, 200L, 300L), timestamps(all)); // union ordered by time
+        assertTrue(all.verify(all.digest()));
+    }
+
+    @Test
+    void mergeDeduplicatesOverlappingEvents() {
+        MergeAuditEvent shared = at(100);
+        MergeAuditExport a = MergeAuditExport.of(List.of(shared, at(200)));
+        MergeAuditExport b = MergeAuditExport.of(List.of(shared, at(300))); // overlapping export shares one event
+
+        MergeAuditExport all = MergeAuditExport.merge(a, b);
+
+        assertEquals(3, all.events().size());                  // the shared event appears once
+        assertEquals(List.of(100L, 200L, 300L), timestamps(all));
+    }
+
+    @Test
+    void mergeRejectsACorruptedPart() {
+        MergeAuditExport good = MergeAuditExport.of(List.of(at(100)));
+        MergeAuditExport corrupted = new MergeAuditExport(
+                good.events(), good.algorithm(), "deadbeef", good.canonical());
+
+        assertThrows(MergeAuditIntegrityException.class, () -> MergeAuditExport.merge(good, corrupted));
+    }
+
+    private static List<Long> timestamps(MergeAuditExport export) {
+        return export.events().stream().map(MergeAuditEvent::timestamp).toList();
+    }
+
+    /** A minimal event stamped at {@code ts} — enough to assert union ordering and dedup. */
+    private static MergeAuditEvent at(long ts) {
+        return new MergeAuditEvent("updated", ts, "v0", "v1", List.of(), List.of("vellum:/ws/m.xmi"));
+    }
+
     private static MergeAuditEvent merged(String from, String to, String choice, String rewritten) {
         return new MergeAuditEvent("merged", 1_000L, from, to,
                 List.of(new ConflictRecord(List.of("m-1"), List.of("m-1"), choice)), List.of(rewritten));

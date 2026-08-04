@@ -4,6 +4,10 @@ import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
@@ -30,6 +34,37 @@ public record MergeAuditExport(List<MergeAuditEvent> events, String algorithm, S
     public static MergeAuditExport of(List<MergeAuditEvent> events, String algorithm) {
         String canonical = canonicalize(events);
         return new MergeAuditExport(events, algorithm, digest(canonical, algorithm), canonical);
+    }
+
+    /**
+     * Consolidates several audit trails into one — merging merge-audit logs (spec §14.5). The parts'
+     * events are unioned (exact-duplicate events, e.g. from overlapping exports, collapse to one), ordered
+     * by timestamp (stable — equal timestamps keep the parts' given order), and re-sealed with SHA-256. Each
+     * part's own seal is checked for self-consistency first; a corrupted part is rejected with
+     * {@link MergeAuditIntegrityException}. This is how a consolidation store folds many clients' trails into
+     * one authoritative, time-ordered history.
+     */
+    public static MergeAuditExport merge(MergeAuditExport... parts) {
+        return merge(Arrays.asList(parts));
+    }
+
+    /** As {@link #merge(MergeAuditExport...)}, from a list. */
+    public static MergeAuditExport merge(List<MergeAuditExport> parts) {
+        return merge(parts, "SHA-256");
+    }
+
+    /** As {@link #merge(List)}, sealing the consolidated trail with the named digest algorithm. */
+    public static MergeAuditExport merge(List<MergeAuditExport> parts, String algorithm) {
+        LinkedHashSet<MergeAuditEvent> union = new LinkedHashSet<>();
+        for (MergeAuditExport part : parts) {
+            if (!part.isIntact()) {
+                throw new MergeAuditIntegrityException("merge audit export failed its integrity seal");
+            }
+            union.addAll(part.events());
+        }
+        List<MergeAuditEvent> ordered = new ArrayList<>(union);
+        ordered.sort(Comparator.comparingLong(MergeAuditEvent::timestamp)); // stable: ties keep union order
+        return of(ordered, algorithm);
     }
 
     /** Recomputes the digest over the events' canonical form and compares it to {@code expectedDigest}. */

@@ -309,6 +309,14 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   round-trips to the same seal; a re-sealed forgery — though self-consistent — is rejected against the
   original digest; and a corrupted export (stored digest ≠ its canonical form) is rejected by the
   self-consistency import.
+- **Merge-audit merge — implemented** as `MergeAuditExport.merge(parts…)` — consolidating several trails
+  into one (merging merge-audit logs). The parts' events are unioned (exact-duplicate events, e.g. from
+  overlapping exports, collapse to one), ordered by timestamp (a stable sort — equal timestamps keep the
+  parts' given order), and re-sealed. Each part's own seal is checked for self-consistency first; a corrupted
+  part is rejected with `MergeAuditIntegrityException`. This is how a consolidation store folds many clients'
+  trails into one authoritative, time-ordered history. Verified: two trails merge into one time-ordered,
+  self-verifying export; a shared event across overlapping exports appears once; and a corrupted part is
+  rejected.
 
 ## Validation rules (where enforced)
 
