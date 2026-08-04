@@ -60,6 +60,13 @@ final class HarvestSupport {
         return project.element(id(id));
     }
 
+    /** Applies each operation to the project in order (e.g. to bring a workspace to base + local state). */
+    static void apply(Project project, AbstractOperation... ops) {
+        for (AbstractOperation op : ops) {
+            op.apply(project);
+        }
+    }
+
     // ---- conflict-detection helpers -------------------------------------------
 
     /** Detects conflicts between an incoming and a local change set with the fine-grained strategy. */

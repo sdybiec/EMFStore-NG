@@ -1,6 +1,6 @@
 # Harvesting EMFStore's client test coverage
 
-**Status:** proof of concept landed. 17 harvested cases across two categories, all green.
+**Status:** Tier 1 (conflict/merge) landed. 37 harvested cases across 9 classes, all green.
 
 The original EMFStore client suite (`eclipse-emfstore/org.eclipse.emf.emfstore.core`) carries ~579
 `@Test` methods of hard-won edge-case coverage. This note records how — and how far — that coverage can be
@@ -61,6 +61,37 @@ Two categories, faithfully re-derived to Vellum's semantics:
 All 17 passed on the first run, which is the useful signal: the translations match Vellum's actual behavior
 rather than a hoped-for one.
 
+## Tier 1 — conflict/merge (landed)
+
+Twenty more cases finishing the conflict-detection catalog and the two-phase merge family, all green
+first-run:
+
+- `MultiReferenceConflictHarvestTest` (6) — from `ConflictDetectionMultiReferenceTest`: the full
+  add/remove/move × same/different-element severity table.
+- `DeleteConflictHarvestTest` (4) — from `ConflictDetectionDeleteTest`: a delete conflicts with any op that
+  edits the element or names it as a reference value; unrelated edits do not.
+- `AttributeMergeHarvestTest` (4), `SingleReferenceMergeHarvestTest` (2), `MultiReferenceMergeHarvestTest`
+  (2), `DeleteMergeHarvestTest` (2) — from the `merging/*MergeTest` family, run against Vellum's `Merger`:
+  collision → decision → policy resolution, with disjoint edits riding along.
+
+**Skipped (no Vellum analog):** `MultiAttribute*` and `*MapTest` — Vellum has no multi-valued-attribute or
+map operation type; the single-valued attribute and reference tables cover the modelled cases.
+
+## What Tier 1 surfaced
+
+More divergences pinned by tests — all cases where Vellum's model is finer or simpler, now explicit:
+
+- **Graded vs binary multi-reference verdicts.** EMFStore distinguishes add/add at the *same* index (no
+  conflict) from a *different* index (conflict); Vellum grades every add/add of the same element `SOFT`
+  (auto-mergeable) regardless of index, and treats different-element interactions (except remove/remove) as
+  `SOFT` rather than the upstream binary conflict/no-conflict.
+- **Remove/remove converges.** EMFStore's `conflictRemoveRemoveSameObject` flags two removes of the same
+  element; Vellum converges them to `NONE` (idempotent, order-independent).
+- **Incoming wins existence in a delete merge.** Vellum's Merger always applies the incoming ops and only
+  chooses whether to re-apply the local ones, so a remote delete removes the element under *either* policy —
+  accept-local keeps the local edit as (now inert) pending but does not resurrect the element. A deliberate
+  simplification relative to EMFStore's resurrect-on-accept-mine; documented in `DeleteMergeHarvestTest`.
+
 ## What the harvest surfaced (the point of doing it)
 
 A behavioral **divergence** that is easy to miss without the upstream cases as a foil:
@@ -81,12 +112,12 @@ map the EMF manipulation to direct operations, assert Vellum's semantics. Substr
 is now paid.
 
 Recommended order from here:
-1. **Finish conflict/merge** (`conflictdetection.test` remainder + the `*MergeTest` family) — highest value,
-   same substrate.
+1. ~~**Finish conflict/merge**~~ — **done** (Tier 1 above): the `conflictdetection.test` catalog and the
+   `*MergeTest` family, 37 cases total including the POC.
 2. **Operation semantics** — the rest of `recording.test` (apply/reverse/reverse-apply/cancellation per op
-   type), direct-construction style.
+   type), direct-construction style. Same substrate; next up.
 3. **Notification recording** — `changetracking.test` topology cases against `NotificationChangeRecorder`
    (needs a small EMF torture `.ecore` to complement the core-level conventions).
 
-Realistic yield across tiers 1–3: on the order of 150–250 high-value cases, most of them edge cases the
-current operation/conflict/merge core does not yet hit.
+Realistic yield across tiers 2–3: on the order of another 100–200 high-value cases, most of them edge cases
+the current operation/conflict/merge core does not yet hit.
