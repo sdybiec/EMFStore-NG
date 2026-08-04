@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.crypto;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A {@link PayloadCipher} that supports key rotation (spec §14.5): it holds one single-key cipher per
@@ -11,8 +12,10 @@ import java.util.Map;
  * opens afterwards, as long as its generation's key is still on the ring.
  *
  * <p>Immutable: a {@link TenantKeyring} rebuilds one of these from its current key set on every
- * {@code cipherFor}, so rotation (add a generation, advance current) and retirement (drop old
- * generations) are the keyring's job, and each seal/open sees the latest set.
+ * {@code cipherFor}, so rotation (add a generation, advance current), retirement (drop old generations)
+ * and <em>revocation</em> (block a compromised generation) are the keyring's job, and each seal/open
+ * sees the latest set. A revoked generation whose key is still present is refused anyway — failing
+ * closed with {@link KeyRevokedException}.
  */
 public final class VersionedPayloadCipher implements PayloadCipher {
 
@@ -20,13 +23,22 @@ public final class VersionedPayloadCipher implements PayloadCipher {
 
     private final Map<Integer, PayloadCipher> byGeneration;
     private final int current;
+    private final Set<Integer> revoked;
 
-    public VersionedPayloadCipher(Map<Integer, PayloadCipher> byGeneration, int current) {
+    public VersionedPayloadCipher(Map<Integer, PayloadCipher> byGeneration, int current, Set<Integer> revoked) {
         if (!byGeneration.containsKey(current)) {
             throw new IllegalArgumentException("current generation " + current + " has no key");
         }
+        if (revoked.contains(current)) {
+            throw new IllegalArgumentException("current generation " + current + " is revoked");
+        }
         this.byGeneration = Map.copyOf(byGeneration);
         this.current = current;
+        this.revoked = Set.copyOf(revoked);
+    }
+
+    public VersionedPayloadCipher(Map<Integer, PayloadCipher> byGeneration, int current) {
+        this(byGeneration, current, Set.of());
     }
 
     @Override
@@ -44,6 +56,10 @@ public final class VersionedPayloadCipher implements PayloadCipher {
             throw new CipherException("sealed payload too short", null);
         }
         int generation = readGeneration(sealed);
+        if (revoked.contains(generation)) {
+            // The key that sealed this blob is compromised: refuse it even though it may still be present.
+            throw new KeyRevokedException("key generation " + generation + " is revoked");
+        }
         PayloadCipher cipher = byGeneration.get(generation);
         if (cipher == null) {
             // The key that sealed this blob has been retired without re-encrypting it first.

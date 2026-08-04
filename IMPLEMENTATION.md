@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 437 tests, all green.**
+binding — 441 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (437 tests)
+## What the tests verify (441 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -463,6 +463,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Key escrow & recovery (§14.5) | `EscrowVault` + `EscrowDepositor` / `EscrowRecoveryAgent` | `InMemoryEscrowVault` + RSA-OAEP wrap, keyring `withEscrow` / `restoreGeneration` | KMS/HSM escrow with a custodian-held recovery key |
 | Hardware security module (§14.5) | `HsmDevice` + `HsmTenantKeyring` | `SoftHsmDevice` (in-process, keys by handle) | PKCS#11 token / cloud HSM behind the same seam |
 | Key-usage audit (§14.5, §13.5) | `KeyUsageLog` + `AuditingTenantKeyring` | `InMemoryKeyUsageLog` (queryable) | forward to `ShippingAuditLog` → NDJSON SIEM sink |
+| Key-compromise revocation (§14.5) | `TenantKeyring.revoke` (fail-closed) | `InMemoryTenantKeyring.revoke`, `KeyRevokedException` | KMS key-state `DISABLED`/`revoked` + re-encryption |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -487,7 +488,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**437 tests, all green**), across 27 packages: the operation algebra, client change
+(**441 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -745,7 +746,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-two example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-three example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -924,7 +925,16 @@ the `CipherException` propagates, which is the signal a SIEM watches for; usage 
 tenant's key has its own sub-trail and the two together are the whole log); and the trail forwards into the
 server's existing audit-log-shipping pipeline — mapped to an `AuditEvent` and recorded through a
 `ShippingAuditLog` — so key usage is retained locally *and* shipped as one NDJSON line per event (`key.seal` /
-`key.open`) into the same SIEM feed privileged administrative actions use);
+`key.open`) into the same SIEM feed privileged administrative actions use), and
+`KeyCompromiseRevocationSyncTest` (when a tenant's data key is found compromised, the operator revokes that
+generation and it fails *closed* — the emergency counterpart to the clean `retireOldKeys` path: the keyring
+refuses to open any blob sealed under a revoked generation even though rotation left its key material on the
+ring (a compromised key must not decrypt data one more time, so the read throws `KeyRevokedException`); the
+safe runbook is **rotate → re-encrypt → revoke** — rotate to a fresh key while the old one can still read,
+`reencode` all data under it, then revoke generation 1 so nothing live remains under it and everything reads;
+the active (current) key can't be revoked without rotating first — there would be nothing left to seal with, so
+the guardrail throws `IllegalStateException` — and revocation is scoped to one tenant's one generation,
+Penguin's revoked generation leaving Harper and Penguin's surviving generation untouched);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum

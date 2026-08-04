@@ -5,7 +5,7 @@ package com.humanfactor.emf.repository.crypto;
  * corrupted blob, or a tampered ciphertext an authenticated cipher refuses to trust. Unchecked, so
  * it surfaces cleanly through the persistence seam it decorates.
  */
-public final class CipherException extends RuntimeException {
+public class CipherException extends RuntimeException {
 
     public CipherException(String message, Throwable cause) {
         super(message, cause);

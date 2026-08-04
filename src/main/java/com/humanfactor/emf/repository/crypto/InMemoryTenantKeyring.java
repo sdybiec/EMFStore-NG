@@ -25,6 +25,7 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
 
     private static final class KeySet {
         final Map<Integer, SecretKey> keys = new LinkedHashMap<>();
+        final java.util.Set<Integer> revoked = new java.util.LinkedHashSet<>();
         int current;
     }
 
@@ -104,12 +105,34 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
         return required(tenant).keys.size();
     }
 
+    /**
+     * Revokes {@code generation} of {@code tenant} as compromised (spec §14.5): from now on the keyring
+     * refuses to open any blob sealed under it — failing closed with {@link KeyRevokedException} even if the
+     * key is still present. The <em>current</em> generation cannot be revoked (there would be nothing left to
+     * seal with); the emergency runbook is to {@link #rotate(String) rotate} to a fresh key first, so
+     * revocation always targets a non-current generation. Returns {@code this} for chaining.
+     */
+    public InMemoryTenantKeyring revoke(String tenant, int generation) {
+        KeySet set = required(tenant);
+        if (generation == set.current) {
+            throw new IllegalStateException(
+                    "rotate to a fresh key before revoking the current generation " + generation);
+        }
+        set.revoked.add(generation);
+        return this;
+    }
+
+    /** The generations of {@code tenant} that have been revoked as compromised. */
+    public java.util.Set<Integer> revokedGenerations(String tenant) {
+        return java.util.Set.copyOf(required(tenant).revoked);
+    }
+
     @Override
     public PayloadCipher cipherFor(String tenant) {
         KeySet set = required(tenant);
         Map<Integer, PayloadCipher> byGeneration = new LinkedHashMap<>();
         set.keys.forEach((generation, key) -> byGeneration.put(generation, new AesGcmPayloadCipher(key)));
-        return new VersionedPayloadCipher(byGeneration, set.current);
+        return new VersionedPayloadCipher(byGeneration, set.current, set.revoked);
     }
 
     private void escrow(String tenant, int generation, SecretKey key) {
