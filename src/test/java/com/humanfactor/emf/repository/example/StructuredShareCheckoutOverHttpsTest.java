@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
@@ -145,6 +146,39 @@ class StructuredShareCheckoutOverHttpsTest {
         assertTrue(inc.removed().isEmpty());
         assertEquals("Den lille Havfrue",
                 perModel.read(v1Rs, inc.layout()).element(id(MERMAID)).getAttribute("title"));
+    }
+
+    @Test
+    void anIncrementalUpdateReplaysTheDeltaOverTheRemoteEndpoint() throws Exception {
+        // Share, then materialize a working checkout at v0.
+        ResourceSet src = catalogResourceSet();
+        ProjectLayout srcLayout = perModel.write(unifiedProject(), src, structurePkg(src), URI.createURI("vellum:/src"));
+        repo.share(client, "library", src, srcLayout.structureUri(), log);
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout v0 = repo.checkout(client, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+
+        // Someone commits an edit to the Mermaid (Andersen model) over the wire.
+        List<AbstractOperation> edit = List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "Den lille Havfrue"));
+        VersionId edited = client.commit("library", Branch.DEFAULT, v0.version(), new ChangePackage(edit, log), log);
+
+        // Update the workspace IN PLACE through the RepositoryEndpoint — no checkout, just headOf + getChanges:
+        // the delta is replayed onto the local project and only the Andersen resource is rewritten.
+        RepositoryEndpoint endpoint = client;
+        IncrementalCheckout inc = repo.incrementalUpdate(
+                endpoint, "library", workspace, structurePkg, URI.createURI("vellum:/ws"), v0.version(), v0.layout());
+
+        assertEquals(edited, inc.version());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), inc.rewritten());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/project.structure"),
+                URI.createURI("vellum:/ws/Fiction/Grimm.xmi")), inc.reused());
+        assertTrue(inc.removed().isEmpty());
+
+        // The in-place workspace now carries the delta.
+        assertEquals("Den lille Havfrue",
+                perModel.read(workspace, inc.layout()).element(id(MERMAID)).getAttribute("title"));
     }
 
     // ---- fixture ---------------------------------------------------------------

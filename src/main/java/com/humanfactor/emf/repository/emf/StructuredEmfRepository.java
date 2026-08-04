@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
@@ -17,6 +18,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 
 import java.util.LinkedHashSet;
@@ -178,6 +180,44 @@ public final class StructuredEmfRepository {
     }
 
     /**
+     * <b>Incremental update</b> over the sync-protocol {@link RepositoryEndpoint} — the subset a
+     * synchronizing client drives (spec §7.2), which offers {@code headOf} and {@code getChanges} but
+     * <em>no checkout</em>. So this cannot re-fetch the head snapshot; instead it fetches only the delta
+     * operations since {@code from} and <b>replays them onto the workspace's own project</b>, then rewrites in
+     * place — a true incremental update that never transfers the whole project. Because both the in-process
+     * {@link RepositoryService} and the remote {@link RepositoryHttpClient} implement the endpoint, the same
+     * update runs unchanged in-process or over the wire.
+     *
+     * <p>{@code workspace} must currently hold the layout {@code current} at version {@code from}: its
+     * resources are read into a {@link Project}, the fetched operations are applied to it, its old instance
+     * resources are dropped, and the updated project is materialized back — a content edit rewriting only its
+     * model's file, a structural change (rename/move/add/delete) rewriting the tree and reporting the stale
+     * file {@code removed}, exactly as {@link #incrementalCheckout} classifies it.
+     */
+    public IncrementalCheckout incrementalUpdate(RepositoryEndpoint endpoint, String projectId,
+                                                 ResourceSet workspace, EPackage structurePkg, URI baseUri,
+                                                 VersionId from, ProjectLayout current) {
+        VersionId to = endpoint.headOf(projectId, Branch.DEFAULT);
+        List<AbstractOperation> delta = endpoint.getChanges(projectId, from, to);
+
+        Project project = perModel.read(workspace, current);
+        for (AbstractOperation op : delta) {
+            op.apply(project); // replay the delta onto the local workspace's project
+        }
+
+        // Drop the old instance resources so the updated project can be re-materialized under the same URIs.
+        for (URI uri : current.instanceUris()) {
+            Resource resource = workspace.getResource(uri, false);
+            if (resource != null) {
+                workspace.getResources().remove(resource);
+            }
+        }
+        ProjectLayout layout = perModel.write(project, workspace, structurePkg, baseUri);
+        Set<ModelElementId> changed = changedElements(delta);
+        return classified(layout, workspace, current, to, Branch.DEFAULT, () -> changed);
+    }
+
+    /**
      * Materializes {@code result} into split resources and classifies each against {@code current}. The diff
      * ({@code getChanges}) is only consulted when the file set is unchanged — a structural change is decided
      * from the URI sets alone, so no needless round-trip is made in that case.
@@ -186,23 +226,32 @@ public final class StructuredEmfRepository {
                                          URI baseUri, ProjectLayout current, ChangeSource changes) {
         VersionId to = result.version();
         ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
+        return classified(layout, into, current, to, result.branch(),
+                () -> changedElements(changes.between(to)));
+    }
 
+    /**
+     * Classifies each resource in {@code layout} against {@code current}: a pure content edit (identical URI
+     * set) rewrites only the resources owning a changed element (from {@code changed}); a structural change
+     * (the URI set differs) rewrites everything and reports vanished files as {@code removed}. {@code changed}
+     * is a supplier so the checkout path can skip fetching the diff when the change is already structural.
+     */
+    private IncrementalCheckout classified(ProjectLayout layout, ResourceSet rs, ProjectLayout current,
+                                           VersionId to, String branch,
+                                           java.util.function.Supplier<Set<ModelElementId>> changed) {
         Set<URI> currentUris = new LinkedHashSet<>(current.instanceUris());
         Set<URI> newUris = new LinkedHashSet<>(layout.instanceUris());
 
         Set<URI> rewritten = new LinkedHashSet<>();
         if (currentUris.equals(newUris)) {
-            // Same file set: a pure content edit. Rewrite only the resources owning a changed element.
-            Set<ModelElementId> changed = changedElements(changes.between(to));
-            Map<ModelElementId, URI> owners = perModel.ownership(into, layout);
-            for (ModelElementId id : changed) {
+            Map<ModelElementId, URI> owners = perModel.ownership(rs, layout);
+            for (ModelElementId id : changed.get()) {
                 URI owner = owners.get(id);
                 if (owner != null) {
                     rewritten.add(owner);
                 }
             }
         } else {
-            // The layout itself moved (rename/move/add/delete): rewrite everything the new checkout produced.
             rewritten.addAll(newUris);
         }
 
@@ -211,7 +260,7 @@ public final class StructuredEmfRepository {
         Set<URI> removed = new LinkedHashSet<>(currentUris);
         removed.removeAll(newUris);
 
-        return new IncrementalCheckout(to, result.branch(), layout, rewritten, reused, removed);
+        return new IncrementalCheckout(to, branch, layout, rewritten, reused, removed);
     }
 
     /** Fetches the operations between the prior version and {@code to}, in-process or over the wire. */

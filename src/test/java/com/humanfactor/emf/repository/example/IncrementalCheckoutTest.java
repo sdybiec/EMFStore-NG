@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -131,6 +132,37 @@ class IncrementalCheckoutTest {
         assertTrue(inc.reused().isEmpty());
         // ...and the file the Grimm model used to live in is now stale.
         assertEquals(Set.of(oldGrimmUri), inc.removed());
+    }
+
+    @Test
+    void anIncrementalUpdateReplaysTheDeltaInPlaceWithoutACheckout() throws Exception {
+        // A working checkout at v0, updated in place through the endpoint (no re-fetch of the snapshot).
+        shareWorkspace();
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout v0 = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+
+        // Rename the Grimm model — its file moves.
+        List<AbstractOperation> rename = List.of(new AttributeOperation(id(GRIMM), "name", "Grimm", "Brothers Grimm"));
+        Version renamed = service.commit("library", Branch.DEFAULT, new ChangePackage(rename, log), log);
+
+        // RepositoryService is itself a RepositoryEndpoint: the same update runs in-process, delta-replayed.
+        RepositoryEndpoint endpoint = service;
+        IncrementalCheckout inc = repo.incrementalUpdate(
+                endpoint, "library", workspace, structurePkg, URI.createURI("vellum:/ws"), v0.version(), v0.layout());
+
+        assertEquals(renamed.id(), inc.version());
+        URI structureUri = URI.createURI("vellum:/ws/project.structure");
+        URI oldGrimmUri = URI.createURI("vellum:/ws/Fiction/Grimm.xmi");
+        URI newGrimmUri = URI.createURI("vellum:/ws/Fiction/Brothers-Grimm.xmi");
+        URI andersenUri = URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi");
+
+        assertEquals(Set.of(structureUri, newGrimmUri, andersenUri), inc.rewritten());
+        assertTrue(inc.reused().isEmpty());
+        assertEquals(Set.of(oldGrimmUri), inc.removed());
+        // The in-place workspace carries the rename, at the new file.
+        assertEquals("Brothers Grimm",
+                perModel.read(workspace, inc.layout()).element(id(GRIMM)).getAttribute("name"));
     }
 
     // ---- flow helpers ----------------------------------------------------------

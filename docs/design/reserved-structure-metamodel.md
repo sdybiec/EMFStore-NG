@@ -250,6 +250,16 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   `RepositoryHttpClient` overload runs it **over the JSON/HTTPS wire** — the diff itself fetched over the
   `getChanges` route, and no round-trip made when a structural change is already decidable from the URI sets
   (verified for both: an incremental checkout rewrites only the edited model, secured and over HTTPS).
+- **Incremental update over the sync endpoint — implemented** as `incrementalUpdate(endpoint, projectId,
+  workspace, structurePkg, baseUri, from, currentLayout)`. The `RepositoryEndpoint` interface is the
+  sync-protocol subset a client drives (spec §7.2) — `headOf` + `getChanges`, but **no checkout** — so this
+  cannot re-fetch the head snapshot. Instead it fetches only the delta operations since `from` and **replays
+  them onto the workspace's own project**, then rewrites in place, returning the same
+  `IncrementalCheckout` classification. This is the genuinely incremental path: the whole project never
+  crosses the wire, only the delta. Both the in-process `RepositoryService` and the remote
+  `RepositoryHttpClient` implement `RepositoryEndpoint`, so the one overload runs in-process or over the wire
+  (verified both: an in-process rename replays and reports the old file `removed`; a content edit over HTTPS
+  replays in place, rewriting only the edited model).
 
 ## Validation rules (where enforced)
 
