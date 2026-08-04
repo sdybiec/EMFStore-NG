@@ -19,12 +19,16 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.util.Enumerator;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.edit.command.AddCommand;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.domain.EditingDomain;
@@ -36,11 +40,13 @@ import org.junit.jupiter.api.Test;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -57,6 +63,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * live EMF model, converging on A's state — {@code BookCategory} enum and cross-metamodel patron included —
  * within a poll interval each time. B's recorder is suspended while those remote operations apply, so B
  * records nothing and never tries to commit A's work back.
+ *
+ * <p>A second test drives the same do / undo / redo over an {@code AddCommand} that <b>creates a whole new
+ * Person patron</b> and links it into the library: one command is one composite (create the element, then
+ * add it to {@code patrons}), undo unlinks and deletes it, redo brings it back — and B converges on each.
+ * (This is also what surfaced the need for {@code EmfElementIds} to remember an element's id across a
+ * <em>detach</em>: an {@code XMIResource} clears the xmi:id on removal, but the recorder sees the removal
+ * only afterwards, so recording a delete needs the element's original id, not a freshly minted one.)
  *
  * <p>This is the payoff of the whole stack: the same operation-based change recording that makes an
  * EMF.Edit command undoable locally is exactly what travels the wire, so undo/redo <em>are</em> just more
@@ -86,28 +99,9 @@ class EditingDomainSyncOverJettyTest {
 
     @Test
     void clientAEditsViaCommandsWithUndoRedo_andBTracksOverJetty() throws Exception {
-        // Server: load the Gutenberg library, share it, host it on Jetty over Hessian RPC.
-        EmfModelMapper mapper = new EmfModelMapper();
-        ResourceSet serverSet = mapper.newResourceSet();
-        GutenbergLibrary.metamodel(mapper, serverSet);
-        Project serverModel = mapper.toProject(GutenbergLibrary.load(mapper, serverSet));
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share("gutenberg", serverModel, log);
-        server = new JettyHessianServer(service, 0).start();
-        URI rpc = URI.create("http://localhost:" + server.port() + JettyHessianServer.RPC_PATH);
-
-        Editor a = editor(mapper, rpc);
-        Tracker b = tracker(mapper, rpc);
-
-        // B tracks the server ~every 25 ms; each remote update applies with B's recorder suspended.
-        synchronizer = new RealtimeSynchronizer(b.controller, Duration.ofMillis(25),
-                update -> { b.recorder.suspend(); try { update.run(); } finally { b.recorder.resume(); } },
-                result -> {
-                    Predicate<XMIResource> want = expectation;
-                    if (want != null && want.test(b.resource)) {
-                        converged.countDown();
-                    }
-                }).start();
+        Fixture f = startTutorial();
+        Editor a = f.editor();
+        Tracker b = f.tracker();
 
         EObject aBook = a.resource.getEObject("b0");
         EStructuralFeature title = aBook.eClass().getEStructuralFeature("title");
@@ -156,11 +150,90 @@ class EditingDomainSyncOverJettyTest {
         assertEquals(0, b.space.pendingOperations().size());
     }
 
+    @Test
+    void clientAAddsANewPatronViaCommandWithUndoRedo_andBTracksOverJetty() throws Exception {
+        Fixture f = startTutorial();
+        Editor a = f.editor();
+        Tracker b = f.tracker();
+
+        EObject aLibrary = a.resource.getEObject("library");
+        EStructuralFeature patrons = aLibrary.eClass().getEStructuralFeature("patrons");
+        EClass personClass = ((EReference) patrons).getEReferenceType();
+        int patronsBefore = patronCount(a.resource);
+
+        // Build a brand-new Person with a stable id, and add it to the library through a command. One
+        // AddCommand becomes one composite operation: create the element, then link it into `patrons`.
+        EObject newPatron = EcoreUtil.create(personClass);
+        a.resource.setID(newPatron, "p-new");
+        newPatron.eSet(personClass.getEStructuralFeature("firstName"), "Marian");
+        newPatron.eSet(personClass.getEStructuralFeature("lastName"), "Paroo");
+        newPatron.eSet(personClass.getEStructuralFeature("profession"), "Librarian");
+
+        // Do: the new patron is created and linked; B converges — the Person appears, typed by its
+        // external metamodel, contained under the library.
+        a.stack.execute(AddCommand.create(a.domain, aLibrary, patrons, newPatron));
+        assertEquals(patronsBefore + 1, patronCount(a.resource));
+        assertEquals(1, a.space.pendingOperations().size()); // one composite: create + multi-ref add
+        assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
+        awaitConvergence(b, res -> hasPatron(res, "p-new")
+                && "Marian".equals(firstName(patron(res, "p-new"))));
+
+        // Undo: the add reverses — the patron is unlinked and deleted; B converges to its absence.
+        a.stack.undo();
+        assertEquals(patronsBefore, patronCount(a.resource));
+        assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
+        awaitConvergence(b, res -> !hasPatron(res, "p-new"));
+
+        // Redo: the patron is re-created and re-linked; B converges to its return.
+        a.stack.redo();
+        assertEquals(patronsBefore + 1, patronCount(a.resource));
+        assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
+        awaitConvergence(b, res -> hasPatron(res, "p-new"));
+
+        synchronizer.close(); // drain the in-flight poll so the assertions below see the poller's writes
+        synchronizer = null;
+
+        // B's live model holds the re-added external Person, with its attributes, and recorded nothing.
+        EObject bPatron = patron(b.resource, "p-new");
+        assertNotNull(bPatron);
+        assertEquals("Person", bPatron.eClass().getName());
+        assertEquals("Marian", firstName(bPatron));
+        assertEquals("Librarian", bPatron.eGet(bPatron.eClass().getEStructuralFeature("profession")));
+        assertEquals(0, b.space.pendingOperations().size());
+    }
+
     private void awaitConvergence(Tracker b, Predicate<XMIResource> condition) throws InterruptedException {
         converged = new CountDownLatch(1);
         expectation = condition;
         assertTrue(converged.await(10, TimeUnit.SECONDS), "client B did not converge to A's edit in time");
     }
+
+    /** Shares the Gutenberg library on Jetty, builds an editing client A and a tracking client B, and
+     *  starts B's realtime synchronizer (its recorder suspended around each applied remote update). */
+    private Fixture startTutorial() throws Exception {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet serverSet = mapper.newResourceSet();
+        GutenbergLibrary.metamodel(mapper, serverSet);
+        Project serverModel = mapper.toProject(GutenbergLibrary.load(mapper, serverSet));
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share("gutenberg", serverModel, log);
+        server = new JettyHessianServer(service, 0).start();
+        URI rpc = URI.create("http://localhost:" + server.port() + JettyHessianServer.RPC_PATH);
+
+        Editor a = editor(mapper, rpc);
+        Tracker b = tracker(mapper, rpc);
+        synchronizer = new RealtimeSynchronizer(b.controller, Duration.ofMillis(25),
+                update -> { b.recorder.suspend(); try { update.run(); } finally { b.recorder.resume(); } },
+                result -> {
+                    Predicate<XMIResource> want = expectation;
+                    if (want != null && want.test(b.resource)) {
+                        converged.countDown();
+                    }
+                }).start();
+        return new Fixture(a, b);
+    }
+
+    private record Fixture(Editor editor, Tracker tracker) {}
 
     private static EObject book0(XMIResource resource) {
         return resource.getEObject("b0");
@@ -172,6 +245,34 @@ class EditingDomainSyncOverJettyTest {
 
     private static EStructuralFeature professionOf(EObject person) {
         return person.eClass().getEStructuralFeature("profession");
+    }
+
+    private static List<?> patronsList(XMIResource resource) {
+        EObject library = resource.getEObject("library");
+        return (List<?>) library.eGet(library.eClass().getEStructuralFeature("patrons"));
+    }
+
+    private static int patronCount(XMIResource resource) {
+        return patronsList(resource).size();
+    }
+
+    /** The patron in the library's {@code patrons} containment with the given id, by actual membership
+     *  (not the resource id-map, which can retain a detached object after a delete). */
+    private static EObject patron(XMIResource resource, String id) {
+        for (Object candidate : patronsList(resource)) {
+            if (id.equals(resource.getID((EObject) candidate))) {
+                return (EObject) candidate;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasPatron(XMIResource resource, String id) {
+        return patron(resource, id) != null;
+    }
+
+    private static String firstName(EObject person) {
+        return person == null ? null : (String) person.eGet(person.eClass().getEStructuralFeature("firstName"));
     }
 
     // ---- clients ---------------------------------------------------------------

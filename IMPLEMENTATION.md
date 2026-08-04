@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 366 tests, all green.**
+binding — 367 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (366 tests)
+## What the tests verify (367 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**366 tests, all green**), across 26 packages: the operation algebra, client change
+(**367 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -747,8 +747,11 @@ two-client flow over Jetty Hessian RPC with near-real-time polling and recorder 
 edits ride one commit), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
 `BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and
 undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (command-stack editing
-with do/undo/redo driven over Jetty Hessian RPC — on a book *and* on an external Person patron — a realtime
-peer converging on each commit), and
+with do/undo/redo driven over Jetty Hessian RPC — a `SetCommand` on a book *and* on an external Person
+patron, and an `AddCommand` that creates a whole new Person and links it into the library, each with
+do/undo/redo — a realtime peer converging on every commit; the add/undo path is what drove `EmfElementIds`
+to remember an element's id across an `XMIResource` detach, so a notification-recorded delete carries the
+element's real id, not a freshly minted one), and
 `StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus — patrons included — over the wire
 with no vendored file, then edit a book and a patron and update between each other), and
 `FeatureMapAndPersonMappingTest` (the feature-map
