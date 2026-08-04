@@ -828,6 +828,13 @@ resource is written), while a `RepositoryHttpClient` overload runs the same shar
 JSON/HTTPS wire** (`StructuredShareCheckoutOverHttpsTest`). Exploratory design validation, kept out of the
 42-demo tutorial roster.
 
+The [persistence & fleet-coordination design note](docs/design/persistence-and-fleet-coordination.md) traces
+the storage layer end to end: exactly what bytes a commit writes (the delta-or-snapshot `Version` blob, its
+Java-serialized / AES-GCM-sealed layout, and the `versions` + `branches` rows), how the `Jdbc*` collaborators
+coordinate a fleet against one shared store (the per-project `commit_latch` mutex, leased locks, idempotency
+tokens, and per-subject quota rows — all `SELECT … FOR UPDATE`), and the lock-free checkout/resolve read path
+(nearest snapshot + forward replay, bounded by the snapshot cadence, consistent by append-only immutability).
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
