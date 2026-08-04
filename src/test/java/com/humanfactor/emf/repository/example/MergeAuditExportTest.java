@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent.ConflictRecord;
 import com.humanfactor.emf.repository.merge.MergeAuditExport;
+import com.humanfactor.emf.repository.merge.MergeAuditIntegrityException;
 
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -58,6 +60,55 @@ class MergeAuditExportTest {
         // Dropping a record is caught too.
         MergeAuditExport truncated = MergeAuditExport.of(List.of(original.events().get(0)));
         assertFalse(truncated.verify(original.digest()));
+    }
+
+    @Test
+    void aVerifiedExportImportsIntoAnotherLog() {
+        log.record(merged("v0", "v1", "ACCEPT_LOCAL", "vellum:/ws/Fiction/Grimm.xmi"));
+        log.record(aborted("v1", "v1"));
+        MergeAuditExport export = log.export();
+
+        // A separate store consolidates the received trail after checking it against the out-of-band digest.
+        InMemoryMergeAuditLog consolidated = new InMemoryMergeAuditLog();
+        int imported = consolidated.importFrom(export, export.digest());
+
+        assertEquals(2, imported);
+        assertEquals(export.events(), consolidated.events()); // the trail arrived intact and in order
+        assertEquals(1, consolidated.aborted().size());
+        // Re-exporting the imported trail reproduces the same seal — import preserved the events exactly.
+        assertEquals(export.digest(), consolidated.export().digest());
+    }
+
+    @Test
+    void aForgedTrailIsRejectedOnImport() {
+        log.record(merged("v0", "v1", "ACCEPT_LOCAL", "vellum:/ws/Fiction/Grimm.xmi"));
+        MergeAuditExport export = log.export();
+
+        // Forge the trail (flip the kept side) and re-seal it — self-consistent, but not the original.
+        MergeAuditExport forged = MergeAuditExport.of(
+                List.of(merged("v0", "v1", "ACCEPT_INCOMING", "vellum:/ws/Fiction/Grimm.xmi")));
+        assertTrue(forged.isIntact()); // a re-sealed forgery passes the self-consistency check...
+
+        InMemoryMergeAuditLog consolidated = new InMemoryMergeAuditLog();
+        // ...but fails against the original out-of-band digest, and nothing is appended.
+        assertThrows(MergeAuditIntegrityException.class,
+                () -> consolidated.importFrom(forged, export.digest()));
+        assertTrue(consolidated.events().isEmpty());
+    }
+
+    @Test
+    void aCorruptedExportIsRejectedByTheSelfConsistencyImport() {
+        log.record(merged("v0", "v1", "ACCEPT_LOCAL", "vellum:/ws/Fiction/Grimm.xmi"));
+        MergeAuditExport good = log.export();
+
+        // An export whose stored digest no longer matches its canonical form (transit corruption).
+        MergeAuditExport corrupted = new MergeAuditExport(
+                good.events(), good.algorithm(), "deadbeef", good.canonical());
+        assertFalse(corrupted.isIntact());
+
+        InMemoryMergeAuditLog consolidated = new InMemoryMergeAuditLog();
+        assertThrows(MergeAuditIntegrityException.class, () -> consolidated.importFrom(corrupted));
+        assertTrue(consolidated.events().isEmpty());
     }
 
     private static MergeAuditEvent merged(String from, String to, String choice, String rewritten) {

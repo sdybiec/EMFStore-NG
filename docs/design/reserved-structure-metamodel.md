@@ -299,6 +299,16 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   integrity checksum, not an attributable signature — enough to make an audit trail portable and
   self-verifying. Verified: an untouched export verifies against its own digest and is deterministic, while a
   trail with one flipped choice — or a dropped record — no longer matches the original seal.
+- **Merge-audit import — implemented** as `InMemoryMergeAuditLog.importFrom(export, expectedDigest)` and
+  `importFrom(export)`, the inverse of export: consolidating a received trail into a local store, seal
+  checked on the way in. `importFrom(export, expectedDigest)` is the trusted path — it appends only if the
+  events reproduce a digest held out of band, so a trail forged and re-sealed still fails (it can't reproduce
+  the original digest); `importFrom(export)` is the trusted-channel convenience, checking only self-
+  consistency (it catches transit corruption but not a wholly re-sealed forgery). A failed check throws
+  `MergeAuditIntegrityException` and leaves the log untouched. Verified: a verified export imports intact and
+  round-trips to the same seal; a re-sealed forgery — though self-consistent — is rejected against the
+  original digest; and a corrupted export (stored digest ≠ its canonical form) is rejected by the
+  self-consistency import.
 
 ## Validation rules (where enforced)
 
