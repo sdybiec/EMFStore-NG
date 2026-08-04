@@ -227,7 +227,9 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   still versions the single `Project`, so a versioned edit to the structure — e.g. renaming a model —
   **moves its file** on the next checkout (verified end to end). Overloads take a `SecuredRepositoryService`
   + `SessionId`, so the structured flow inherits the per-project ACL (a caller without READ is refused
-  before any resource is written).
+  before any resource is written); and a `RepositoryHttpClient` overload runs the same flow **over the
+  JSON/HTTPS wire** (verified: a workspace shares and checks back out split by model over HTTPS, cross-model
+  href included).
 
 ## Validation rules (where enforced)
 

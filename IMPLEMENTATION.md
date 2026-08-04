@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 489 tests, all green.**
+binding — 490 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (489 tests)
+## What the tests verify (490 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -497,7 +497,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**489 tests, all green**), across 28 packages: the operation algebra, client change
+(**490 tests, all green**), across 28 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -824,7 +824,9 @@ project and checks the head back out into a fresh workspace split the same way �
 drives the layout, renaming a model in a commit *moves its file* on the next checkout. The server still
 versions the single unified `Project` (one history), and secured overloads (a `SecuredRepositoryService` +
 `SessionId`) gate the structured flow on the per-project ACL (a caller without READ is refused before any
-resource is written). Exploratory design validation, kept out of the 42-demo tutorial roster.
+resource is written), while a `RepositoryHttpClient` overload runs the same share/checkout **over the
+JSON/HTTPS wire** (`StructuredShareCheckoutOverHttpsTest`). Exploratory design validation, kept out of the
+42-demo tutorial roster.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted

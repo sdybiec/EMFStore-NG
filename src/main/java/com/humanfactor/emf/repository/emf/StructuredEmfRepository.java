@@ -7,6 +7,8 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -80,6 +82,27 @@ public final class StructuredEmfRepository {
     public Checkout checkout(SecuredRepositoryService service, SessionId sid, String projectId,
                              ResourceSet into, EPackage structurePkg, URI baseUri) {
         CheckoutResult result = service.checkout(sid, projectId);
+        ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
+        return new Checkout(result.version(), result.branch(), layout);
+    }
+
+    // ---- remote overloads ------------------------------------------------------
+
+    /**
+     * Shares the structured workspace over the network through an already-logged-in {@link RepositoryHttpClient}
+     * (spec §6, §14.8): the identical flow — read the workspace into one {@link Project} and share it — runs
+     * unchanged over the JSON/HTTPS wire, the client carrying its session on every request.
+     */
+    public VersionId share(RepositoryHttpClient client, String projectId, ResourceSet workspace,
+                           URI structureUri, LogMessage log) {
+        Project unified = perModel.read(workspace, structureUri);
+        return client.share(projectId, unified, log);
+    }
+
+    /** Checks out {@code projectId}'s head over the network into {@code into} as split resources. */
+    public Checkout checkout(RepositoryHttpClient client, String projectId, ResourceSet into,
+                             EPackage structurePkg, URI baseUri) {
+        CheckoutResult result = client.checkout(projectId, Branch.DEFAULT);
         ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
         return new Checkout(result.version(), result.branch(), layout);
     }
