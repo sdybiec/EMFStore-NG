@@ -7,28 +7,31 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note.
 
+**Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
+`PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
+
 ## Summary
 
-| ✔ | Id | Pri | Title | Status | Depends on |
+| ✔ | Id | Pri | Issue | Title | Depends on |
 |---|---|---|---|---|---|
-| [ ] | PROD-01 | P0 | Versioned, evolution-safe blob format ⚠️ | todo | — |
-| [ ] | PROD-02 | P0 | Versioned DB schema migrations | todo | — |
-| [ ] | PROD-03 | P0 | Structured logging + correlation ids | todo | — |
-| [ ] | PROD-04 | P0 | Health/readiness endpoints + node drain | todo | — |
-| [ ] | PROD-05 | P0 | Backup / restore / DR, incl. key DR ⚠️ | todo | PROD-06 |
-| [ ] | PROD-06 | P0 | Configuration + secrets management | todo | — |
-| [ ] | PROD-07 | P1 | Distributed tracing | todo | PROD-03 |
-| [ ] | PROD-08 | P1 | Alerting / SLOs + security-event SIEM shipping | todo | PROD-03 |
-| [ ] | PROD-09 | P1 | Retention execution + orphan-version GC | todo | PROD-02 |
-| [ ] | PROD-10 | P1 | Tenant lifecycle (provision/suspend/delete via crypto-shred) | todo | PROD-05, PROD-11 |
-| [ ] | PROD-11 | P1 | Admin job orchestration (campaigns) | todo | — |
-| [ ] | PROD-12 | P1 | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning | todo | — |
-| [ ] | PROD-13 | P1 | API docs (OpenAPI) + deploy artifacts | todo | PROD-06 |
-| [ ] | PROD-14 | P2 | Capacity / load-shedding + autoscaling signals | todo | PROD-08 |
-| [ ] | PROD-15 | P2 | Chaos / fault-injection testing + read-replica story | todo | PROD-07 |
-| [ ] | PROD-16 | P2 | Governance: audit WORM/retention, data residency, legal hold | todo | PROD-09 |
-| [ ] | PROD-17 | P2 | Supply chain: SBOM, artifact signing, dependency/vuln scan | todo | — |
-| [ ] | PROD-18 | P2 | Admin control UI / CLI | todo | PROD-11, PROD-13 |
+| [ ] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ | — |
+| [ ] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations | — |
+| [ ] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids | — |
+| [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
+| [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
+| [ ] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management | — |
+| [ ] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing | PROD-03 |
+| [ ] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping | PROD-03 |
+| [ ] | PROD-09 | P1 | [#9](https://github.com/sdybiec/EMFStore-NG/issues/9) | Retention execution + orphan-version GC | PROD-02 |
+| [ ] | PROD-10 | P1 | [#10](https://github.com/sdybiec/EMFStore-NG/issues/10) | Tenant lifecycle (provision/suspend/delete via crypto-shred) | PROD-05, PROD-11 |
+| [ ] | PROD-11 | P1 | [#11](https://github.com/sdybiec/EMFStore-NG/issues/11) | Admin job orchestration (campaigns) | — |
+| [ ] | PROD-12 | P1 | [#12](https://github.com/sdybiec/EMFStore-NG/issues/12) | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning | — |
+| [ ] | PROD-13 | P1 | [#13](https://github.com/sdybiec/EMFStore-NG/issues/13) | API docs (OpenAPI) + deploy artifacts | PROD-06 |
+| [ ] | PROD-14 | P2 | [#14](https://github.com/sdybiec/EMFStore-NG/issues/14) | Capacity / load-shedding + autoscaling signals | PROD-08 |
+| [ ] | PROD-15 | P2 | [#15](https://github.com/sdybiec/EMFStore-NG/issues/15) | Chaos / fault-injection testing + read-replica story | PROD-07 |
+| [ ] | PROD-16 | P2 | [#16](https://github.com/sdybiec/EMFStore-NG/issues/16) | Governance: audit WORM/retention, data residency, legal hold | PROD-09 |
+| [ ] | PROD-17 | P2 | [#17](https://github.com/sdybiec/EMFStore-NG/issues/17) | Supply chain: SBOM, artifact signing, dependency/vuln scan | — |
+| [ ] | PROD-18 | P2 | [#18](https://github.com/sdybiec/EMFStore-NG/issues/18) | Admin control UI / CLI | PROD-11, PROD-13 |
 
 ---
 
