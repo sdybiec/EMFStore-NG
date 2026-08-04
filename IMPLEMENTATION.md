@@ -755,292 +755,54 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Forty-two example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
-`EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
-`EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
-sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
-two-client flow over Jetty Hessian RPC with near-real-time polling and recorder suspension — book and patron
-edits ride one commit), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
-`BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and
-undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (command-stack editing
-with do/undo/redo driven over Jetty Hessian RPC — a `SetCommand` on a book *and* on an external Person
-patron, and an `AddCommand` that creates a whole new Person and links it into the library, each with
-do/undo/redo — a realtime peer converging on every commit; the add/undo path is what drove `EmfElementIds`
-to remember an element's id across an `XMIResource` detach, so a notification-recorded delete carries the
-element's real id, not a freshly minted one), and
-`StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus — patrons included — over the wire
-with no vendored file, then edit a book and a patron and update between each other), and
-`FeatureMapAndPersonMappingTest` (the feature-map
-`borrowedBooks`/`returnedBooks` split and the external `Person` patrons round-trip EMF ⇄ `Project`, on both a
-hand-built instance and the vendored corpus — 2,257 borrowed / 20,308 returned / 522 patrons), and
-`ConflictResolutionSyncTest` (two EMF clients edit the shared library in parallel and the
-`SynchronizationController` with `FineGrainedConflictDetection` tells coexisting edits from colliding ones:
-concurrent edits to *different* features of one book merge cleanly, overlapping edits to the *same* feature
-are reported as a hard conflict, and the collision is resolved by re-recording under a headless policy —
-keep-local `PreferLocalPolicy` or take-incoming `PreferIncomingPolicy` — or under an `InteractiveMergePolicy`
-that resolves two independent collisions *differently* in one merge, keeping local for one book and taking
-incoming for the other, the per-conflict control a merge UI gives a user), and
-`BranchMergeSyncTest` (the shared library forks a `feature` branch beside `trunk` via `createBranch`; the
-two diverge with commits on each; then a branch's work is *merged across* into trunk — take the feature
-branch's changes since the branch point, re-record them over trunk's head with the `Merger`, and commit the
-survivors — with non-overlapping edits integrating untouched and a same-book collision resolved to the
-feature branch or to trunk by policy, the feature branch itself never altered by the merge), and
-`HistoryAndDiffSyncTest` (after several commits by different authors, a `HistoryBrowser` exposes the change
-**log** — each version's author / time / message and a `ChangeSummary` of what it changed — and the
-operation-level **diff** between any two versions; because Vellum versions operations, a diff *is* the exact
-edit that happened, so `history.diff(v0, v1).summary()` equals the log row for `v1`, and a diff names the
-real elements and features touched), and
-`OfflineReconnectSyncTest` (a roaming client edits the library *disconnected* with durability enabled — the
-pending operations mirrored to a crash-recoverable log — then the process *crashes* (only the on-disk log
-survives) while a colleague commits; on restart the roamer `ProjectSpace.recover`s its offline work from disk
-and reconnects, `update` pulling the colleague's change and `commit` pushing its own, the two coexisting by
-fine-grained detection and the durable log drained once committed), and
-`ValidationAndIntegritySyncTest` (the two guards that keep a shared model well-formed: **EMF Validation** —
-an `EmfValidationConstraint` run by an `IntegrityChecker` — surfaces a metamodel constraint violation (a
-`Book` missing its required `author`, `lowerBound=1`) as an integrity violation naming the offending book,
-while a well-formed model reports none; and **trust-boundary validation** — the server's `CommitValidator` —
-rejects a structurally malformed change package (an operation on a non-existent element) before any state
-changes, leaving the repository untouched), and
-`SecurityAndAuthorizationSyncTest` (the library is served through a `SecuredRepositoryService`, so every call
-carries a `SessionId` that is authenticated then authorized: a bad password never yields a session; the
-sharer becomes the project's ADMIN owner and reads/writes freely; a user with no ACL entry is refused even a
-checkout; a granted READER may check out but not commit; and granting WRITER lets that user commit —
-`ADMIN ⊇ WRITER ⊇ READER`, checkout needing READ and commit needing WRITE), and
-`CambiumMigrationSyncTest` (the Gutenberg metamodel evolves v2.2.0 → v2.3.0 — a `Book`'s `title` renamed to
-`name` — and the instance migrates through **Cambium**: a `CambiumMigrationStrategy` owns `Project ⇄
-EMF-stream` and delegates the stream upgrade to a `ModelUpgrader` (a reference implementation doing the real
-EMF-level rename between the two version-stamped metamodels, standing in for Cambium's runtime), then the
-`MigrationService` re-baselines the head under maintenance mode — the new head in v2.3.0 form (books have
-`name`), older versions still resolving under v2.2.0 (books have `title`), the feature-map grouping and
-external Person patrons passing through untouched), and
-`TesseraPartitioningSyncTest` (the library is split into disjoint containment fragments through **Tessera**:
-a `TesseraPartitioningStrategy` scans the metamodel's containment references and a `FragmentationPolicy`
-decides which fragment — fragment on the book features and each book becomes its own partition while the
-library skeleton, writers and patrons, is one; fragment on `patrons` and each person splits off with the
-books staying in the core; with nothing fragmenting, the whole model is a single partition, so small models
-are unaffected), and
-`CliFrontendSyncTest` (the whole collaboration workflow driven through the headless `Cli` one text command at
-a time — `login` / `share` / build a library with `create`/`set` / `commit` / `branch` / `history` — with two
-users collaborating over the same `SecuredRepositoryService`, a stale commit `rejected` and then resolved with
-`update --prefer-local`; `Cli.execute` runs one line and returns its output, so the frontend is exercised
-exactly as a user would type it, plus its guards: mutating without a login is an actionable error and an
-unknown command is reported, not thrown), and
-`RestGatewayFrontendSyncTest` (a read-only web console reads the library over the framework-agnostic
-`RepositoryGateway` — `POST /login` then `GET /projects/{id}/head|history|branches` carrying the session,
-the history rows carrying author / message / op-count — over the same `SecuredRepositoryService`, so it
-inherits authentication and authorization: a bad password is 401, a caller with no ACL entry is 403, an
-unknown project is 403 too (existence isn't leaked) while an unknown resource on a visible project is 404,
-and browser-side editing stays a v1 non-goal — the console reads, the SDK/CLI write), and
-`ObservabilityMetricsSyncTest` (an operator monitors a running server by scraping its `/metrics` endpoint:
-a colleague logs in, shares the library, commits twice, and makes one failing request over real HTTPS, then
-the Prometheus-format scrape reports `vellum_http_requests_total 5` / `vellum_http_errors_total 1` at the
-edge and live repository gauges fed from the engine — `vellum_projects 1`, `vellum_versions_total 3`,
-`vellum_versions{project="gutenberg"} 3` — with the scrape itself unauthenticated and *uncounted*, so
-monitoring never perturbs what it measures), and
-`AdminAndAuditSyncTest` (privileged operations go through an `AdminService` that gates each on the caller's
-role — a server operator, or the project's ADMIN — and writes an append-only `AuditEvent`: the operator reads
-metrics, the project admin enters maintenance, dry-runs a retention policy, and exits, leaving four
-who/what/target/when records in a `ShippingAuditLog` that keeps a queryable local copy *and* ships each as
-NDJSON to a SIEM sink (`JsonLinesAuditSink`); a denied attempt — metrics is operator-only, maintenance needs
-ADMIN — throws before it records, so refused calls never pollute the trail), and
-`RepositoryMiningSyncTest` (after the library accumulates a history, a `RepositoryMiner` reports aggregate
-statistics — version count, commits per author, total change composition, average/max change-package size —
-and replays a `ConflictDetectionStrategy` over adjacent commits: the fine-grained strategy reports *fewer*
-conflicts than the maximally-coarse always-true baseline, because it distinguishes edits to different
-features of the same book — the operation-based-conflict-detection paper's methodology in miniature), and
-`BlobStoreLargeValueSyncTest` (a book's large cover scan (~1 MB) goes into a content-addressed, streaming,
-disk-backed `FilesystemBlobStore` and the model holds only the compact `BlobRef` hash, so change packages
-stay lean: identical content is stored once (two books sharing a cover reference one blob), the bytes
-round-trip by value and by stream, and a cover no longer referenced by any element is reclaimed by GC against
-the set of hashes the model still points at), and
-`EventNotificationSyncTest` (the server pushes a best-effort `VersionEvent` to subscribers when a project
-advances — `RepositoryService.withNotifications` publishes on each commit — so a client reacts by pulling
-with `update` instead of polling on a timer (the push complement to the phase-2 poller): each commit
-publishes an event with the new version, delivery is best-effort (a throwing subscriber doesn't block others)
-and scoped per project, and a subscriber that calls `update()` on the event converges the moment a peer
-commits, no poll loop), and
-`JdbcHorizontalScaleSyncTest` (the library lives in a shared JDBC datastore and two `RepositoryService`s
-stand in for two server nodes — separate `JdbcPersistenceProvider`s over one H2 database, sharing one
-`JdbcCommitCoordinator`: work committed on one node is visible from and buildable on the other (one shared
-history, either node), and the shared coordinator makes the commit critical section fleet-wide — concurrent
-commits against the same base from two nodes serialize so exactly one wins and the other is cleanly rejected
-as stale, and a stale commit from the lagging node is refused — no lost update across the cluster), and
-`SharedSessionAndQuotaSyncTest` (two secured nodes share the two pieces of per-user state a stateless fleet
-can't keep in one node's memory — sessions in a `JdbcSessionStore` and the per-identity commit budget in a
-`JdbcIdentityQuota`: a user logs in on one node and that session authorizes a commit on the other (and a
-logout there clears it everywhere), and a per-identity `maxCommits` budget is enforced fleet-wide — two
-commits split across the nodes exhaust it, and the third is refused with `IdentityQuotaExceededException`
-whichever node it hits, the confirmed usage reading the same from either node), and
-`RateLimitAndIdempotentCommitSyncTest` (the two guards that keep the server upright on a lossy, noisy network:
-**idempotent commit** — a client stamps its commit with a `CommitToken` and, when the response is lost, retries
-the identical request; the token check runs inside the commit critical section *before* the stale-base check,
-so the retry returns the *original* version even though its base is now stale, no duplicate appended
-(exactly-once), while a genuinely new request under a fresh token advances the head as normal; and **edge rate
-limiting** — a fixed-window `RateLimiter` (an injected clock, keyed by session then client IP) throttles at the
-transport edge before routing or authentication, so an abusive client's fourth read inside the window is
-refused with `RateLimitedException` (HTTP 429) and served again the moment the window rolls over), and
-`MultiTenantIsolationSyncTest` (one `SecuredRepositoryService` — a shared SaaS control plane — serves two
-tenants, Acme and Globex, and walls them off on the two axes a tenant must never leak across: **data
-isolation** — a `MapTenantResolver` maps identities to tenants and each tenant's projects are owned through
-the per-project ACL, so a caller from another tenant, however well authenticated, is refused every read and
-write with `AccessDeniedException`, and the refusal is authorization not existence (a project the neighbour
-has never heard of is refused the same way, so the wall never leaks which projects a tenant owns); and
-**budget isolation** — the same tenant-keyed `InMemoryTenantQuota` gives each tenant its own aggregate commit
-budget, so Acme exhausting its ceiling (`TenantQuotaExceededException` on the third commit) leaves Globex's
-identical budget untouched, while two teammates *inside* Acme share that one budget — the boundary is drawn
-over the identities, not between them), and
-`PerTenantEncryptionAtRestSyncTest` (two publisher tenants — Penguin and Harper — keep their Gutenberg
-libraries in one shared JDBC datastore, but each tenant's bytes are sealed under its own AES-GCM data key:
-encryption slots in at the storage seam as an `EncryptingVersionCodec` over the `JdbcPersistenceProvider`, so
-the versioning engine above it never knows — the running server shares, commits and checks out plaintext
-exactly as always, while a raw `SELECT` of the `data` column shows the book title is *absent* from the stored
-bytes (an unencrypted control provider leaves it in the clear, so the assertion proves real encryption, not an
-empty table); and because the key is per tenant (an `InMemoryTenantKeyring` stands in for a KMS), Penguin's
-stored history cannot be opened with Harper's key — a codec mis-mapping the project to the wrong tenant, or a
-keyring simply missing Penguin's key, is refused with `CipherException` — and authenticated AES-GCM rejects
-both the wrong key and a single-byte tampering of the sealed blob, so a stolen database is inert), and
-`KeyRotationSyncTest` (a tenant's data key rotates at rest with no downtime and no up-front rewrite: an
-`InMemoryTenantKeyring` carries the key as a series of *generations* and each sealed blob is stamped with the
-generation that wrote it, so after `rotate` new commits seal under the new key while versions written before
-it still open under a retained generation — the whole history reads back cleanly across the boundary; when the
-operator is ready to retire the old key, a re-encryption pass (`JdbcPersistenceProvider.reencode`) re-seals
-every stored version under the current key and `retireOldKeys` drops the superseded generation — and the
-cautionary path is proven too: retiring the old generation *before* re-encrypting strands the old versions
-(`CipherException` on read); rotation is per tenant, so rotating Penguin's key advances only its generation
-count and never disturbs Harper's unrotated key), and
-`KeyEscrowRecoverySyncTest` (losing the operational keyring doesn't mean losing the encrypted-at-rest library:
-as each tenant data key is minted, a keyring armed `withEscrow` wraps it under the escrow *public* key (an
-`EscrowDepositor`, RSA-OAEP) and parks it in an `InMemoryEscrowVault` that holds only ciphertext; when the
-keyring is gone — a fresh empty keyring can't open a single blob — the custodian holding the escrow *private*
-key (an `EscrowRecoveryAgent`) unwraps the vault's deposits and rebuilds the keyring, every rotated generation
-restored, so a server on the recovered keyring reads the whole history again; recovery is gated on that one
-private key (a different key pair's agent is refused with `CipherException`, so a stolen vault is as inert as a
-stolen database) and scoped to the tenant recovered — rebuilding Penguin's keyring reads Penguin's library but
-not Harper's), and
-`HsmEncryptionSyncTest` (the per-tenant data keys never leave a hardware-security-module boundary: an
-`HsmTenantKeyring` over a `SoftHsmDevice` — the dependency-free stand-in for a PKCS#11 token — holds each
-tenant's key *inside* the device, addressable only by an opaque handle, and runs the AES-GCM seal/open in the
-device, so plaintext key material never reaches the JVM heap; it drops into the same `EncryptingVersionCodec`
-seam, so the server round-trips plaintext while the `data` column holds ciphertext (no title at rest) and
-application code holds only a handle; and because the only copy of a key lives in the device, shredding it
-there (`destroyKey`) makes the encrypted-at-rest data permanently unrecoverable — the behavioural proof the
-application never held the key — while a stolen database wired to another device can't open a single version,
-and each tenant's key is an independent in-device object so one tenant's HSM key can't open another's blob), and
-`KeyUsageAuditSyncTest` (every use of a tenant's data key is written to an append-only trail: an
-`AuditingTenantKeyring` decorates any keyring and records a `KeyUsageEvent` for each seal on write and open on
-read — all attributed to the right tenant and stamped with an injected clock — and crucially for each
-*refused* open (keyring B with a different key can't read keyring A's datastore), the denial recorded before
-the `CipherException` propagates, which is the signal a SIEM watches for; usage is attributed per tenant (each
-tenant's key has its own sub-trail and the two together are the whole log); and the trail forwards into the
-server's existing audit-log-shipping pipeline — mapped to an `AuditEvent` and recorded through a
-`ShippingAuditLog` — so key usage is retained locally *and* shipped as one NDJSON line per event (`key.seal` /
-`key.open`) into the same SIEM feed privileged administrative actions use), and
-`KeyCompromiseRevocationSyncTest` (when a tenant's data key is found compromised, the operator revokes that
-generation and it fails *closed* — the emergency counterpart to the clean `retireOldKeys` path: the keyring
-refuses to open any blob sealed under a revoked generation even though rotation left its key material on the
-ring (a compromised key must not decrypt data one more time, so the read throws `KeyRevokedException`); the
-safe runbook is **rotate → re-encrypt → revoke** — rotate to a fresh key while the old one can still read,
-`reencode` all data under it, then revoke generation 1 so nothing live remains under it and everything reads;
-the active (current) key can't be revoked without rotating first — there would be nothing left to seal with, so
-the guardrail throws `IllegalStateException` — and revocation is scoped to one tenant's one generation,
-Penguin's revoked generation leaving Harper and Penguin's surviving generation untouched), and
-`CryptoAgilityMigrationSyncTest` (the encryption-at-rest layer isn't welded to one algorithm: each key
-generation is bound to a `CipherSuite` — `AesGcmCipherSuite` or `ChaCha20CipherSuite`, both real
-authenticated ciphers verified genuinely distinct (an AES-GCM blob can't be opened as ChaCha20 and vice
-versa) — so migrating algorithms is just `rotate(tenant, new ChaCha20CipherSuite())`: new commits seal under
-ChaCha20 while versions sealed under AES-GCM still open (that generation retained), the mixed-algorithm
-history reading through; a re-encryption pass (`reencode`) then migrates every version to ChaCha20 so
-`retireOldKeys` can drop the AES-GCM generation with everything still readable (proving the data was migrated,
-not that AES-GCM is quietly still in use), and `currentSuite` reports the live algorithm; retiring the old
-algorithm before re-encrypting strands the old-algorithm data, the same cautionary rule as key rotation at the
-algorithm level), and
-`PostQuantumCipherSuiteSyncTest` (the migration target the agility seam promised: a `PostQuantumCipherSuite`
-seals under a `HybridPayloadCipher` — an AES-256-GCM leg cascaded with a ChaCha20-Poly1305 leg, the two
-leg-keys derived from one stored key by HKDF (HMAC-SHA-256) — so an adversary must break *both* primitives to
-recover plaintext (the harvest-now-decrypt-later defence: a quantum attack eroding one family leaves the other
-protecting the data); the library migrates to it with the same rotate → `reencode` → `retireOldKeys` flow with
-everything still reading and the bytes at rest doubly enciphered, breaking only the outer ChaCha20 leg is shown
-to recover the inner AES-GCM ciphertext and *not* the plaintext (still opaque, still needing the second break),
-the HKDF leg-key derivation is deterministic so a cipher the keyring rebuilds from the stored key opens what an
-earlier instance sealed (with a wrong key and a tampered blob both rejected since each leg authenticates), and
-the PQ suite is distinct from the classical ones — a hybrid blob can't be opened by a plain AES-GCM cipher; a
-real lattice KEM/AEAD (ML-KEM) drops into a leg behind the same `CipherSuite` seam once the platform ships one), and
-`PostQuantumKeyEncapsulationSyncTest` (the KEM counterpart to the hybrid cipher suite — where that hardened the
-payload/DEM layer, this hardens the *data key* itself, the asymmetric layer Shor's algorithm breaks in RSA/ECDH
-key transport: a `PostQuantumKeyEncapsulation` runs two independent KEMs — a `DhKemKeyEncapsulation` over X25519
-(classical) and over X448 (standing in for a lattice ML-KEM on a JDK without one) — and combines their shared
-secrets, so an adversary who records a wrapped key today and later breaks *one* leg still can't form the
-combined secret (harvest-now-decrypt-later, applied to key transport/escrow); the combined secret keys an
-AES-GCM wrap of the data key (the KEM/DEM envelope), and the end-to-end case delivers a wrapped key that, once
-decapsulated with both leg private keys, decrypts the encrypted-at-rest library — while a recipient holding only
-one leg's key (the other broken) is refused with `CipherException`, encapsulation is fresh per call and
-tamper-evident, and the PQ leg is pluggable behind the `KeyEncapsulation` seam so a real ML-KEM drops in), and
-`PostQuantumSignatureSyncTest` (the third crypto pillar after confidentiality and key transport — the
-*authenticity* of a commit, the layer a quantum computer attacks by forging classical signatures (Shor breaks
-RSA/ECDSA/EdDSA): a `PostQuantumSignatureScheme` signs the canonical bytes of a real `ChangePackage` with two
-independent `EdDsaSignatureScheme` legs — Ed25519 (classical) and Ed448 (standing in for a lattice ML-DSA) —
-that verify only *together* (a dual/composite signature), so a signed commit is attributable and
-tamper-evident: altering one operation's value or presenting a different signer's key both fail verification;
-a forger who has broken only one scheme (wielding the committer's key on that leg but not the other) still
-can't produce a signature that verifies — both directions shown — so forging history requires breaking both;
-EdDSA is deterministic so re-signing a commit is byte-identical while a different commit signs differently
-(the signature binds the message); and the second leg is pluggable behind the `SignatureScheme` seam so a real
-ML-DSA drops in), and
-`SignedCommitVerificationSyncTest` (the signature scheme wired into the commit *workflow*: a `CommitSigner`
-signs a commit's change package bound to its canonical context — project, branch and base version — and a
-`CommitVerifier` checks it against the author's key in a `SigningTrustStore` before it is applied, returning
-`TRUSTED` / `BAD_SIGNATURE` / `UNKNOWN_AUTHOR`; a verified commit is applied to a `RepositoryService` and the
-head reflects it, while an attacker who swaps the operations under alice's signature is `BAD_SIGNATURE` (the
-canonical bytes no longer match), an unregistered author is `UNKNOWN_AUTHOR`, an impostor signing under the
-wrong key while claiming a registered name fails against that author's real key, and a signature replayed onto
-a different branch or project fails because the context is part of the signed bytes — so a change that lands in
-the history is attributable and untampered), and
-`SignedCommitHistoryAuditSyncTest` (auditing an *entire* signed history, not a single commit: each commit is
-mirrored into a `SignedCommitLog` alongside the version it produced, and a `HistoryAuditor` walks the chain,
-verifying every commit's signature against the trust store *and* that each commit's base links to its
-predecessor (the first to the root), returning an ordered `AuditReport` with `fullyTrusted` / `firstProblemIndex`
-and a per-commit `CommitAudit`; a fully signed three-commit history (alice, bob, alice) audits as trusted, a
-middle commit whose operations were rewritten under the old signature is pinpointed at index 1 as
-`BAD_SIGNATURE` while its neighbours stay `ok`, a commit *removed* from the ledger leaves its successor still
-validly signed but no longer chained (`TRUSTED` yet `chained=false` — the property beyond single-commit
-verification), and a commit by an unregistered author is flagged `UNKNOWN_AUTHOR` — so a spliced, excised, or
-reordered commit is caught even when every signature it carries is genuine), and
-`ChainOfCustodyExportSyncTest` (exporting a signed history for a third party to verify *offline*: a
-`ChainOfCustody` seals the ordered signed commits *and* the authors' trust anchors into a portable
-`CustodyBundle` with the custodian's own signature over a deterministic canonical encoding, exports it to bytes
-and re-imports it unchanged, and a holder verifies it with only the bundle and the custodian's public key — the
-seal valid *and* the enclosed history re-audited against the bundle's embedded anchors — returning a
-`CustodyVerification` whose `trusted()` requires both; the seal binds everything, so rewriting a commit's
-operations in transit breaks it, verifying under the wrong custodian key fails, and — the sharp case — an
-attacker who forges a commit *and* swaps the embedded author anchor to their own key makes the enclosed audit
-pass in isolation (`fullyTrusted()` true) yet the custodian seal still catches the anchor swap
-(`sealValid()` false), so the evidence is attributable end to end), and
-`CustodyTransferSyncTest` (the sealed evidence is *handed off* through a chain of custodians — an evidence
-locker, a forensics lab, a court registry — each signing the transfer it makes with a `CustodyTransferChain`,
-binding the bundle's SHA-256 fingerprint and the previous hand-off's signature so the transfers form a linked,
-attributable chain; `verify` walks it against a directory of custodian keys, confirming each hand-off's
-signature, that each `from` is the running holder, that the evidence fingerprint is unchanged throughout, and
-that the prior-links are contiguous — while also re-verifying the underlying bundle — and returns a
-`TransferVerification` whose `custodyPath` names every custodian that held the evidence (`evidence-locker →
-forensics-lab → court-registry`); a forged hand-off re-signed under an impostor key fails against the lab's
-registered key, a commit rewritten while the lab holds the bundle changes the fingerprint so both the bundle
-seal and every hand-off fail, and excising the middle custodian leaves the next hand-off no longer starting
-from the running holder with a prior-link pointing at a transfer that is gone — each pinpointed by
-`firstProblemIndex`), and
-`CustodyRevocationSyncTest` (a custodian is found compromised *after* handling the evidence — its signing key
-leaked or it is decertified — so a `CustodyRevocationList` names it and `verify` fails *closed* from that
-custodian's hand-off on, the custody analog of key-compromise revocation: revoking the forensics lab repudiates
-its lab → court hand-off even though the signature is intact, so `chainValid` is false at index 1 while the
-evidence bundle itself still verifies (this is revocation, not tampering) and `trustedPath()` attests custody
-was sound through `evidence-locker → forensics-lab`; a single hand-off can be revoked by its signature
-(`revokeTransfer`) rather than the whole custodian; revocation is scoped — a custodian absent from the chain
-has no effect, and revoking a *later* custodian (the court) breaks only from its hand-off so the earlier
-`trustedPath()` extends to `court-registry`; and it is a policy layer enforced against the list supplied at
-verification time — the same chain is trusted with no list or an empty list and untrusted once the lab is on
-it, the signatures never changing);
-the transport layer adds `JettySnapshotStreamTest` (the
-streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
-version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
+
+**Forty-two example tests prove the foundation** — a worked `client` tutorial on the real
+Gutenberg library model, one example test per capability:
+
+- `EnumRoundTripTest` (enum survives EMF → String → binary codec → `EEnumLiteral`)
+- `TwoClientSyncTest` (server shares the library; two clients check out into write-through `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and sees all of it — enum and cross-metamodel Person included, in-process)
+- `RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time polling and recorder suspension — book and patron edits ride one commit)
+- `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` + `BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and undo/redo replay as further operations, in-process)
+- `EditingDomainSyncOverJettyTest` (command-stack editing with do/undo/redo driven over Jetty Hessian RPC — a `SetCommand` on a book *and* on an external Person patron, and an `AddCommand` that creates a whole new Person and links it into the library, each with do/undo/redo — a realtime peer converging on every commit; the add/undo path is what drove `EmfElementIds` to remember an element's id across an `XMIResource` detach, so a notification-recorded delete carries the element's real id, not a freshly minted one)
+- `StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus — patrons included — over the wire with no vendored file, then edit a book and a patron and update between each other)
+- `FeatureMapAndPersonMappingTest` (the feature-map `borrowedBooks`/`returnedBooks` split and the external `Person` patrons round-trip EMF ⇄ `Project`, on both a hand-built instance and the vendored corpus — 2,257 borrowed / 20,308 returned / 522 patrons)
+- `ConflictResolutionSyncTest` (two EMF clients edit the shared library in parallel and the `SynchronizationController` with `FineGrainedConflictDetection` tells coexisting edits from colliding ones: concurrent edits to *different* features of one book merge cleanly, overlapping edits to the *same* feature are reported as a hard conflict, and the collision is resolved by re-recording under a headless policy — keep-local `PreferLocalPolicy` or take-incoming `PreferIncomingPolicy` — or under an `InteractiveMergePolicy` that resolves two independent collisions *differently* in one merge, keeping local for one book and taking incoming for the other, the per-conflict control a merge UI gives a user)
+- `BranchMergeSyncTest` (the shared library forks a `feature` branch beside `trunk` via `createBranch`; the two diverge with commits on each; then a branch's work is *merged across* into trunk — take the feature branch's changes since the branch point, re-record them over trunk's head with the `Merger`, and commit the survivors — with non-overlapping edits integrating untouched and a same-book collision resolved to the feature branch or to trunk by policy, the feature branch itself never altered by the merge)
+- `HistoryAndDiffSyncTest` (after several commits by different authors, a `HistoryBrowser` exposes the change **log** — each version's author / time / message and a `ChangeSummary` of what it changed — and the operation-level **diff** between any two versions; because Vellum versions operations, a diff *is* the exact edit that happened, so `history.diff(v0, v1).summary()` equals the log row for `v1`, and a diff names the real elements and features touched)
+- `OfflineReconnectSyncTest` (a roaming client edits the library *disconnected* with durability enabled — the pending operations mirrored to a crash-recoverable log — then the process *crashes* (only the on-disk log survives) while a colleague commits; on restart the roamer `ProjectSpace.recover`s its offline work from disk and reconnects, `update` pulling the colleague's change and `commit` pushing its own, the two coexisting by fine-grained detection and the durable log drained once committed)
+- `ValidationAndIntegritySyncTest` (the two guards that keep a shared model well-formed: **EMF Validation** — an `EmfValidationConstraint` run by an `IntegrityChecker` — surfaces a metamodel constraint violation (a `Book` missing its required `author`, `lowerBound=1`) as an integrity violation naming the offending book, while a well-formed model reports none; and **trust-boundary validation** — the server's `CommitValidator` — rejects a structurally malformed change package (an operation on a non-existent element) before any state changes, leaving the repository untouched)
+- `SecurityAndAuthorizationSyncTest` (the library is served through a `SecuredRepositoryService`, so every call carries a `SessionId` that is authenticated then authorized: a bad password never yields a session; the sharer becomes the project's ADMIN owner and reads/writes freely; a user with no ACL entry is refused even a checkout; a granted READER may check out but not commit; and granting WRITER lets that user commit — `ADMIN ⊇ WRITER ⊇ READER`, checkout needing READ and commit needing WRITE)
+- `CambiumMigrationSyncTest` (the Gutenberg metamodel evolves v2.2.0 → v2.3.0 — a `Book`'s `title` renamed to `name` — and the instance migrates through **Cambium**: a `CambiumMigrationStrategy` owns `Project ⇄ EMF-stream` and delegates the stream upgrade to a `ModelUpgrader` (a reference implementation doing the real EMF-level rename between the two version-stamped metamodels, standing in for Cambium's runtime), then the `MigrationService` re-baselines the head under maintenance mode — the new head in v2.3.0 form (books have `name`), older versions still resolving under v2.2.0 (books have `title`), the feature-map grouping and external Person patrons passing through untouched)
+- `TesseraPartitioningSyncTest` (the library is split into disjoint containment fragments through **Tessera**: a `TesseraPartitioningStrategy` scans the metamodel's containment references and a `FragmentationPolicy` decides which fragment — fragment on the book features and each book becomes its own partition while the library skeleton, writers and patrons, is one; fragment on `patrons` and each person splits off with the books staying in the core; with nothing fragmenting, the whole model is a single partition, so small models are unaffected)
+- `CliFrontendSyncTest` (the whole collaboration workflow driven through the headless `Cli` one text command at a time — `login` / `share` / build a library with `create`/`set` / `commit` / `branch` / `history` — with two users collaborating over the same `SecuredRepositoryService`, a stale commit `rejected` and then resolved with `update --prefer-local`; `Cli.execute` runs one line and returns its output, so the frontend is exercised exactly as a user would type it, plus its guards: mutating without a login is an actionable error and an unknown command is reported, not thrown)
+- `RestGatewayFrontendSyncTest` (a read-only web console reads the library over the framework-agnostic `RepositoryGateway` — `POST /login` then `GET /projects/{id}/head|history|branches` carrying the session, the history rows carrying author / message / op-count — over the same `SecuredRepositoryService`, so it inherits authentication and authorization: a bad password is 401, a caller with no ACL entry is 403, an unknown project is 403 too (existence isn't leaked) while an unknown resource on a visible project is 404, and browser-side editing stays a v1 non-goal — the console reads, the SDK/CLI write)
+- `ObservabilityMetricsSyncTest` (an operator monitors a running server by scraping its `/metrics` endpoint: a colleague logs in, shares the library, commits twice, and makes one failing request over real HTTPS, then the Prometheus-format scrape reports `vellum_http_requests_total 5` / `vellum_http_errors_total 1` at the edge and live repository gauges fed from the engine — `vellum_projects 1`, `vellum_versions_total 3`, `vellum_versions{project="gutenberg"} 3` — with the scrape itself unauthenticated and *uncounted*, so monitoring never perturbs what it measures)
+- `AdminAndAuditSyncTest` (privileged operations go through an `AdminService` that gates each on the caller's role — a server operator, or the project's ADMIN — and writes an append-only `AuditEvent`: the operator reads metrics, the project admin enters maintenance, dry-runs a retention policy, and exits, leaving four who/what/target/when records in a `ShippingAuditLog` that keeps a queryable local copy *and* ships each as NDJSON to a SIEM sink (`JsonLinesAuditSink`); a denied attempt — metrics is operator-only, maintenance needs ADMIN — throws before it records, so refused calls never pollute the trail)
+- `RepositoryMiningSyncTest` (after the library accumulates a history, a `RepositoryMiner` reports aggregate statistics — version count, commits per author, total change composition, average/max change-package size — and replays a `ConflictDetectionStrategy` over adjacent commits: the fine-grained strategy reports *fewer* conflicts than the maximally-coarse always-true baseline, because it distinguishes edits to different features of the same book — the operation-based-conflict-detection paper's methodology in miniature)
+- `BlobStoreLargeValueSyncTest` (a book's large cover scan (~1 MB) goes into a content-addressed, streaming, disk-backed `FilesystemBlobStore` and the model holds only the compact `BlobRef` hash, so change packages stay lean: identical content is stored once (two books sharing a cover reference one blob), the bytes round-trip by value and by stream, and a cover no longer referenced by any element is reclaimed by GC against the set of hashes the model still points at)
+- `EventNotificationSyncTest` (the server pushes a best-effort `VersionEvent` to subscribers when a project advances — `RepositoryService.withNotifications` publishes on each commit — so a client reacts by pulling with `update` instead of polling on a timer (the push complement to the phase-2 poller): each commit publishes an event with the new version, delivery is best-effort (a throwing subscriber doesn't block others) and scoped per project, and a subscriber that calls `update()` on the event converges the moment a peer commits, no poll loop)
+- `JdbcHorizontalScaleSyncTest` (the library lives in a shared JDBC datastore and two `RepositoryService`s stand in for two server nodes — separate `JdbcPersistenceProvider`s over one H2 database, sharing one `JdbcCommitCoordinator`: work committed on one node is visible from and buildable on the other (one shared history, either node), and the shared coordinator makes the commit critical section fleet-wide — concurrent commits against the same base from two nodes serialize so exactly one wins and the other is cleanly rejected as stale, and a stale commit from the lagging node is refused — no lost update across the cluster)
+- `SharedSessionAndQuotaSyncTest` (two secured nodes share the two pieces of per-user state a stateless fleet can't keep in one node's memory — sessions in a `JdbcSessionStore` and the per-identity commit budget in a `JdbcIdentityQuota`: a user logs in on one node and that session authorizes a commit on the other (and a logout there clears it everywhere), and a per-identity `maxCommits` budget is enforced fleet-wide — two commits split across the nodes exhaust it, and the third is refused with `IdentityQuotaExceededException` whichever node it hits, the confirmed usage reading the same from either node)
+- `RateLimitAndIdempotentCommitSyncTest` (the two guards that keep the server upright on a lossy, noisy network: **idempotent commit** — a client stamps its commit with a `CommitToken` and, when the response is lost, retries the identical request; the token check runs inside the commit critical section *before* the stale-base check, so the retry returns the *original* version even though its base is now stale, no duplicate appended (exactly-once), while a genuinely new request under a fresh token advances the head as normal; and **edge rate limiting** — a fixed-window `RateLimiter` (an injected clock, keyed by session then client IP) throttles at the transport edge before routing or authentication, so an abusive client's fourth read inside the window is refused with `RateLimitedException` (HTTP 429) and served again the moment the window rolls over)
+- `MultiTenantIsolationSyncTest` (one `SecuredRepositoryService` — a shared SaaS control plane — serves two tenants, Acme and Globex, and walls them off on the two axes a tenant must never leak across: **data isolation** — a `MapTenantResolver` maps identities to tenants and each tenant's projects are owned through the per-project ACL, so a caller from another tenant, however well authenticated, is refused every read and write with `AccessDeniedException`, and the refusal is authorization not existence (a project the neighbour has never heard of is refused the same way, so the wall never leaks which projects a tenant owns); and **budget isolation** — the same tenant-keyed `InMemoryTenantQuota` gives each tenant its own aggregate commit budget, so Acme exhausting its ceiling (`TenantQuotaExceededException` on the third commit) leaves Globex's identical budget untouched, while two teammates *inside* Acme share that one budget — the boundary is drawn over the identities, not between them)
+- `PerTenantEncryptionAtRestSyncTest` (two publisher tenants — Penguin and Harper — keep their Gutenberg libraries in one shared JDBC datastore, but each tenant's bytes are sealed under its own AES-GCM data key: encryption slots in at the storage seam as an `EncryptingVersionCodec` over the `JdbcPersistenceProvider`, so the versioning engine above it never knows — the running server shares, commits and checks out plaintext exactly as always, while a raw `SELECT` of the `data` column shows the book title is *absent* from the stored bytes (an unencrypted control provider leaves it in the clear, so the assertion proves real encryption, not an empty table); and because the key is per tenant (an `InMemoryTenantKeyring` stands in for a KMS), Penguin's stored history cannot be opened with Harper's key — a codec mis-mapping the project to the wrong tenant, or a keyring simply missing Penguin's key, is refused with `CipherException` — and authenticated AES-GCM rejects both the wrong key and a single-byte tampering of the sealed blob, so a stolen database is inert)
+- `KeyRotationSyncTest` (a tenant's data key rotates at rest with no downtime and no up-front rewrite: an `InMemoryTenantKeyring` carries the key as a series of *generations* and each sealed blob is stamped with the generation that wrote it, so after `rotate` new commits seal under the new key while versions written before it still open under a retained generation — the whole history reads back cleanly across the boundary; when the operator is ready to retire the old key, a re-encryption pass (`JdbcPersistenceProvider.reencode`) re-seals every stored version under the current key and `retireOldKeys` drops the superseded generation — and the cautionary path is proven too: retiring the old generation *before* re-encrypting strands the old versions (`CipherException` on read); rotation is per tenant, so rotating Penguin's key advances only its generation count and never disturbs Harper's unrotated key)
+- `KeyEscrowRecoverySyncTest` (losing the operational keyring doesn't mean losing the encrypted-at-rest library: as each tenant data key is minted, a keyring armed `withEscrow` wraps it under the escrow *public* key (an `EscrowDepositor`, RSA-OAEP) and parks it in an `InMemoryEscrowVault` that holds only ciphertext; when the keyring is gone — a fresh empty keyring can't open a single blob — the custodian holding the escrow *private* key (an `EscrowRecoveryAgent`) unwraps the vault's deposits and rebuilds the keyring, every rotated generation restored, so a server on the recovered keyring reads the whole history again; recovery is gated on that one private key (a different key pair's agent is refused with `CipherException`, so a stolen vault is as inert as a stolen database) and scoped to the tenant recovered — rebuilding Penguin's keyring reads Penguin's library but not Harper's)
+- `HsmEncryptionSyncTest` (the per-tenant data keys never leave a hardware-security-module boundary: an `HsmTenantKeyring` over a `SoftHsmDevice` — the dependency-free stand-in for a PKCS#11 token — holds each tenant's key *inside* the device, addressable only by an opaque handle, and runs the AES-GCM seal/open in the device, so plaintext key material never reaches the JVM heap; it drops into the same `EncryptingVersionCodec` seam, so the server round-trips plaintext while the `data` column holds ciphertext (no title at rest) and application code holds only a handle; and because the only copy of a key lives in the device, shredding it there (`destroyKey`) makes the encrypted-at-rest data permanently unrecoverable — the behavioural proof the application never held the key — while a stolen database wired to another device can't open a single version, and each tenant's key is an independent in-device object so one tenant's HSM key can't open another's blob)
+- `KeyUsageAuditSyncTest` (every use of a tenant's data key is written to an append-only trail: an `AuditingTenantKeyring` decorates any keyring and records a `KeyUsageEvent` for each seal on write and open on read — all attributed to the right tenant and stamped with an injected clock — and crucially for each *refused* open (keyring B with a different key can't read keyring A's datastore), the denial recorded before the `CipherException` propagates, which is the signal a SIEM watches for; usage is attributed per tenant (each tenant's key has its own sub-trail and the two together are the whole log); and the trail forwards into the server's existing audit-log-shipping pipeline — mapped to an `AuditEvent` and recorded through a `ShippingAuditLog` — so key usage is retained locally *and* shipped as one NDJSON line per event (`key.seal` / `key.open`) into the same SIEM feed privileged administrative actions use)
+- `KeyCompromiseRevocationSyncTest` (when a tenant's data key is found compromised, the operator revokes that generation and it fails *closed* — the emergency counterpart to the clean `retireOldKeys` path: the keyring refuses to open any blob sealed under a revoked generation even though rotation left its key material on the ring (a compromised key must not decrypt data one more time, so the read throws `KeyRevokedException`); the safe runbook is **rotate → re-encrypt → revoke** — rotate to a fresh key while the old one can still read, `reencode` all data under it, then revoke generation 1 so nothing live remains under it and everything reads; the active (current) key can't be revoked without rotating first — there would be nothing left to seal with, so the guardrail throws `IllegalStateException` — and revocation is scoped to one tenant's one generation, Penguin's revoked generation leaving Harper and Penguin's surviving generation untouched)
+- `CryptoAgilityMigrationSyncTest` (the encryption-at-rest layer isn't welded to one algorithm: each key generation is bound to a `CipherSuite` — `AesGcmCipherSuite` or `ChaCha20CipherSuite`, both real authenticated ciphers verified genuinely distinct (an AES-GCM blob can't be opened as ChaCha20 and vice versa) — so migrating algorithms is just `rotate(tenant, new ChaCha20CipherSuite())`: new commits seal under ChaCha20 while versions sealed under AES-GCM still open (that generation retained), the mixed-algorithm history reading through; a re-encryption pass (`reencode`) then migrates every version to ChaCha20 so `retireOldKeys` can drop the AES-GCM generation with everything still readable (proving the data was migrated, not that AES-GCM is quietly still in use), and `currentSuite` reports the live algorithm; retiring the old algorithm before re-encrypting strands the old-algorithm data, the same cautionary rule as key rotation at the algorithm level)
+- `PostQuantumCipherSuiteSyncTest` (the migration target the agility seam promised: a `PostQuantumCipherSuite` seals under a `HybridPayloadCipher` — an AES-256-GCM leg cascaded with a ChaCha20-Poly1305 leg, the two leg-keys derived from one stored key by HKDF (HMAC-SHA-256) — so an adversary must break *both* primitives to recover plaintext (the harvest-now-decrypt-later defence: a quantum attack eroding one family leaves the other protecting the data); the library migrates to it with the same rotate → `reencode` → `retireOldKeys` flow with everything still reading and the bytes at rest doubly enciphered, breaking only the outer ChaCha20 leg is shown to recover the inner AES-GCM ciphertext and *not* the plaintext (still opaque, still needing the second break), the HKDF leg-key derivation is deterministic so a cipher the keyring rebuilds from the stored key opens what an earlier instance sealed (with a wrong key and a tampered blob both rejected since each leg authenticates), and the PQ suite is distinct from the classical ones — a hybrid blob can't be opened by a plain AES-GCM cipher; a real lattice KEM/AEAD (ML-KEM) drops into a leg behind the same `CipherSuite` seam once the platform ships one)
+- `PostQuantumKeyEncapsulationSyncTest` (the KEM counterpart to the hybrid cipher suite — where that hardened the payload/DEM layer, this hardens the *data key* itself, the asymmetric layer Shor's algorithm breaks in RSA/ECDH key transport: a `PostQuantumKeyEncapsulation` runs two independent KEMs — a `DhKemKeyEncapsulation` over X25519 (classical) and over X448 (standing in for a lattice ML-KEM on a JDK without one) — and combines their shared secrets, so an adversary who records a wrapped key today and later breaks *one* leg still can't form the combined secret (harvest-now-decrypt-later, applied to key transport/escrow); the combined secret keys an AES-GCM wrap of the data key (the KEM/DEM envelope), and the end-to-end case delivers a wrapped key that, once decapsulated with both leg private keys, decrypts the encrypted-at-rest library — while a recipient holding only one leg's key (the other broken) is refused with `CipherException`, encapsulation is fresh per call and tamper-evident, and the PQ leg is pluggable behind the `KeyEncapsulation` seam so a real ML-KEM drops in)
+- `PostQuantumSignatureSyncTest` (the third crypto pillar after confidentiality and key transport — the *authenticity* of a commit, the layer a quantum computer attacks by forging classical signatures (Shor breaks RSA/ECDSA/EdDSA): a `PostQuantumSignatureScheme` signs the canonical bytes of a real `ChangePackage` with two independent `EdDsaSignatureScheme` legs — Ed25519 (classical) and Ed448 (standing in for a lattice ML-DSA) — that verify only *together* (a dual/composite signature), so a signed commit is attributable and tamper-evident: altering one operation's value or presenting a different signer's key both fail verification; a forger who has broken only one scheme (wielding the committer's key on that leg but not the other) still can't produce a signature that verifies — both directions shown — so forging history requires breaking both; EdDSA is deterministic so re-signing a commit is byte-identical while a different commit signs differently (the signature binds the message); and the second leg is pluggable behind the `SignatureScheme` seam so a real ML-DSA drops in)
+- `SignedCommitVerificationSyncTest` (the signature scheme wired into the commit *workflow*: a `CommitSigner` signs a commit's change package bound to its canonical context — project, branch and base version — and a `CommitVerifier` checks it against the author's key in a `SigningTrustStore` before it is applied, returning `TRUSTED` / `BAD_SIGNATURE` / `UNKNOWN_AUTHOR`; a verified commit is applied to a `RepositoryService` and the head reflects it, while an attacker who swaps the operations under alice's signature is `BAD_SIGNATURE` (the canonical bytes no longer match), an unregistered author is `UNKNOWN_AUTHOR`, an impostor signing under the wrong key while claiming a registered name fails against that author's real key, and a signature replayed onto a different branch or project fails because the context is part of the signed bytes — so a change that lands in the history is attributable and untampered)
+- `SignedCommitHistoryAuditSyncTest` (auditing an *entire* signed history, not a single commit: each commit is mirrored into a `SignedCommitLog` alongside the version it produced, and a `HistoryAuditor` walks the chain, verifying every commit's signature against the trust store *and* that each commit's base links to its predecessor (the first to the root), returning an ordered `AuditReport` with `fullyTrusted` / `firstProblemIndex` and a per-commit `CommitAudit`; a fully signed three-commit history (alice, bob, alice) audits as trusted, a middle commit whose operations were rewritten under the old signature is pinpointed at index 1 as `BAD_SIGNATURE` while its neighbours stay `ok`, a commit *removed* from the ledger leaves its successor still validly signed but no longer chained (`TRUSTED` yet `chained=false` — the property beyond single-commit verification), and a commit by an unregistered author is flagged `UNKNOWN_AUTHOR` — so a spliced, excised, or reordered commit is caught even when every signature it carries is genuine)
+- `ChainOfCustodyExportSyncTest` (exporting a signed history for a third party to verify *offline*: a `ChainOfCustody` seals the ordered signed commits *and* the authors' trust anchors into a portable `CustodyBundle` with the custodian's own signature over a deterministic canonical encoding, exports it to bytes and re-imports it unchanged, and a holder verifies it with only the bundle and the custodian's public key — the seal valid *and* the enclosed history re-audited against the bundle's embedded anchors — returning a `CustodyVerification` whose `trusted()` requires both; the seal binds everything, so rewriting a commit's operations in transit breaks it, verifying under the wrong custodian key fails, and — the sharp case — an attacker who forges a commit *and* swaps the embedded author anchor to their own key makes the enclosed audit pass in isolation (`fullyTrusted()` true) yet the custodian seal still catches the anchor swap (`sealValid()` false), so the evidence is attributable end to end)
+- `CustodyTransferSyncTest` (the sealed evidence is *handed off* through a chain of custodians — an evidence locker, a forensics lab, a court registry — each signing the transfer it makes with a `CustodyTransferChain`, binding the bundle's SHA-256 fingerprint and the previous hand-off's signature so the transfers form a linked, attributable chain; `verify` walks it against a directory of custodian keys, confirming each hand-off's signature, that each `from` is the running holder, that the evidence fingerprint is unchanged throughout, and that the prior-links are contiguous — while also re-verifying the underlying bundle — and returns a `TransferVerification` whose `custodyPath` names every custodian that held the evidence (`evidence-locker → forensics-lab → court-registry`); a forged hand-off re-signed under an impostor key fails against the lab's registered key, a commit rewritten while the lab holds the bundle changes the fingerprint so both the bundle seal and every hand-off fail, and excising the middle custodian leaves the next hand-off no longer starting from the running holder with a prior-link pointing at a transfer that is gone — each pinpointed by `firstProblemIndex`)
+- `CustodyRevocationSyncTest` (a custodian is found compromised *after* handling the evidence — its signing key leaked or it is decertified — so a `CustodyRevocationList` names it and `verify` fails *closed* from that custodian's hand-off on, the custody analog of key-compromise revocation: revoking the forensics lab repudiates its lab → court hand-off even though the signature is intact, so `chainValid` is false at index 1 while the evidence bundle itself still verifies (this is revocation, not tampering) and `trustedPath()` attests custody was sound through `evidence-locker → forensics-lab`; a single hand-off can be revoked by its signature (`revokeTransfer`) rather than the whole custodian; revocation is scoped — a custodian absent from the chain has no effect, and revoking a *later* custodian (the court) breaks only from its hand-off so the earlier `trustedPath()` extends to `court-registry`; and it is a policy layer enforced against the list supplied at verification time — the same chain is trusted with no list or an empty list and untrusted once the lab is on it, the signatures never changing)
+- `JettySnapshotStreamTest` (the streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific version, over TLS, and a clean error before any bytes flow).
+
+One EMF-semantics note surfaced: setting an enum
 to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false, so it reads back as unset —
 the metamodel-agnostic layer distinguishes null from a default-valued enum, worth handling as the tutorial
 grows.
