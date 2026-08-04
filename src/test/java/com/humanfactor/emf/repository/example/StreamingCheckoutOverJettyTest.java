@@ -53,6 +53,7 @@ class StreamingCheckoutOverJettyTest {
 
     private final LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit a book");
     private final ModelElementId book0 = ModelElementId.fromString("b0");
+    private final ModelElementId patron1 = ModelElementId.fromString("p1");
 
     private JettyHessianServer server;
 
@@ -79,17 +80,22 @@ class StreamingCheckoutOverJettyTest {
         Client a = streamFreshClient(mapper, hostBase);
         Client b = streamFreshClient(mapper, hostBase);
 
-        // The streamed snapshot really is the whole corpus, reconstructed into a live EMF model.
+        // The streamed snapshot really is the whole corpus — books, writers, and the external Person
+        // patrons — reconstructed into a live EMF model.
         assertTrue(a.checkout.project().contains(book0));
         assertTrue(a.checkout.project().contains(ModelElementId.fromString("b22564"))); // last book
         assertTrue(a.checkout.project().contains(ModelElementId.fromString("w7203")));  // last writer
+        assertTrue(a.checkout.project().contains(patron1));                             // a Person patron
         EObject aBook0 = a.resource.getEObject("b0");
         assertEquals("A Study of Fairy Tales", aBook0.eGet(feature(aBook0, "title")));
         assertEquals("Biography", ((Enumerator) aBook0.eGet(feature(aBook0, "category"))).getName());
+        EObject aPatron1 = a.resource.getEObject("p1");
+        assertEquals("Person", aPatron1.eClass().getName()); // cross-metamodel type streamed and rebuilt
 
-        // Client A edits book b0 on its streamed model and commits over Hessian RPC.
+        // Client A edits book b0 and patron p1 on its streamed model and commits over Hessian RPC.
         aBook0.eSet(feature(aBook0, "title"), "Grimms' Fairy Tales (annotated)");
         aBook0.eSet(feature(aBook0, "category"), literal(a.pkg, "ScienceFiction"));
+        aPatron1.eSet(feature(aPatron1, "profession"), "Head Librarian");
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
 
         // Client B (also freshly streamed) updates and sees A's edits — recorder suspended so applying
@@ -104,6 +110,8 @@ class StreamingCheckoutOverJettyTest {
         EObject bBook0 = b.resource.getEObject("b0");
         assertEquals("Grimms' Fairy Tales (annotated)", bBook0.eGet(feature(bBook0, "title")));
         assertEquals("ScienceFiction", ((Enumerator) bBook0.eGet(feature(bBook0, "category"))).getName());
+        EObject bPatron1 = b.resource.getEObject("p1");
+        assertEquals("Head Librarian", bPatron1.eGet(feature(bPatron1, "profession")));
         assertEquals(0, b.space.pendingOperations().size()); // applied remote ops were not re-recorded
     }
 

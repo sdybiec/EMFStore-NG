@@ -30,15 +30,17 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 /**
  * The tutorial's "hello world" for shared-model editing (spec §7): a server shares the Gutenberg
  * library; two EMF clients each check it out into their own write-through {@link EmfProject}; client A
- * edits a book — including its {@code BookCategory} enum — and commits; client B updates and sees both
- * changes. Proves the real {@code library220} model and its enum survive the whole share → commit →
+ * edits a book — including its {@code BookCategory} enum — and a patron (the external {@code Person}
+ * {@code p1}), then commits; client B updates and sees all of it. Proves the real {@code library220}
+ * model — its enum <em>and</em> its cross-metamodel Person patrons — survives the whole share → commit →
  * getChanges → apply path. (In-process here; the same {@code SynchronizationController} drives a
  * {@code HessianRpcClient} to a {@code JettyHessianServer} unchanged — that is the next tutorial step.)
  */
 class TwoClientSyncTest {
 
-    private final LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit a book");
+    private final LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit the library");
     private final ModelElementId book0 = ModelElementId.fromString("b0");
+    private final ModelElementId patron1 = ModelElementId.fromString("p1");
 
     @Test
     void clientAEditsAndCommits_clientBUpdatesAndSees() throws Exception {
@@ -54,21 +56,29 @@ class TwoClientSyncTest {
         Client a = checkout(mapper, pkg, service);
         Client b = checkout(mapper, pkg, service);
 
-        // Client A edits book b0 — its title and its BookCategory enum — and commits.
+        // Client A edits book b0 — its title and its BookCategory enum — and a patron (the external
+        // Person p1), then commits. The book and the cross-metamodel Person travel in one change set.
         a.recorder.setAttribute(book0, "title", "Grimms' Fairy Tales (annotated)");
         a.recorder.setAttribute(book0, "category", "ScienceFiction");
+        a.recorder.setAttribute(patron1, "profession", "Head Librarian");
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
 
-        // Client B still shows the original; after update it sees A's edits — enum included.
+        // Client B still shows the originals; after update it sees A's edits — enum and patron included.
         assertNotEquals("ScienceFiction", b.project.element(book0).getAttribute("category"));
+        assertNotEquals("Head Librarian", b.project.element(patron1).getAttribute("profession"));
         assertEquals(UpdateResult.Status.UPDATED, b.controller.update().status());
         assertEquals("Grimms' Fairy Tales (annotated)", b.project.element(book0).getAttribute("title"));
         assertEquals("ScienceFiction", b.project.element(book0).getAttribute("category"));
+        assertEquals("Head Librarian", b.project.element(patron1).getAttribute("profession"));
 
-        // And B's underlying EMF model carries the reconstructed EEnumLiteral, not a String.
+        // And B's underlying EMF model carries the reconstructed EEnumLiteral (not a String) and the
+        // edited external Person, which is really typed by the separate person metamodel.
         var emfBook = b.resource.getEObject("b0");
         var emfCategory = emfBook.eGet(emfBook.eClass().getEStructuralFeature("category"));
         assertEquals("ScienceFiction", ((org.eclipse.emf.common.util.Enumerator) emfCategory).getName());
+        var emfPatron = b.resource.getEObject("p1");
+        assertEquals("Person", emfPatron.eClass().getName());
+        assertEquals("Head Librarian", emfPatron.eGet(emfPatron.eClass().getEStructuralFeature("profession")));
     }
 
     private record Client(EmfProject project, XMIResource resource,

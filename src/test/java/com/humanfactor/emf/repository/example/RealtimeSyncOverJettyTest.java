@@ -40,16 +40,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The tutorial's step 2 (spec §7.2): two EMF clients sharing the Gutenberg library across the
  * <em>real network</em> — a {@link JettyHessianServer} (Jetty 12 / {@code jakarta.servlet}) hosting the
  * Hessian RPC endpoint — with <b>near-real-time synchronization</b>. Client B runs a
- * {@link RealtimeSynchronizer} that polls {@code update()} on a short cadence; when client A edits a
- * book in its live EMF model (a plain {@code eSet}, captured by a {@link NotificationChangeRecorder})
- * and commits over the wire, B's poller applies A's operations to B's own live model within one poll
- * interval — the {@code BookCategory} enum included.
+ * {@link RealtimeSynchronizer} that polls {@code update()} on a short cadence; when client A edits its
+ * live EMF model (a plain {@code eSet} on a book and on an external {@code Person} patron, captured by a
+ * {@link NotificationChangeRecorder}) and commits over the wire, B's poller applies A's operations to B's
+ * own live model within one poll interval — the {@code BookCategory} enum and the patron included.
  *
  * <p>Because B's model is itself observed by a {@code NotificationChangeRecorder}, applying the incoming
  * remote operations would — naively — be re-recorded as fresh <em>local</em> edits, and B would try to
  * re-commit A's change back to the server. The synchronizer's {@link RealtimeSynchronizer.UpdateGuard}
  * suspends B's recorder around each update, so the applied remote operations leave B's pending change
- * set empty. This test asserts exactly that: B converges to A's title and enum, and records nothing.
+ * set empty. This test asserts exactly that: B converges to A's title, enum, and patron, and records nothing.
  */
 class RealtimeSyncOverJettyTest {
 
@@ -97,11 +97,14 @@ class RealtimeSyncOverJettyTest {
                     }
                 }).start();
 
-        // Client A edits book b0 in its live EMF model — title and BookCategory enum — then commits.
+        // Client A edits its live EMF model — book b0's title and BookCategory enum, and a patron (the
+        // external Person p1) — then commits. Book edit and Person edit ride the same commit.
         EObject aBook = a.resource.getEObject("b0");
         aBook.eSet(titleOf(a), newTitle);
         aBook.eSet(categoryOf(a), literal(a.pkg, "ScienceFiction"));
-        assertEquals(2, a.space.pendingOperations().size());
+        EObject aPatron = a.resource.getEObject("p1");
+        aPatron.eSet(professionOf(aPatron), "Head Librarian");
+        assertEquals(3, a.space.pendingOperations().size());
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
 
         // Near-real-time: B's poller applies A's commit within a poll interval or two, well under 10 s.
@@ -109,10 +112,13 @@ class RealtimeSyncOverJettyTest {
         synchronizer.close(); // drain the in-flight poll so the assertions below see the poller's writes
         synchronizer = null;
 
-        // B's live EMF model carries A's title and the reconstructed EEnumLiteral (not a String)...
+        // B's live EMF model carries A's title, the reconstructed EEnumLiteral (not a String), and the
+        // edited external Person patron...
         EObject bBook = b.resource.getEObject("b0");
         assertEquals(newTitle, bBook.eGet(titleOf(b)));
         assertEquals("ScienceFiction", ((Enumerator) bBook.eGet(categoryOf(b))).getName());
+        EObject bPatron = b.resource.getEObject("p1");
+        assertEquals("Head Librarian", bPatron.eGet(professionOf(bPatron)));
 
         // ...and applying those remote operations left B with nothing to commit (suppression worked).
         assertEquals(0, b.space.pendingOperations().size());
@@ -143,6 +149,10 @@ class RealtimeSyncOverJettyTest {
 
     private static EStructuralFeature categoryOf(Client c) {
         return c.resource.getEObject("b0").eClass().getEStructuralFeature("category");
+    }
+
+    private static EStructuralFeature professionOf(EObject person) {
+        return person.eClass().getEStructuralFeature("profession");
     }
 
     private static Object literal(EPackage pkg, String name) {

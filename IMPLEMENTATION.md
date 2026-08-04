@@ -741,14 +741,17 @@ searches the metamodel, every package reachable from it through reference target
 registry) — the whole real model round-trips share → checkout → sync.
 Eight example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
-`EmfProject`s; A edits a book's title and category and commits; B updates and sees both — enum included,
-in-process), `RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time
-polling and recorder suspension), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
+`EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
+sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
+two-client flow over Jetty Hessian RPC with near-real-time polling and recorder suspension — book and patron
+edits ride one commit), `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
 `BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and
-undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (that command-stack
-editing with do/undo/redo driven over Jetty Hessian RPC, a realtime peer converging on each commit), and
-`StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus over the wire — no vendored file
-— then commit and update between each other), and `FeatureMapAndPersonMappingTest` (the feature-map
+undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (command-stack editing
+with do/undo/redo driven over Jetty Hessian RPC — on a book *and* on an external Person patron — a realtime
+peer converging on each commit), and
+`StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus — patrons included — over the wire
+with no vendored file, then edit a book and a patron and update between each other), and
+`FeatureMapAndPersonMappingTest` (the feature-map
 `borrowedBooks`/`returnedBooks` split and the external `Person` patrons round-trip EMF ⇄ `Project`, on both a
 hand-built instance and the vendored corpus — 2,257 borrowed / 20,308 returned / 522 patrons); the transport
 layer adds `JettySnapshotStreamTest` (the

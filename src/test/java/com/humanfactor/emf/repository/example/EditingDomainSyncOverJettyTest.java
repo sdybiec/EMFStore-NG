@@ -50,12 +50,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link JettyHessianServer} hosting Hessian RPC) to a peer that tracks it in near-real-time.
  *
  * <p>Client A drives its model exclusively through commands, its {@link CommandStackChangeRecorder}
- * turning each command boundary (execute / undo / redo) into recorded operations. It works up an edit
- * <em>offline</em> (two commands, then an undo), commits the batch over the wire, then later redoes and
- * commits again. Client B never touches its own model directly: a {@link RealtimeSynchronizer} polls the
- * server and applies A's operations to B's live EMF model, converging on A's state — {@code BookCategory}
- * enum included — within a poll interval each time. B's recorder is suspended while those remote
- * operations apply, so B records nothing and never tries to commit A's work back.
+ * turning each command boundary (execute / undo / redo) into recorded operations. It works up a book edit
+ * <em>offline</em> (two commands, then an undo), commits the batch over the wire, redoes and commits again,
+ * then does the same on an external {@code Person} patron (a command, then an undo). Client B never touches
+ * its own model directly: a {@link RealtimeSynchronizer} polls the server and applies A's operations to B's
+ * live EMF model, converging on A's state — {@code BookCategory} enum and cross-metamodel patron included —
+ * within a poll interval each time. B's recorder is suspended while those remote operations apply, so B
+ * records nothing and never tries to commit A's work back.
  *
  * <p>This is the payoff of the whole stack: the same operation-based change recording that makes an
  * EMF.Edit command undoable locally is exactly what travels the wire, so undo/redo <em>are</em> just more
@@ -71,7 +72,7 @@ class EditingDomainSyncOverJettyTest {
 
     // The tracking client's convergence signal, evaluated on the poller thread (which owns B's model).
     private volatile CountDownLatch converged;
-    private volatile Predicate<EObject> expectation;
+    private volatile Predicate<XMIResource> expectation;
 
     @AfterEach
     void tearDown() {
@@ -102,8 +103,8 @@ class EditingDomainSyncOverJettyTest {
         synchronizer = new RealtimeSynchronizer(b.controller, Duration.ofMillis(25),
                 update -> { b.recorder.suspend(); try { update.run(); } finally { b.recorder.resume(); } },
                 result -> {
-                    Predicate<EObject> want = expectation;
-                    if (want != null && want.test(b.resource.getEObject("b0"))) {
+                    Predicate<XMIResource> want = expectation;
+                    if (want != null && want.test(b.resource)) {
                         converged.countDown();
                     }
                 }).start();
@@ -111,6 +112,8 @@ class EditingDomainSyncOverJettyTest {
         EObject aBook = a.resource.getEObject("b0");
         EStructuralFeature title = aBook.eClass().getEStructuralFeature("title");
         EStructuralFeature category = aBook.eClass().getEStructuralFeature("category");
+        EObject aPatron = a.resource.getEObject("p1");
+        EStructuralFeature profession = aPatron.eClass().getEStructuralFeature("profession");
 
         // Offline editing through commands: retitle, recategorize, then undo the recategorize.
         a.stack.execute(SetCommand.create(a.domain, aBook, title, ANNOTATED));
@@ -122,30 +125,53 @@ class EditingDomainSyncOverJettyTest {
 
         // Commit the whole offline batch over the wire; B converges to the net state (title + Biography).
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
-        awaitConvergence(b, book -> ANNOTATED.equals(book.eGet(title(book)))
-                && "Biography".equals(name(book.eGet(category(book)))));
+        awaitConvergence(b, res -> ANNOTATED.equals(book0(res).eGet(title(book0(res))))
+                && "Biography".equals(name(book0(res).eGet(category(book0(res))))));
 
         // Redo the recategorize as a fresh command; commit; B converges to ScienceFiction.
         a.stack.redo();
         assertEquals("ScienceFiction", name(aBook.eGet(category)));
         assertEquals(1, a.space.pendingOperations().size()); // prior batch already committed & cleared
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
-        awaitConvergence(b, book -> "ScienceFiction".equals(name(book.eGet(category(book)))));
+        awaitConvergence(b, res -> "ScienceFiction".equals(name(book0(res).eGet(category(book0(res))))));
+
+        // The command story extends to the external Person patrons: retitle a patron's profession via a
+        // command, commit; then undo it, commit — B converges on each over the wire.
+        a.stack.execute(SetCommand.create(a.domain, aPatron, profession, "Head Librarian"));
+        assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
+        awaitConvergence(b, res -> "Head Librarian".equals(patron1(res).eGet(professionOf(patron1(res)))));
+        a.stack.undo(); // back to the original profession, recorded as a further operation
+        assertEquals("Philosopher", aPatron.eGet(profession));
+        assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());
+        awaitConvergence(b, res -> "Philosopher".equals(patron1(res).eGet(professionOf(patron1(res)))));
 
         synchronizer.close(); // drain the in-flight poll so the assertions below see the poller's writes
         synchronizer = null;
 
-        // B's live model carries A's final command-driven state, and B recorded nothing of its own.
+        // B's live model carries A's final command-driven state — book and patron — and recorded nothing.
         EObject bBook = b.resource.getEObject("b0");
         assertEquals(ANNOTATED, bBook.eGet(title(bBook)));
         assertEquals("ScienceFiction", name(bBook.eGet(category(bBook))));
+        assertEquals("Philosopher", patron1(b.resource).eGet(professionOf(patron1(b.resource))));
         assertEquals(0, b.space.pendingOperations().size());
     }
 
-    private void awaitConvergence(Tracker b, Predicate<EObject> condition) throws InterruptedException {
+    private void awaitConvergence(Tracker b, Predicate<XMIResource> condition) throws InterruptedException {
         converged = new CountDownLatch(1);
         expectation = condition;
         assertTrue(converged.await(10, TimeUnit.SECONDS), "client B did not converge to A's edit in time");
+    }
+
+    private static EObject book0(XMIResource resource) {
+        return resource.getEObject("b0");
+    }
+
+    private static EObject patron1(XMIResource resource) {
+        return resource.getEObject("p1");
+    }
+
+    private static EStructuralFeature professionOf(EObject person) {
+        return person.eClass().getEStructuralFeature("profession");
     }
 
     // ---- clients ---------------------------------------------------------------
