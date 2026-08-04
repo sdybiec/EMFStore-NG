@@ -230,6 +230,21 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   before any resource is written); and a `RepositoryHttpClient` overload runs the same flow **over the
   JSON/HTTPS wire** (verified: a workspace shares and checks back out split by model over HTTPS, cross-model
   href included).
+- **Incremental checkout — implemented** as `StructuredEmfRepository.incrementalCheckout(service, projectId,
+  into, structurePkg, baseUri, from, currentLayout)`. Re-checking out the head over a workspace already at
+  version `from` classifies each instance resource against the diff, returning
+  `IncrementalCheckout(version, branch, layout, rewritten, reused, removed)`:
+  - the changed element ids from `getChanges(from, to)` (composites flattened via `subOperationsStar`) are
+    mapped to their owning resource by `ResourcePerModelMapper.ownership(rs, layout)`, so a **pure content
+    edit** rewrites only the one model file that owns the edited element — structure and every other model
+    are `reused`;
+  - a **structural change** (the set of instance URIs differs — a model renamed/moved/added/deleted) moves
+    domain content between files and can stale cross-model `href`s, so *every* current resource is rewritten
+    conservatively and any vanished file is reported `removed`.
+
+  The materialized workspace in `into` is always complete and correct; the classification just tells the
+  caller what to persist. Verified end to end: a book-title edit marks only the owning model `rewritten`,
+  and renaming a model rewrites the tree and reports the old file `removed`.
 
 ## Validation rules (where enforced)
 

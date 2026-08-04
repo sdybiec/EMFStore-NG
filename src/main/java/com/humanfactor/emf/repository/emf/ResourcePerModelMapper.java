@@ -207,6 +207,23 @@ public final class ResourcePerModelMapper {
         return project;
     }
 
+    /**
+     * Maps every element to the instance-resource URI that owns it, for the resources named by {@code layout}
+     * (already loaded in {@code resourceSet}). This is what lets an incremental checkout translate a set of
+     * changed element ids into the set of files that actually have to be rewritten.
+     */
+    public Map<ModelElementId, URI> ownership(ResourceSet resourceSet, ProjectLayout layout) {
+        Map<ModelElementId, URI> owners = new LinkedHashMap<>();
+        for (URI uri : layout.instanceUris()) {
+            Resource resource = resourceSet.getResource(uri, false);
+            if (resource == null) {
+                continue;
+            }
+            resource.getAllContents().forEachRemaining(content -> owners.put(idOf((EObject) content), uri));
+        }
+        return owners;
+    }
+
     // ---- serialization convenience --------------------------------------------
 
     /** Serializes each instance resource in {@code layout} to XMI, keyed by URI (for storage/inspection). */

@@ -2,7 +2,10 @@ package com.humanfactor.emf.repository.emf;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
@@ -15,6 +18,10 @@ import com.humanfactor.emf.repository.version.VersionId;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Wires <b>resource-per-model</b> EMF workspaces into the repository's share/checkout (spec §6.1, §14.4;
@@ -105,5 +112,83 @@ public final class StructuredEmfRepository {
         CheckoutResult result = client.checkout(projectId, Branch.DEFAULT);
         ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
         return new Checkout(result.version(), result.branch(), layout);
+    }
+
+    // ---- incremental checkout --------------------------------------------------
+
+    /**
+     * A checkout that also reports which resources <em>changed</em> since a prior checkout.
+     *
+     * @param rewritten instance-resource URIs whose contents changed and must be persisted;
+     * @param reused    instance-resource URIs unchanged since {@code from} — safe to leave on disk untouched;
+     * @param removed   instance-resource URIs that existed in the prior layout but no longer do (a model was
+     *                  renamed, moved, or deleted, so its old file is now stale).
+     */
+    public record IncrementalCheckout(VersionId version, String branch, ProjectLayout layout,
+                                      Set<URI> rewritten, Set<URI> reused, Set<URI> removed) {
+    }
+
+    /**
+     * Checks out {@code projectId}'s head and classifies each resource against the workspace already checked
+     * out at version {@code from} (whose layout is {@code current}): only the files that actually changed need
+     * rewriting, the rest can be reused. The materialized workspace in {@code into} is always complete and
+     * correct — the classification just tells the caller what to persist.
+     *
+     * <p>The diff drives the classification. The changed element ids from {@code from..to} (spec §7.2) are
+     * mapped to their owning resources via {@link ResourcePerModelMapper#ownership}: a pure content edit
+     * touches only the file that owns the edited element. But a <em>structural</em> change — the set of
+     * instance URIs differs, because a model was renamed, moved, added, or deleted — moves domain content
+     * between files and can stale cross-model {@code href}s, so every current instance resource is rewritten
+     * conservatively and the vanished files are reported as {@code removed}.
+     */
+    public IncrementalCheckout incrementalCheckout(RepositoryService service, String projectId, ResourceSet into,
+                                                   EPackage structurePkg, URI baseUri, VersionId from,
+                                                   ProjectLayout current) {
+        CheckoutResult result = service.checkout(projectId);
+        VersionId to = result.version();
+        ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
+
+        Set<URI> currentUris = new LinkedHashSet<>(current.instanceUris());
+        Set<URI> newUris = new LinkedHashSet<>(layout.instanceUris());
+
+        Set<URI> rewritten = new LinkedHashSet<>();
+        if (currentUris.equals(newUris)) {
+            // Same file set: a pure content edit. Rewrite only the resources owning a changed element.
+            Set<ModelElementId> changed = changedElements(service.getChanges(projectId, from, to));
+            Map<ModelElementId, URI> owners = perModel.ownership(into, layout);
+            for (ModelElementId id : changed) {
+                URI owner = owners.get(id);
+                if (owner != null) {
+                    rewritten.add(owner);
+                }
+            }
+        } else {
+            // The layout itself moved (rename/move/add/delete): rewrite everything the new checkout produced.
+            rewritten.addAll(newUris);
+        }
+
+        Set<URI> reused = new LinkedHashSet<>(newUris);
+        reused.removeAll(rewritten);
+        Set<URI> removed = new LinkedHashSet<>(currentUris);
+        removed.removeAll(newUris);
+
+        return new IncrementalCheckout(to, result.branch(), layout, rewritten, reused, removed);
+    }
+
+    /** Flattens the change list (composites expanded) into the set of primary element ids it touches. */
+    private static Set<ModelElementId> changedElements(Iterable<AbstractOperation> changes) {
+        Set<ModelElementId> ids = new LinkedHashSet<>();
+        for (AbstractOperation op : changes) {
+            if (op instanceof CompositeOperation composite) {
+                for (AbstractOperation sub : composite.subOperationsStar()) {
+                    if (sub.modelElementId() != null) {
+                        ids.add(sub.modelElementId());
+                    }
+                }
+            } else if (op.modelElementId() != null) {
+                ids.add(op.modelElementId());
+            }
+        }
+        return ids;
     }
 }
