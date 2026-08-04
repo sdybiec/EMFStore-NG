@@ -2,40 +2,90 @@ package com.humanfactor.emf.repository.crypto;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * In-memory {@link TenantKeyring} (spec §14.5): holds one AES data key per tenant, each wrapped in an
- * {@link AesGcmPayloadCipher}. A dependency-free stand-in for a KMS-backed keyring — the keys are
- * generated with a {@link KeyGenerator} and kept in a map, but the seam is identical, so a production
- * deployment swaps in a keyring that fetches wrapped data keys from a real key-management service.
+ * In-memory {@link TenantKeyring} (spec §14.5) with key rotation: holds a set of AES data-key
+ * <em>generations</em> per tenant and always seals under the current generation, while keeping older
+ * generations available to open data written before a rotation. A dependency-free stand-in for a
+ * KMS-backed keyring — keys are generated with a {@link KeyGenerator} and kept in memory — but the seam
+ * is identical, so a production deployment swaps in a keyring whose rotation calls a real key-management
+ * service.
+ *
+ * <p>Rotation is per tenant: {@link #rotate(String)} advances one tenant's current generation without
+ * touching any other's. After a re-encryption pass has re-sealed a tenant's data under the current key,
+ * {@link #retireOldKeys(String)} drops the superseded generations so a compromised old key can no longer
+ * open anything.
  */
 public final class InMemoryTenantKeyring implements TenantKeyring {
 
     private static final int KEY_BITS = 256; // AES-256 data keys
 
-    private final Map<String, PayloadCipher> ciphers = new ConcurrentHashMap<>();
+    private static final class KeySet {
+        final Map<Integer, SecretKey> keys = new LinkedHashMap<>();
+        int current;
+    }
 
-    /** Generates and registers a fresh data key for {@code tenant}; returns {@code this} for chaining. */
+    private final Map<String, KeySet> tenants = new ConcurrentHashMap<>();
+
+    /** Generates and registers a first-generation data key for {@code tenant}; returns {@code this}. */
     public InMemoryTenantKeyring withTenant(String tenant) {
-        ciphers.put(tenant, new AesGcmPayloadCipher(generateKey()));
+        return withTenant(tenant, generateKey());
+    }
+
+    /** Registers {@code tenant}'s first-generation key from a caller-supplied key (e.g. from a KMS). */
+    public InMemoryTenantKeyring withTenant(String tenant, SecretKey key) {
+        KeySet set = new KeySet();
+        set.keys.put(1, key);
+        set.current = 1;
+        tenants.put(tenant, set);
         return this;
     }
 
-    /** Registers {@code tenant} under a caller-supplied key (e.g. one unwrapped from a KMS). */
-    public InMemoryTenantKeyring withTenant(String tenant, SecretKey key) {
-        ciphers.put(tenant, new AesGcmPayloadCipher(key));
+    /**
+     * Rotates {@code tenant} to a fresh data key: a new generation becomes current (so new writes seal
+     * under it), while the previous generations stay on the ring to open already-stored data.
+     */
+    public InMemoryTenantKeyring rotate(String tenant) {
+        KeySet set = required(tenant);
+        int next = set.current + 1;
+        set.keys.put(next, generateKey());
+        set.current = next;
         return this;
+    }
+
+    /**
+     * Drops every generation but the current one for {@code tenant}. Safe only after the tenant's data has
+     * been re-encrypted under the current key — otherwise any blob still sealed under an older generation
+     * becomes unopenable ({@link CipherException} on read).
+     */
+    public InMemoryTenantKeyring retireOldKeys(String tenant) {
+        KeySet set = required(tenant);
+        set.keys.keySet().removeIf(generation -> generation != set.current);
+        return this;
+    }
+
+    /** How many key generations {@code tenant} currently has on the ring (current + retained). */
+    public int generations(String tenant) {
+        return required(tenant).keys.size();
     }
 
     @Override
     public PayloadCipher cipherFor(String tenant) {
-        PayloadCipher cipher = ciphers.get(tenant);
-        if (cipher == null) {
+        KeySet set = required(tenant);
+        Map<Integer, PayloadCipher> byGeneration = new LinkedHashMap<>();
+        set.keys.forEach((generation, key) -> byGeneration.put(generation, new AesGcmPayloadCipher(key)));
+        return new VersionedPayloadCipher(byGeneration, set.current);
+    }
+
+    private KeySet required(String tenant) {
+        KeySet set = tenants.get(tenant);
+        if (set == null) {
             throw new CipherException("no data key for tenant: " + tenant, null);
         }
-        return cipher;
+        return set;
     }
 
     private static SecretKey generateKey() {

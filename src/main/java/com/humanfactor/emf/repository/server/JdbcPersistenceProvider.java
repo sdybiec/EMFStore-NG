@@ -176,6 +176,38 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
         }
     }
 
+    /**
+     * Re-encodes every stored version of {@code projectId} through the current {@link VersionCodec} and
+     * rewrites it in place (spec §14.5, re-encryption after key rotation). With an
+     * {@link EncryptingVersionCodec} this reads each blob under whatever key sealed it and re-seals it under
+     * the codec's current key, so once the pass completes the superseded key generation can be retired.
+     * Returns the number of versions rewritten.
+     */
+    public int reencode(String projectId) {
+        List<String> ids = new ArrayList<>();
+        List<byte[]> fresh = new ArrayList<>();
+        query("SELECT id, data FROM versions WHERE project = ?",
+                ps -> ps.setString(1, projectId),
+                rs -> {
+                    ids.add(rs.getString(1));
+                    fresh.add(codec.encode(projectId, codec.decode(projectId, rs.getBytes(2))));
+                });
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE versions SET data = ? WHERE project = ? AND id = ?")) {
+            for (int i = 0; i < ids.size(); i++) {
+                ps.setBytes(1, fresh.get(i));
+                ps.setString(2, projectId);
+                ps.setString(3, ids.get(i));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        } catch (SQLException e) {
+            throw fail("reencode", e);
+        }
+        return ids.size();
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private void insertVersion(Connection c, String projectId, Version version) throws SQLException {
