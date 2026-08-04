@@ -1,0 +1,227 @@
+# Design note — Naming & hierarchy for models within a project
+
+**Status:** draft / sketch · **Scope:** how a project names and hierarchically organizes the
+multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
+§8 (conflict/merge), §6.1 (EMF mapping).
+
+## Problem
+
+A `Project` is a flat set of `ModelElement`s keyed by globally-unique `ModelElementId`. Multiple
+models are *permitted* (multiple disconnected containment trees ⇒ multiple roots) but nothing
+**names** them or organizes them into folders. We want users to name models and arrange them in a
+hierarchy, and we want those names/moves to be **first-class, versioned, mergeable** — not side
+metadata.
+
+## Approach in one line
+
+Model the organization as **ordinary elements in the same versioned element graph** — a tiny
+reserved *structure metamodel* (`ProjectStructure` / `Folder` / `Model`) — so naming, foldering and
+moving ride the existing operation algebra, conflict detection, merge, diff, history and undo/redo
+with no new concurrency machinery. Map it to EMF resources and Tessera partitions at the boundary.
+
+This is option **B (+C at the edge)** from the prior analysis.
+
+## The reserved structure metamodel
+
+A small metamodel (`structure.ecore`, nsURI `http://www.humanfactor.com/ProjectStructure/1.0.0`)
+loaded **alongside** the domain metamodels the way `person.ecore` already sits beside
+`library220.ecore`. Its instances live in the same `Project` as the domain elements.
+
+```mermaid
+classDiagram
+    class ProjectStructure {
+        <<singleton root>>
+        +String schemaVersion
+    }
+    class StructureNode {
+        <<abstract>>
+        +String name
+    }
+    class Folder {
+    }
+    class Model {
+        +String metamodelNsUri
+    }
+    StructureNode <|-- Folder
+    StructureNode <|-- Model
+    ProjectStructure "1" o-- "*" StructureNode : contents (containment)
+    Folder "1" o-- "*" StructureNode : contents (containment)
+    Model "1" --> "1" DomainRoot : root (cross-ref, not containment)
+    class DomainRoot {
+        <<any domain element>>
+    }
+```
+
+Sketch (Ecore-ish):
+
+```
+EPackage structure  nsURI "http://www.humanfactor.com/ProjectStructure/1.0.0"
+
+  EClass ProjectStructure                       // the one guaranteed root of the project
+    contents : StructureNode [0..*]  containment, eOpposite = container
+    schemaVersion : EString
+
+  abstract EClass StructureNode
+    name      : EString                          // the human label (mutable)
+    container : StructureNode [0..1]  eOpposite = contents   // parent link
+
+  EClass Folder  extends StructureNode
+    contents  : StructureNode [0..*]  containment, eOpposite = container
+
+  EClass Model   extends StructureNode
+    metamodelNsUri : EString                      // which domain metamodel this model uses
+    root      : <domain element> [1]  NON-containment reference to the model's actual root
+```
+
+### Identity & invariants
+
+- **The structure root is well-known.** `ProjectStructure` has a fixed, derivable id so any client
+  can find it without a lookup:
+  `ModelElementId.fromString("structure:root")` (or `deriveFrom(projectId, "structure")`). It is the
+  one element guaranteed to be a top-level root; every model/folder hangs beneath it. Solves the
+  "which elements are roots?" ambiguity.
+- **Ids are opaque and permanent.** A `Model`/`Folder` keeps its `ModelElementId` for life
+  (survives commit/checkout/partition/migration). `name` is a *mutable attribute*, never the id, so
+  rename/move never dangle. All links (`contents`, `container`, `root`) are by id.
+- **`root` is a cross-reference, not containment.** The `Model` element *labels* a domain tree; it
+  does not *contain* it. This keeps the domain metamodel untouched (no dependency on `structure`) and
+  lets a domain root be re-pointed without moving the whole tree.
+- **Invariants** (enforced as `IntegrityConstraint` + hard-checked in `CommitValidator`):
+  1. `name` non-empty; unique among siblings of one `Folder`/root (not globally — global uniqueness
+     is hostile to merges).
+  2. `container`/`contents` is a **tree**: acyclic, single-parent. No folder is its own ancestor.
+  3. A `Model.root` points at a live domain element that is a containment root (contained only via
+     `Model.root`, not by another domain element).
+
+## How it rides the existing algebra
+
+`contents ⇄ container` is a **bidirectional containment** — expressible directly because
+`SingleReferenceOperation`/`MultiReferenceOperation` already carry `bidirectional` + `oppositeFeature`.
+Every structural edit is therefore an ordinary operation on an ordinary element:
+
+| Intent | Operation(s) | Conflict unit |
+|---|---|---|
+| Rename a model/folder | `AttributeOperation(nodeId, "name", old, new)` | `(nodeId, "name")` |
+| Move across folders | `SingleReferenceOperation(nodeId, "container", true, "contents", oldFolder, newFolder)` | `(nodeId, "container")` |
+| Reorder within a folder | `MReferenceMoveOperation(folderId, "contents", childId, oldIdx, newIdx)` | `(folderId, "contents")` |
+| Create a folder | `CreateDeleteOperation(folder, false)` + link into parent | — |
+| Create a model | `CompositeOperation([...])` (below) | — |
+| Delete a folder | require-empty delete, or `CompositeOperation` cascade | — |
+| Cross-model reference | a plain reference by id (no new op) | the referencing feature |
+
+Because these are the *same* operations the merge/diff/history layers already understand, renaming,
+moving and organizing are automatically: versioned, diffable (`HistoryBrowser`), reversible
+(`reverse()` → do/undo/redo), offline-recordable, and fine-grained-conflict-detected.
+
+## Operation flows
+
+### 1. Create a folder under the root
+
+```
+CompositeOperation([
+  CreateDeleteOperation(folder = Model.create(newId, "Folder") with name="Fiction", isDelete=false),
+  SingleReferenceOperation(newId, "container", true, "contents", oldValue=null, newValue=STRUCTURE_ROOT),
+])
+```
+One atomic, undoable unit: the folder exists and is linked into `ProjectStructure.contents` (the
+bidirectional op maintains both sides).
+
+### 2. Create a model in a folder
+
+Create the *structure* `Model` node, create the *domain* root element, and link them — atomically:
+
+```
+CompositeOperation([
+  CreateDeleteOperation(domainRoot = ModelElement.create(rootId, "Library"), isDelete=false),
+  CreateDeleteOperation(modelNode = Model.create(modelId,"Model") name="Grimm", metamodelNsUri=".../Library/2.2.0", isDelete=false),
+  SingleReferenceOperation(modelId, "container", true, "contents", null, folderId),   // place under folder
+  SingleReferenceOperation(modelId, "root", rootId= null, rootId),                    // label the domain tree
+])
+```
+Subsequent domain edits (adding books, etc.) are ordinary operations on the domain elements reachable
+from `rootId`; they are unaware of the structure layer.
+
+### 3. Rename a model or folder
+
+```
+AttributeOperation(nodeId, "name", "Grimm", "Grimms' Fairy Tales")
+```
+Single attribute op. Uniqueness-among-siblings is checked by the integrity/validator layer at commit.
+
+### 4. Move a model across folders
+
+```
+SingleReferenceOperation(modelId, "container", true, "contents", fromFolderId, toFolderId)
+```
+One bidirectional op re-parents the node and fixes both `contents` lists. The acyclicity constraint
+rejects a move that would put a folder inside its own subtree.
+
+### 5. Delete a folder
+
+- **Require-empty (default):** validator rejects if `contents` non-empty; else
+  `CompositeOperation([ unlink from parent, CreateDeleteOperation(folder, isDelete=true) ])`.
+- **Cascade:** compute the requires-closure of the subtree (existing delete-closure machinery), then a
+  single `CompositeOperation` of `CreateDeleteOperation(subtreeElements, isDelete=true)` — atomic and
+  reversible.
+
+### 6. Cross-model reference
+
+No new operation. An element in model A references an element in model B by its `ModelElementId`, like
+any other reference (e.g. a `Book` in one model citing a `Writer` in another). The structure layer is
+irrelevant to the operation; it only matters at serialization (below).
+
+## Concurrency & merge behaviour (the payoff)
+
+With `FineGrainedConflictDetection`, structure edits inherit the model-level merge story:
+
+- Two users **rename the same model** → same `(id,"name")` → **hard conflict**, resolved by a headless
+  merge policy or the interactive prompt.
+- Two users **move it to different folders** → same `(id,"container")` → **hard conflict**.
+- One **renames** while another **moves** → different features → **coexist automatically**.
+- Rename model *X* vs. rename model *Y* → different elements → coexist.
+
+A cross-model refactor (create a model, move three others under a new folder, re-point a reference) is
+one `CompositeOperation` — committed atomically, merged as a unit, undone as a unit.
+
+## Serialization & partitioning (the edge — option C)
+
+- **Resource-per-model.** Extend `EmfModelMapper` (today `1 Project ⇄ 1 XMIResource`) so each `Model`
+  node materializes its domain tree (from `Model.root`) into **its own `XMIResource`**, with the URI
+  path = the folder chain (`Fiction/Grimm.xmi`). The `structure` package itself serializes to one
+  small `project.structure` resource. Cross-model references become EMF cross-resource `href`s.
+- **Partition boundaries.** Make `Model.root` (and/or `Folder.contents`) *fragmenting* in the Tessera
+  `FragmentationPolicy`, so each model becomes a `Partition`. A client can then **stream-checkout a
+  single model or subtree** via `SnapshotStreamServlet` instead of the whole project.
+- **History stays per-project** (unchanged): one linear history/branch set covers all models, so a
+  commit can atomically span several — the property that makes cross-model refactors clean.
+
+## Validation rules (where enforced)
+
+| Rule | Soft (`IntegrityConstraint`) | Hard (`CommitValidator`) |
+|---|---|---|
+| `name` non-empty / length / charset | warn | reject |
+| sibling-unique name | warn (surface as soft conflict) | reject |
+| tree acyclic, single-parent | — | reject |
+| `Model.root` resolves & is a domain root | warn | reject |
+| delete-folder require-empty (if that policy) | — | reject |
+
+## Read / browse API (follow-on)
+
+Add a structure read alongside the existing head/history/branches routes in `RepositoryGateway` and a
+`tree` command in `Cli`: walk from `STRUCTURE_ROOT` over `contents`, returning `(id, name, kind,
+children)`. Cheap, because structure is just elements already in the checked-out `Project`.
+
+## Deliberately out of scope (note for later)
+
+- **Per-folder ACLs.** ACLs are per-`projectId` today. The folder tree is the natural place to later
+  scope/inherit permissions; the structure nodes already carry the identity to hang them on.
+- **Per-model history.** Not proposed — it would be a deep change to the per-project versioning engine
+  and loses atomic cross-model commits.
+
+## Open questions
+
+1. Sibling-uniqueness by exact name, or case-insensitive / normalized?
+2. Delete-folder: require-empty vs. cascade as the default (or a per-call flag)?
+3. Should `Model.metamodelNsUri` be authoritative for validation/migration routing, or derived from
+   the domain root's type?
+4. Do we allow a model to sit directly under `ProjectStructure` (no folder), or force a default folder?
