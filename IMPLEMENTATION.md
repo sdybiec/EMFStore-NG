@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 441 tests, all green.**
+binding — 445 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (441 tests)
+## What the tests verify (445 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -464,6 +464,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Hardware security module (§14.5) | `HsmDevice` + `HsmTenantKeyring` | `SoftHsmDevice` (in-process, keys by handle) | PKCS#11 token / cloud HSM behind the same seam |
 | Key-usage audit (§14.5, §13.5) | `KeyUsageLog` + `AuditingTenantKeyring` | `InMemoryKeyUsageLog` (queryable) | forward to `ShippingAuditLog` → NDJSON SIEM sink |
 | Key-compromise revocation (§14.5) | `TenantKeyring.revoke` (fail-closed) | `InMemoryTenantKeyring.revoke`, `KeyRevokedException` | KMS key-state `DISABLED`/`revoked` + re-encryption |
+| Crypto agility (§14.5) | `CipherSuite` (per-generation algorithm) | `AesGcmCipherSuite` / `ChaCha20CipherSuite`, `rotate(tenant, suite)` | additional/post-quantum suites behind the same seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -488,7 +489,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**441 tests, all green**), across 27 packages: the operation algebra, client change
+(**445 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -746,7 +747,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-three example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-four example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -934,7 +935,17 @@ safe runbook is **rotate → re-encrypt → revoke** — rotate to a fresh key w
 `reencode` all data under it, then revoke generation 1 so nothing live remains under it and everything reads;
 the active (current) key can't be revoked without rotating first — there would be nothing left to seal with, so
 the guardrail throws `IllegalStateException` — and revocation is scoped to one tenant's one generation,
-Penguin's revoked generation leaving Harper and Penguin's surviving generation untouched);
+Penguin's revoked generation leaving Harper and Penguin's surviving generation untouched), and
+`CryptoAgilityMigrationSyncTest` (the encryption-at-rest layer isn't welded to one algorithm: each key
+generation is bound to a `CipherSuite` — `AesGcmCipherSuite` or `ChaCha20CipherSuite`, both real
+authenticated ciphers verified genuinely distinct (an AES-GCM blob can't be opened as ChaCha20 and vice
+versa) — so migrating algorithms is just `rotate(tenant, new ChaCha20CipherSuite())`: new commits seal under
+ChaCha20 while versions sealed under AES-GCM still open (that generation retained), the mixed-algorithm
+history reading through; a re-encryption pass (`reencode`) then migrates every version to ChaCha20 so
+`retireOldKeys` can drop the AES-GCM generation with everything still readable (proving the data was migrated,
+not that AES-GCM is quietly still in use), and `currentSuite` reports the live algorithm; retiring the old
+algorithm before re-encrypting strands the old-algorithm data, the same cautionary rule as key rotation at the
+algorithm level);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
