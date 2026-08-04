@@ -4,9 +4,9 @@
 multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
 §8 (conflict/merge), §6.1 (EMF mapping).
 **Validated by** `structure.ecore` + `StructureManipulationSpikeTest` (metamodel loads; create /
-rename / move / merge run on the real operation algebra and `Merger`), and the resource-per-model
-serialization is implemented as `emf.ResourcePerModelMapper`, exercised by
-`ResourcePerModelSerializationTest` (+ `catalog.ecore`).
+rename / move / merge run on the real operation algebra and `Merger`); resource-per-model serialization
+implemented as `emf.ResourcePerModelMapper` (`ResourcePerModelSerializationTest` + `catalog.ecore`); and
+**wired into share/checkout** as `emf.StructuredEmfRepository` (`StructuredShareCheckoutTest`).
 
 ## Problem
 
@@ -220,6 +220,12 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   single model or subtree** via `SnapshotStreamServlet` instead of the whole project.
 - **History stays per-project** (unchanged): one linear history/branch set covers all models, so a
   commit can atomically span several — the property that makes cross-model refactors clean.
+- **Wired into share/checkout** as `emf.StructuredEmfRepository`: `share(service, projectId, workspace,
+  structureUri, log)` reads a structured workspace (entry point = its structure resource, models discovered
+  by following `Model.root`) into the one unified `Project` and shares it; `checkout(service, projectId,
+  into, structurePkg, baseUri)` resolves the head and materializes it back into split resources. The server
+  still versions the single `Project`, so a versioned edit to the structure — e.g. renaming a model —
+  **moves its file** on the next checkout (verified end to end).
 
 ## Validation rules (where enforced)
 

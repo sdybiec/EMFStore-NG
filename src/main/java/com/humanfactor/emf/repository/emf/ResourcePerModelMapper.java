@@ -23,6 +23,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -166,10 +167,40 @@ public final class ResourcePerModelMapper {
      * one unified {@link Project}, resolving cross-resource references first.
      */
     public Project read(ResourceSet resourceSet, ProjectLayout layout) {
+        List<Resource> resources = new ArrayList<>();
+        for (URI uri : layout.instanceUris()) {
+            resources.add(resourceSet.getResource(uri, false));
+        }
+        return readResources(resourceSet, resources);
+    }
+
+    /**
+     * Reads a structured workspace whose entry point is the structure resource at {@code structureUri} —
+     * discovering each model's resource by following its {@code Model.root} — back into one unified
+     * {@link Project}. This is the share path: a client hands over its structure resource and the models it
+     * points at are pulled in without a pre-built layout.
+     */
+    public Project read(ResourceSet resourceSet, URI structureUri) {
+        Resource structure = resourceSet.getResource(structureUri, true);
+        EcoreUtil.resolveAll(resourceSet);
+        LinkedHashSet<Resource> resources = new LinkedHashSet<>();
+        resources.add(structure);
+        structure.getAllContents().forEachRemaining(content -> {
+            EObject eo = (EObject) content;
+            if (TYPE_MODEL.equals(eo.eClass().getName())) {
+                Object root = eo.eGet(eo.eClass().getEStructuralFeature(FEATURE_ROOT));
+                if (root instanceof EObject rootObject && rootObject.eResource() != null) {
+                    resources.add(rootObject.eResource());
+                }
+            }
+        });
+        return readResources(resourceSet, new ArrayList<>(resources));
+    }
+
+    private Project readResources(ResourceSet resourceSet, List<Resource> resources) {
         EcoreUtil.resolveAll(resourceSet); // resolve cross-resource hrefs before we walk them
         InMemoryProject project = new InMemoryProject();
-        for (URI uri : layout.instanceUris()) {
-            Resource resource = resourceSet.getResource(uri, false);
+        for (Resource resource : resources) {
             resource.getAllContents().forEachRemaining(eo ->
                     project.addElement(EmfModelMapper.toModelElement((EObject) eo, ResourcePerModelMapper::idOf)));
         }
