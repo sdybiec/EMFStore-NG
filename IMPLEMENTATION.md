@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 449 tests, all green.**
+binding — 453 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (449 tests)
+## What the tests verify (453 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -466,6 +466,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Key-compromise revocation (§14.5) | `TenantKeyring.revoke` (fail-closed) | `InMemoryTenantKeyring.revoke`, `KeyRevokedException` | KMS key-state `DISABLED`/`revoked` + re-encryption |
 | Crypto agility (§14.5) | `CipherSuite` (per-generation algorithm) | `AesGcmCipherSuite` / `ChaCha20CipherSuite`, `rotate(tenant, suite)` | additional/post-quantum suites behind the same seam |
 | Post-quantum suite (§14.5) | `CipherSuite` (hybrid AEAD) | `PostQuantumCipherSuite` + `HybridPayloadCipher` (AES-GCM ∘ ChaCha20, HKDF legs) | lattice KEM/AEAD (ML-KEM) leg behind the same seam |
+| Post-quantum KEM (§14.5) | `KeyEncapsulation` + `PostQuantumKeyEncapsulation` | `DhKemKeyEncapsulation` X25519 + X448 hybrid, KEM/DEM envelope | ML-KEM leg behind the `KeyEncapsulation` seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -490,7 +491,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**449 tests, all green**), across 27 packages: the operation algebra, client change
+(**453 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -748,7 +749,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-five example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-six example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -957,7 +958,17 @@ to recover the inner AES-GCM ciphertext and *not* the plaintext (still opaque, s
 the HKDF leg-key derivation is deterministic so a cipher the keyring rebuilds from the stored key opens what an
 earlier instance sealed (with a wrong key and a tampered blob both rejected since each leg authenticates), and
 the PQ suite is distinct from the classical ones — a hybrid blob can't be opened by a plain AES-GCM cipher; a
-real lattice KEM/AEAD (ML-KEM) drops into a leg behind the same `CipherSuite` seam once the platform ships one);
+real lattice KEM/AEAD (ML-KEM) drops into a leg behind the same `CipherSuite` seam once the platform ships one), and
+`PostQuantumKeyEncapsulationSyncTest` (the KEM counterpart to the hybrid cipher suite — where that hardened the
+payload/DEM layer, this hardens the *data key* itself, the asymmetric layer Shor's algorithm breaks in RSA/ECDH
+key transport: a `PostQuantumKeyEncapsulation` runs two independent KEMs — a `DhKemKeyEncapsulation` over X25519
+(classical) and over X448 (standing in for a lattice ML-KEM on a JDK without one) — and combines their shared
+secrets, so an adversary who records a wrapped key today and later breaks *one* leg still can't form the
+combined secret (harvest-now-decrypt-later, applied to key transport/escrow); the combined secret keys an
+AES-GCM wrap of the data key (the KEM/DEM envelope), and the end-to-end case delivers a wrapped key that, once
+decapsulated with both leg private keys, decrypts the encrypted-at-rest library — while a recipient holding only
+one leg's key (the other broken) is refused with `CipherException`, encapsulation is fresh per call and
+tamper-evident, and the PQ leg is pluggable behind the `KeyEncapsulation` seam so a real ML-KEM drops in);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
