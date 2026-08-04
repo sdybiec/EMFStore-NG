@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 417 tests, all green.**
+binding — 421 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (417 tests)
+## What the tests verify (421 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -457,6 +457,8 @@ Everything pluggable, with its default and production binding, in one place:
 | Idempotent-commit dedup (§14.3, horizontal scale) | `CommitTokenStore` | `InMemoryCommitTokenStore` (single node) | `JdbcCommitTokenStore` (shared, exactly-once fleet-wide) |
 | Authorization (§10) | `AuthorizationStrategy` | `AclAuthorizationStrategy` | custom ACL/RBAC |
 | Persistence (§12) | `PersistenceProvider` | `InMemoryPersistenceProvider` | `JdbcPersistenceProvider` / remote Tessera store |
+| Version storage codec (§12, §14.5) | `VersionCodec` | `JavaSerializationVersionCodec` (plaintext) | `EncryptingVersionCodec` (per-tenant seal at rest) |
+| Encryption at rest (§14.5) | `PayloadCipher` / `TenantKeyring` | `AesGcmPayloadCipher` + `InMemoryTenantKeyring` | KMS/HSM-backed keyring behind the same seam |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -481,7 +483,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**417 tests, all green**), across 26 packages: the operation algebra, client change
+(**421 tests, all green**), across 27 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -739,7 +741,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Twenty-seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Twenty-eight example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -872,7 +874,17 @@ has never heard of is refused the same way, so the wall never leaks which projec
 **budget isolation** — the same tenant-keyed `InMemoryTenantQuota` gives each tenant its own aggregate commit
 budget, so Acme exhausting its ceiling (`TenantQuotaExceededException` on the third commit) leaves Globex's
 identical budget untouched, while two teammates *inside* Acme share that one budget — the boundary is drawn
-over the identities, not between them); the
+over the identities, not between them), and
+`PerTenantEncryptionAtRestSyncTest` (two publisher tenants — Penguin and Harper — keep their Gutenberg
+libraries in one shared JDBC datastore, but each tenant's bytes are sealed under its own AES-GCM data key:
+encryption slots in at the storage seam as an `EncryptingVersionCodec` over the `JdbcPersistenceProvider`, so
+the versioning engine above it never knows — the running server shares, commits and checks out plaintext
+exactly as always, while a raw `SELECT` of the `data` column shows the book title is *absent* from the stored
+bytes (an unencrypted control provider leaves it in the clear, so the assertion proves real encryption, not an
+empty table); and because the key is per tenant (an `InMemoryTenantKeyring` stands in for a KMS), Penguin's
+stored history cannot be opened with Harper's key — a codec mis-mapping the project to the wrong tenant, or a
+keyring simply missing Penguin's key, is refused with `CipherException` — and authenticated AES-GCM rejects
+both the wrong key and a single-byte tampering of the sealed blob, so a stolen database is inert); the
 transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum

@@ -5,10 +5,6 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.sql.DataSource;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -29,10 +25,20 @@ import java.util.List;
 public final class JdbcPersistenceProvider implements PersistenceProvider {
 
     private final DataSource dataSource;
+    private VersionCodec codec = new JavaSerializationVersionCodec();
 
     public JdbcPersistenceProvider(DataSource dataSource) {
         this.dataSource = dataSource;
         init();
+    }
+
+    /**
+     * Stores each version through {@code codec} instead of plain Java serialization (spec §14.5) — pass
+     * an {@link EncryptingVersionCodec} to encrypt at rest, so the {@code data} column holds ciphertext.
+     */
+    public JdbcPersistenceProvider withCodec(VersionCodec codec) {
+        this.codec = codec;
+        return this;
     }
 
     private void init() {
@@ -101,7 +107,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                 if (!rs.next()) {
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
-                return deserialize(rs.getBytes(1));
+                return codec.decode(projectId, rs.getBytes(1));
             }
         } catch (SQLException e) {
             throw fail("version", e);
@@ -113,7 +119,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
         List<Version> out = new ArrayList<>();
         query("SELECT data FROM versions WHERE project = ?",
                 ps -> ps.setString(1, projectId),
-                rs -> out.add(deserialize(rs.getBytes(1))));
+                rs -> out.add(codec.decode(projectId, rs.getBytes(1))));
         return out;
     }
 
@@ -177,7 +183,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                 "INSERT INTO versions (project, id, data) VALUES (?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
-            ps.setBytes(3, serialize(version));
+            ps.setBytes(3, codec.encode(projectId, version));
             ps.executeUpdate();
         }
     }
@@ -220,26 +226,6 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             ps.execute();
         } catch (SQLException e) {
             throw fail("ddl", e);
-        }
-    }
-
-    private static byte[] serialize(Version version) {
-        try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-                out.writeObject(version);
-            }
-            return bytes.toByteArray();
-        } catch (Exception e) {
-            throw new PersistenceException("serialize version", e);
-        }
-    }
-
-    private static Version deserialize(byte[] data) {
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
-            return (Version) in.readObject();
-        } catch (Exception e) {
-            throw new PersistenceException("deserialize version", e);
         }
     }
 
