@@ -3,6 +3,9 @@
 **Status:** draft / sketch · **Scope:** how a project names and hierarchically organizes the
 multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
 §8 (conflict/merge), §6.1 (EMF mapping).
+**Validated by** `src/test/resources/models/structure.ecore` +
+`StructureManipulationSpikeTest` (metamodel loads; create / rename / move / merge run on the real
+operation algebra and `Merger`).
 
 ## Problem
 
@@ -29,49 +32,52 @@ loaded **alongside** the domain metamodels the way `person.ecore` already sits b
 
 ```mermaid
 classDiagram
-    class ProjectStructure {
-        <<singleton root>>
-        +String schemaVersion
-    }
     class StructureNode {
         <<abstract>>
         +String name
     }
     class Folder {
     }
+    class ProjectStructure {
+        <<singleton root>>
+        +String schemaVersion
+    }
     class Model {
         +String metamodelNsUri
     }
     StructureNode <|-- Folder
     StructureNode <|-- Model
-    ProjectStructure "1" o-- "*" StructureNode : contents (containment)
-    Folder "1" o-- "*" StructureNode : contents (containment)
+    Folder <|-- ProjectStructure
+    Folder "1" o-- "*" StructureNode : contents (containment) / container
     Model "1" --> "1" DomainRoot : root (cross-ref, not containment)
     class DomainRoot {
         <<any domain element>>
     }
 ```
 
-Sketch (Ecore-ish):
+Sketch (Ecore-ish — as in `structure.ecore`):
 
 ```
 EPackage structure  nsURI "http://www.humanfactor.com/ProjectStructure/1.0.0"
 
-  EClass ProjectStructure                       // the one guaranteed root of the project
-    contents : StructureNode [0..*]  containment, eOpposite = container
-    schemaVersion : EString
-
   abstract EClass StructureNode
-    name      : EString                          // the human label (mutable)
-    container : StructureNode [0..1]  eOpposite = contents   // parent link
+    name      : EString                            // the human label (mutable)
+    container : Folder [0..1]        eOpposite = Folder.contents   // parent link (the tree edge)
 
   EClass Folder  extends StructureNode
-    contents  : StructureNode [0..*]  containment, eOpposite = container
+    contents  : StructureNode [0..*] containment, eOpposite = StructureNode.container
+
+  EClass ProjectStructure extends Folder           // the one guaranteed root — a root folder
+    schemaVersion : EString
 
   EClass Model   extends StructureNode
-    metamodelNsUri : EString                      // which domain metamodel this model uses
-    root      : <domain element> [1]  NON-containment reference to the model's actual root
+    metamodelNsUri : EString                        // which domain metamodel this model uses
+    root      : EObject [1]                         // NON-containment reference to the model's root
 ```
+
+> **Why `ProjectStructure extends Folder`:** an eOpposite is a single pairing, so `container` can be
+> the opposite of exactly one `contents`. Making the root *be* a `Folder` gives one `contents`/`container`
+> pair for the whole tree (rather than a separate root `contents`), which the spike confirmed loads cleanly.
 
 ### Identity & invariants
 
@@ -95,8 +101,17 @@ EPackage structure  nsURI "http://www.humanfactor.com/ProjectStructure/1.0.0"
 
 ## How it rides the existing algebra
 
-`contents ⇄ container` is a **bidirectional containment** — expressible directly because
-`SingleReferenceOperation`/`MultiReferenceOperation` already carry `bidirectional` + `oppositeFeature`.
+`contents ⇄ container` is a **bidirectional containment**. The operation layer drives the child's
+single-valued **`container`** pointer as the tree edge — the conflict-clean choice, since two moves of
+the same node then collide on the one feature `(node, "container")`. A folder's children are *derived*
+(scan for nodes whose `container` is that folder); at the EMF boundary `container` is the eOpposite of
+`Folder.contents`, so EMF keeps the many-side consistent there.
+
+> **Note (from the spike):** `SingleReferenceOperation`'s `bidirectional` + `oppositeFeature` fields are
+> *metadata for the conflict detector* (they tell it the two features are one logical change) — `apply`
+> only writes its own feature. So the operation layer treats `container` as the source of truth rather
+> than trying to keep both sides in the same op.
+
 Every structural edit is therefore an ordinary operation on an ordinary element:
 
 | Intent | Operation(s) | Conflict unit |
