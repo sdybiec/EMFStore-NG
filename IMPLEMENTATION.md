@@ -838,7 +838,11 @@ Building on it, the [history/audit projection design note](docs/design/history-a
 first CQRS query side: an async, rebuildable read model (`commit_log` + `commit_elements`) that tails the
 append-only version log by `seq` and answers history, blame, and audit queries without decoding version
 blobs — off the commit path, eventually consistent with a checkpoint staleness gate, and inside the tenant
-encryption boundary.
+encryption boundary. The [real-time pub/sub design note](docs/design/realtime-pubsub-notifications.md) then
+sketches a fleet-capable, SSE-fronted binding for the existing `NotificationTransport` seam: it pushes thin
+"project advanced to vM" hints (bridged across nodes by tailing the shared `versions` log, or Postgres
+`LISTEN/NOTIFY`) so clients pull promptly instead of polling — best-effort by design, since `update` stays
+authoritative, with `subscribe` authorized like a read and never coupled to the commit path.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
