@@ -1,6 +1,7 @@
 # Harvesting EMFStore's client test coverage
 
-**Status:** Tier 1 (conflict/merge) landed. 37 harvested cases across 9 classes, all green.
+**Status:** Tiers 1–2 (conflict/merge + operation semantics) landed. 55 harvested cases across 14 classes,
+all green.
 
 The original EMFStore client suite (`eclipse-emfstore/org.eclipse.emf.emfstore.core`) carries ~579
 `@Test` methods of hard-won edge-case coverage. This note records how — and how far — that coverage can be
@@ -92,6 +93,32 @@ More divergences pinned by tests — all cases where Vellum's model is finer or 
   accept-local keeps the local edit as (now inert) pending but does not resurrect the element. A deliberate
   simplification relative to EMFStore's resurrect-on-accept-mine; documented in `DeleteMergeHarvestTest`.
 
+## Tier 2 — operation semantics (landed)
+
+Eighteen cases from `recording.test`, targeting the per-operation-type edge cases Vellum's generic
+`OperationApplyTest`/`AlgebraAxiomsTest` do not pin (not the invariants they already cover):
+
+- `AttributeOperationSemanticsHarvestTest` (4), `SingleReferenceOperationSemanticsHarvestTest` (4) — from
+  the `AttributeOperationTest` / `SingleReferenceOperationTest` families: **unset** (set to `null`), setting
+  a previously-unset value, reverse and double-reverse of each, and a two-edit chain reversed in order.
+- `MultiReferenceOperationSemanticsHarvestTest` (4) — from `MultiReferenceOperationTest`: add/remove of
+  **several** values at once, the apply/reverse round trip, remove-all "unset", and index clamping on an
+  out-of-range add.
+- `CreateDeleteSemanticsHarvestTest` (3) — from `CreateDeleteOperationTest`: the create/delete round trip
+  over a **multi-element subtree** (`complexDelete` / `clearContainmentTree`), state restored on reverse,
+  and delete-absent robustness.
+- `CompositeOperationSemanticsHarvestTest` (3) — from `CompositeOperationTest`: reverse undoes the
+  sub-operations in reverse order, `subOperationsStar` flattens nesting, and a nested composite applies all
+  its leaves.
+
+**Skipped (no Vellum analog):** `MultiAttribute*` / `MultiReferenceSet*` (no multi-valued-attribute or
+explicit set-reference operation type), and the recording-layer tests (`OperationRecorderTest`,
+`OperationManagerTest`, `SimpleOperationObserverTest`) — those belong with Tier 3.
+
+**Finding:** unlike Tiers 1's conflict/merge, Tier 2 surfaced *no* divergences — every operation-semantics
+case passed first-run against Vellum's algebra, confirming it faithfully implements the same apply/reverse
+contract (including `null`-unset and subtree create/delete) for the modelled operation types.
+
 ## What the harvest surfaced (the point of doing it)
 
 A behavioral **divergence** that is easy to miss without the upstream cases as a foil:
@@ -112,12 +139,11 @@ map the EMF manipulation to direct operations, assert Vellum's semantics. Substr
 is now paid.
 
 Recommended order from here:
-1. ~~**Finish conflict/merge**~~ — **done** (Tier 1 above): the `conflictdetection.test` catalog and the
+1. ~~**Finish conflict/merge**~~ — **done** (Tier 1): the `conflictdetection.test` catalog and the
    `*MergeTest` family, 37 cases total including the POC.
-2. **Operation semantics** — the rest of `recording.test` (apply/reverse/reverse-apply/cancellation per op
-   type), direct-construction style. Same substrate; next up.
+2. ~~**Operation semantics**~~ — **done** (Tier 2): the `recording.test` operation edge cases, 18 cases.
 3. **Notification recording** — `changetracking.test` topology cases against `NotificationChangeRecorder`
-   (needs a small EMF torture `.ecore` to complement the core-level conventions).
+   (needs a small EMF torture `.ecore` to complement the core-level conventions). The remaining tier, and
+   the only one that needs new infrastructure rather than just the existing substrate.
 
-Realistic yield across tiers 2–3: on the order of another 100–200 high-value cases, most of them edge cases
-the current operation/conflict/merge core does not yet hit.
+Realistic yield for tier 3: on the order of another 50–100 cases in the `emf` recording layer.
