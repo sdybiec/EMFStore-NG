@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 410 tests, all green.**
+binding — 412 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (410 tests)
+## What the tests verify (412 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**410 tests, all green**), across 26 packages: the operation algebra, client change
+(**412 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -739,7 +739,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Twenty-four example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Twenty-five example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -848,7 +848,13 @@ stand in for two server nodes — separate `JdbcPersistenceProvider`s over one H
 `JdbcCommitCoordinator`: work committed on one node is visible from and buildable on the other (one shared
 history, either node), and the shared coordinator makes the commit critical section fleet-wide — concurrent
 commits against the same base from two nodes serialize so exactly one wins and the other is cleanly rejected
-as stale, and a stale commit from the lagging node is refused — no lost update across the cluster); the
+as stale, and a stale commit from the lagging node is refused — no lost update across the cluster), and
+`SharedSessionAndQuotaSyncTest` (two secured nodes share the two pieces of per-user state a stateless fleet
+can't keep in one node's memory — sessions in a `JdbcSessionStore` and the per-identity commit budget in a
+`JdbcIdentityQuota`: a user logs in on one node and that session authorizes a commit on the other (and a
+logout there clears it everywhere), and a per-identity `maxCommits` budget is enforced fleet-wide — two
+commits split across the nodes exhaust it, and the third is refused with `IdentityQuotaExceededException`
+whichever node it hits, the confirmed usage reading the same from either node); the
 transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
