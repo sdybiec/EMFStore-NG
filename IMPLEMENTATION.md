@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 469 tests, all green.**
+binding — 473 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (469 tests)
+## What the tests verify (473 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -471,6 +471,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Signed-commit verification (§14.5) | `CommitSigner` / `CommitVerifier` + `SigningTrustStore` | context-bound `SignedCommit`, `CommitTrust` outcome | PKI/key-directory trust store, gate on the commit path |
 | Signed-history audit (§14.5) | `HistoryAuditor` over `SignedCommitLog` | `AuditReport` / `CommitAudit` (signature + chain) | attest history in-server or offline against the trust store |
 | Chain-of-custody export (§14.5) | `ChainOfCustody` → `CustodyBundle` | custodian-sealed bundle (commits + anchors), export/import/verify | portable evidence bundle for third-party offline verification |
+| Chain-of-custody transfer (§14.5) | `CustodyTransferChain` → `CustodyChain` | linked, signed `CustodyTransfer`s (fingerprint + prior-link) | traceable multi-custodian hand-off trail |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -495,7 +496,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**469 tests, all green**), across 28 packages: the operation algebra, client change
+(**473 tests, all green**), across 28 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -753,7 +754,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Forty example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Forty-one example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -1012,7 +1013,19 @@ seal valid *and* the enclosed history re-audited against the bundle's embedded a
 operations in transit breaks it, verifying under the wrong custodian key fails, and — the sharp case — an
 attacker who forges a commit *and* swaps the embedded author anchor to their own key makes the enclosed audit
 pass in isolation (`fullyTrusted()` true) yet the custodian seal still catches the anchor swap
-(`sealValid()` false), so the evidence is attributable end to end);
+(`sealValid()` false), so the evidence is attributable end to end), and
+`CustodyTransferSyncTest` (the sealed evidence is *handed off* through a chain of custodians — an evidence
+locker, a forensics lab, a court registry — each signing the transfer it makes with a `CustodyTransferChain`,
+binding the bundle's SHA-256 fingerprint and the previous hand-off's signature so the transfers form a linked,
+attributable chain; `verify` walks it against a directory of custodian keys, confirming each hand-off's
+signature, that each `from` is the running holder, that the evidence fingerprint is unchanged throughout, and
+that the prior-links are contiguous — while also re-verifying the underlying bundle — and returns a
+`TransferVerification` whose `custodyPath` names every custodian that held the evidence (`evidence-locker →
+forensics-lab → court-registry`); a forged hand-off re-signed under an impostor key fails against the lab's
+registered key, a commit rewritten while the lab holds the bundle changes the fingerprint so both the bundle
+seal and every hand-off fail, and excising the middle custodian leaves the next hand-off no longer starting
+from the running holder with a prior-link pointing at a transfer that is gone — each pinpointed by
+`firstProblemIndex`);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum

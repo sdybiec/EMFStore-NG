@@ -61,6 +61,22 @@ public final class ChainOfCustody {
         }
     }
 
+    /**
+     * A SHA-256 fingerprint of the fully-sealed bundle (its canonical body plus the custodian seal) — a stable
+     * identity for the evidence that a {@link CustodyTransferChain} hand-off binds to, so altering the bundle
+     * after a transfer changes the fingerprint and breaks the custody chain.
+     */
+    public byte[] fingerprint(CustodyBundle bundle) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            digest.update(canonical(bundle.root(), bundle.entries(), bundle.authorKeys()));
+            digest.update(bundle.seal());
+            return digest.digest();
+        } catch (Exception e) {
+            throw new IllegalStateException("fingerprint custody bundle", e);
+        }
+    }
+
     /** Verifies the custodian seal and re-audits the enclosed history against the bundle's own trust anchors. */
     public CustodyVerification verify(CustodyBundle bundle, HybridPublicKey custodianPublicKey) {
         byte[] canonical = canonical(bundle.root(), bundle.entries(), bundle.authorKeys());
