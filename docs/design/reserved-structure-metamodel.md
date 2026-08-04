@@ -244,7 +244,10 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
 
   The materialized workspace in `into` is always complete and correct; the classification just tells the
   caller what to persist. Verified end to end: a book-title edit marks only the owning model `rewritten`,
-  and renaming a model rewrites the tree and reports the old file `removed`.
+  and renaming a model rewrites the tree and reports the old file `removed`. A `RepositoryHttpClient`
+  overload runs the same classification **over the JSON/HTTPS wire** — the diff itself fetched over the
+  `getChanges` route, and no round-trip made when a structural change is already decidable from the URI sets
+  (verified: an incremental checkout over HTTPS rewrites only the edited model).
 
 ## Validation rules (where enforced)
 

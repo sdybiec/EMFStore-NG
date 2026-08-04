@@ -20,6 +20,7 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -145,6 +146,31 @@ public final class StructuredEmfRepository {
                                                    EPackage structurePkg, URI baseUri, VersionId from,
                                                    ProjectLayout current) {
         CheckoutResult result = service.checkout(projectId);
+        return classify(result, into, structurePkg, baseUri, current,
+                to -> service.getChanges(projectId, from, to));
+    }
+
+    /**
+     * The incremental checkout over the network through an already-logged-in {@link RepositoryHttpClient}
+     * (spec §7.2): the identical classification — a content edit rewrites only its model's file, a structural
+     * change rewrites the tree — runs unchanged over the JSON/HTTPS wire, the diff itself fetched over the
+     * same {@code getChanges} route.
+     */
+    public IncrementalCheckout incrementalCheckout(RepositoryHttpClient client, String projectId, ResourceSet into,
+                                                   EPackage structurePkg, URI baseUri, VersionId from,
+                                                   ProjectLayout current) {
+        CheckoutResult result = client.checkout(projectId, Branch.DEFAULT);
+        return classify(result, into, structurePkg, baseUri, current,
+                to -> client.getChanges(projectId, from, to));
+    }
+
+    /**
+     * Materializes {@code result} into split resources and classifies each against {@code current}. The diff
+     * ({@code getChanges}) is only consulted when the file set is unchanged — a structural change is decided
+     * from the URI sets alone, so no needless round-trip is made in that case.
+     */
+    private IncrementalCheckout classify(CheckoutResult result, ResourceSet into, EPackage structurePkg,
+                                         URI baseUri, ProjectLayout current, ChangeSource changes) {
         VersionId to = result.version();
         ProjectLayout layout = perModel.write(result.project(), into, structurePkg, baseUri);
 
@@ -154,7 +180,7 @@ public final class StructuredEmfRepository {
         Set<URI> rewritten = new LinkedHashSet<>();
         if (currentUris.equals(newUris)) {
             // Same file set: a pure content edit. Rewrite only the resources owning a changed element.
-            Set<ModelElementId> changed = changedElements(service.getChanges(projectId, from, to));
+            Set<ModelElementId> changed = changedElements(changes.between(to));
             Map<ModelElementId, URI> owners = perModel.ownership(into, layout);
             for (ModelElementId id : changed) {
                 URI owner = owners.get(id);
@@ -173,6 +199,12 @@ public final class StructuredEmfRepository {
         removed.removeAll(newUris);
 
         return new IncrementalCheckout(to, result.branch(), layout, rewritten, reused, removed);
+    }
+
+    /** Fetches the operations between the prior version and {@code to}, in-process or over the wire. */
+    @FunctionalInterface
+    private interface ChangeSource {
+        List<AbstractOperation> between(VersionId to);
     }
 
     /** Flattens the change list (composites expanded) into the set of primary element ids it touches. */

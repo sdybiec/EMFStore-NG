@@ -1,15 +1,19 @@
 package com.humanfactor.emf.repository.example;
 
+import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
+import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
@@ -19,6 +23,7 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.RepositoryHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.util.URI;
@@ -34,8 +39,10 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The structured share/checkout flow ({@link StructuredEmfRepository}) run <b>over the network</b>: a client
@@ -108,6 +115,36 @@ class StructuredShareCheckoutOverHttpsTest {
         Project restored = perModel.read(checkoutRs, checkout.layout());
         assertEquals("The Little Mermaid", restored.element(id(MERMAID)).getAttribute("title"));
         assertEquals(List.of(id(HANS)), restored.element(id(COLLAB)).references("author")); // cross-model over the wire
+    }
+
+    @Test
+    void anIncrementalCheckoutRewritesOnlyTheChangedModelOverTheWire() throws Exception {
+        // Share and take a baseline checkout over HTTPS.
+        ResourceSet workspace = catalogResourceSet();
+        ProjectLayout layout = perModel.write(unifiedProject(), workspace, structurePkg(workspace), URI.createURI("vellum:/ws"));
+        repo.share(client, "library", workspace, layout.structureUri(), log);
+
+        ResourceSet v0Rs = catalogResourceSet();
+        Checkout v0 = repo.checkout(client, "library", v0Rs, structurePkg(v0Rs), URI.createURI("vellum:/ws"));
+
+        // Edit one book — the Mermaid, in the Andersen model — and commit over the wire.
+        List<AbstractOperation> edit = List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "Den lille Havfrue"));
+        VersionId edited = client.commit("library", Branch.DEFAULT, v0.version(),
+                new ChangePackage(edit, log), log);
+
+        // Incremental checkout over HTTPS: only the Andersen resource is rewritten; the diff is fetched remotely.
+        ResourceSet v1Rs = catalogResourceSet();
+        IncrementalCheckout inc = repo.incrementalCheckout(
+                client, "library", v1Rs, structurePkg(v1Rs), URI.createURI("vellum:/ws"), v0.version(), v0.layout());
+
+        assertEquals(edited, inc.version());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), inc.rewritten());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/project.structure"),
+                URI.createURI("vellum:/ws/Fiction/Grimm.xmi")), inc.reused());
+        assertTrue(inc.removed().isEmpty());
+        assertEquals("Den lille Havfrue",
+                perModel.read(v1Rs, inc.layout()).element(id(MERMAID)).getAttribute("title"));
     }
 
     // ---- fixture ---------------------------------------------------------------
