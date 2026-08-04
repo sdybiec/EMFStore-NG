@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 364 tests, all green.**
+binding — 366 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (364 tests)
+## What the tests verify (366 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**364 tests, all green**), across 26 packages: the operation algebra, client change
+(**366 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -703,10 +703,14 @@ do/undo/redo. Phase-1 groundwork: **enum round-tripping** at the EMF boundary (`
 like a book's `BookCategory` travels through the metamodel-agnostic operation / wire layer as its literal
 *name* (a plain String, so the core and `WireCodec` stay EMF-free) and is reconstructed to the `EEnumLiteral`
 on the way back into a live model, applied at every `EObject`↔operation crossing (mapper, write-through
-`EmfProject`/`EmfModelElement`, and the notification recorder); the curated `library220` metamodel
-(`models/library220.ecore` — the uploaded Gutenberg `Book`/`Writer`/`Library`/`BookCategory`, minus the
-`EFeatureMapEntry` group and external `Person` still to come) with **real vendored data**
-(`models/gutenberg.library`, the complete uploaded corpus — all 7,204 writers and 22,565 books, with
+`EmfProject`/`EmfModelElement`, and the notification recorder); the **faithful** `library220` metamodel
+(`models/library220.ecore` — the uploaded Gutenberg `Book`/`Writer`/`Library`/`BookCategory` *including* the
+`books` `EFeatureMapEntry` group with its derived `borrowedBooks`/`returnedBooks` subsets and the external
+`patrons : Person` reference into a separate `person.ecore` metamodel — the mapper resolves feature-map
+subsets as ordinary containment references and the cross-metamodel `Person` type by name via `EmfTypes`,
+reaching a package only referenced through `patrons`) with **real vendored data**
+(`models/gutenberg.library`, the complete uploaded corpus — all 7,204 writers and 22,565 books (2,257
+borrowed / 20,308 returned) and 522 `Person` patrons, with
 author names / titles / birth-death years / `BookCategory` values extracted from the uploaded instance); and
 `org.eclipse.emf.edit` (`provided`) for the editing story. Phase-2 (near-real-time sync over the real
 network) is landed on top: two EMF clients share the library over a **`JettyHessianServer`** (Jetty 12 /
@@ -730,7 +734,12 @@ implements), and a fresh client bootstraps the *entire* library over the wire th
 `SnapshotStreamClient` — the whole 22,565-book / 7,204-writer corpus as NDJSON, one model element per line,
 never one buffered body — reconstructs it into a live EMF model, and syncs over Hessian RPC from there, with
 only the schema (`library220.ecore`) loaded locally. The server is now the single source of the instance.
-Seven example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Finally the mapper grew **feature-map and external-metamodel support** so `library220` no longer has to be
+simplified: the `Library.books` feature-map group maps through its derived `borrowedBooks`/`returnedBooks`
+containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
+searches the metamodel, every package reachable from it through reference target types, and the resource-set
+registry) — the whole real model round-trips share → checkout → sync.
+Eight example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category and commits; B updates and sees both — enum included,
 in-process), `RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time
@@ -739,7 +748,10 @@ polling and recorder suspension), `EditingDomainCommandTest` (an EMF.Edit `Adapt
 undo/redo replay as further operations, in-process), `EditingDomainSyncOverJettyTest` (that command-stack
 editing with do/undo/redo driven over Jetty Hessian RPC, a realtime peer converging on each commit), and
 `StreamingCheckoutOverJettyTest` (two fresh clients stream the whole corpus over the wire — no vendored file
-— then commit and update between each other); the transport layer adds `JettySnapshotStreamTest` (the
+— then commit and update between each other), and `FeatureMapAndPersonMappingTest` (the feature-map
+`borrowedBooks`/`returnedBooks` split and the external `Person` patrons round-trip EMF ⇄ `Project`, on both a
+hand-built instance and the vendored corpus — 2,257 borrowed / 20,308 returned / 522 patrons); the transport
+layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
 to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false, so it reads back as unset —

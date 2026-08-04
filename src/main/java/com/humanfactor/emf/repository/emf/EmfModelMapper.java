@@ -69,7 +69,11 @@ public final class EmfModelMapper {
         List<EPackage> packages = new ArrayList<>();
         for (EObject root : resource.getContents()) {
             if (root instanceof EPackage ePackage) {
-                resourceSet.getPackageRegistry().put(ePackage.getNsURI(), ePackage);
+                // Register this package and every metamodel it references (e.g. the external Person
+                // package a Library reaches through `patrons`), so instances resolve their types.
+                for (EPackage reachable : EmfTypes.reachable(ePackage)) {
+                    resourceSet.getPackageRegistry().put(reachable.getNsURI(), reachable);
+                }
                 packages.add(ePackage);
             }
         }
@@ -124,9 +128,10 @@ public final class EmfModelMapper {
         // Pass 1: create EObjects + set attributes.
         for (ModelElementId id : project.elementIds()) {
             ModelElement element = project.element(id);
-            EClass eClass = (EClass) metamodel.getEClassifier(element.type());
+            EClass eClass = EmfTypes.resolve(resourceSet, metamodel, element.type());
             if (eClass == null) {
-                throw new IllegalArgumentException("no EClass '" + element.type() + "' in " + metamodel.getNsURI());
+                throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable from "
+                        + metamodel.getNsURI());
             }
             EObject eo = EcoreUtil.create(eClass);
             resource.setID(eo, id.value());

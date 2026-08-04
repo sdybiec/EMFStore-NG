@@ -58,9 +58,10 @@ public final class EmfProject implements Project {
     public void addElement(ModelElement element) {
         EObject eo = byId.get(element.id());
         if (eo == null) {
-            EClass eClass = (EClass) metamodel.getEClassifier(element.type());
+            EClass eClass = EmfTypes.resolve(resource.getResourceSet(), metamodel, element.type());
             if (eClass == null) {
-                throw new IllegalArgumentException("no EClass '" + element.type() + "' in " + metamodel.getNsURI());
+                throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable from "
+                        + metamodel.getNsURI());
             }
             eo = EcoreUtil.create(eClass);
             resource.setID(eo, element.id().value());

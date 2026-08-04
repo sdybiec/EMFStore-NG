@@ -8,6 +8,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -27,9 +28,10 @@ import java.util.Map;
 /**
  * The tutorial's Gutenberg library fixture: loaders for the {@code library220} metamodel and the
  * vendored {@code gutenberg.library} instance, plus a {@code main} that (re)builds that instance with
- * <em>real</em> data — author names, book titles, birth/death years, and {@code BookCategory} values —
- * extracted from the uploaded {@code .library} file and re-shaped into the curated {@code library220}
- * schema (books as plain containment under the library, no feature-map / external Person).
+ * <em>real</em> data extracted from the uploaded {@code .library} file — author names, book titles,
+ * birth/death years, {@code BookCategory} values, the {@code borrowedBooks}/{@code returnedBooks}
+ * feature-map split each book was filed under, and the {@code Person} patrons — into the full
+ * {@code library220} schema (feature-map book groups and the external Person metamodel included).
  */
 public final class GutenbergLibrary {
 
@@ -52,7 +54,9 @@ public final class GutenbergLibrary {
 
     private record RawWriter(String firstName, String lastName, int birthYear, int deathYear) {}
 
-    private record RawBook(String title, int pages, String category, int authorIndex) {}
+    private record RawBook(String title, int pages, String category, int authorIndex, boolean borrowed) {}
+
+    private record RawPerson(String firstName, String lastName, String gender, String profession, int memberId) {}
 
     /** {@code args[0]} = uploaded .library path; {@code args[1]} = max books (default: all). */
     public static void main(String[] args) throws Exception {
@@ -61,6 +65,7 @@ public final class GutenbergLibrary {
 
         List<RawWriter> writers = new ArrayList<>();
         List<RawBook> books = new ArrayList<>();
+        List<RawPerson> patrons = new ArrayList<>();
         XMLInputFactory factory = XMLInputFactory.newInstance();
         try (InputStream in = Files.newInputStream(upload)) {
             XMLStreamReader r = factory.createXMLStreamReader(in);
@@ -71,20 +76,25 @@ public final class GutenbergLibrary {
                 switch (r.getLocalName()) {
                     case "writers" -> writers.add(new RawWriter(attr(r, "firstName"), attr(r, "lastName"),
                             intAttr(r, "birthYear"), intAttr(r, "deathYear")));
-                    case "borrowedBooks", "returnedBooks" -> books.add(new RawBook(attr(r, "title"),
-                            intAttr(r, "pages"), attr(r, "category"), refIndex(attr(r, "author"))));
-                    default -> { /* patrons and the Library root: ignored for the curated model */ }
+                    case "borrowedBooks" -> books.add(new RawBook(attr(r, "title"), intAttr(r, "pages"),
+                            attr(r, "category"), refIndex(attr(r, "author")), true));
+                    case "returnedBooks" -> books.add(new RawBook(attr(r, "title"), intAttr(r, "pages"),
+                            attr(r, "category"), refIndex(attr(r, "author")), false));
+                    case "patrons" -> patrons.add(new RawPerson(attr(r, "firstName"), attr(r, "lastName"),
+                            attr(r, "gender"), attr(r, "profession"), intAttr(r, "memberId")));
+                    default -> { /* the Library root itself: nothing to capture */ }
                 }
             }
         }
 
-        // Build the curated library220 model from the first `sample` books and the writers they cite.
+        // Build the full library220 model: writers, books split into the two feature-map subsets, patrons.
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet rs = mapper.newResourceSet();
         EPackage pkg = metamodel(mapper, rs);
         EClass libraryClass = eClass(pkg, "Library");
         EClass writerClass = eClass(pkg, "Writer");
         EClass bookClass = eClass(pkg, "Book");
+        EClass personClass = ((EReference) libraryClass.getEStructuralFeature("patrons")).getEReferenceType();
         EEnum bookCategory = (EEnum) pkg.getEClassifier("BookCategory");
 
         XMIResource out = (XMIResource) rs.createResource(URI.createFileURI(
@@ -95,7 +105,9 @@ public final class GutenbergLibrary {
         out.getContents().add(library);
 
         EList<EObject> libWriters = list(library, "writers");
-        EList<EObject> libBooks = list(library, "books");
+        EList<EObject> borrowed = list(library, "borrowedBooks");
+        EList<EObject> returned = list(library, "returnedBooks");
+        EList<EObject> libPatrons = list(library, "patrons");
 
         // Emit every writer up front, indexed by original position so book authors resolve by index.
         List<EObject> writerObjs = new ArrayList<>(writers.size());
@@ -111,7 +123,7 @@ public final class GutenbergLibrary {
             writerObjs.add(eo);
         }
 
-        // Emit every book (up to `sample`), linking each to its author when the reference resolves.
+        // Emit every book (up to `sample`) into the feature-map subset it came from, linking its author.
         int emitted = 0;
         for (int i = 0; i < books.size() && emitted < sample; i++) {
             RawBook b = books.get(i);
@@ -128,11 +140,26 @@ public final class GutenbergLibrary {
             if (b.authorIndex() >= 0 && b.authorIndex() < writerObjs.size()) {
                 book.eSet(bookClass.getEStructuralFeature("author"), writerObjs.get(b.authorIndex())); // opposite fills writer.books
             }
-            libBooks.add(book);
+            (b.borrowed() ? borrowed : returned).add(book); // write-through the `books` feature map
             emitted++;
         }
+
+        // Emit every patron as an external Person contained under the library.
+        for (int i = 0; i < patrons.size(); i++) {
+            RawPerson p = patrons.get(i);
+            EObject person = EcoreUtil.create(personClass);
+            out.setID(person, "p" + i);
+            set(person, "firstName", p.firstName());
+            set(person, "lastName", p.lastName());
+            set(person, "gender", p.gender());
+            set(person, "profession", p.profession());
+            setInt(person, "memberId", p.memberId());
+            libPatrons.add(person);
+        }
+
         out.save(Map.of(XMIResource.OPTION_ENCODING, "UTF-8"));
-        System.out.printf("wrote gutenberg.library: %d books, %d writers%n", emitted, writerObjs.size());
+        System.out.printf("wrote gutenberg.library: %d books (%d borrowed / %d returned), %d writers, %d patrons%n",
+                emitted, borrowed.size(), returned.size(), writerObjs.size(), libPatrons.size());
     }
 
     private static String attr(XMLStreamReader r, String name) {
