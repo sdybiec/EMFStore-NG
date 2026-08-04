@@ -1,7 +1,11 @@
 package com.humanfactor.emf.repository.emf;
 
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -25,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Wires <b>resource-per-model</b> EMF workspaces into the repository's share/checkout (spec §6.1, §14.4;
@@ -179,6 +184,72 @@ public final class StructuredEmfRepository {
                 to -> client.getChanges(projectId, from, to));
     }
 
+    // ---- client-side sync loop -------------------------------------------------
+
+    /** The outcome of a structured {@link #update(SynchronizationController, ResourceSet, EPackage, URI,
+     * ProjectLayout, HeadlessMergePolicy) update}: the controller's {@link UpdateResult}, the re-materialized
+     * layout, and which split resources changed on disk as a result (so the client persists only those). */
+    public record StructuredSync(UpdateResult result, ProjectLayout layout,
+                                 Set<URI> rewritten, Set<URI> reused, Set<URI> removed) {
+    }
+
+    /**
+     * Drives the <b>client-side sync loop</b> ({@link SynchronizationController#update(HeadlessMergePolicy)},
+     * spec §7.2, §9) for a resource-per-model workspace and re-materializes the split resources to match.
+     *
+     * <p>The controller integrates the pull into the client's unified in-memory {@link Project} — applying
+     * incoming operations, or merging them against local pending edits under {@code policy}. That in-memory
+     * project is the source of truth; the split workspace is a derived view, so after the loop this rewrites
+     * the resources whose model content actually changed and leaves the rest untouched.
+     *
+     * <p>Which files changed is computed by diffing the project the split resources currently hold against the
+     * integrated project — so it is correct across a plain update <em>and</em> a merge (which also transforms
+     * local pending ops), where the server-side {@code getChanges} delta alone would miss the merged-pending
+     * edits. On {@code UP_TO_DATE} or an aborted {@code CONFLICT} the integrated project is unchanged, so
+     * nothing is rewritten. {@code workspace} must currently hold {@code current}, the layout last materialized.
+     */
+    public StructuredSync update(SynchronizationController controller, ResourceSet workspace,
+                                 EPackage structurePkg, URI baseUri, ProjectLayout current,
+                                 HeadlessMergePolicy policy) {
+        Project onDisk = perModel.read(workspace, current);      // what the split resources currently hold
+        UpdateResult result = controller.update(policy);         // pull + integrate/merge into the unified project
+        Project integrated = controller.projectSpace().project();
+        Set<ModelElementId> changed = diff(onDisk, integrated);
+
+        // Re-materialize the integrated project into the split workspace, under the same base URI.
+        for (URI uri : current.instanceUris()) {
+            Resource resource = workspace.getResource(uri, false);
+            if (resource != null) {
+                workspace.getResources().remove(resource);
+            }
+        }
+        ProjectLayout layout = perModel.write(integrated, workspace, structurePkg, baseUri);
+        ResourceDelta delta = classifyResources(layout, workspace, current, () -> changed);
+        return new StructuredSync(result, layout, delta.rewritten(), delta.reused(), delta.removed());
+    }
+
+    /** Element ids whose presence, type, attributes, or references differ between two projects. */
+    private static Set<ModelElementId> diff(Project before, Project after) {
+        Set<ModelElementId> changed = new LinkedHashSet<>();
+        Set<ModelElementId> ids = new LinkedHashSet<>();
+        before.elementIds().forEach(ids::add);
+        after.elementIds().forEach(ids::add);
+        for (ModelElementId id : ids) {
+            if (!before.contains(id) || !after.contains(id)) {
+                changed.add(id);
+                continue;
+            }
+            ModelElement a = before.element(id);
+            ModelElement b = after.element(id);
+            if (!java.util.Objects.equals(a.type(), b.type())
+                    || !a.attributes().equals(b.attributes())
+                    || !a.allReferences().equals(b.allReferences())) {
+                changed.add(id);
+            }
+        }
+        return changed;
+    }
+
     /**
      * <b>Incremental update</b> over the sync-protocol {@link RepositoryEndpoint} — the subset a
      * synchronizing client drives (spec §7.2), which offers {@code headOf} and {@code getChanges} but
@@ -230,15 +301,24 @@ public final class StructuredEmfRepository {
                 () -> changedElements(changes.between(to)));
     }
 
+    private IncrementalCheckout classified(ProjectLayout layout, ResourceSet rs, ProjectLayout current,
+                                           VersionId to, String branch, Supplier<Set<ModelElementId>> changed) {
+        ResourceDelta delta = classifyResources(layout, rs, current, changed);
+        return new IncrementalCheckout(to, branch, layout, delta.rewritten(), delta.reused(), delta.removed());
+    }
+
+    /** The rewritten/reused/removed partition of a layout's instance resources. */
+    private record ResourceDelta(Set<URI> rewritten, Set<URI> reused, Set<URI> removed) {
+    }
+
     /**
-     * Classifies each resource in {@code layout} against {@code current}: a pure content edit (identical URI
+     * Partitions each resource in {@code layout} against {@code current}: a pure content edit (identical URI
      * set) rewrites only the resources owning a changed element (from {@code changed}); a structural change
      * (the URI set differs) rewrites everything and reports vanished files as {@code removed}. {@code changed}
      * is a supplier so the checkout path can skip fetching the diff when the change is already structural.
      */
-    private IncrementalCheckout classified(ProjectLayout layout, ResourceSet rs, ProjectLayout current,
-                                           VersionId to, String branch,
-                                           java.util.function.Supplier<Set<ModelElementId>> changed) {
+    private ResourceDelta classifyResources(ProjectLayout layout, ResourceSet rs, ProjectLayout current,
+                                            Supplier<Set<ModelElementId>> changed) {
         Set<URI> currentUris = new LinkedHashSet<>(current.instanceUris());
         Set<URI> newUris = new LinkedHashSet<>(layout.instanceUris());
 
@@ -259,8 +339,7 @@ public final class StructuredEmfRepository {
         reused.removeAll(rewritten);
         Set<URI> removed = new LinkedHashSet<>(currentUris);
         removed.removeAll(newUris);
-
-        return new IncrementalCheckout(to, branch, layout, rewritten, reused, removed);
+        return new ResourceDelta(rewritten, reused, removed);
     }
 
     /** Fetches the operations between the prior version and {@code to}, in-process or over the wire. */

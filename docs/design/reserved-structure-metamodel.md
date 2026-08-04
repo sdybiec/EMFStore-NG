@@ -260,6 +260,16 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   `RepositoryHttpClient` implement `RepositoryEndpoint`, so the one overload runs in-process or over the wire
   (verified both: an in-process rename replays and reports the old file `removed`; a content edit over HTTPS
   replays in place, rewriting only the edited model).
+- **Client-side sync loop — implemented** as `update(controller, workspace, structurePkg, baseUri,
+  currentLayout, policy)`. This drives the full `SynchronizationController` loop (spec §7.2, §9) — pull,
+  apply, or **merge** incoming changes against local pending edits under a `HeadlessMergePolicy` — over the
+  client's unified in-memory project, then re-materializes the split resources to match. Which files changed
+  is computed by **diffing the project the resources currently hold against the integrated project**, not
+  from the server delta: this stays correct across a merge, where the delta alone would miss the transformed
+  local-pending edits. Returns `StructuredSync(result, layout, rewritten, reused, removed)`; on `UP_TO_DATE`
+  or an aborted `CONFLICT` nothing is rewritten. Verified: a plain pull re-materializes only the pulled
+  model, and a non-conflicting merge re-materializes **both** the locally-edited and the remotely-edited
+  model while leaving the structure resource reused.
 
 ## Validation rules (where enforced)
 

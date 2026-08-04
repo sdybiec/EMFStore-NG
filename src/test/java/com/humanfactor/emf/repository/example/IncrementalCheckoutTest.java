@@ -5,9 +5,14 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper;
 import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;
+import com.humanfactor.emf.repository.emf.StructuredEmfRepository.StructuredSync;
+import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -163,6 +168,72 @@ class IncrementalCheckoutTest {
         // The in-place workspace carries the rename, at the new file.
         assertEquals("Brothers Grimm",
                 perModel.read(workspace, inc.layout()).element(id(GRIMM)).getAttribute("name"));
+    }
+
+    @Test
+    void theSyncLoopReMaterializesOnlyThePulledModel() throws Exception {
+        Version shared = shareWorkspace();
+
+        // A structured client B checks out and wraps its workspace in a sync-driven project space.
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        // Another client commits an edit to the Mermaid (Andersen model).
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "Den lille Havfrue")), log), log);
+
+        // B runs the sync loop: pull integrates the change, and only the Andersen resource is re-materialized.
+        StructuredSync sync = repo.update(
+                controller, workspace, structurePkg, URI.createURI("vellum:/ws"), co.layout(), new PreferLocalPolicy());
+
+        assertEquals(UpdateResult.Status.UPDATED, sync.result().status());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), sync.rewritten());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/project.structure"),
+                URI.createURI("vellum:/ws/Fiction/Grimm.xmi")), sync.reused());
+        assertTrue(sync.removed().isEmpty());
+        assertEquals("Den lille Havfrue",
+                perModel.read(workspace, sync.layout()).element(id(MERMAID)).getAttribute("title"));
+    }
+
+    @Test
+    void aMergeInTheSyncLoopReMaterializesBothTheLocalAndRemoteModels() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        // B makes a local (uncommitted) edit to a Grimm book — recorded as pending and applied locally,
+        // but NOT yet re-materialized to disk.
+        AbstractOperation localEdit = new AttributeOperation(id(TALES), "title", "Fairy Tales", "Household Tales");
+        localEdit.apply(local);
+        space.record(localEdit);
+
+        // Meanwhile another client commits an edit to the Mermaid (Andersen model) — no conflict (different models).
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(MERMAID), "title", "The Little Mermaid", "Den lille Havfrue")), log), log);
+
+        // The sync loop merges both edits; re-materialization must rewrite BOTH models — the remote one and the
+        // locally-edited one — since the diff is against what the resources actually hold, not the server delta.
+        StructuredSync sync = repo.update(
+                controller, workspace, structurePkg, URI.createURI("vellum:/ws"), co.layout(), new PreferLocalPolicy());
+
+        assertEquals(UpdateResult.Status.MERGED, sync.result().status());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Grimm.xmi"),
+                URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), sync.rewritten());
+        assertEquals(Set.of(URI.createURI("vellum:/ws/project.structure")), sync.reused());
+        assertTrue(sync.removed().isEmpty());
+
+        Project onDisk = perModel.read(workspace, sync.layout());
+        assertEquals("Household Tales", onDisk.element(id(TALES)).getAttribute("title"));   // local edit persisted
+        assertEquals("Den lille Havfrue", onDisk.element(id(MERMAID)).getAttribute("title")); // remote edit persisted
     }
 
     // ---- flow helpers ----------------------------------------------------------
