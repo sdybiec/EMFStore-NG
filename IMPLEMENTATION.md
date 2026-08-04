@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 380 tests, all green.**
+binding — 382 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (380 tests)
+## What the tests verify (382 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**380 tests, all green**), across 26 packages: the operation algebra, client change
+(**382 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -739,7 +739,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Twelve example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirteen example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -778,7 +778,13 @@ real elements and features touched), and
 pending operations mirrored to a crash-recoverable log — then the process *crashes* (only the on-disk log
 survives) while a colleague commits; on restart the roamer `ProjectSpace.recover`s its offline work from disk
 and reconnects, `update` pulling the colleague's change and `commit` pushing its own, the two coexisting by
-fine-grained detection and the durable log drained once committed); the transport
+fine-grained detection and the durable log drained once committed), and
+`ValidationAndIntegritySyncTest` (the two guards that keep a shared model well-formed: **EMF Validation** —
+an `EmfValidationConstraint` run by an `IntegrityChecker` — surfaces a metamodel constraint violation (a
+`Book` missing its required `author`, `lowerBound=1`) as an integrity violation naming the offending book,
+while a well-formed model reports none; and **trust-boundary validation** — the server's `CommitValidator` —
+rejects a structurally malformed change package (an operation on a non-existent element) before any state
+changes, leaving the repository untouched); the transport
 layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
