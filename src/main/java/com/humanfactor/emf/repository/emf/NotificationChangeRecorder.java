@@ -39,6 +39,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     private ProjectSpace projectSpace;
     private EContentAdapter adapter;
     private Consumer<AbstractOperation> sink; // null ⇒ append straight to the pending list
+    private boolean suspended; // while true, translated operations are dropped, not recorded
 
     public NotificationChangeRecorder(XMIResource resource) {
         this.resource = resource;
@@ -75,6 +76,23 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
      */
     void setSink(Consumer<AbstractOperation> sink) {
         this.sink = sink;
+    }
+
+    /**
+     * Stops recording the operations this recorder translates until {@link #resume()}. This is how a
+     * synchronizing client applies <em>incoming remote</em> changes to its live EMF model without
+     * echoing them straight back as new local edits: the {@code SynchronizationController.update()}
+     * mutates the model (firing EMF notifications), but while suspended those notifications are
+     * dropped instead of appended to the pending change set. Idempotent; safe to nest around a single
+     * update because {@link #resume()} simply clears the flag.
+     */
+    public void suspend() {
+        this.suspended = true;
+    }
+
+    /** Resumes recording after {@link #suspend()}. */
+    public void resume() {
+        this.suspended = false;
     }
 
     @Override
@@ -179,6 +197,9 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     }
 
     private void record(AbstractOperation operation) {
+        if (suspended) {
+            return; // applying an incoming remote update — don't re-record it as a local edit
+        }
         if (sink != null) {
             sink.accept(operation);
         } else {

@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 356 tests, all green.**
+binding — 357 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (356 tests)
+## What the tests verify (357 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -481,7 +481,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**356 tests, all green**), across 26 packages: the operation algebra, client change
+(**357 tests, all green**), across 26 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -707,15 +707,24 @@ on the way back into a live model, applied at every `EObject`↔operation crossi
 `EFeatureMapEntry` group and external `Person` still to come) with **real vendored data**
 (`models/gutenberg.library`, the complete uploaded corpus — all 7,204 writers and 22,565 books, with
 author names / titles / birth-death years / `BookCategory` values extracted from the uploaded instance); and
-`org.eclipse.emf.edit` (`provided`) for the editing story. Three example tests prove the foundation:
-`EnumRoundTripTest` (enum survives EMF → String → binary codec → `EEnumLiteral`), `TwoClientSyncTest`
-(server shares the library; two clients check out into write-through `EmfProject`s; A edits a book's title
-and category and commits; B updates and sees both — enum included), and `EditingDomainCommandTest` (an
-EMF.Edit `AdapterFactoryEditingDomain` + `BasicCommandStack` wired through `CommandStackChangeRecorder`:
-a `SetCommand` records one operation, and undo/redo replay as further operations). One EMF-semantics note
-surfaced: setting an enum to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false,
-so it reads back as unset — the metamodel-agnostic layer distinguishes null from a default-valued enum, worth
-handling as the tutorial grows.
+`org.eclipse.emf.edit` (`provided`) for the editing story. Phase-2 (near-real-time sync over the real
+network) is landed on top: two EMF clients share the library over a **`JettyHessianServer`** (Jetty 12 /
+`jakarta.servlet`, Hessian RPC), and client B runs a **`RealtimeSynchronizer`** — a background poller
+that drives `SynchronizationController.update()` on a short cadence — so when client A edits a book in its
+live EMF model (a plain `eSet`, captured by a `NotificationChangeRecorder`) and commits over the wire, B's
+local model converges within a poll interval, the `BookCategory` enum included. Because B's model is itself
+observed by a recorder, the poller applies each remote update through an `UpdateGuard` that **suspends B's
+recorder** (`NotificationChangeRecorder.suspend()`/`resume()`), so applied remote operations are not
+re-recorded as fresh local edits (B's pending change set stays empty — no commit-back loop). Four example
+tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec → `EEnumLiteral`),
+`TwoClientSyncTest` (server shares the library; two clients check out into write-through `EmfProject`s;
+A edits a book's title and category and commits; B updates and sees both — enum included, in-process),
+`RealtimeSyncOverJettyTest` (the same two-client flow over Jetty Hessian RPC with near-real-time polling and
+recorder suspension), and `EditingDomainCommandTest` (an EMF.Edit `AdapterFactoryEditingDomain` +
+`BasicCommandStack` wired through `CommandStackChangeRecorder`: a `SetCommand` records one operation, and
+undo/redo replay as further operations). One EMF-semantics note surfaced: setting an enum to its *default*
+literal (`Mystery`, value 0) leaves the feature `eIsSet`-false, so it reads back as unset — the
+metamodel-agnostic layer distinguishes null from a default-valued enum, worth handling as the tutorial grows.
 
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
