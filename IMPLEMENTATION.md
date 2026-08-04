@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 461 tests, all green.**
+binding — 465 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (461 tests)
+## What the tests verify (465 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -469,6 +469,7 @@ Everything pluggable, with its default and production binding, in one place:
 | Post-quantum KEM (§14.5) | `KeyEncapsulation` + `PostQuantumKeyEncapsulation` | `DhKemKeyEncapsulation` X25519 + X448 hybrid, KEM/DEM envelope | ML-KEM leg behind the `KeyEncapsulation` seam |
 | Post-quantum signature (§14.5) | `SignatureScheme` + `PostQuantumSignatureScheme` | `EdDsaSignatureScheme` Ed25519 + Ed448 dual-signature | ML-DSA leg behind the `SignatureScheme` seam |
 | Signed-commit verification (§14.5) | `CommitSigner` / `CommitVerifier` + `SigningTrustStore` | context-bound `SignedCommit`, `CommitTrust` outcome | PKI/key-directory trust store, gate on the commit path |
+| Signed-history audit (§14.5) | `HistoryAuditor` over `SignedCommitLog` | `AuditReport` / `CommitAudit` (signature + chain) | attest history in-server or offline against the trust store |
 | Model-integrity (§8.5) | `IntegrityConstraint` | `ReferentialIntegrityConstraint` | `EmfValidationConstraint` (EMF `Diagnostician`/`EValidator`) |
 | Audit-log shipping (§13.5) | `AuditSink` (via `ShippingAuditLog`) | local-only (`InMemoryAuditLog`) | `JsonLinesAuditSink` (NDJSON to a collector) / SIEM |
 | History retention (§13.2) | `RetentionPolicy` | `KeepAllRetentionPolicy` | `MaxHistoryLengthRetentionPolicy` / custom |
@@ -493,7 +494,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**461 tests, all green**), across 28 packages: the operation algebra, client change
+(**465 tests, all green**), across 28 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -751,7 +752,7 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
-Thirty-eight example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
+Thirty-nine example tests prove the foundation: `EnumRoundTripTest` (enum survives EMF → String → binary codec →
 `EEnumLiteral`), `TwoClientSyncTest` (server shares the library; two clients check out into write-through
 `EmfProject`s; A edits a book's title and category *and a patron's profession* and commits; B updates and
 sees all of it — enum and cross-metamodel Person included, in-process), `RealtimeSyncOverJettyTest` (the same
@@ -990,7 +991,17 @@ head reflects it, while an attacker who swaps the operations under alice's signa
 canonical bytes no longer match), an unregistered author is `UNKNOWN_AUTHOR`, an impostor signing under the
 wrong key while claiming a registered name fails against that author's real key, and a signature replayed onto
 a different branch or project fails because the context is part of the signed bytes — so a change that lands in
-the history is attributable and untampered);
+the history is attributable and untampered), and
+`SignedCommitHistoryAuditSyncTest` (auditing an *entire* signed history, not a single commit: each commit is
+mirrored into a `SignedCommitLog` alongside the version it produced, and a `HistoryAuditor` walks the chain,
+verifying every commit's signature against the trust store *and* that each commit's base links to its
+predecessor (the first to the root), returning an ordered `AuditReport` with `fullyTrusted` / `firstProblemIndex`
+and a per-commit `CommitAudit`; a fully signed three-commit history (alice, bob, alice) audits as trusted, a
+middle commit whose operations were rewritten under the old signature is pinpointed at index 1 as
+`BAD_SIGNATURE` while its neighbours stay `ok`, a commit *removed* from the ledger leaves its successor still
+validly signed but no longer chained (`TRUSTED` yet `chained=false` — the property beyond single-commit
+verification), and a commit by an unregistered author is flagged `UNKNOWN_AUTHOR` — so a spliced, excised, or
+reordered commit is caught even when every signature it carries is genuine);
 the transport layer adds `JettySnapshotStreamTest` (the
 streaming checkout result-identical to an in-process one, a 5,000-element project in full, a specific
 version, over TLS, and a clean error before any bytes flow). One EMF-semantics note surfaced: setting an enum
