@@ -30,7 +30,12 @@ public final class AdminControlApi {
     private NodeHealth health;          // node drain / readiness
     private JobStore jobs;              // campaign jobs
     private TenantLifecycle tenants;    // tenant lifecycle + legal hold
+    private com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy snapshots; // per-project snapshot interval
     private AdminEventBus events;       // null ⇒ no real-time push
+
+    /** The snapshot interval for a project: the effective value, the override (or null), and the default. */
+    public record SnapshotInterval(String project, int effective, Integer override, int defaultInterval) {
+    }
 
     public AdminControlApi(SessionManager sessions, Set<String> operators, AuditLog audit) {
         this(sessions, operators, audit, System::currentTimeMillis);
@@ -69,9 +74,44 @@ public final class AdminControlApi {
         return this;
     }
 
+    /**
+     * Manages per-project snapshot-interval overrides (the space/time knob behind {@code resolve}). Supply the
+     * same {@link com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy} the versioning engine
+     * consults, so a change here takes effect on future commits.
+     */
+    public AdminControlApi withSnapshotPolicy(
+            com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy snapshots) {
+        this.snapshots = snapshots;
+        return this;
+    }
+
     /** Authorizes {@code sid} as a server operator or throws — for gating the SSE stream, which runs no command. */
     public void authorizeOperator(SessionId sid) {
         requireOperator(sid);
+    }
+
+    /** A project's snapshot interval — effective value, override (or null), and the default. */
+    public SnapshotInterval snapshotInterval(SessionId sid, String projectId) {
+        requireOperator(sid);
+        var policy = require(snapshots, "snapshots");
+        return new SnapshotInterval(projectId, policy.intervalFor(projectId),
+                policy.overrideFor(projectId), policy.defaultInterval());
+    }
+
+    /** Overrides a project's snapshot interval (affects future commits only; {@code interval >= 1}). */
+    public void setSnapshotInterval(SessionId sid, String projectId, int interval) {
+        Session s = requireOperator(sid);
+        require(snapshots, "snapshots").setInterval(projectId, interval);
+        record(s, "snapshot-interval-set", projectId, "interval=" + interval);
+        emit("snapshot", "set", projectId);
+    }
+
+    /** Clears a project's override, reverting it to the default. */
+    public void clearSnapshotInterval(SessionId sid, String projectId) {
+        Session s = requireOperator(sid);
+        require(snapshots, "snapshots").clear(projectId);
+        record(s, "snapshot-interval-clear", projectId, "");
+        emit("snapshot", "clear", projectId);
     }
 
     // ---- reads -----------------------------------------------------------------

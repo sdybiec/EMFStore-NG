@@ -26,7 +26,9 @@ class AdminOpenApiSpecTest {
             "/admin/tenants/{tenant}/resume",
             "/admin/tenants/{tenant}/delete",
             "/admin/tenants/{tenant}/hold",
-            "/admin/tenants/{tenant}/release");
+            "/admin/tenants/{tenant}/release",
+            "/admin/snapshots/{project}",
+            "/admin/snapshots/{project}/clear");
 
     @Test
     void everyAdminRouteIsDocumented() throws Exception {

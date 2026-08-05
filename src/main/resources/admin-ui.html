@@ -145,6 +145,24 @@
       <p class="note"><strong>Irreversible.</strong> Delete destroys the tenant's keys and escrow copies —
         the encrypted history becomes permanently unreadable. Refused while under legal hold.</p>
     </section>
+
+    <!-- Snapshot interval -->
+    <section class="panel hidden" id="snapshotPanel">
+      <h2>Snapshot interval</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="snapProject" placeholder="project id" oninput="document.getElementById('snapInfo').classList.add('hidden')">
+        <button onclick="lookupSnapshot()">Look up</button>
+        <span id="snapInfo" class="chip hidden"></span>
+      </div>
+      <div class="row">
+        <input id="snapInterval" type="number" min="1" step="1" placeholder="interval (e.g. 3)">
+        <button onclick="setSnapshot()">Set override</button>
+        <button onclick="clearSnapshot()">Use default</button>
+      </div>
+      <p class="note">A full snapshot is captured every N versions (and at every branch point). Lower N =
+        faster checkout replay, more storage; higher N = less storage, slower replay. The override is
+        per-project and takes effect on <strong>future</strong> commits — existing snapshots are untouched.</p>
+    </section>
   </main>
 
   <div id="toast" class="hidden"></div>
@@ -255,6 +273,9 @@
       if (ev.kind === 'node') refreshNode();
       else if (ev.kind === 'job') refreshJobs();
       else if (ev.kind === 'tenant') { if (document.getElementById('tenantId').value.trim()) lookupTenant(); }
+      else if (ev.kind === 'snapshot') {
+        if (document.getElementById('snapProject').value.trim() === ev.target) lookupSnapshot();
+      }
     }
 
     async function login() {
@@ -265,7 +286,7 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
       renderNodeSelect(); refreshNode(); refreshJobs(); subscribeEvents();
     }
 
@@ -276,7 +297,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -373,6 +394,34 @@
       toast('deleted (crypto-shred) ' + id, 'good');
       document.getElementById('deleteConfirm').value = '';
       onConfirmInput(); lookupTenant();
+    }
+
+    async function lookupSnapshot() {
+      const p = document.getElementById('snapProject').value.trim();
+      if (!p) return;
+      const r = await api('/admin/snapshots/' + encodeURIComponent(p), 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const chip = document.getElementById('snapInfo');
+      const isOverride = r.json.override !== null && r.json.override !== undefined;
+      chip.textContent = 'every ' + r.json.effective + (isOverride ? ' (override)' : ' (default ' + r.json['default'] + ')');
+      chip.className = 'chip ' + (isOverride ? 'warn' : 'ok');
+      chip.classList.remove('hidden');
+    }
+    async function setSnapshot() {
+      const p = document.getElementById('snapProject').value.trim();
+      const n = parseInt(document.getElementById('snapInterval').value, 10);
+      if (!p) { toast('enter a project id', 'err'); return; }
+      if (!Number.isInteger(n) || n < 1) { toast('interval must be a whole number ≥ 1', 'err'); return; }
+      const r = await api('/admin/snapshots/' + encodeURIComponent(p), 'POST', { interval: n });
+      if (r.status !== 200) { fail(r); return; }
+      toast('snapshot interval for ' + p + ' set to ' + n, 'good'); lookupSnapshot();
+    }
+    async function clearSnapshot() {
+      const p = document.getElementById('snapProject').value.trim();
+      if (!p) { toast('enter a project id', 'err'); return; }
+      const r = await api('/admin/snapshots/' + encodeURIComponent(p) + '/clear', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast('snapshot interval for ' + p + ' reset to default', 'good'); lookupSnapshot();
     }
 
     function esc(s) {

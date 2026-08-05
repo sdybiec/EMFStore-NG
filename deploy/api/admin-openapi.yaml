@@ -228,3 +228,49 @@ paths:
       responses:
         "200": { description: Hold released., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+
+  /admin/snapshots/{project}:
+    get:
+      summary: A project's snapshot interval (effective, override, default)
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The snapshot interval.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { type: string }
+                  effective: { type: integer }
+                  override: { type: integer, nullable: true }
+                  default: { type: integer }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+    post:
+      summary: Override a project's snapshot interval (future commits only)
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                interval: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: Set., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/snapshots/{project}/clear:
+    post:
+      summary: Clear a project's override, reverting to the default
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Cleared., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }

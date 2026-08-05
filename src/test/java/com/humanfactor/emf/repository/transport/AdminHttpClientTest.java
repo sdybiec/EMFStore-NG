@@ -54,7 +54,8 @@ class AdminHttpClientTest {
         keyring = new InMemoryTenantKeyring();
         tenants = new TenantLifecycle(keyring, null, audit);
         AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
-                .withHealth(health).withJobs(jobs).withTenants(tenants);
+                .withHealth(health).withJobs(jobs).withTenants(tenants)
+                .withSnapshotPolicy(new com.humanfactor.emf.repository.server.InMemorySnapshotPolicy(5));
 
         server = new AdminHttpServer(api, sessions, 0).start();
         client = new AdminHttpClient(URI.create("http://localhost:" + server.port()), HttpClient.newHttpClient());
@@ -126,6 +127,25 @@ class AdminHttpClientTest {
     void anUnknownTenantHasaNullStatus() {
         client.login("op", "pw");
         assertNull(client.tenantStatus("ghost"));
+    }
+
+    @Test
+    void snapshotIntervalRoundTrips() {
+        client.login("op", "pw");
+        var before = client.snapshotInterval("proj");
+        assertEquals(5, before.effective());
+        assertNull(before.override());
+        assertEquals(5, before.defaultInterval());
+
+        client.setSnapshotInterval("proj", 3);
+        var after = client.snapshotInterval("proj");
+        assertEquals(3, after.effective());
+        assertEquals(3, after.override());
+
+        client.clearSnapshotInterval("proj");
+        assertNull(client.snapshotInterval("proj").override());
+        // Guards: a < 1 interval is rejected at the API (400 → IllegalArgumentException on the client).
+        assertThrows(IllegalArgumentException.class, () -> client.setSnapshotInterval("proj", 0));
     }
 
     @Test

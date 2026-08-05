@@ -20,11 +20,19 @@ Every call resolves the session, checks it holds the **server-operator role** (a
 project ACLs), and records an `AuditEvent` — so who did what privileged action, and when, is always on the
 record. A command against a subsystem the deployment didn't wire is refused, not silently ignored.
 
+**Per-project snapshot interval.** The snapshot cadence (default every 5 versions, plus branch points) is a
+per-project override an operator can change at runtime — the space/time knob behind `resolve` (lower = faster
+checkout, more storage). It flows through a `ConfigurableSnapshotPolicy` that the deployer wires into **both**
+the `VersioningEngine` and `AdminControlApi.withSnapshotPolicy`, so a change here takes effect on future
+commits; existing snapshots are untouched. `InMemorySnapshotPolicy` is per-node; `JdbcSnapshotPolicy` makes
+overrides fleet-durable (honored on whichever node commits), with a short-TTL read cache on the commit path.
+
 ```java
 AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), auditLog)
         .withHealth(nodeHealth)
         .withJobs(jobStore)
-        .withTenants(tenantLifecycle);
+        .withTenants(tenantLifecycle)
+        .withSnapshotPolicy(snapshotPolicy); // the SAME policy the VersioningEngine consults
 ```
 
 ## The CLI
@@ -75,6 +83,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `GET /admin/jobs` · `POST /admin/jobs/{id}/cancel` | list campaigns · cancel |
 | `GET /admin/tenants/{t}` | tenant status |
 | `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
+| `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
 
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition, `400` bad
 confirmation, `501` a subsystem this deployment did not wire.

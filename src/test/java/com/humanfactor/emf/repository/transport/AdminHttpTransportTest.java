@@ -167,9 +167,10 @@ class AdminHttpTransportTest {
         String html = get("/ui", null).body();
         // Drift guard: the page must call the routes the server actually exposes.
         for (String route : new String[] {"/login", "/admin/node", "/admin/node/drain", "/admin/jobs",
-                "/admin/tenants/", "/admin/events", "X-Session-Id"}) {
+                "/admin/tenants/", "/admin/snapshots/", "/admin/events", "X-Session-Id"}) {
             assertTrue(html.contains(route), "console must reference " + route);
         }
+        assertTrue(html.contains("snapshotPanel"), "console must have the snapshot-interval panel");
     }
 
     @Test

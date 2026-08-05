@@ -126,6 +126,25 @@ public final class AdminHttpClient {
         post("/admin/tenants/" + seg(tenant) + "/release", Map.of());
     }
 
+    /** A project's snapshot interval — effective value, override (or null), and the default. */
+    public com.humanfactor.emf.repository.admin.AdminControlApi.SnapshotInterval snapshotInterval(String project) {
+        Map<String, Object> r = get("/admin/snapshots/" + seg(project));
+        Object override = r.get("override");
+        return new com.humanfactor.emf.repository.admin.AdminControlApi.SnapshotInterval(
+                (String) r.get("project"), intOf(r.get("effective")),
+                override == null ? null : intOf(override), intOf(r.get("default")));
+    }
+
+    /** Overrides a project's snapshot interval (future commits only; {@code interval >= 1}). */
+    public void setSnapshotInterval(String project, int interval) {
+        post("/admin/snapshots/" + seg(project), Json.obj("interval", (long) interval));
+    }
+
+    /** Clears a project's snapshot-interval override, reverting it to the default. */
+    public void clearSnapshotInterval(String project) {
+        post("/admin/snapshots/" + seg(project) + "/clear", Map.of());
+    }
+
     // ---- decoding --------------------------------------------------------------
 
     private static NodeHealth.Readiness decodeReadiness(Map<String, Object> resp) {

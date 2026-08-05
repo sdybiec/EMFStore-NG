@@ -25,15 +25,24 @@ import java.util.List;
 public final class VersioningEngine {
 
     private final PersistenceProvider provider;
-    private final int snapshotInterval;
+    private final SnapshotPolicy snapshotPolicy;
 
     public VersioningEngine(PersistenceProvider provider) {
         this(provider, 5);
     }
 
     public VersioningEngine(PersistenceProvider provider, int snapshotInterval) {
+        this(provider, SnapshotPolicy.fixed(snapshotInterval));
+    }
+
+    /**
+     * Uses a {@link SnapshotPolicy} to decide the snapshot interval per project (spec §6.2). Supply a
+     * {@link ConfigurableSnapshotPolicy} to allow per-project overrides an operator can change at runtime;
+     * the default is one fixed interval for every project.
+     */
+    public VersioningEngine(PersistenceProvider provider, SnapshotPolicy snapshotPolicy) {
         this.provider = provider;
-        this.snapshotInterval = Math.max(1, snapshotInterval);
+        this.snapshotPolicy = snapshotPolicy;
     }
 
     /** Shares a project: creates its history with v0 (always snapshotted). */
@@ -76,9 +85,10 @@ public final class VersioningEngine {
         int seq = provider.versionCount(projectId);
         VersionId id = VersionId.of("v" + seq);
 
-        // Snapshot at spaced intervals and at branch points (first commit onto a branch).
+        // Snapshot at spaced intervals and at branch points (first commit onto a branch). The interval is
+        // per-project (a runtime override or the global default), consulted here on the commit path.
         boolean branchPoint = !base.branch().equals(branch.name());
-        boolean snapshotHere = branchPoint || seq % snapshotInterval == 0;
+        boolean snapshotHere = branchPoint || seq % snapshotPolicy.intervalFor(projectId) == 0;
 
         Snapshot snapshot = null;
         if (snapshotHere) {

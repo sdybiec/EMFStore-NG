@@ -233,6 +233,22 @@ public final class AdminHttpServer {
                         return tenantCommand(ex, sid, p[2], p[3]);
                     }
                     break;
+                case "snapshots":
+                    if (p.length == 3 && method.equals("GET")) {
+                        AdminControlApi.SnapshotInterval si = api.snapshotInterval(sid, p[2]);
+                        return Json.obj("project", si.project(), "effective", (long) si.effective(),
+                                "override", si.override() == null ? null : (long) (int) si.override(),
+                                "default", (long) si.defaultInterval());
+                    }
+                    if (p.length == 3 && method.equals("POST")) {
+                        api.setSnapshotInterval(sid, p[2], intField(body(ex), "interval"));
+                        return Json.obj("ok", true, "action", "snapshot-set", "project", p[2]);
+                    }
+                    if (p.length == 4 && p[3].equals("clear") && method.equals("POST")) {
+                        api.clearSnapshotInterval(sid, p[2]);
+                        return Json.obj("ok", true, "action", "snapshot-clear", "project", p[2]);
+                    }
+                    break;
                 default:
                     break;
             }
@@ -344,6 +360,15 @@ public final class AdminHttpServer {
             throw new AuthenticationException("missing " + SESSION_HEADER);
         }
         return new SessionId(value);
+    }
+
+    /** Reads a required integer field from a JSON body, or 400s if it is missing / not a number. */
+    private static int intField(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (!(v instanceof Number n)) {
+            throw new IllegalArgumentException("missing or non-numeric '" + key + "'");
+        }
+        return n.intValue();
     }
 
     private Map<String, Object> body(HttpExchange ex) throws IOException {
