@@ -436,6 +436,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         builder.header(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
                 com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
+        builder.header(com.humanfactor.emf.repository.tracing.TraceContext.HEADER,
+                com.humanfactor.emf.repository.tracing.TraceContext.currentTraceparent());
         applyRequestTimeout(builder);
         HttpResponse<String> resp;
         try {

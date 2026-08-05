@@ -20,12 +20,24 @@ public final class EncryptingVersionCodec implements VersionCodec {
     private final VersionCodec base;
     private final TenantKeyring keyring;
     private final Function<String, String> tenantOfProject;
+    private com.humanfactor.emf.repository.tracing.Tracer tracer =
+            com.humanfactor.emf.repository.tracing.Tracer.NOOP;
 
     public EncryptingVersionCodec(VersionCodec base, TenantKeyring keyring,
                                   Function<String, String> tenantOfProject) {
         this.base = base;
         this.keyring = keyring;
         this.tenantOfProject = tenantOfProject;
+    }
+
+    /**
+     * Attaches a {@link com.humanfactor.emf.repository.tracing.Tracer} (production-readiness PROD-07) so the
+     * seal/open cipher work shows as {@code cipher.seal}/{@code cipher.open} spans nested under the commit or
+     * checkout that drove it — making cipher latency visible in a trace. Default {@code Tracer.NOOP}.
+     */
+    public EncryptingVersionCodec withTracer(com.humanfactor.emf.repository.tracing.Tracer tracer) {
+        this.tracer = tracer;
+        return this;
     }
 
     /** Seals with the explicit {@link BinaryVersionCodec} underneath (PROD-01). */
@@ -35,12 +47,19 @@ public final class EncryptingVersionCodec implements VersionCodec {
 
     @Override
     public byte[] encode(String projectId, Version version) {
-        return cipher(projectId).seal(base.encode(projectId, version));
+        byte[] plaintext = base.encode(projectId, version);
+        try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.seal")) {
+            span.attribute("project", projectId);
+            return cipher(projectId).seal(plaintext);
+        }
     }
 
     @Override
     public Version decode(String projectId, byte[] data) {
-        return base.decode(projectId, cipher(projectId).open(data));
+        try (com.humanfactor.emf.repository.tracing.Span span = tracer.start("cipher.open")) {
+            span.attribute("project", projectId);
+            return base.decode(projectId, cipher(projectId).open(data));
+        }
     }
 
     private com.humanfactor.emf.repository.crypto.PayloadCipher cipher(String projectId) {

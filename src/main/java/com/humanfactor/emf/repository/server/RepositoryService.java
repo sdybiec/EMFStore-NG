@@ -12,6 +12,8 @@ import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.tracing.Span;
+import com.humanfactor.emf.repository.tracing.Tracer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +43,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private CommitTokenStore commitTokens = new InMemoryCommitTokenStore();
     private CommitValidator validator = new CommitValidator();
     private NotificationTransport notifications;
+    private Tracer tracer = Tracer.NOOP;
 
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
@@ -55,6 +58,16 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     /** Attaches a notification transport; new versions are published best-effort (spec §14.5). */
     public RepositoryService withNotifications(NotificationTransport notifications) {
         this.notifications = notifications;
+        return this;
+    }
+
+    /**
+     * Attaches a {@link Tracer} (production-readiness PROD-07). Commit, checkout, and getChanges then emit
+     * spans — with child spans for the commit critical section's validate/append phases — nested under the
+     * incoming trace context and correlated with the PROD-03 log ids. The default is {@link Tracer#NOOP}.
+     */
+    public RepositoryService withTracer(Tracer tracer) {
+        this.tracer = tracer;
         return this;
     }
 
@@ -102,13 +115,19 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     /** Checks out the head of the named branch. */
     public CheckoutResult checkout(String projectId, String branchName) {
-        Branch branch = engine.requireBranch(projectId, branchName);
-        return new CheckoutResult(engine.resolve(projectId, branch.head()), branch.head(), branchName);
+        try (Span span = tracer.start("checkout")) {
+            span.attribute("project", projectId).attribute("branch", branchName);
+            Branch branch = engine.requireBranch(projectId, branchName);
+            return new CheckoutResult(engine.resolve(projectId, branch.head()), branch.head(), branchName);
+        }
     }
 
     /** Checks out a specific version. */
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
-        return new CheckoutResult(engine.resolve(projectId, version), version, null);
+        try (Span span = tracer.start("checkout")) {
+            span.attribute("project", projectId).attribute("version", version.value());
+            return new CheckoutResult(engine.resolve(projectId, version), version, null);
+        }
     }
 
     /** Commits a change package to a branch head (low-level, unconditional). */
@@ -143,38 +162,55 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public Version commit(String projectId, String branchName, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, String owner, CommitToken token) {
-        // The critical section is serialized per project — within one JVM by the default
-        // coordinator, or fleet-wide by a JdbcCommitCoordinator over a shared datastore — so the
-        // lock check, head check, and append cannot interleave across nodes into a lost update.
-        return commitCoordinator.inCriticalSection(projectId, () -> {
-            if (token != null) {
-                Version existing = commitTokens.find(projectId, token);
-                if (existing != null) {
-                    return existing; // exactly-once: already committed
+        Span span = tracer.start("commit");
+        span.attribute("project", projectId).attribute("branch", branchName).attribute("ops", cp.size());
+        try {
+            // The critical section is serialized per project — within one JVM by the default
+            // coordinator, or fleet-wide by a JdbcCommitCoordinator over a shared datastore — so the
+            // lock check, head check, and append cannot interleave across nodes into a lost update.
+            return commitCoordinator.inCriticalSection(projectId, () -> {
+                try (Span critical = tracer.start("commit.criticalSection")) {
+                    if (token != null) {
+                        Version existing = commitTokens.find(projectId, token);
+                        if (existing != null) {
+                            critical.attribute("idempotent", "hit");
+                            return existing; // exactly-once: already committed
+                        }
+                    }
+                    if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
+                        LOG.warn("commit rejected project={} branch={} reason=locked", projectId, branchName);
+                        throw CommitRejectedException.locked(projectId);
+                    }
+                    Branch branch = engine.requireBranch(projectId, branchName);
+                    if (!branch.head().equals(expectedBase)) {
+                        LOG.warn("commit rejected project={} branch={} reason=stale-base expected={} head={}",
+                                projectId, branchName, expectedBase.value(), branch.head().value());
+                        throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
+                    }
+                    try (Span ignored = tracer.start("commit.validate")) {
+                        validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
+                    }
+                    Version created;
+                    try (Span ignored = tracer.start("commit.append")) {
+                        created = engine.commit(projectId, branchName, cp, log);
+                    }
+                    if (token != null) {
+                        commitTokens.record(projectId, token, created);
+                    }
+                    if (notifications != null) {
+                        notifications.publish(new VersionEvent(projectId, branchName, created.id()));
+                    }
+                    LOG.info("commit accepted project={} branch={} version={} ops={}",
+                            projectId, branchName, created.id().value(), cp.size());
+                    return created;
                 }
-            }
-            if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
-                LOG.warn("commit rejected project={} branch={} reason=locked", projectId, branchName);
-                throw CommitRejectedException.locked(projectId);
-            }
-            Branch branch = engine.requireBranch(projectId, branchName);
-            if (!branch.head().equals(expectedBase)) {
-                LOG.warn("commit rejected project={} branch={} reason=stale-base expected={} head={}",
-                        projectId, branchName, expectedBase.value(), branch.head().value());
-                throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
-            }
-            validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
-            Version created = engine.commit(projectId, branchName, cp, log);
-            if (token != null) {
-                commitTokens.record(projectId, token, created);
-            }
-            if (notifications != null) {
-                notifications.publish(new VersionEvent(projectId, branchName, created.id()));
-            }
-            LOG.info("commit accepted project={} branch={} version={} ops={}",
-                    projectId, branchName, created.id().value(), cp.size());
-            return created;
-        });
+            });
+        } catch (RuntimeException e) {
+            span.recordError(e);
+            throw e;
+        } finally {
+            span.end();
+        }
     }
 
     /** The current head version of a branch (spec §7.2 update). */
@@ -197,7 +233,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-        return engine.getChanges(projectId, from, to);
+        try (Span span = tracer.start("getChanges")) {
+            span.attribute("project", projectId).attribute("from", from.value()).attribute("to", to.value());
+            return engine.getChanges(projectId, from, to);
+        }
     }
 
     public List<Version> getHistory(String projectId, String branchName) {

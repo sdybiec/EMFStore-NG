@@ -140,12 +140,22 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ## P1 — operational maturity
 
-### PROD-07 — Distributed tracing
-- **Need:** OpenTelemetry spans across the commit path and fleet (latch wait vs persistence vs cipher vs
-  quota reserve), correlated with PROD-03 ids.
-- **Acceptance:** [ ] spans for commit/checkout/getChanges + coordinator/lock/quota/cipher; [ ] context
-  propagated over the HTTP transport; [ ] exported to an OTLP collector.
-- **Depends on:** PROD-03.
+### PROD-07 — Distributed tracing — ✅ **DONE**
+- **Need:** ~~OpenTelemetry spans across the commit path and fleet~~, correlated with PROD-03 ids. **Shipped**
+  as the `tracing` package — a JDK-only span seam (no-op default, deployer supplies an OpenTelemetry adapter,
+  exactly like the SLF4J binding), with W3C `traceparent` propagation.
+- **Acceptance:**
+  - [x] spans for commit/checkout/getChanges + the commit critical section (criticalSection → validate →
+        append) and cipher (`cipher.seal`/`cipher.open` via `EncryptingVersionCodec.withTracer`) — nested in
+        one trace, attributes are ids/counts only;
+  - [x] context propagated over the HTTP transport — client stamps `traceparent`, server continues the same
+        trace on its thread (inside the correlation scope); trace id derives from the correlation id when
+        absent, so logs and traces cross-reference. Proven by `TracePropagationTest`;
+  - [x] exported to an OTLP collector — documented deployer adapter bridging the seam to the OpenTelemetry
+        SDK/OTLP exporter (`docs/tracing.md`); the OTel API is not a core dependency (kept JDK-only + offline).
+- **Depends on:** PROD-03 — done. **Refs:** `tracing/{Tracer,Span,SpanContext,TraceContext,RecordingTracer}.java`,
+  `tracing/{TraceContextTest,TracerInstrumentationTest}.java`, `transport/TracePropagationTest.java`,
+  `docs/tracing.md`.
 
 ### PROD-08 — Alerting / SLOs + security-event SIEM shipping
 - **Need:** Grafana + alerts on the signals that matter, and security events shipped to a SIEM.

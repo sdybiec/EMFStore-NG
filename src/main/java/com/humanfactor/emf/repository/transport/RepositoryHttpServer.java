@@ -290,7 +290,13 @@ public final class RepositoryHttpServer {
         try (com.humanfactor.emf.repository.logging.CorrelationContext.Scope scope =
                      com.humanfactor.emf.repository.logging.CorrelationContext.begin(
                              exchange.getRequestHeaders().getFirst(
-                                     com.humanfactor.emf.repository.logging.CorrelationContext.HEADER))) {
+                                     com.humanfactor.emf.repository.logging.CorrelationContext.HEADER));
+             // Continue the distributed trace from the inbound W3C header (a new trace is minted if absent,
+             // its id derived from the correlation id above), so server-side spans join the client's trace.
+             com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
+                     com.humanfactor.emf.repository.tracing.TraceContext.begin(
+                             exchange.getRequestHeaders().getFirst(
+                                     com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
             dispatch0(exchange);
         }
     }
