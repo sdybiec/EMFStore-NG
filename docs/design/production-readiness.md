@@ -34,13 +34,14 @@ Everything below is the missing operability, in priority order.
 | ✅ **Durable, evolution-safe blob format** ⚠️ | ~~Java serialization~~ → `BinaryVersionCodec` (default) | **DONE** — explicit versioned format behind `VersionCodec`, golden-blob CI test, legacy fallback + `reencode` migration (deep-dive A) |
 | ✅ **Versioned DB schema migrations** | ~~`CREATE TABLE IF NOT EXISTS`~~ → `SchemaMigrator` + `VellumSchema` | **DONE** — a `schema_migrations` ledger, ordered idempotent migrations (V1 baseline + additive V2), `verify()`/newer-schema fail-fast, documented zero-downtime path |
 | ✅ **Structured logging** | ~~*none*~~ → `logging` package + slf4j-api | **DONE** — slf4j facade (API compiled in, deployer-supplied binding + JSON `logback.xml`), a `CorrelationContext` id minted at the gateway and propagated across the wire (`X-Correlation-Id`) into commit/coordination logs, carrying project/tenant/session — never secrets or model content |
-| **Health / readiness / drain** | `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) | cheap `/healthz`·`/readyz` (DB + keyring/HSM reachable); **node drain** (finish in-flight commits, release locks, deregister) for rolling deploys |
+| ✅ **Health / readiness / drain** | ~~`AdminService.metrics`, `MaintenanceMode` (per-*project*)~~ → `NodeHealth` + `HealthProbe` | **DONE** — unauthenticated-cheap `/healthz` (liveness) + `/readyz` (pluggable DB/keyring probes), a two-phase **node drain** (`/readyz`→503 + refuse new commits, then release locks/deregister once in-flight finishes), k8s/HAProxy manifests in `docs/health-and-drain.md` |
 | **Backup / restore / DR — tested** | append-only store (easy to copy) | point-in-time backup, a *rehearsed* restore, RPO/RTO; **key** backup/DR — ⚠️ key loss = data loss (deep-dive B) |
 | ✅ **Configuration & secrets** | ~~Java `withX` builders only~~ → `config` package | **DONE** — layered sources with precedence + fail-fast boot validation, a `SecretsProvider` seam keeping credentials out of files, and a schema-generated `docs/config-reference.md` |
 
 The two ⚠️ items are Vellum-specific sharp edges and have deep-dives below; the other four are standard
-survivability plumbing. Four of the six P0 blockers are now shipped (blob format, schema migrations,
-structured logging, config & secrets); **health/readiness + drain** and **backup/restore/DR** remain.
+survivability plumbing. Five of the six P0 blockers are now shipped (blob format, schema migrations,
+structured logging, config & secrets, health/readiness + drain); **backup/restore/DR** (`PROD-05`) is the
+last P0 remaining.
 
 ## P1 — operational maturity (soon after launch)
 

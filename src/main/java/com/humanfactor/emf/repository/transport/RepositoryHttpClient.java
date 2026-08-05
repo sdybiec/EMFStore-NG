@@ -482,6 +482,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             case 422 -> new ValidationException(message);
             case 423 -> new LockUnavailableException(message);
             case 429 -> new RateLimitedException(message);
+            case 503 -> new NodeDrainingException();
             case 400, 404 -> new IllegalArgumentException(message);
             default -> new TransportException("server error " + status + ": " + message);
         };

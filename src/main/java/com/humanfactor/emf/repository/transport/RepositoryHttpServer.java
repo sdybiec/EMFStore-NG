@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.admin.HealthProbe;
+import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.admin.ServerMetrics;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.observability.PrometheusExporter;
@@ -109,6 +111,7 @@ public final class RepositoryHttpServer {
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private final RequestCounters counters = new RequestCounters();
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
+    private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
@@ -180,6 +183,17 @@ public final class RepositoryHttpServer {
      */
     public RepositoryHttpServer withMetrics(Supplier<ServerMetrics> metricsSource) {
         this.metricsSource = metricsSource;
+        return this;
+    }
+
+    /**
+     * Enables the cheap, unauthenticated {@code /healthz} (liveness) and {@code /readyz} (readiness) probes
+     * an orchestrator polls for rolling deploys (production-readiness PROD-04), and gates new commits on the
+     * node's drain state: once {@link NodeHealth#beginDrain()} is called, {@code /readyz} reports not-ready
+     * and mutating requests (share / commit) are rejected with {@code 503} while in-flight work finishes.
+     */
+    public RepositoryHttpServer withHealth(NodeHealth health) {
+        this.health = health;
         return this;
     }
 
@@ -292,6 +306,20 @@ public final class RepositoryHttpServer {
                 return;
             }
 
+            // Liveness/readiness probes (PROD-04): unauthenticated, not rate-limited, not counted — an
+            // orchestrator hits these on every rolling-deploy tick, so they must be as cheap as /metrics.
+            if (health != null && method.equals("GET") && path.length == 1) {
+                if (path[0].equals("healthz")) {
+                    respond(exchange, health.live() ? 200 : 503, Json.obj("status", health.live() ? "alive" : "dead"));
+                    return;
+                }
+                if (path[0].equals("readyz")) {
+                    NodeHealth.Readiness r = health.readiness();
+                    respond(exchange, r.ready() ? 200 : 503, renderReadiness(r));
+                    return;
+                }
+            }
+
             counters.recordRequest();
             if (rateLimiter != null && !rateLimiter.tryAcquire(rateLimitKey(exchange))) {
                 counters.recordRateLimited();
@@ -331,6 +359,9 @@ public final class RepositoryHttpServer {
         }
         if (e instanceof PayloadTooLargeException) {
             return 413; // Payload Too Large
+        }
+        if (e instanceof NodeDrainingException) {
+            return 503; // Service Unavailable — node draining; retry elsewhere
         }
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
                 || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException
@@ -396,7 +427,21 @@ public final class RepositoryHttpServer {
         return exporter.expose();
     }
 
+    /** Renders the {@code /readyz} body: overall readiness, lifecycle state, and each probe's result. */
+    private static Object renderReadiness(NodeHealth.Readiness r) {
+        List<Object> checks = new ArrayList<>();
+        for (HealthProbe.Result c : r.checks()) {
+            checks.add(Json.obj("name", c.name(), "healthy", c.healthy(), "detail", c.detail()));
+        }
+        return Json.obj("ready", r.ready(), "state", r.state().name(), "checks", checks);
+    }
+
     private Object route(HttpExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
+        // Drain gate (PROD-04): once the node is draining, refuse NEW commits (share / commit) with 503 so
+        // the client retries elsewhere; reads and in-flight work are unaffected.
+        if (health != null && health.draining() && isNewCommitRoute(method, p)) {
+            throw new NodeDrainingException();
+        }
         if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
             return login(body(ex));
         }
@@ -494,6 +539,14 @@ public final class RepositoryHttpServer {
             }
         }
         throw new IllegalArgumentException("no route: " + method + " /" + String.join("/", p));
+    }
+
+    /** True for the routes that append a new version — the ones a draining node must refuse. */
+    private static boolean isNewCommitRoute(String method, String[] p) {
+        if (!method.equals("POST") || p.length != 3 || !p[0].equals("projects")) {
+            return false;
+        }
+        return p[2].equals("share") || p[2].equals("commit") || p[2].equals("commit-stream");
     }
 
     // ---- handlers --------------------------------------------------------------

@@ -17,7 +17,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 | [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
 | [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations **✅ done** | — |
 | [x] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids **✅ done** | — |
-| [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
+| [x] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain **✅ done** | — |
 | [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
 | [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
 | [ ] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing | PROD-03 |
@@ -83,14 +83,22 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `logging/CorrelationContext.java`, `logging/CorrelationContextTest.java`,
   `transport/CorrelationPropagationTest.java`, `src/main/resources/logback.xml`, `docs/logging.md`.
 
-### PROD-04 — Health/readiness endpoints + node drain
-- **Have → Need:** `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) → cheap
-  `/healthz`·`/readyz` and a **node** drain lifecycle for rolling deploys.
+### PROD-04 — Health/readiness endpoints + node drain — ✅ **DONE**
+- **Have → Need:** ~~`AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*)~~ → cheap
+  `/healthz`·`/readyz` and a **node** drain lifecycle for rolling deploys. **Shipped** as `admin/NodeHealth`
+  + `admin/HealthProbe`, wired into `RepositoryHttpServer.withHealth`.
 - **Acceptance:**
-  - [ ] unauthenticated-cheap `/healthz` (process alive) and `/readyz` (DB + keyring/HSM reachable);
-  - [ ] graceful drain: stop accepting new commits, finish in-flight, release/expire locks, deregister;
-  - [ ] orchestrator manifests wired to the probes.
-- **Refs:** `admin/AdminService.java`, `admin/MaintenanceMode.java`.
+  - [x] unauthenticated-cheap `/healthz` (process alive; fails only on `markFatal`) and `/readyz` (runs a
+        pluggable probe per dependency — DB, keyring/HSM — reachable), handled before auth/rate-limit/count
+        exactly like `/metrics`; `/readyz` body lists each check;
+  - [x] graceful drain: **two-phase** — `beginDrain()` flips `/readyz` to 503 and refuses new commits
+        (`share`/`commit`/`commit-stream` → `NodeDrainingException` → 503, reconstructed client-side) while
+        reads and in-flight finish; `completeDrain()` runs `onDrain` hooks once (release locks, deregister)
+        after the graceful-stop window;
+  - [x] orchestrator manifests wired to the probes — `docs/health-and-drain.md` (k8s liveness/readiness +
+        preStop drain, HAProxy `httpchk /readyz`).
+- **Refs:** `admin/{NodeHealth,HealthProbe}.java`, `transport/NodeDrainingException.java`,
+  `admin/NodeHealthTest.java`, `transport/HealthEndpointTest.java`, `docs/health-and-drain.md`.
 
 ### PROD-05 — Backup / restore / DR, incl. key DR ⚠️
 - **Have → Need:** append-only store (easy to copy) → point-in-time backup + a **rehearsed** restore + key
