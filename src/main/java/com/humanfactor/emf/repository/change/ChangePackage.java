@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.change;
 
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -52,12 +53,11 @@ public final class ChangePackage implements Serializable {
         return new ChangePackage(reversed, logMessage);
     }
 
-    /** Canonizes every operation (spec §5.3). */
+    /**
+     * Canonizes the operation list (spec §5.3): each operation is normalized, then the sequence is reduced —
+     * inverse-adjacent pairs annihilate, sequential attribute sets merge, inert operations drop.
+     */
     public ChangePackage canonize() {
-        List<AbstractOperation> canonized = new ArrayList<>(operations.size());
-        for (AbstractOperation op : operations) {
-            canonized.add(op.canonize());
-        }
-        return new ChangePackage(canonized, logMessage);
+        return new ChangePackage(Canonization.canonize(operations), logMessage);
     }
 }

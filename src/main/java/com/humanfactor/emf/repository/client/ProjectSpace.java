@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -102,12 +103,13 @@ public final class ProjectSpace {
         return !pending.isEmpty();
     }
 
-    /** Canonizes the pending operations in place (spec §5.3). */
+    /**
+     * Canonizes the pending operations in place (spec §5.3): normalizes each operation and reduces the
+     * sequence, so inverse-adjacent pairs (e.g. an edit then its undo) annihilate and sequential attribute
+     * sets merge. May leave the pending list empty. Rewrites the durable log to match when durability is on.
+     */
     public void canonizePending() {
-        List<AbstractOperation> canonized = new ArrayList<>(pending.size());
-        for (AbstractOperation op : pending) {
-            canonized.add(op.canonize());
-        }
+        List<AbstractOperation> canonized = Canonization.canonize(pending);
         pending.clear();
         pending.addAll(canonized);
         if (log != null) {

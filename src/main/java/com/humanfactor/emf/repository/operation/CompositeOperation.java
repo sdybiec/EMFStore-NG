@@ -70,8 +70,9 @@ public final class CompositeOperation extends AbstractOperation {
     }
 
     /**
-     * Canonizes each sub-operation and flattens one level of nested composites
-     * (spec §5.3). Empty composites collapse to an empty composite.
+     * Canonizes each sub-operation, flattens one level of nested composites, then reduces the resulting
+     * sequence — inverse-adjacent pairs annihilate and sequential attribute sets merge (spec §5.3, via
+     * {@link Canonization#reduce}). A composite whose sub-operations all cancel collapses to an empty composite.
      */
     @Override
     public AbstractOperation canonize() {
@@ -84,7 +85,7 @@ public final class CompositeOperation extends AbstractOperation {
                 out.add(c);
             }
         }
-        return new CompositeOperation(out, modelElementId);
+        return new CompositeOperation(Canonization.reduce(out), modelElementId);
     }
 
     @Override

@@ -58,6 +58,13 @@ public final class SynchronizationController {
         if (!projectSpace.hasPendingOperations()) {
             return nothingToCommit();
         }
+        // Canonize before storage (spec §5.3): collapse inverse-adjacent pairs (an edit then its undo) and
+        // merge sequential attribute sets, so the committed version carries clean history. If everything
+        // cancels out (e.g. edit-then-undo), there is nothing left to commit.
+        projectSpace.canonizePending();
+        if (!projectSpace.hasPendingOperations()) {
+            return nothingToCommit();
+        }
         ChangePackage cp = new ChangePackage(projectSpace.pendingOperations(), log);
         try {
             Version created = server.commit(projectSpace.projectId(), branch,

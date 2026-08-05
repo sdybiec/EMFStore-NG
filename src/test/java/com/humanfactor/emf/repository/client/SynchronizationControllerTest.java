@@ -7,13 +7,17 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -59,6 +63,38 @@ class SynchronizationControllerTest {
         assertTrue(result.isCommitted());
         assertFalse(a.projectSpace().hasPendingOperations());
         assertEquals(result.newVersion(), a.projectSpace().baseVersion());
+    }
+
+    @Test
+    void editThenUndoCommitsNothing() {
+        // Recording an operation and then its inverse (the shape an undo records) canonizes to empty on
+        // commit — spec §5.3 — so no version is created.
+        SynchronizationController a = checkout("A");
+        VersionId base = a.projectSpace().baseVersion();
+        AbstractOperation set = new AttributeOperation(book, "title", "v0", "v1");
+        a.projectSpace().record(set);
+        a.projectSpace().record(set.reverse());
+
+        CommitResult result = a.commit(log);
+        assertEquals(CommitResult.Status.NOTHING_TO_COMMIT, result.status());
+        assertEquals(base, a.projectSpace().baseVersion(), "head is unchanged — nothing was stored");
+        assertFalse(a.projectSpace().hasPendingOperations());
+    }
+
+    @Test
+    void sequentialSetsCommitAsOneMergedOperation() {
+        // Two sequential sets on the same feature (A→B, B→C) are stored as a single A→C on commit.
+        SynchronizationController a = checkout("A");
+        VersionId base = a.projectSpace().baseVersion();
+        a.projectSpace().record(new AttributeOperation(book, "title", "v0", "v1"));
+        a.projectSpace().record(new AttributeOperation(book, "title", "v1", "v2"));
+
+        CommitResult result = a.commit(log);
+        assertTrue(result.isCommitted());
+
+        List<AbstractOperation> stored = server.getChanges(P, base, result.newVersion());
+        assertEquals(List.of(new AttributeOperation(book, "title", "v0", "v2")), stored,
+                "the committed version carries the merged set, not the redundant pair");
     }
 
     @Test
