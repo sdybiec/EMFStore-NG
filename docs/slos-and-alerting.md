@@ -1,0 +1,78 @@
+# SLOs, alerting & security-event shipping
+
+Vellum exposes the metrics an operator needs to run it to a service level (production-readiness PROD-08):
+operation-latency histograms and error counters (from the PROD-07 spans, via the `MetricsTracer`), HTTP
+counters, and repository gauges — all on the existing `/metrics` endpoint. This note defines the SLOs, the
+alerts that page on them, and how security events reach a SIEM.
+
+## Where the signals come from
+
+The `MetricsTracer` decorates the tracing seam: every span's duration feeds a per-operation latency
+histogram, and every recorded error a counter — so the alert signals are derived **for free** from the
+instrumentation already on the hot path, no second pass.
+
+```java
+MetricsTracer metrics = new MetricsTracer(otelTracer);   // decorate OTel, or Tracer.NOOP for metrics-only
+RepositoryService service = new RepositoryService(provider).withTracer(metrics);
+EncryptingVersionCodec codec = new EncryptingVersionCodec(keyring, tenantOf).withTracer(metrics);
+new RepositoryHttpServer(secured, sessions, port, tls)
+        .withMetrics(serverMetrics)        // repository gauges
+        .withMetricsTracer(metrics)        // operation latency histograms + error counters
+        .start();
+```
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `vellum_operation_duration_seconds{operation}` | histogram | latency per traced op — `commit`, `commit.criticalSection` (latch/lock wait), `commit.validate`, `commit.append`, `checkout`, `getChanges`, `cipher.seal`, `cipher.open` |
+| `vellum_operation_errors_total{operation}` | counter | errors recorded on an operation's span |
+| `vellum_http_requests_total` / `_errors_total` / `_rate_limited_total` | counter | edge request outcomes |
+| `vellum_projects` / `vellum_versions_total` / `vellum_versions{project}` | gauge | repository size |
+
+## SLOs
+
+| SLO | Target | Alert |
+|---|---|---|
+| **Commit latency** | p99 `commit` < 500ms | `VellumCommitLatencyHigh` (page) |
+| **Commit availability** | commit error ratio < 5% (rejections excluded — those are correct optimistic-concurrency outcomes) | `VellumCommitErrorRateHigh` (page) |
+| **Service availability** | HTTP error ratio < 5% | `VellumHttpErrorRatioHigh` (page) |
+| **Latch health** | p99 `commit.criticalSection` < 300ms | `VellumCommitLatchWaitHigh` (ticket) |
+| **Cipher health** | p95 `cipher.*` < 100ms | `VellumCipherLatencyHigh` (ticket) |
+
+> **Rejections are not errors.** A stale-base or locked commit rejection is a *correct* response to
+> optimistic-concurrency, not a fault — the commit availability SLO measures 5xx-class failures, not 409s.
+
+The rules live in [`deploy/observability/prometheus-alerts.yml`](../deploy/observability/prometheus-alerts.yml);
+the dashboard in [`deploy/observability/grafana-dashboard.json`](../deploy/observability/grafana-dashboard.json).
+Route `severity: page` vs `severity: ticket` in Alertmanager. Percentiles use `histogram_quantile` over the
+`_bucket` series — the reason latency is exported as a histogram, not a gauge.
+
+## Security-event shipping to a SIEM
+
+Administrative audit events already ship to an external sink via
+[`ShippingAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/ShippingAuditLog.java) →
+[`AuditSink`](../src/main/java/com/humanfactor/emf/repository/admin/AuditSink.java). PROD-08 adds
+[`SecurityEventShipper`](../src/main/java/com/humanfactor/emf/repository/admin/SecurityEventShipper.java),
+which turns the two security signals a security team pages on into audit events on the same sink:
+
+- **denied key-opens** — a wrong-key or attack signal (`security.key-open-denied`), fed from each
+  `KeyUsageEvent` (only denials forward);
+- **authentication failures** — credential-stuffing signal (`security.auth-failure`).
+
+```java
+SecurityEventShipper security = new SecurityEventShipper(siemSink);
+keyUsageLog.onEvent(security::onKeyUsage);            // forward denied key-opens
+authenticator.onFailure(security::onAuthFailure);    // forward rejected logins
+```
+
+The SIEM alerts on **spikes** — a burst of denied opens, or an auth-failure surge — rather than single
+events (see the `vellum-security` rule group). Details carry ids and reasons only, never a secret or model
+content, the same discipline as the logs and traces.
+
+## The three pillars, one identity
+
+- **Metrics** (this) — aggregates for dashboards and paging.
+- **Traces** ([tracing.md](tracing.md)) — the per-request latency tree behind a metric.
+- **Logs** ([logging.md](logging.md)) — the per-event detail.
+
+All three share the request identity (correlation id ≈ trace id), so an alert → dashboard → trace → log
+pivot follows one id from the page to the offending line.

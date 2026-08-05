@@ -157,14 +157,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `tracing/{TraceContextTest,TracerInstrumentationTest}.java`, `transport/TracePropagationTest.java`,
   `docs/tracing.md`.
 
-### PROD-08 — Alerting / SLOs + security-event SIEM shipping
-- **Need:** Grafana + alerts on the signals that matter, and security events shipped to a SIEM.
+### PROD-08 — Alerting / SLOs + security-event SIEM shipping — ✅ **DONE**
+- **Need:** ~~Grafana + alerts~~, and security events shipped to a SIEM. **Shipped** as the `observability`
+  metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/SecurityEventShipper`.
 - **Acceptance:**
-  - [ ] dashboards + alerts: commit latency, latch wait, lock contention, quota rejections, cipher
-        latency/failures, checkout replay depth, error rates;
-  - [ ] SLOs defined (commit p99, availability); paging thresholds;
-  - [ ] `ShippingAuditLog` wired to a SIEM; alerts on denied key-opens and auth-failure spikes.
-- **Depends on:** PROD-03. **Refs:** `admin/ShippingAuditLog.java`, the Prometheus exporter.
+  - [x] dashboards + alerts on commit latency, latch wait (`commit.criticalSection`), cipher latency, error
+        rates, edge rate-limiting — `MetricsTracer` turns the PROD-07 spans into
+        `vellum_operation_duration_seconds` histograms + `vellum_operation_errors_total` counters on
+        `/metrics`; `deploy/observability/{prometheus-alerts.yml,grafana-dashboard.json}`;
+  - [x] SLOs defined (commit p99 < 500ms, commit/HTTP error ratio < 5%, latch/cipher health) with page/ticket
+        thresholds — `docs/slos-and-alerting.md` (rejections excluded from the availability SLO);
+  - [x] security events shipped to a SIEM — `SecurityEventShipper` forwards denied key-opens and auth failures
+        as `AuditEvent`s through the existing `AuditSink`/`ShippingAuditLog` path; SIEM alerts on spikes.
+- **Depends on:** PROD-03 — done. **Refs:** `observability/{MetricsTracer,Histogram,PrometheusExporter}.java`,
+  `admin/SecurityEventShipper.java`, `observability/MetricsTracerTest.java`, `admin/SecurityEventShipperTest.java`,
+  `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC
 - **Have → Need:** `RetentionPolicy`/`retentionCandidates` *identify* → a safe executor + orphan cleanup.

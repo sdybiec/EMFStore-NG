@@ -1,0 +1,98 @@
+# Prometheus alerting rules for Vellum (production-readiness PROD-08).
+#
+# These fire off the metrics Vellum exposes on /metrics: the operation-latency histograms and error
+# counters from the MetricsTracer (vellum_operation_duration_seconds, vellum_operation_errors_total),
+# the HTTP counters (vellum_http_requests_total / _errors_total / _rate_limited_total), and the
+# repository gauges. Thresholds map to the SLOs in docs/slos-and-alerting.md — tune per environment.
+#
+# Load into Prometheus via rule_files. Route page vs ticket by the `severity` label in Alertmanager.
+
+groups:
+  - name: vellum-slo
+    rules:
+      # --- Commit latency SLO: p99 commit under 500ms over 5m ---
+      - alert: VellumCommitLatencyHigh
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(vellum_operation_duration_seconds_bucket{operation="commit"}[5m])) by (le)
+          ) > 0.5
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Commit p99 latency > 500ms"
+          description: "Commit p99 has exceeded the 500ms SLO for 10m. Check latch wait (commit.criticalSection) vs append vs cipher."
+
+      # --- Latch / lock contention: criticalSection p99 dominates commit time ---
+      - alert: VellumCommitLatchWaitHigh
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(vellum_operation_duration_seconds_bucket{operation="commit.criticalSection"}[5m])) by (le)
+          ) > 0.3
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Commit critical-section p99 > 300ms"
+          description: "Coordinator latch / lock contention is high — a hot project or fleet coordinator pressure."
+
+      # --- Cipher latency: encryption at rest is slow (HSM pressure) ---
+      - alert: VellumCipherLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(vellum_operation_duration_seconds_bucket{operation=~"cipher.*"}[5m])) by (le)
+          ) > 0.1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Cipher p95 latency > 100ms"
+          description: "Seal/open latency is high — keyring/HSM pressure or a slow cipher suite."
+
+      # --- Error rate: operation errors as a fraction of commits ---
+      - alert: VellumCommitErrorRateHigh
+        expr: |
+          sum(rate(vellum_operation_errors_total{operation="commit"}[5m]))
+            / clamp_min(sum(rate(vellum_operation_duration_seconds_count{operation="commit"}[5m])), 1)
+            > 0.05
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Commit error rate > 5%"
+          description: "More than 5% of commits are erroring (rejections excluded from the SLO — investigate 5xx-class failures)."
+
+      # --- HTTP 5xx-class error ratio ---
+      - alert: VellumHttpErrorRatioHigh
+        expr: |
+          sum(rate(vellum_http_errors_total[5m]))
+            / clamp_min(sum(rate(vellum_http_requests_total[5m])), 1)
+            > 0.05
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "HTTP error ratio > 5%"
+
+      # --- Quota rejections: sustained rate-limiting at the edge ---
+      - alert: VellumRateLimitingSustained
+        expr: rate(vellum_http_rate_limited_total[5m]) > 1
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Sustained edge rate-limiting"
+          description: "Clients are being throttled for 15m — a hot tenant/identity or an under-provisioned quota."
+
+  # --- Security signals (shipped to the SIEM by SecurityEventShipper; mirror the paging here if the
+  #     SIEM also feeds Prometheus, or keep these as SIEM-native rules). Placeholders documenting intent: ---
+  - name: vellum-security
+    rules:
+      - alert: VellumDeniedKeyOpenSpike
+        expr: increase(vellum_security_key_open_denied_total[5m]) > 5
+        for: 0m
+        labels: { severity: page }
+        annotations:
+          summary: "Spike in denied key-opens"
+          description: "Wrong-key or attack signal — >5 denied key-opens in 5m. Correlate with the SIEM audit stream."
+      - alert: VellumAuthFailureSpike
+        expr: increase(vellum_security_auth_failure_total[5m]) > 20
+        for: 0m
+        labels: { severity: page }
+        annotations:
+          summary: "Spike in auth failures"
+          description: "Possible credential stuffing — >20 auth failures in 5m."

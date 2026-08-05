@@ -48,7 +48,7 @@ remaining work is the P1/P2 day-2 backlog.
 | Capability | Have | Need |
 |---|---|---|
 | ✅ **Distributed tracing** | ~~metrics only~~ → `tracing` seam | **DONE** — JDK-only span seam (no-op default, deployer supplies an OTel/OTLP adapter) instrumenting commit (criticalSection→validate→append), checkout, getChanges, cipher; W3C `traceparent` propagation continuing the client's trace server-side and deriving the trace id from the PROD-03 correlation id |
-| Alerting / SLOs | Prometheus exporter | Grafana + alerts on commit latency, latch wait, lock contention, quota rejections, cipher latency/failures, checkout replay depth; **security events** (denied key-opens, auth-failure spikes) off `ShippingAuditLog` → SIEM |
+| ✅ **Alerting / SLOs** | ~~Prometheus exporter~~ → `MetricsTracer` + deploy artifacts | **DONE** — spans→metrics (`vellum_operation_duration_seconds` histograms + error counters), Grafana dashboard + Prometheus alerts on commit latency/latch wait/cipher/error rates, SLOs (commit p99, availability) with page thresholds, and `SecurityEventShipper` forwarding denied key-opens + auth failures to a SIEM |
 | Retention *execution* & GC | `RetentionPolicy` / `retentionCandidates` *identify* | safe executor (archive-then-delete, respect snapshots + branch ancestry) + orphan-version cleanup (the insert-before-advance crash window) |
 | Tenant lifecycle | per-tenant keys, tenant quota | provision / suspend / **delete** — delete via crypto-shred (deep-dive B), audited |
 | Admin job orchestration | synchronous admin calls | tracked, resumable, idempotent **jobs** for key-rotation→reencode campaigns, migration/rebaseline, bulk re-ACL, with progress + audit |

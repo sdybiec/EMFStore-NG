@@ -42,6 +42,46 @@ public final class PrometheusExporter {
         return this;
     }
 
+    /**
+     * Renders a {@link Histogram} as a Prometheus histogram family: cumulative {@code <name>_bucket{le=...}}
+     * lines (including {@code +Inf}), then {@code <name>_sum} and {@code <name>_count}. Grafana/Prometheus
+     * compute percentiles (p99, p95) with {@code histogram_quantile} over the buckets.
+     */
+    public PrometheusExporter histogram(String name, String help, Histogram h) {
+        declare(name, help, "histogram");
+        double[] bounds = h.upperBounds();
+        for (int i = 0; i < bounds.length; i++) {
+            out.append(name).append("_bucket{le=\"").append(num(bounds[i])).append("\"} ")
+                    .append(h.cumulativeCount(i)).append('\n');
+        }
+        out.append(name).append("_bucket{le=\"+Inf\"} ").append(h.count()).append('\n');
+        out.append(name).append("_sum ").append(num(h.sum())).append('\n');
+        out.append(name).append("_count ").append(h.count()).append('\n');
+        return this;
+    }
+
+    /**
+     * Renders a family of {@link Histogram}s under one metric name, distinguished by {@code label} — e.g. one
+     * {@code vellum_operation_duration_seconds} family with an {@code operation} label per traced operation.
+     */
+    public PrometheusExporter histogram(String name, String help, String label,
+                                        Map<String, Histogram> byLabel) {
+        declare(name, help, "histogram");
+        for (Map.Entry<String, Histogram> e : byLabel.entrySet()) {
+            String tag = label + "=\"" + escape(e.getKey()) + "\"";
+            Histogram h = e.getValue();
+            double[] bounds = h.upperBounds();
+            for (int i = 0; i < bounds.length; i++) {
+                out.append(name).append("_bucket{").append(tag).append(",le=\"").append(num(bounds[i]))
+                        .append("\"} ").append(h.cumulativeCount(i)).append('\n');
+            }
+            out.append(name).append("_bucket{").append(tag).append(",le=\"+Inf\"} ").append(h.count()).append('\n');
+            out.append(name).append("_sum{").append(tag).append("} ").append(num(h.sum())).append('\n');
+            out.append(name).append("_count{").append(tag).append("} ").append(h.count()).append('\n');
+        }
+        return this;
+    }
+
     /** The full exposition text (UTF-8), suitable as the {@code /metrics} response body. */
     public String expose() {
         return out.toString();

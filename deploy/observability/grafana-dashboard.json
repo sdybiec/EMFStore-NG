@@ -1,0 +1,77 @@
+{
+  "__comment": "Vellum operations dashboard (production-readiness PROD-08). Import into Grafana against a Prometheus datasource scraping the Vellum /metrics endpoint. Panels key on the MetricsTracer latency histograms, the HTTP counters, and the repository gauges. A starter, not exhaustive — extend per environment.",
+  "title": "Vellum — Operations",
+  "schemaVersion": 39,
+  "editable": true,
+  "tags": ["vellum", "prod-08"],
+  "templating": {
+    "list": [
+      { "name": "datasource", "type": "datasource", "query": "prometheus", "current": {} }
+    ]
+  },
+  "panels": [
+    {
+      "title": "Commit latency (p50 / p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(vellum_operation_duration_seconds_bucket{operation=\"commit\"}[5m])) by (le))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.99, sum(rate(vellum_operation_duration_seconds_bucket{operation=\"commit\"}[5m])) by (le))", "legendFormat": "p99" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "title": "Latency by operation (p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.99, sum(rate(vellum_operation_duration_seconds_bucket[5m])) by (le, operation))", "legendFormat": "{{operation}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "title": "Commit critical-section (latch + lock wait, p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "histogram_quantile(0.99, sum(rate(vellum_operation_duration_seconds_bucket{operation=\"commit.criticalSection\"}[5m])) by (le))", "legendFormat": "criticalSection p99" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "title": "Cipher latency (seal/open, p95)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(vellum_operation_duration_seconds_bucket{operation=~\"cipher.*\"}[5m])) by (le, operation))", "legendFormat": "{{operation}} p95" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "title": "Error rate (operation + HTTP)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        { "expr": "sum(rate(vellum_operation_errors_total[5m])) by (operation)", "legendFormat": "{{operation}} errors/s" },
+        { "expr": "sum(rate(vellum_http_errors_total[5m]))", "legendFormat": "http errors/s" }
+      ]
+    },
+    {
+      "title": "Edge rate-limiting",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 16 },
+      "targets": [
+        { "expr": "rate(vellum_http_rate_limited_total[5m])", "legendFormat": "rate-limited/s" }
+      ]
+    },
+    {
+      "title": "Projects / total versions",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 16 },
+      "targets": [
+        { "expr": "vellum_projects", "legendFormat": "projects" },
+        { "expr": "vellum_versions_total", "legendFormat": "versions" }
+      ]
+    }
+  ]
+}

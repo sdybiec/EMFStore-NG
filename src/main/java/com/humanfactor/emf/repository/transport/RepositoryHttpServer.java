@@ -111,6 +111,7 @@ public final class RepositoryHttpServer {
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private final RequestCounters counters = new RequestCounters();
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
+    private com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer; // null ⇒ no op-latency metrics
     private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
@@ -183,6 +184,19 @@ public final class RepositoryHttpServer {
      */
     public RepositoryHttpServer withMetrics(Supplier<ServerMetrics> metricsSource) {
         this.metricsSource = metricsSource;
+        return this;
+    }
+
+    /**
+     * Exposes the operation-latency histograms and error counters accumulated by a {@link
+     * com.humanfactor.emf.repository.observability.MetricsTracer} on the {@code /metrics} endpoint
+     * (production-readiness PROD-08). Wire the <em>same</em> tracer into {@code RepositoryService.withTracer}
+     * (and {@code EncryptingVersionCodec.withTracer}) so its spans feed these metrics — commit latency, latch
+     * wait, cipher latency, error rates — the signals the dashboards and alerts key on.
+     */
+    public RepositoryHttpServer withMetricsTracer(
+            com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer) {
+        this.metricsTracer = metricsTracer;
         return this;
     }
 
@@ -429,6 +443,9 @@ public final class RepositoryHttpServer {
             exporter.gauge("vellum_projects", "Shared projects", m.projectCount())
                     .gauge("vellum_versions_total", "Total versions across all projects", m.totalVersions())
                     .gauge("vellum_versions", "Versions per project", "project", m.versionsByProject());
+        }
+        if (metricsTracer != null) {
+            metricsTracer.export(exporter); // PROD-08: operation latency histograms + error counters
         }
         return exporter.expose();
     }
