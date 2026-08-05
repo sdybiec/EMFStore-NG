@@ -1,0 +1,466 @@
+package com.humanfactor.emf.repository.server;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.version.Snapshot;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The <b>explicit, class-shape-independent</b> {@link VersionCodec} (spec §12; production-readiness PROD-01).
+ * Where {@link JavaSerializationVersionCodec} writes the Java object graph — so any refactor of
+ * {@code Version}/{@code ChangePackage}/an operation class risks breaking {@code decode} of history already in
+ * the store — this writes each field explicitly under a self-describing header ({@code 'V' 'C'} + a format
+ * version byte). The format is defined by <em>this codec</em>, not by the domain classes, so those classes can
+ * evolve freely as long as the codec keeps mapping them to the (stable) wire format.
+ *
+ * <p><b>Legacy fallback.</b> {@link #decode} sniffs the first two bytes: this format starts {@code 0x56 0x43},
+ * a Java-serialization stream always starts {@code 0xAC 0xED}, so an older Java-serialized blob is detected and
+ * decoded through {@link JavaSerializationVersionCodec}. A {@link JdbcPersistenceProvider#reencode} pass reads
+ * legacy blobs and rewrites them in this format — the format-migration path.
+ *
+ * <p>Composes under {@link EncryptingVersionCodec} exactly like the legacy codec: this produces/consumes the
+ * plaintext {@code Version} bytes, and the encryption layer seals/opens them on top.
+ */
+public final class BinaryVersionCodec implements VersionCodec {
+
+    private static final int MAGIC_0 = 'V';
+    private static final int MAGIC_1 = 'C';
+    private static final byte FORMAT_1 = 1;
+
+    // Operation type tags.
+    private static final int OP_ATTR = 1;
+    private static final int OP_SINGLE_REF = 2;
+    private static final int OP_MULTI_REF = 3;
+    private static final int OP_MOVE = 4;
+    private static final int OP_CREATE_DELETE = 5;
+    private static final int OP_COMPOSITE = 6;
+
+    // Attribute-value type tags.
+    private static final int V_NULL = 0;
+    private static final int V_STRING = 1;
+    private static final int V_BOOL = 2;
+    private static final int V_INT = 3;
+    private static final int V_LONG = 4;
+    private static final int V_DOUBLE = 5;
+    private static final int V_FLOAT = 6;
+    private static final int V_SHORT = 7;
+    private static final int V_BYTE = 8;
+    private static final int V_CHAR = 9;
+    private static final int V_JAVA = 10; // escape: JDK-stable value serialized with ObjectOutputStream
+
+    private final VersionCodec legacy = new JavaSerializationVersionCodec();
+
+    @Override
+    public byte[] encode(String projectId, Version version) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeByte(MAGIC_0);
+            out.writeByte(MAGIC_1);
+            out.writeByte(FORMAT_1);
+            writeVersion(out, version);
+        } catch (IOException e) {
+            throw new PersistenceException("encode version (binary)", e);
+        }
+        return bytes.toByteArray();
+    }
+
+    @Override
+    public Version decode(String projectId, byte[] data) {
+        if (!(data.length >= 2 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            return legacy.decode(projectId, data); // an older Java-serialized blob (0xAC 0xED)
+        }
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
+            in.skipBytes(2); // magic
+            byte format = in.readByte();
+            if (format != FORMAT_1) {
+                throw new PersistenceException("unknown binary version format: " + format, null);
+            }
+            return readVersion(in);
+        } catch (IOException e) {
+            throw new PersistenceException("decode version (binary)", e);
+        }
+    }
+
+    // ---- Version -------------------------------------------------------------
+
+    private static void writeVersion(DataOutputStream out, Version v) throws IOException {
+        writeStr(out, v.id() == null ? null : v.id().value());
+        writeStr(out, v.branch());
+        out.writeInt(v.sequence());
+        writeStr(out, v.previous() == null ? null : v.previous().value());
+        writeStr(out, v.mergedFrom() == null ? null : v.mergedFrom().value());
+        writeChangePackage(out, v.changePackage());
+        boolean hasSnapshot = v.snapshot() != null;
+        out.writeBoolean(hasSnapshot);
+        if (hasSnapshot) {
+            writeProject(out, v.snapshot().state());
+        }
+    }
+
+    private static Version readVersion(DataInputStream in) throws IOException {
+        VersionId id = versionId(readStr(in));
+        String branch = readStr(in);
+        int sequence = in.readInt();
+        VersionId previous = versionId(readStr(in));
+        VersionId mergedFrom = versionId(readStr(in));
+        ChangePackage cp = readChangePackage(in);
+        Snapshot snapshot = in.readBoolean() ? Snapshot.of(readProject(in)) : null;
+        return new Version(id, branch, sequence, previous, mergedFrom, cp, snapshot);
+    }
+
+    // ---- ChangePackage / LogMessage ------------------------------------------
+
+    private static void writeChangePackage(DataOutputStream out, ChangePackage cp) throws IOException {
+        writeLogMessage(out, cp.logMessage());
+        out.writeInt(cp.operations().size());
+        for (AbstractOperation op : cp.operations()) {
+            writeOperation(out, op);
+        }
+    }
+
+    private static ChangePackage readChangePackage(DataInputStream in) throws IOException {
+        LogMessage log = readLogMessage(in);
+        int n = in.readInt();
+        List<AbstractOperation> ops = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            ops.add(readOperation(in));
+        }
+        return new ChangePackage(ops, log);
+    }
+
+    private static void writeLogMessage(DataOutputStream out, LogMessage log) throws IOException {
+        out.writeBoolean(log != null);
+        if (log == null) {
+            return;
+        }
+        writeStr(out, log.author());
+        writeInstant(out, log.timestamp());
+        writeStr(out, log.message());
+    }
+
+    private static LogMessage readLogMessage(DataInputStream in) throws IOException {
+        if (!in.readBoolean()) {
+            return null;
+        }
+        String author = readStr(in);
+        Instant timestamp = readInstant(in);
+        String message = readStr(in);
+        return new LogMessage(author, timestamp, message);
+    }
+
+    // ---- Operations ----------------------------------------------------------
+
+    private static void writeOperation(DataOutputStream out, AbstractOperation op) throws IOException {
+        if (op instanceof AttributeOperation a) {
+            out.writeByte(OP_ATTR);
+            writeStr(out, a.modelElementId().value());
+            writeStr(out, a.featureName());
+            writeValue(out, a.oldValue());
+            writeValue(out, a.newValue());
+        } else if (op instanceof MReferenceMoveOperation m) {
+            out.writeByte(OP_MOVE);
+            writeStr(out, m.modelElementId().value());
+            writeStr(out, m.featureName());
+            writeStr(out, m.value().value());
+            out.writeInt(m.oldIndex());
+            out.writeInt(m.newIndex());
+        } else if (op instanceof MultiReferenceOperation r) {
+            out.writeByte(OP_MULTI_REF);
+            writeStr(out, r.modelElementId().value());
+            writeStr(out, r.featureName());
+            out.writeBoolean(r.bidirectional());
+            writeStr(out, r.oppositeFeature());
+            out.writeBoolean(r.isAdd());
+            out.writeInt(r.index());
+            out.writeInt(r.values().size());
+            for (ModelElementId id : r.values()) {
+                writeStr(out, id.value());
+            }
+        } else if (op instanceof SingleReferenceOperation s) {
+            out.writeByte(OP_SINGLE_REF);
+            writeStr(out, s.modelElementId().value());
+            writeStr(out, s.featureName());
+            out.writeBoolean(s.bidirectional());
+            writeStr(out, s.oppositeFeature());
+            writeStr(out, s.oldValue() == null ? null : s.oldValue().value());
+            writeStr(out, s.newValue() == null ? null : s.newValue().value());
+        } else if (op instanceof CreateDeleteOperation cd) {
+            out.writeByte(OP_CREATE_DELETE);
+            out.writeBoolean(cd.isDelete());
+            out.writeInt(cd.elements().size());
+            for (ModelElement e : cd.elements()) {
+                writeElement(out, e);
+            }
+        } else if (op instanceof CompositeOperation c) {
+            out.writeByte(OP_COMPOSITE);
+            writeStr(out, c.modelElementId() == null ? null : c.modelElementId().value());
+            out.writeInt(c.subOperations().size());
+            for (AbstractOperation sub : c.subOperations()) {
+                writeOperation(out, sub);
+            }
+        } else {
+            throw new PersistenceException("unknown operation type for binary encoding: "
+                    + op.getClass().getName(), null);
+        }
+    }
+
+    private static AbstractOperation readOperation(DataInputStream in) throws IOException {
+        int tag = in.readByte();
+        switch (tag) {
+            case OP_ATTR: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                Object oldV = readValue(in);
+                Object newV = readValue(in);
+                return new AttributeOperation(id, feature, oldV, newV);
+            }
+            case OP_MOVE: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                ModelElementId value = id(readStr(in));
+                int oldIndex = in.readInt();
+                int newIndex = in.readInt();
+                return new MReferenceMoveOperation(id, feature, value, oldIndex, newIndex);
+            }
+            case OP_MULTI_REF: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                boolean bidi = in.readBoolean();
+                String opposite = readStr(in);
+                boolean isAdd = in.readBoolean();
+                int index = in.readInt();
+                int n = in.readInt();
+                List<ModelElementId> values = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    values.add(id(readStr(in)));
+                }
+                return new MultiReferenceOperation(id, feature, bidi, opposite, isAdd, index, values);
+            }
+            case OP_SINGLE_REF: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                boolean bidi = in.readBoolean();
+                String opposite = readStr(in);
+                ModelElementId oldV = id(readStr(in));
+                ModelElementId newV = id(readStr(in));
+                return new SingleReferenceOperation(id, feature, bidi, opposite, oldV, newV);
+            }
+            case OP_CREATE_DELETE: {
+                boolean isDelete = in.readBoolean();
+                int n = in.readInt();
+                List<ModelElement> elements = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    elements.add(readElement(in));
+                }
+                return new CreateDeleteOperation(elements, isDelete);
+            }
+            case OP_COMPOSITE: {
+                ModelElementId representative = id(readStr(in));
+                int n = in.readInt();
+                List<AbstractOperation> subs = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    subs.add(readOperation(in));
+                }
+                return new CompositeOperation(subs, representative);
+            }
+            default:
+                throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
+        }
+    }
+
+    // ---- Project / ModelElement (for snapshots and create/delete) ------------
+
+    private static void writeProject(DataOutputStream out, Project project) throws IOException {
+        List<ModelElementId> ids = new ArrayList<>();
+        project.elementIds().forEach(ids::add);
+        out.writeInt(ids.size());
+        for (ModelElementId id : ids) {
+            writeElement(out, project.element(id));
+        }
+    }
+
+    private static Project readProject(DataInputStream in) throws IOException {
+        int n = in.readInt();
+        InMemoryProject project = new InMemoryProject();
+        for (int i = 0; i < n; i++) {
+            project.addElement(readElement(in));
+        }
+        return project;
+    }
+
+    private static void writeElement(DataOutputStream out, ModelElement e) throws IOException {
+        writeStr(out, e.id().value());
+        writeStr(out, e.type());
+        Map<String, Object> attrs = e.attributes();
+        out.writeInt(attrs.size());
+        for (Map.Entry<String, Object> attr : attrs.entrySet()) {
+            writeStr(out, attr.getKey());
+            writeValue(out, attr.getValue());
+        }
+        Map<String, List<ModelElementId>> refs = e.allReferences();
+        out.writeInt(refs.size());
+        for (Map.Entry<String, List<ModelElementId>> ref : refs.entrySet()) {
+            writeStr(out, ref.getKey());
+            out.writeInt(ref.getValue().size());
+            for (ModelElementId target : ref.getValue()) {
+                writeStr(out, target.value());
+            }
+        }
+    }
+
+    private static ModelElement readElement(DataInputStream in) throws IOException {
+        ModelElement e = ModelElement.create(id(readStr(in)), readStr(in));
+        int attrCount = in.readInt();
+        for (int i = 0; i < attrCount; i++) {
+            String key = readStr(in);
+            e.setAttribute(key, readValue(in));
+        }
+        int refCount = in.readInt();
+        for (int i = 0; i < refCount; i++) {
+            String feature = readStr(in);
+            int n = in.readInt();
+            List<ModelElementId> targets = e.references(feature);
+            for (int j = 0; j < n; j++) {
+                targets.add(id(readStr(in)));
+            }
+        }
+        return e;
+    }
+
+    // ---- primitives ----------------------------------------------------------
+
+    /** Writes a nullable string as a present-flag then the UTF bytes. */
+    private static void writeStr(DataOutputStream out, String s) throws IOException {
+        out.writeBoolean(s != null);
+        if (s != null) {
+            out.writeUTF(s);
+        }
+    }
+
+    private static String readStr(DataInputStream in) throws IOException {
+        return in.readBoolean() ? in.readUTF() : null;
+    }
+
+    private static void writeInstant(DataOutputStream out, Instant t) throws IOException {
+        out.writeBoolean(t != null);
+        if (t != null) {
+            out.writeLong(t.getEpochSecond());
+            out.writeInt(t.getNano());
+        }
+    }
+
+    private static Instant readInstant(DataInputStream in) throws IOException {
+        return in.readBoolean() ? Instant.ofEpochSecond(in.readLong(), in.readInt()) : null;
+    }
+
+    /** Writes an attribute value with a type tag; JDK-stable types are explicit, the rest escape to Java. */
+    private static void writeValue(DataOutputStream out, Object v) throws IOException {
+        if (v == null) {
+            out.writeByte(V_NULL);
+        } else if (v instanceof String s) {
+            out.writeByte(V_STRING);
+            out.writeUTF(s);
+        } else if (v instanceof Boolean b) {
+            out.writeByte(V_BOOL);
+            out.writeBoolean(b);
+        } else if (v instanceof Integer i) {
+            out.writeByte(V_INT);
+            out.writeInt(i);
+        } else if (v instanceof Long l) {
+            out.writeByte(V_LONG);
+            out.writeLong(l);
+        } else if (v instanceof Double d) {
+            out.writeByte(V_DOUBLE);
+            out.writeDouble(d);
+        } else if (v instanceof Float f) {
+            out.writeByte(V_FLOAT);
+            out.writeFloat(f);
+        } else if (v instanceof Short sh) {
+            out.writeByte(V_SHORT);
+            out.writeShort(sh);
+        } else if (v instanceof Byte by) {
+            out.writeByte(V_BYTE);
+            out.writeByte(by);
+        } else if (v instanceof Character c) {
+            out.writeByte(V_CHAR);
+            out.writeChar(c);
+        } else {
+            out.writeByte(V_JAVA);
+            byte[] blob = javaEncode(v);
+            out.writeInt(blob.length);
+            out.write(blob);
+        }
+    }
+
+    private static Object readValue(DataInputStream in) throws IOException {
+        int tag = in.readByte();
+        switch (tag) {
+            case V_NULL: return null;
+            case V_STRING: return in.readUTF();
+            case V_BOOL: return in.readBoolean();
+            case V_INT: return in.readInt();
+            case V_LONG: return in.readLong();
+            case V_DOUBLE: return in.readDouble();
+            case V_FLOAT: return in.readFloat();
+            case V_SHORT: return in.readShort();
+            case V_BYTE: return in.readByte();
+            case V_CHAR: return in.readChar();
+            case V_JAVA: {
+                byte[] blob = new byte[in.readInt()];
+                in.readFully(blob);
+                return javaDecode(blob);
+            }
+            default:
+                throw new PersistenceException("unknown value tag in binary blob: " + tag, null);
+        }
+    }
+
+    private static byte[] javaEncode(Object v) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream oos = new ObjectOutputStream(bytes)) {
+            oos.writeObject(v);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static Object javaDecode(byte[] blob) throws IOException {
+        try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(blob))) {
+            return ois.readObject();
+        } catch (ClassNotFoundException e) {
+            throw new PersistenceException("decode escaped attribute value", e);
+        }
+    }
+
+    private static VersionId versionId(String s) {
+        return s == null ? null : VersionId.of(s);
+    }
+
+    private static ModelElementId id(String s) {
+        return s == null ? null : ModelElementId.fromString(s);
+    }
+}

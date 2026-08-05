@@ -14,7 +14,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 | ✔ | Id | Pri | Issue | Title | Depends on |
 |---|---|---|---|---|---|
-| [ ] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ | — |
+| [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
 | [ ] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations | — |
 | [ ] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids | — |
 | [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
@@ -37,17 +37,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ## P0 — production blockers
 
-### PROD-01 — Versioned, evolution-safe blob format ⚠️
-- **Have → Need:** Java serialization (`JavaSerializationVersionCodec`, `serialVersionUID=1L`) → a versioned
-  wire format behind the `VersionCodec` seam, so a domain-class refactor can't break decode of historical
-  versions.
+### PROD-01 — Versioned, evolution-safe blob format ⚠️ — ✅ **DONE**
+- **Have → Need:** ~~Java serialization~~ → a versioned wire format behind the `VersionCodec` seam, so a
+  domain-class refactor can't break decode of historical versions. **Shipped** as `BinaryVersionCodec`,
+  now the default for `JdbcPersistenceProvider` and `EncryptingVersionCodec`.
 - **Acceptance:**
-  - [ ] a format-version byte + explicit (non-Java-serialization) encoding for `Version`/`ChangePackage`/ops;
-  - [ ] a **golden-blob compatibility test** in CI that decodes stored blobs from every prior release;
-  - [ ] a format-migration/re-encode path (like `reencode`, format→format) for a clean cutover;
-  - [ ] until shipped: a documented rule that any change to `Version`/`ChangePackage`/operation classes is a
-        format-breaking change.
-- **Refs:** `server/JavaSerializationVersionCodec.java`, `version/Version.java:19`, `server/VersionCodec.java`.
+  - [x] a format-version byte (`'V' 'C' 0x01`) + explicit encoding for `Version`/`ChangePackage`/every op —
+        `server/BinaryVersionCodec.java`;
+  - [x] a **golden-blob compatibility test** — `BinaryVersionCodecTest` pins a frozen format-1 golden (encode
+        + decode lock) and a legacy Java-serialized golden (fallback-read lock), under
+        `src/test/resources/golden/`;
+  - [x] a format-migration path — `JdbcPersistenceProvider.reencode` reads legacy (auto-detected by the
+        `0xAC 0xED` vs `'V''C'` magic) and rewrites in binary in place (tested);
+  - [x] legacy blobs keep decoding via the self-dispatching fallback — no flag day.
+- **Refs:** `server/BinaryVersionCodec.java`, `server/BinaryVersionCodecTest.java`,
+  `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
 ### PROD-02 — Versioned DB schema migrations
 - **Have → Need:** `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store → Flyway/Liquibase-style versioned

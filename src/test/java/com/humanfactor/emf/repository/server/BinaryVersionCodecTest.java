@@ -1,0 +1,175 @@
+package com.humanfactor.emf.repository.server;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.version.Snapshot;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * The explicit, class-shape-independent {@link BinaryVersionCodec} (PROD-01): a rich version — every operation
+ * type, typed attribute values, a bidirectional reference, a merge parent, and a snapshot — round-trips
+ * exactly; an older Java-serialized blob still decodes via the legacy fallback; encoding is deterministic; and
+ * the codec composes under the encryption layer.
+ */
+class BinaryVersionCodecTest {
+
+    private final BinaryVersionCodec codec = new BinaryVersionCodec();
+
+    @Test
+    void aRichVersionRoundTrips() {
+        Version original = canonical();
+        Version decoded = codec.decode("p", codec.encode("p", original));
+        assertVersionEquals(original, decoded);
+    }
+
+    @Test
+    void anOlderJavaSerializedBlobStillDecodes() {
+        // Blobs written by the previous default codec must keep decoding after the format switch.
+        byte[] legacy = new JavaSerializationVersionCodec().encode("p", canonical());
+        assertVersionEquals(canonical(), codec.decode("p", legacy));
+    }
+
+    @Test
+    void encodingIsDeterministic() {
+        assertArrayEquals(codec.encode("p", canonical()), codec.encode("p", canonical()));
+    }
+
+    @Test
+    void theFormatIsSelfDescribing() {
+        byte[] blob = codec.encode("p", canonical());
+        assertEquals('V', blob[0]);
+        assertEquals('C', blob[1]);
+        assertEquals(1, blob[2]); // format version
+    }
+
+    /**
+     * The format lock: the checked-in golden blob decodes to the canonical version, AND re-encoding the
+     * canonical version reproduces the golden bytes exactly. An accidental change to the wire format (a
+     * reordered field, a dropped tag) breaks this and forces a conscious decision — this is the PROD-01
+     * guarantee that history stays readable across releases.
+     */
+    @Test
+    void theFormat1GoldenBlobIsStable() {
+        byte[] golden = goldenBytes("/golden/version-format-1.b64");
+        assertVersionEquals(canonical(), codec.decode("p", golden)); // the golden still decodes
+        assertArrayEquals(golden, codec.encode("p", canonical()));   // and the encoder still produces it
+    }
+
+    /** The legacy-read lock: a Java-serialized blob captured from the old default codec still decodes. */
+    @Test
+    void theLegacyGoldenBlobStillDecodes() {
+        assertVersionEquals(canonical(), codec.decode("p", goldenBytes("/golden/version-legacy.b64")));
+    }
+
+    private static byte[] goldenBytes(String resource) {
+        try (var in = BinaryVersionCodecTest.class.getResourceAsStream(resource)) {
+            return java.util.Base64.getMimeDecoder().decode(new String(in.readAllBytes()).trim());
+        } catch (Exception e) {
+            throw new RuntimeException("cannot read golden " + resource, e);
+        }
+    }
+
+    @Test
+    void itComposesUnderEncryptionAtRest() {
+        InMemoryTenantKeyring keyring = new InMemoryTenantKeyring().withTenant("acme");
+        EncryptingVersionCodec sealed = new EncryptingVersionCodec(codec, keyring, projectId -> "acme");
+
+        Version decoded = sealed.decode("proj", sealed.encode("proj", canonical()));
+        assertVersionEquals(canonical(), decoded);
+    }
+
+    // ---- a canonical version exercising every branch of the codec --------------
+
+    private static Version canonical() {
+        List<AbstractOperation> ops = new ArrayList<>();
+        ops.add(new AttributeOperation(id("e1"), "title", "old", "new"));            // string value
+        ops.add(new AttributeOperation(id("e1"), "count", 1, 2));                    // Integer value
+        ops.add(new AttributeOperation(id("e1"), "flag", null, Boolean.TRUE));       // null + Boolean
+        ops.add(new SingleReferenceOperation(id("e1"), "author", true, "books", null, id("a1"))); // bidirectional
+        ops.add(new MultiReferenceOperation(id("e2"), "items", false, null, true, 0,
+                List.of(id("i1"), id("i2"))));                                       // multi add of two
+        ops.add(new MReferenceMoveOperation(id("e2"), "items", id("i1"), 0, 1));     // move
+        ops.add(new CreateDeleteOperation(List.of(book("c1", "T"), writer("c2", "A")), false)); // subtree create
+        ops.add(new CompositeOperation(List.of(
+                new AttributeOperation(id("e1"), "x", "a", "b"),
+                new AttributeOperation(id("e1"), "y", "c", "d")), id("e1")));         // composite w/ representative
+
+        LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_700, 500), "commit message");
+        ChangePackage cp = new ChangePackage(ops, log);
+
+        InMemoryProject snapshot = new InMemoryProject();
+        ModelElement lib = ModelElement.create(id("lib"), "Library");
+        lib.setAttribute("name", "Grimm");
+        lib.references("writers").add(id("w1"));
+        snapshot.addElement(lib);
+        snapshot.addElement(writer("w1", "Jacob"));
+
+        return new Version(VersionId.of("v3"), "main", 3, VersionId.of("v2"), VersionId.of("v1"),
+                cp, Snapshot.of(snapshot));
+    }
+
+    private static ModelElement book(String id, String title) {
+        ModelElement e = ModelElement.create(id(id), "Book");
+        e.setAttribute("title", title);
+        return e;
+    }
+
+    private static ModelElement writer(String id, String name) {
+        ModelElement e = ModelElement.create(id(id), "Writer");
+        e.setAttribute("name", name);
+        return e;
+    }
+
+    private static ModelElementId id(String v) {
+        return ModelElementId.fromString(v);
+    }
+
+    // ---- content equality (Version has no value equals; compare field by field) -
+
+    private static void assertVersionEquals(Version expected, Version actual) {
+        assertEquals(expected.id(), actual.id());
+        assertEquals(expected.branch(), actual.branch());
+        assertEquals(expected.sequence(), actual.sequence());
+        assertEquals(expected.previous(), actual.previous());
+        assertEquals(expected.mergedFrom(), actual.mergedFrom());
+        assertEquals(expected.changePackage().operations(), actual.changePackage().operations());
+        assertEquals(expected.changePackage().logMessage(), actual.changePackage().logMessage());
+        assertEquals(expected.hasSnapshot(), actual.hasSnapshot());
+        if (expected.hasSnapshot()) {
+            assertProjectEquals(expected.snapshot().state(), actual.snapshot().state());
+        }
+    }
+
+    private static void assertProjectEquals(Project expected, Project actual) {
+        List<ModelElementId> ids = new ArrayList<>();
+        expected.elementIds().forEach(ids::add);
+        List<ModelElementId> actualIds = new ArrayList<>();
+        actual.elementIds().forEach(actualIds::add);
+        assertEquals(ids.size(), actualIds.size());
+        for (ModelElementId eid : ids) {
+            assertEquals(expected.element(eid), actual.element(eid)); // InMemoryModelElement has value equals
+        }
+    }
+}

@@ -25,7 +25,7 @@ import java.util.List;
 public final class JdbcPersistenceProvider implements PersistenceProvider {
 
     private final DataSource dataSource;
-    private VersionCodec codec = new JavaSerializationVersionCodec();
+    private VersionCodec codec = new BinaryVersionCodec();
 
     public JdbcPersistenceProvider(DataSource dataSource) {
         this.dataSource = dataSource;

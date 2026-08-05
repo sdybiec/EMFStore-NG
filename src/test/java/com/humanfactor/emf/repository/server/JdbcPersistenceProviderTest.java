@@ -52,6 +52,39 @@ class JdbcPersistenceProviderTest {
     }
 
     @Test
+    void reencodeMigratesLegacyBlobsToTheBinaryFormat() throws Exception {
+        // A store seeded by the previous default codec (Java serialization).
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:migrate-" + DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");
+        JdbcPersistenceProvider legacy = new JdbcPersistenceProvider(ds).withCodec(new JavaSerializationVersionCodec());
+        VersioningEngine legacyEngine = new VersioningEngine(legacy, 5);
+        legacyEngine.share(P, initial(), log);
+        legacyEngine.commit(P, setTitle(null, "A"), log);
+        assertEquals(0xAC, firstByte(ds) & 0xFF); // Java-serialization stream magic
+
+        // A provider on the new default (binary) migrates every version in place.
+        JdbcPersistenceProvider migrated = new JdbcPersistenceProvider(ds); // BinaryVersionCodec default
+        int rewritten = migrated.reencode(P);
+
+        assertEquals(2, rewritten);                       // v0 + v1
+        assertEquals('V', firstByte(ds));                 // now the binary format header
+        // ...and the migrated store still reads correctly.
+        VersioningEngine migratedEngine = new VersioningEngine(migrated, 5);
+        assertEquals("A", title(migratedEngine.resolve(P, migratedEngine.requireBranch(P, Branch.DEFAULT).head())));
+    }
+
+    private static byte firstByte(JdbcDataSource ds) throws Exception {
+        try (var c = ds.getConnection();
+             var ps = c.prepareStatement("SELECT data FROM versions WHERE project = ? AND id = 'v0'")) {
+            ps.setString(1, P);
+            try (var rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getBytes(1)[0];
+            }
+        }
+    }
+
+    @Test
     void shareCommitResolveOverJdbc() {
         engine.share(P, initial(), log);
         Version v1 = engine.commit(P, setTitle(null, "A"), log);

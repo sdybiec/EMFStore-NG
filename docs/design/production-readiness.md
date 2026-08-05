@@ -31,7 +31,7 @@ Everything below is the missing operability, in priority order.
 
 | Capability | Have | Need |
 |---|---|---|
-| **Durable, evolution-safe blob format** ⚠️ | Java serialization, `serialVersionUID=1L` | A versioned wire format (or strict serialization-compat + a format-migration path) — see deep-dive A |
+| ✅ **Durable, evolution-safe blob format** ⚠️ | ~~Java serialization~~ → `BinaryVersionCodec` (default) | **DONE** — explicit versioned format behind `VersionCodec`, golden-blob CI test, legacy fallback + `reencode` migration (deep-dive A) |
 | **Versioned DB schema migrations** | `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store | Flyway/Liquibase-style versioned migrations on boot, with rollback |
 | **Structured logging** | *none* | slf4j + JSON logs, correlation ids threaded commit → coordinator → persistence, per-node, shippable |
 | **Health / readiness / drain** | `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) | cheap `/healthz`·`/readyz` (DB + keyring/HSM reachable); **node drain** (finish in-flight commits, release locks, deregister) for rolling deploys |

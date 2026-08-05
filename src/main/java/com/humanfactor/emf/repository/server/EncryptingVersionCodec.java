@@ -28,9 +28,9 @@ public final class EncryptingVersionCodec implements VersionCodec {
         this.tenantOfProject = tenantOfProject;
     }
 
-    /** Seals with a {@link JavaSerializationVersionCodec} underneath. */
+    /** Seals with the explicit {@link BinaryVersionCodec} underneath (PROD-01). */
     public EncryptingVersionCodec(TenantKeyring keyring, Function<String, String> tenantOfProject) {
-        this(new JavaSerializationVersionCodec(), keyring, tenantOfProject);
+        this(new BinaryVersionCodec(), keyring, tenantOfProject);
     }
 
     @Override
