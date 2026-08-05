@@ -109,6 +109,7 @@ public final class RepositoryHttpServer {
     private BlobStore blobs; // null ⇒ blob endpoints disabled
     private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
+    private com.humanfactor.emf.repository.protocol.LoadShedder loadShedder; // null ⇒ no concurrency shedding
     private final RequestCounters counters = new RequestCounters();
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
     private com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer; // null ⇒ no op-latency metrics
@@ -195,6 +196,17 @@ public final class RepositoryHttpServer {
      */
     public RepositoryHttpServer withRateLimiter(RateLimiter limiter) {
         this.rateLimiter = limiter;
+        return this;
+    }
+
+    /**
+     * Enables concurrency load-shedding (production-readiness PROD-14): once {@code maxConcurrent} requests are
+     * in flight, further requests are shed with {@code 503} at admission rather than queued, so a flood cannot
+     * exhaust the worker pool. Its in-flight/shed counters are exported on {@code /metrics} as autoscaling
+     * signals. Complements {@link #withRateLimiter} (per-caller rate) with a node-wide concurrency cap.
+     */
+    public RepositoryHttpServer withLoadShedder(com.humanfactor.emf.repository.protocol.LoadShedder shedder) {
+        this.loadShedder = shedder;
         return this;
     }
 
@@ -369,10 +381,23 @@ public final class RepositoryHttpServer {
                 return; // reject at the edge, before routing or authentication
             }
 
-            Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
-            Object result = route(exchange, method, path, query);
-            if (result != HANDLED) { // streaming handlers write their own response
-                respond(exchange, 200, result);
+            // Concurrency load-shedding (PROD-14): cap total in-flight work regardless of caller, so a flood
+            // cannot exhaust the worker pool. Shed fast with 503 rather than queue unbounded.
+            if (loadShedder != null && !loadShedder.tryAcquire()) {
+                exchange.getResponseHeaders().set("Retry-After", "1");
+                respond(exchange, 503, Json.obj("error", "server overloaded; retry"));
+                return;
+            }
+            try {
+                Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+                Object result = route(exchange, method, path, query);
+                if (result != HANDLED) { // streaming handlers write their own response
+                    respond(exchange, 200, result);
+                }
+            } finally {
+                if (loadShedder != null) {
+                    loadShedder.release();
+                }
             }
         } catch (RuntimeException e) {
             counters.recordError();
@@ -466,6 +491,14 @@ public final class RepositoryHttpServer {
         }
         if (metricsTracer != null) {
             metricsTracer.export(exporter); // PROD-08: operation latency histograms + error counters
+        }
+        if (loadShedder != null) {
+            // PROD-14 autoscaling signals: in-flight, cap, saturation, and shed count.
+            exporter.gauge("vellum_inflight_requests", "Requests in flight now", loadShedder.inFlight())
+                    .gauge("vellum_inflight_capacity", "Max concurrent requests before shedding",
+                            loadShedder.maxConcurrent())
+                    .gauge("vellum_saturation_ratio", "In-flight / capacity", loadShedder.saturation())
+                    .counter("vellum_load_shed_total", "Requests shed by the load shedder", loadShedder.shed());
         }
         return exporter.expose();
     }

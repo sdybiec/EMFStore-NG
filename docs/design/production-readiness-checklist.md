@@ -254,11 +254,19 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ## P2 — scale, polish, governance
 
-### PROD-14 — Capacity / load-shedding + autoscaling signals
-- **Acceptance:** [ ] connection/DoS-level throttling at the gateway (beyond the windowed commit quota);
-  [ ] autoscaling signals; [ ] **document and benchmark the per-project commit-serialization ceiling**
-  (`JdbcCommitCoordinator` is single-writer per project) so hot-project limits are known.
-- **Depends on:** PROD-08.
+### PROD-14 — Capacity / load-shedding + autoscaling signals — ✅ **DONE**
+- **Shipped** as `protocol/LoadShedder` + `/metrics` autoscaling gauges + a commit-ceiling benchmark.
+- **Acceptance:**
+  - [x] connection/DoS-level throttling beyond the windowed quota — `LoadShedder` caps node-wide in-flight
+        work and sheds the overflow with `503` at admission (before routing/auth), wired via
+        `RepositoryHttpServer.withLoadShedder`;
+  - [x] autoscaling signals — `/metrics` exports `vellum_inflight_requests` / `_capacity` /
+        `vellum_saturation_ratio` / `vellum_load_shed_total` (HPA targets the saturation ratio);
+  - [x] documented + benchmarked per-project commit-serialization ceiling — `CommitCeilingBenchmarkTest`
+        measures the single-writer sequential ceiling; `docs/capacity.md` explains it and the mitigations
+        (branch/batch/shard) plus the lock-free read path.
+- **Depends on:** PROD-08 — done. **Refs:** `protocol/LoadShedder.java`, `protocol/{LoadShedderTest,CommitCeilingBenchmarkTest}.java`,
+  `transport/RepositoryHttpServer` (withLoadShedder + gauges), `docs/capacity.md`.
 
 ### PROD-15 — Chaos / fault-injection testing + read-replica story
 - **Acceptance:** [ ] fault injection (DB/keyring/HSM failures, node kills, network partitions) in CI or

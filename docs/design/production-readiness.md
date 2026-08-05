@@ -57,10 +57,10 @@ remaining work is the P1/P2 day-2 backlog.
 
 ## P2 — scale, polish, governance
 
-- **Capacity & load-shedding.** 429 exists via the windowed quota, but not connection/DoS-level throttling at
-  the gateway; add autoscaling signals. Document the inherent characteristic: the commit coordinator is a
-  **per-project serialization point** (`JdbcCommitCoordinator`) — a single hot project is single-writer by
-  design; measure and publish that ceiling.
+- ✅ **Capacity & load-shedding — DONE.** `LoadShedder` caps node-wide in-flight work and sheds the overflow
+  with `503` at admission (beyond the per-caller rate limiter), exporting saturation/shed autoscaling gauges
+  on `/metrics`. The **per-project serialization ceiling** (single-writer commit coordinator) is measured by
+  `CommitCeilingBenchmarkTest` and documented, with mitigations, in `docs/capacity.md`.
 - **Chaos/fault-injection testing**; a read-replica story for the store.
 - **Governance**: WORM/retention for audit trails, data residency, legal hold; supply chain (SBOM, artifact
   signing, dependency/vuln scanning).
