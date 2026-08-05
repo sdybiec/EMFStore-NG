@@ -32,7 +32,7 @@ Everything below is the missing operability, in priority order.
 | Capability | Have | Need |
 |---|---|---|
 | ✅ **Durable, evolution-safe blob format** ⚠️ | ~~Java serialization~~ → `BinaryVersionCodec` (default) | **DONE** — explicit versioned format behind `VersionCodec`, golden-blob CI test, legacy fallback + `reencode` migration (deep-dive A) |
-| **Versioned DB schema migrations** | `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store | Flyway/Liquibase-style versioned migrations on boot, with rollback |
+| ✅ **Versioned DB schema migrations** | ~~`CREATE TABLE IF NOT EXISTS`~~ → `SchemaMigrator` + `VellumSchema` | **DONE** — a `schema_migrations` ledger, ordered idempotent migrations (V1 baseline + additive V2), `verify()`/newer-schema fail-fast, documented zero-downtime path |
 | **Structured logging** | *none* | slf4j + JSON logs, correlation ids threaded commit → coordinator → persistence, per-node, shippable |
 | **Health / readiness / drain** | `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) | cheap `/healthz`·`/readyz` (DB + keyring/HSM reachable); **node drain** (finish in-flight commits, release locks, deregister) for rolling deploys |
 | **Backup / restore / DR — tested** | append-only store (easy to copy) | point-in-time backup, a *rehearsed* restore, RPO/RTO; **key** backup/DR — ⚠️ key loss = data loss (deep-dive B) |

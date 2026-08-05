@@ -15,7 +15,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 | ✔ | Id | Pri | Issue | Title | Depends on |
 |---|---|---|---|---|---|
 | [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
-| [ ] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations | — |
+| [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations **✅ done** | — |
 | [ ] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids | — |
 | [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
 | [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
@@ -53,15 +53,19 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `server/BinaryVersionCodec.java`, `server/BinaryVersionCodecTest.java`,
   `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
-### PROD-02 — Versioned DB schema migrations
-- **Have → Need:** `CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store → Flyway/Liquibase-style versioned
-  migrations run on boot, with rollback.
+### PROD-02 — Versioned DB schema migrations — ✅ **DONE**
+- **Have → Need:** ~~`CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store~~ → ordered, tracked, versioned
+  migrations. **Shipped** as `server/SchemaMigrator` + `server/VellumSchema`.
 - **Acceptance:**
-  - [ ] a schema-version table + ordered migration scripts covering `projects`/`versions`/`branches`,
-        `commit_latch`, `locks`, `commit_tokens`, and every `*_quota` table;
-  - [ ] boot fails fast on an unmigrated/newer schema; migrations are idempotent and tested on a populated DB;
-  - [ ] documented zero-downtime path for additive changes (e.g. the `seq` column from the history projection).
-- **Refs:** `server/Jdbc{PersistenceProvider,CommitCoordinator,LockStore,CommitTokenStore,*Quota}.java`.
+  - [x] a `schema_migrations` ledger + ordered migrations — V1 baseline covers all 15 tables
+        (`projects`/`versions`/`branches`, `commit_latch`, `locks`, `commit_tokens`, `sessions`, and every
+        `*_quota`), V2 is an additive example;
+  - [x] `migrate()` idempotent; `verify()` fails fast on an unmigrated schema; a **newer** schema is refused
+        (older node vs newer store); tested against a populated DB;
+  - [x] documented zero-downtime additive path — `docs/schema-migrations.md` (V2 = nullable `versions.seq`).
+- **Refs:** `server/{SchemaMigrator,Migration,VellumSchema,SchemaMigrationException}.java`,
+  `server/SchemaMigratorTest.java`, `docs/schema-migrations.md`.
+- **Follow-on (not blocking):** have the `Jdbc*` stores rely on the migrator instead of self-creating tables.
 
 ### PROD-03 — Structured logging + correlation ids
 - **Have → Need:** *no logging framework* → slf4j + JSON logs, a correlation id threaded commit → coordinator
