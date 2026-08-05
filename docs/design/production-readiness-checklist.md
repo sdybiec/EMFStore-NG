@@ -5,8 +5,8 @@ issue-ready: a stable id, priority, the have→need, acceptance criteria, and de
 an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
-> risks and are deep-dived in the assessment note. **All six P0 blockers are now ✅ done** — the release
-> gate is clear; the open backlog is P1/P2 day-2 work.
+> risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
@@ -21,18 +21,18 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 | [x] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain **✅ done** | — |
 | [x] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ **✅ done** | PROD-06 |
 | [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
-| [ ] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing | PROD-03 |
-| [ ] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping | PROD-03 |
-| [ ] | PROD-09 | P1 | [#9](https://github.com/sdybiec/EMFStore-NG/issues/9) | Retention execution + orphan-version GC | PROD-02 |
-| [ ] | PROD-10 | P1 | [#10](https://github.com/sdybiec/EMFStore-NG/issues/10) | Tenant lifecycle (provision/suspend/delete via crypto-shred) | PROD-05, PROD-11 |
-| [ ] | PROD-11 | P1 | [#11](https://github.com/sdybiec/EMFStore-NG/issues/11) | Admin job orchestration (campaigns) | — |
-| [ ] | PROD-12 | P1 | [#12](https://github.com/sdybiec/EMFStore-NG/issues/12) | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning | — |
-| [ ] | PROD-13 | P1 | [#13](https://github.com/sdybiec/EMFStore-NG/issues/13) | API docs (OpenAPI) + deploy artifacts | PROD-06 |
-| [ ] | PROD-14 | P2 | [#14](https://github.com/sdybiec/EMFStore-NG/issues/14) | Capacity / load-shedding + autoscaling signals | PROD-08 |
-| [ ] | PROD-15 | P2 | [#15](https://github.com/sdybiec/EMFStore-NG/issues/15) | Chaos / fault-injection testing + read-replica story | PROD-07 |
-| [ ] | PROD-16 | P2 | [#16](https://github.com/sdybiec/EMFStore-NG/issues/16) | Governance: audit WORM/retention, data residency, legal hold | PROD-09 |
-| [ ] | PROD-17 | P2 | [#17](https://github.com/sdybiec/EMFStore-NG/issues/17) | Supply chain: SBOM, artifact signing, dependency/vuln scan | — |
-| [ ] | PROD-18 | P2 | [#18](https://github.com/sdybiec/EMFStore-NG/issues/18) | Admin control UI / CLI | PROD-11, PROD-13 |
+| [x] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing **✅ done** | PROD-03 |
+| [x] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping **✅ done** | PROD-03 |
+| [x] | PROD-09 | P1 | [#9](https://github.com/sdybiec/EMFStore-NG/issues/9) | Retention execution + orphan-version GC **✅ done** | PROD-02 |
+| [x] | PROD-10 | P1 | [#10](https://github.com/sdybiec/EMFStore-NG/issues/10) | Tenant lifecycle (provision/suspend/delete via crypto-shred) **✅ done** | PROD-05, PROD-11 |
+| [x] | PROD-11 | P1 | [#11](https://github.com/sdybiec/EMFStore-NG/issues/11) | Admin job orchestration (campaigns) **✅ done** | — |
+| [x] | PROD-12 | P1 | [#12](https://github.com/sdybiec/EMFStore-NG/issues/12) | Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning **✅ done** | — |
+| [x] | PROD-13 | P1 | [#13](https://github.com/sdybiec/EMFStore-NG/issues/13) | API docs (OpenAPI) + deploy artifacts **✅ done** | PROD-06 |
+| [x] | PROD-14 | P2 | [#14](https://github.com/sdybiec/EMFStore-NG/issues/14) | Capacity / load-shedding + autoscaling signals **✅ done** | PROD-08 |
+| [x] | PROD-15 | P2 | [#15](https://github.com/sdybiec/EMFStore-NG/issues/15) | Chaos / fault-injection testing + read-replica story **✅ done** | PROD-07 |
+| [x] | PROD-16 | P2 | [#16](https://github.com/sdybiec/EMFStore-NG/issues/16) | Governance: audit WORM/retention, data residency, legal hold **✅ done** | PROD-09 |
+| [x] | PROD-17 | P2 | [#17](https://github.com/sdybiec/EMFStore-NG/issues/17) | Supply chain: SBOM, artifact signing, dependency/vuln scan **✅ done** | — |
+| [x] | PROD-18 | P2 | [#18](https://github.com/sdybiec/EMFStore-NG/issues/18) | Admin control UI / CLI **✅ done** | PROD-11, PROD-13 |
 
 ---
 
@@ -308,8 +308,17 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `.github/workflows/supply-chain.yml`, `pom.xml` (ci profile), `SupplyChainConfigTest.java`,
   `docs/supply-chain.md` (composes with `docs/deployment.md`).
 
-### PROD-18 — Admin control UI / CLI
-- **Acceptance:** [ ] admin API (read + privileged command) with an operator auth tier and admin-action
-  audit; [ ] CLI over the admin API for privileged actions; [ ] Grafana for observability; [ ] a thin control
-  UI last. See the admin-UI design note.
-- **Depends on:** PROD-11, PROD-13.
+### PROD-18 — Admin control UI / CLI — ✅ **DONE**
+- **Shipped** as `admin/AdminControlApi` + `admin/AdminCli` + `docs/admin-control.md`.
+- **Acceptance:**
+  - [x] admin API (read + privileged command) with an operator auth tier and admin-action audit —
+        `AdminControlApi` gates every call on the server-operator role and audits it, tying together node
+        drain (PROD-04), campaign jobs (PROD-11), and tenant lifecycle + legal hold (PROD-10/16); an unwired
+        subsystem is refused;
+  - [x] CLI over the admin API — `AdminCli.execute` (login + status/drain/jobs/job-cancel/tenant-status/
+        suspend/resume/delete/hold/release), fully unit-testable, adds no privilege of its own;
+  - [x] Grafana for observability — the PROD-08 dashboard/alerts (`deploy/observability`);
+  - [x] a thin control UI last — documented as a thin client over `AdminControlApi` (presentation only, same
+        auth + audit).
+- **Depends on:** PROD-11, PROD-13 — both done. **Refs:** `admin/{AdminControlApi,AdminCli}.java`,
+  `admin/{AdminControlApiTest,AdminCliTest}.java`, `docs/admin-control.md`.

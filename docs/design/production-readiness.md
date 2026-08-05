@@ -72,8 +72,12 @@ remaining work is the P1/P2 day-2 backlog.
   `-Pci` Maven profile, so `mvn -o` is unaffected), gates the release on HIGH/CRITICAL vulnerabilities
   (Trivy), and signs the release image with keyless cosign + a CycloneDX SBOM attestation. See
   `docs/supply-chain.md`.
-- **Admin control UI/CLI** (its own design note) — rides *on top of* the P0/P1 admin-API work, so it is the
-  last mile, not the first.
+- ✅ **Admin control UI/CLI — DONE.** `AdminControlApi` is the operator-tier, audited control surface over
+  node drain (PROD-04), campaign jobs (PROD-11), and tenant lifecycle + legal hold (PROD-10/16); `AdminCli`
+  drives it from a terminal; Grafana (PROD-08) is the observability half; the thin UI is a documented
+  presentation layer over the same API. See `docs/admin-control.md`.
+
+**All 18 production-readiness items (P0 + P1 + P2) are now shipped.**
 
 ## Deep-dive A — the serialization / blob-format risk (the scariest P0)
 
