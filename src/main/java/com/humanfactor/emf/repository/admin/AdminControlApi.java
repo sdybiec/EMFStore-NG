@@ -139,7 +139,7 @@ public final class AdminControlApi {
 
     private static <T> T require(T dependency, String name) {
         if (dependency == null) {
-            throw new IllegalStateException("admin control not configured with " + name);
+            throw new AdminNotConfiguredException(name);
         }
         return dependency;
     }

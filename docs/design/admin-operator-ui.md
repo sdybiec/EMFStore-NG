@@ -1,6 +1,8 @@
 # Design note — Administrator / operator UI
 
-**Status:** sketch / proposal (not built) · **Scope:** how to give operators a UI over the control features
+**Status:** sketch / proposal · **step 1 of the recommendation (the admin HTTP endpoint) is now built** —
+`transport/AdminHttpServer` + `transport/AdminHttpTransportTest`; the UI itself is still a proposal ·
+**Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
 production-readiness `PROD-18` (admin control API + CLI, done), `PROD-04` (health/drain), `PROD-08`
@@ -86,9 +88,9 @@ build before a web UI; a TUI needs none of it.
 
 ## Recommendation — a staged, thin path
 
-1. **Admin HTTP endpoint** over `AdminControlApi` — the genuine missing layer; reuse the operator
-   session/role gate, audit, and error-status mapping from the repository transport. Guard it with the same
-   session auth and keep it internal-only.
+1. ✅ **Admin HTTP endpoint** over `AdminControlApi` — the genuine missing layer; **built** as
+   `transport/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
+   error-status mapping mirrors the repository transport). Keep it on a separate internal port, TLS in prod.
 2. **Server-rendered + htmx control UI** (or a thin SPA if growth is expected), scoped to the write actions,
    with hard confirmation UX for the destructive ones and a node picker for drain. It renders `nodeReadiness`
    / `listJobs` / `tenantStatus` and posts `drain` / `cancelJob` / `suspend|resume|delete` / `hold|release`.

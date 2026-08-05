@@ -59,6 +59,26 @@ Grafana over the PROD-08 metrics is the observability half of admin control — 
 [`deploy/observability`](../deploy/observability) and [slos-and-alerting.md](slos-and-alerting.md). Operators
 watch there and act through the API/CLI here.
 
+## The admin HTTP endpoint
+
+[`AdminHttpServer`](../src/main/java/com/humanfactor/emf/repository/transport/AdminHttpServer.java) binds the
+in-process `AdminControlApi` to a socket, so a web UI or scripts can drive it over HTTP — the prerequisite the
+design note isolates. It is shaped exactly like the repository transport (JSON via `Json`, a per-request
+correlation + trace scope, domain-exception → status mapping) and **reuses the operator session/role gate and
+audit verbatim** — the transport adds no privilege of its own. Run it on a **separate internal port** (TLS in
+production) so the control surface is firewalled apart from the repository transport.
+
+| Route | Action |
+|---|---|
+| `POST /login` | open an operator session |
+| `GET /admin/node` · `POST /admin/node/drain` | readiness · begin drain |
+| `GET /admin/jobs` · `POST /admin/jobs/{id}/cancel` | list campaigns · cancel |
+| `GET /admin/tenants/{t}` | tenant status |
+| `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
+
+Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition, `400` bad
+confirmation, `501` a subsystem this deployment did not wire.
+
 ## The thin UI (last)
 
 Options and considerations for that UI — and the admin HTTP transport it needs first — are worked through in
