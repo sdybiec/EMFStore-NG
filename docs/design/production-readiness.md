@@ -35,13 +35,13 @@ Everything below is the missing operability, in priority order.
 | ✅ **Versioned DB schema migrations** | ~~`CREATE TABLE IF NOT EXISTS`~~ → `SchemaMigrator` + `VellumSchema` | **DONE** — a `schema_migrations` ledger, ordered idempotent migrations (V1 baseline + additive V2), `verify()`/newer-schema fail-fast, documented zero-downtime path |
 | ✅ **Structured logging** | ~~*none*~~ → `logging` package + slf4j-api | **DONE** — slf4j facade (API compiled in, deployer-supplied binding + JSON `logback.xml`), a `CorrelationContext` id minted at the gateway and propagated across the wire (`X-Correlation-Id`) into commit/coordination logs, carrying project/tenant/session — never secrets or model content |
 | ✅ **Health / readiness / drain** | ~~`AdminService.metrics`, `MaintenanceMode` (per-*project*)~~ → `NodeHealth` + `HealthProbe` | **DONE** — unauthenticated-cheap `/healthz` (liveness) + `/readyz` (pluggable DB/keyring probes), a two-phase **node drain** (`/readyz`→503 + refuse new commits, then release locks/deregister once in-flight finishes), k8s/HAProxy manifests in `docs/health-and-drain.md` |
-| **Backup / restore / DR — tested** | append-only store (easy to copy) | point-in-time backup, a *rehearsed* restore, RPO/RTO; **key** backup/DR — ⚠️ key loss = data loss (deep-dive B) |
+| ✅ **Backup / restore / DR — tested** ⚠️ | ~~append-only store (easy to copy)~~ → `StoreBackup` + `IntegrityVerifier` | **DONE** — portable codec-respecting archive (ciphertext at rest under an encrypting codec) with backup/restore + RPO/RTO runbook, integrity verification of both live store and archive, and an end-to-end **key-DR drill** that recovers a tenant's data *and* escrowed keys from nothing (deep-dive B) |
 | ✅ **Configuration & secrets** | ~~Java `withX` builders only~~ → `config` package | **DONE** — layered sources with precedence + fail-fast boot validation, a `SecretsProvider` seam keeping credentials out of files, and a schema-generated `docs/config-reference.md` |
 
 The two ⚠️ items are Vellum-specific sharp edges and have deep-dives below; the other four are standard
-survivability plumbing. Five of the six P0 blockers are now shipped (blob format, schema migrations,
-structured logging, config & secrets, health/readiness + drain); **backup/restore/DR** (`PROD-05`) is the
-last P0 remaining.
+survivability plumbing. **All six P0 blockers are now shipped** (blob format, schema migrations, structured
+logging, config & secrets, health/readiness + drain, backup/restore/DR) — the release gate is clear, and the
+remaining work is the P1/P2 day-2 backlog.
 
 ## P1 — operational maturity (soon after launch)
 

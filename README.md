@@ -53,7 +53,7 @@ mvn package     # build the jar
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **634 tests,
+All **11 phases** of the plan (spec §17) are implemented and tested — **644 tests,
 all green** — across **28 packages**, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint) plus a Hessian binary binding behind the same seam, shared JDBC stores for horizontal scale, and a real production binding behind every

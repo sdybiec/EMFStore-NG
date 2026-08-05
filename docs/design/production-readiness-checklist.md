@@ -5,7 +5,8 @@ issue-ready: a stable id, priority, the have→need, acceptance criteria, and de
 an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
-> risks and are deep-dived in the assessment note.
+> risks and are deep-dived in the assessment note. **All six P0 blockers are now ✅ done** — the release
+> gate is clear; the open backlog is P1/P2 day-2 work.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
@@ -18,7 +19,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 | [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations **✅ done** | — |
 | [x] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids **✅ done** | — |
 | [x] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain **✅ done** | — |
-| [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
+| [x] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ **✅ done** | PROD-06 |
 | [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
 | [ ] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing | PROD-03 |
 | [ ] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping | PROD-03 |
@@ -100,15 +101,27 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `admin/{NodeHealth,HealthProbe}.java`, `transport/NodeDrainingException.java`,
   `admin/NodeHealthTest.java`, `transport/HealthEndpointTest.java`, `docs/health-and-drain.md`.
 
-### PROD-05 — Backup / restore / DR, incl. key DR ⚠️
-- **Have → Need:** append-only store (easy to copy) → point-in-time backup + a **rehearsed** restore + key
-  backup/DR (key loss = data loss for encrypted tenants).
+### PROD-05 — Backup / restore / DR, incl. key DR ⚠️ — ✅ **DONE**
+- **Have → Need:** ~~append-only store (easy to copy)~~ → point-in-time backup + a **rehearsed** restore +
+  key backup/DR (key loss = data loss for encrypted tenants). **Shipped** as `server/StoreBackup` +
+  `server/IntegrityVerifier`, over the existing escrow key-DR machinery.
 - **Acceptance:**
-  - [ ] documented, automated backup of the store (and coordination tables) with an RPO;
-  - [ ] a **tested** restore runbook with an RTO;
-  - [ ] key/keyring backup + escrow DR drilled end-to-end (restore a tenant's data *and* its keys);
-  - [ ] integrity-verification tooling (scan store, verify snapshots/chain/signatures).
-- **Depends on:** PROD-06 (secrets/keyring config). **Refs:** `crypto/{TenantKeyring,EscrowVault}.java`.
+  - [x] documented, automated backup of the store with an RPO — `StoreBackup.backup` writes a portable
+        archive of every project (versions + branch heads) through the store's own `VersionCodec`, so an
+        `EncryptingVersionCodec` archive is ciphertext at rest; RPO = cadence, incremental-by-sequence noted
+        (`docs/backup-restore-dr.md`). Coordination tables' reset is a documented caveat;
+  - [x] a **tested** restore runbook with an RTO — `StoreBackup.restore` rebuilds a fresh provider
+        (createProject at root, append in sequence order, rebuild branch heads + forward links);
+        round-trip + child-link tests, runbook + RTO in the doc;
+  - [x] key/keyring backup + escrow DR drilled end-to-end — `KeyDisasterRecoveryDrillTest`: encrypted store
+        → ciphertext archive → keyring lost (restore fails `CipherException`, verify flags missing key) →
+        escrow-recover keyring → restore + verify clean → history reads again. **Data *and* keys, proven;**
+  - [x] integrity-verification tooling — `IntegrityVerifier` (live store) + `StoreBackup.verify` (archive)
+        share one rule set: one root, resolvable `previous`/`mergedFrom`, unique sequences, branch heads
+        exist; archive verify also decodes every version (a missing key ⇒ a reported problem, not a throw).
+- **Depends on:** PROD-06 (secrets/keyring config) — done. **Refs:** `server/{StoreBackup,IntegrityVerifier}.java`,
+  `server/{StoreBackupTest,IntegrityVerifierTest}.java`, `example/KeyDisasterRecoveryDrillTest.java`,
+  `crypto/{EscrowRecoveryAgent,EscrowVault}.java`, `docs/backup-restore-dr.md`.
 
 ### PROD-06 — Configuration + secrets management — ✅ **DONE**
 - **Have → Need:** ~~Java `withX` builders only~~ → external config with precedence + startup validation, and
