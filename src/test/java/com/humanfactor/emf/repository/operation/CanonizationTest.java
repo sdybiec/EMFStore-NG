@@ -31,12 +31,13 @@ class CanonizationTest {
     private final ModelElementId a = ModelElementId.fromString("a");
     private final ModelElementId c = ModelElementId.fromString("c");
 
-    /** A project holding a Book with an "authors" list [a, c], title "v0", and edition "e0". */
+    /** A project holding a Book with an "authors" list [a, c], title "v0", edition "e0", year "y0". */
     private InMemoryProject baseProject() {
         InMemoryProject p = new InMemoryProject();
         ModelElement bookEl = ModelElement.create(book, "Book");
         bookEl.setAttribute("title", "v0");
         bookEl.setAttribute("edition", "e0");
+        bookEl.setAttribute("year", "y0");
         bookEl.references("authors").addAll(List.of(a, c));
         p.addElement(bookEl);
         return p;
@@ -134,6 +135,61 @@ class CanonizationTest {
         List<AbstractOperation> ops = List.of(command, command.reverse());
         assertTrue(Canonization.canonize(ops).isEmpty(), "an edit composite and its undo composite cancel");
         assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void consecutiveUndosCollapseEntirely() {
+        // Three edits, then undo all three (LIFO) → [A, B, C, C⁻¹, B⁻¹, A⁻¹]. The fixpoint peels the nested
+        // pairs inside-out: (C,C⁻¹) first, exposing (B,B⁻¹), then (A,A⁻¹).
+        AbstractOperation cmdA = new AttributeOperation(book, "title", "v0", "v1");
+        AbstractOperation cmdB = new AttributeOperation(book, "edition", "e0", "e1");
+        AbstractOperation cmdC = new AttributeOperation(book, "year", "y0", "y1");
+        List<AbstractOperation> ops = List.of(cmdA, cmdB, cmdC,
+                cmdC.reverse(), cmdB.reverse(), cmdA.reverse());
+        assertTrue(Canonization.canonize(ops).isEmpty(), "a nested LIFO undo run collapses to nothing");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void consecutiveCompositeUndosCollapseEntirely() {
+        // The realistic shape: each command is a composite; undoing them in reverse records inverse composites,
+        // and the whole nested run cancels.
+        CompositeOperation cmdA = new CompositeOperation(List.of(
+                new AttributeOperation(book, "title", "v0", "v1"),
+                new AttributeOperation(book, "edition", "e0", "e1")));
+        CompositeOperation cmdB = new CompositeOperation(List.of(
+                new AttributeOperation(book, "year", "y0", "y1")));
+        List<AbstractOperation> ops = List.of(cmdA, cmdB, cmdB.reverse(), cmdA.reverse());
+        assertTrue(Canonization.canonize(ops).isEmpty(), "nested composite undos collapse to nothing");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void sameFeatureUndosCollapseViaMergeNotAnnihilation() {
+        // Three sets on the SAME feature, then three undos. Adjacent pairs are sequential sets, so the merge
+        // path (not annihilation) drives the collapse — the two backstops each other.
+        List<AbstractOperation> ops = List.of(
+                new AttributeOperation(book, "title", "v0", "v1"),
+                new AttributeOperation(book, "title", "v1", "v2"),
+                new AttributeOperation(book, "title", "v2", "v3"),
+                new AttributeOperation(book, "title", "v3", "v2"),
+                new AttributeOperation(book, "title", "v2", "v1"),
+                new AttributeOperation(book, "title", "v1", "v0"));
+        assertTrue(Canonization.canonize(ops).isEmpty(), "same-feature undo run collapses via merge");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void nonAdjacentInverseIsNotReordered() {
+        // A and A⁻¹ straddle an independent edit B. They commute (different features), so [A, B, A⁻¹] ≡ [B] —
+        // but canonization only cancels ADJACENT inverses and never reorders, so all three survive. A LIFO
+        // command stack never produces this shape (you must undo B before A); it arises only from manual
+        // recording. Documents the boundary: canonization is adjacency-based, not a commutation-aware minimizer.
+        AbstractOperation opA = new AttributeOperation(book, "title", "v0", "v1");
+        AbstractOperation opB = new AttributeOperation(book, "edition", "e0", "e1");
+        List<AbstractOperation> ops = List.of(opA, opB, opA.reverse());
+        assertEquals(3, Canonization.canonize(ops).size(), "a non-adjacent inverse is left in place");
+        assertSemanticsPreserved(ops); // still semantics-preserving — it just isn't minimal
     }
 
     @Test
