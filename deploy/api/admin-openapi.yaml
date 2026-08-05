@@ -1,0 +1,230 @@
+openapi: 3.0.3
+info:
+  title: Vellum Admin API
+  version: 0.1.0
+  description: >
+    The operator control surface served by AdminHttpServer (design note admin-operator-ui): node drain,
+    campaign-job management, and tenant lifecycle / legal hold. Every command is gated by the server-operator
+    role (distinct from project ACLs) and recorded in the admin audit trail — the transport adds no privilege
+    of its own. Run it on a separate internal port (TLS in production).
+
+    Authenticate once via POST /login; the operator session rides on X-Session-Id. A correlation id
+    (X-Correlation-Id) and W3C trace context (traceparent) propagate through the request. GET / serves the
+    self-contained operator console (a thin client over these routes).
+
+servers:
+  - url: https://{host}:{adminPort}
+    variables:
+      host: { default: localhost }
+      adminPort: { default: "9443" }
+
+components:
+  securitySchemes:
+    sessionId:
+      type: apiKey
+      in: header
+      name: X-Session-Id
+  parameters:
+    Correlation:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string }
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      schema: { type: string }
+    Tenant:
+      name: tenant
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Unauthorized: { description: No / invalid session (401) }
+    Forbidden: { description: Not a server operator (403) }
+    Conflict: { description: Illegal transition — under legal hold, already provisioned, deleted (409) }
+    BadRequest: { description: Bad confirmation, unknown tenant, or unknown route (400) }
+    NotConfigured: { description: This node did not wire the targeted subsystem (501) }
+  schemas:
+    Ok:
+      type: object
+      properties:
+        ok: { type: boolean }
+        action: { type: string }
+    Readiness:
+      type: object
+      properties:
+        ready: { type: boolean }
+        state: { type: string, enum: [RUNNING, DRAINING, DRAINED] }
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              healthy: { type: boolean }
+              detail: { type: string }
+    Jobs:
+      type: object
+      properties:
+        jobs:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              type: { type: string }
+              target: { type: string }
+              status: { type: string, enum: [PENDING, RUNNING, COMPLETED, FAILED, CANCELLED] }
+              total: { type: integer }
+              completed: { type: integer }
+              cancelRequested: { type: boolean }
+    TenantStatus:
+      type: object
+      properties:
+        tenant: { type: string }
+        status: { type: string, nullable: true, enum: [ACTIVE, SUSPENDED, DELETED] }
+
+security:
+  - sessionId: []
+
+paths:
+  /:
+    get:
+      summary: The operator console (self-contained HTML page)
+      security: []
+      responses:
+        "200": { description: The console page (text/html), served under a strict CSP. }
+
+  /login:
+    post:
+      summary: Open an operator session
+      security: []
+      parameters: [ { $ref: '#/components/parameters/Correlation' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: The session id and username.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+                  username: { type: string }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/node:
+    get:
+      summary: Node readiness snapshot
+      responses:
+        "200":
+          description: Readiness.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/node/drain:
+    post:
+      summary: Begin draining this node
+      responses:
+        "200":
+          description: Draining.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/jobs:
+    get:
+      summary: List campaign jobs
+      responses:
+        "200":
+          description: The jobs.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Jobs' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/jobs/{id}/cancel:
+    post:
+      summary: Request cancellation of a campaign
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Cancellation requested.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/tenants/{tenant}:
+    get:
+      summary: A tenant's lifecycle status
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      responses:
+        "200":
+          description: The tenant status (status null if unknown).
+          content: { application/json: { schema: { $ref: '#/components/schemas/TenantStatus' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /admin/tenants/{tenant}/suspend:
+    post:
+      summary: Suspend a tenant (block writes, keep data)
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      responses:
+        "200": { description: Suspended., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+
+  /admin/tenants/{tenant}/resume:
+    post:
+      summary: Resume a suspended tenant
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      responses:
+        "200": { description: Resumed., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+  /admin/tenants/{tenant}/delete:
+    post:
+      summary: Crypto-shred delete a tenant (irreversible)
+      description: Destroys every key generation and escrow copy. Refused under legal hold (409).
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: { type: string, description: Must equal the tenant id. }
+      responses:
+        "200": { description: Deleted., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+
+  /admin/tenants/{tenant}/hold:
+    post:
+      summary: Place a legal hold (blocks deletion and retention)
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      responses:
+        "200": { description: Hold placed., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /admin/tenants/{tenant}/release:
+    post:
+      summary: Release a legal hold
+      parameters: [ { $ref: '#/components/parameters/Tenant' } ]
+      responses:
+        "200": { description: Hold released., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }

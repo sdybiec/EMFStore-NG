@@ -1,0 +1,153 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.admin.AdminControlApi;
+import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.InMemoryJobStore;
+import com.humanfactor.emf.repository.admin.Job;
+import com.humanfactor.emf.repository.admin.JobStatus;
+import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.admin.TenantLifecycle;
+import com.humanfactor.emf.repository.admin.TenantStatus;
+import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionManager;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A real client↔server round trip for {@link AdminHttpClient} against {@link AdminHttpServer}: typed calls
+ * return the same domain objects as the in-process API, and server-side failures map back to their original
+ * exception types — so a remote admin call fails exactly as the in-process one would.
+ */
+class AdminHttpClientTest {
+
+    private NodeHealth health;
+    private InMemoryJobStore jobs;
+    private TenantLifecycle tenants;
+    private InMemoryTenantKeyring keyring;
+    private AdminHttpServer server;
+    private AdminHttpClient client;
+
+    @BeforeEach
+    void setUp() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy()
+                .addUser("op", "pw").addUser("user", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+        health = new NodeHealth().addReadinessProbe(
+                com.humanfactor.emf.repository.admin.HealthProbe.of("db", () -> { /* ok */ }));
+        jobs = new InMemoryJobStore();
+        keyring = new InMemoryTenantKeyring();
+        tenants = new TenantLifecycle(keyring, null, audit);
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
+                .withHealth(health).withJobs(jobs).withTenants(tenants);
+
+        server = new AdminHttpServer(api, sessions, 0).start();
+        client = new AdminHttpClient(URI.create("http://localhost:" + server.port()), HttpClient.newHttpClient());
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (server != null) {
+            server.stop();
+        }
+    }
+
+    @Test
+    void nodeReadinessDecodesAndDrainFlipsIt() {
+        client.login("op", "pw");
+        NodeHealth.Readiness before = client.nodeReadiness();
+        assertEquals(NodeHealth.State.RUNNING, before.state());
+        assertTrue(before.ready());
+        assertEquals("db", before.checks().get(0).name());
+
+        client.drainNode();
+        NodeHealth.Readiness after = client.nodeReadiness();
+        assertEquals(NodeHealth.State.DRAINING, after.state());
+        assertTrue(!after.ready());
+        assertTrue(health.draining());
+    }
+
+    @Test
+    void jobsDecodeAndCancel() {
+        jobs.create(Job.pending("j1", "reencode", "tenant:acme", 10));
+        client.login("op", "pw");
+
+        List<Job> listed = client.listJobs();
+        assertEquals(1, listed.size());
+        Job j = listed.get(0);
+        assertEquals("j1", j.id());
+        assertEquals("reencode", j.type());
+        assertEquals(JobStatus.PENDING, j.status());
+        assertEquals(10, j.total());
+
+        client.cancelJob("j1");
+        assertTrue(jobs.find("j1").cancelRequested());
+    }
+
+    @Test
+    void tenantLifecycleTypedIncludingGuards() {
+        tenants.provision("acme", keyring::withTenant);
+        client.login("op", "pw");
+
+        assertEquals(TenantStatus.ACTIVE, client.tenantStatus("acme"));
+        client.suspendTenant("acme");
+        assertEquals(TenantStatus.SUSPENDED, client.tenantStatus("acme"));
+        client.resumeTenant("acme");
+
+        // A wrong confirmation → IllegalArgumentException (400), mapped back from the wire.
+        assertThrows(IllegalArgumentException.class, () -> client.deleteTenant("acme", "wrong"));
+
+        // Legal hold → IllegalStateException (409).
+        client.placeLegalHold("acme");
+        assertThrows(IllegalStateException.class, () -> client.deleteTenant("acme", "acme"));
+
+        // Release, then a crypto-shred delete succeeds.
+        client.releaseLegalHold("acme");
+        client.deleteTenant("acme", "acme");
+        assertEquals(TenantStatus.DELETED, client.tenantStatus("acme"));
+    }
+
+    @Test
+    void anUnknownTenantHasaNullStatus() {
+        client.login("op", "pw");
+        assertNull(client.tenantStatus("ghost"));
+    }
+
+    @Test
+    void aNonOperatorGetsAccessDenied() {
+        client.login("user", "pw");
+        assertThrows(AccessDeniedException.class, () -> client.drainNode());
+    }
+
+    @Test
+    void anUnwiredSubsystemMapsToNotConfigured() {
+        // A server whose API has no tenants wired.
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        AdminControlApi bare = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog()).withHealth(health);
+        AdminHttpServer bareServer = new AdminHttpServer(bare, sessions, 0).start();
+        try {
+            AdminHttpClient c = new AdminHttpClient(
+                    URI.create("http://localhost:" + bareServer.port()), HttpClient.newHttpClient());
+            c.login("op", "pw");
+            assertThrows(AdminNotConfiguredException.class, () -> c.tenantStatus("acme"));
+        } finally {
+            bareServer.stop();
+        }
+    }
+}

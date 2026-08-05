@@ -79,6 +79,13 @@ production) so the control surface is firewalled apart from the repository trans
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition, `400` bad
 confirmation, `501` a subsystem this deployment did not wire.
 
+The routes are specified in [`deploy/api/admin-openapi.yaml`](../deploy/api/admin-openapi.yaml) (drift-guarded
+by `AdminOpenApiSpecTest`), and
+[`transport/AdminHttpClient`](../src/main/java/com/humanfactor/emf/repository/transport/AdminHttpClient.java)
+is the typed remote client — `nodeReadiness()` / `listJobs()` / `tenantStatus()` and the command methods
+return the same domain objects as the in-process API, and map server statuses back to the original exception
+types, so a TUI/script drives the fleet identically whether local or remote.
+
 ## The operator console (thin UI)
 
 The `AdminHttpServer` also **serves a self-contained operator console** at `GET /` (or `/ui`) —

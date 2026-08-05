@@ -1,0 +1,211 @@
+package com.humanfactor.emf.repository.transport;
+
+import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.admin.HealthProbe;
+import com.humanfactor.emf.repository.admin.Job;
+import com.humanfactor.emf.repository.admin.JobStatus;
+import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.admin.TenantStatus;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+
+import javax.net.ssl.SSLContext;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The remote operator-console client: drives an {@link AdminHttpServer} over JSON/HTTP(S) and returns the same
+ * domain types the in-process {@link com.humanfactor.emf.repository.admin.AdminControlApi} does, so a UI, TUI,
+ * or script works against one API whether local or remote. Authenticate once via {@link #login}; the operator
+ * session token rides on every request, alongside the correlation/trace headers.
+ *
+ * <p>Server-side failures map back to their original types — {@link AuthenticationException} (401),
+ * {@link AccessDeniedException} (403), {@link AdminNotConfiguredException} (501),
+ * {@link IllegalStateException} (409, e.g. legal hold), {@link IllegalArgumentException} (400) — so a remote
+ * admin call fails exactly as the equivalent in-process call would.
+ */
+public final class AdminHttpClient {
+
+    private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String NOT_CONFIGURED_PREFIX = "admin control not configured with ";
+
+    private final URI base;
+    private final HttpClient http;
+    private volatile String sessionId;
+
+    public AdminHttpClient(URI baseUri, HttpClient http) {
+        this.base = baseUri;
+        this.http = http;
+    }
+
+    /** Builds a client with an HTTPS trust configuration (the production path — the admin port is TLS). */
+    public static AdminHttpClient https(URI baseUri, SSLContext tls) {
+        return new AdminHttpClient(baseUri, HttpClient.newBuilder().sslContext(tls).build());
+    }
+
+    public String sessionId() {
+        return sessionId;
+    }
+
+    /** Reuses an existing operator session token. */
+    public AdminHttpClient useSession(String sessionId) {
+        this.sessionId = sessionId;
+        return this;
+    }
+
+    // ---- calls -----------------------------------------------------------------
+
+    public String login(String username, String password) {
+        Map<String, Object> resp = post("/login", Json.obj("username", username, "password", password));
+        this.sessionId = (String) resp.get("sessionId");
+        return sessionId;
+    }
+
+    /** The node's readiness snapshot. */
+    public NodeHealth.Readiness nodeReadiness() {
+        return decodeReadiness(get("/admin/node"));
+    }
+
+    /** Begins draining this node. */
+    public void drainNode() {
+        post("/admin/node/drain", Map.of());
+    }
+
+    /** All campaign jobs (a display view — detail/owner/lease are not carried over the wire). */
+    public List<Job> listJobs() {
+        Map<String, Object> resp = get("/admin/jobs");
+        List<Job> jobs = new ArrayList<>();
+        for (Object o : asList(resp.get("jobs"))) {
+            Map<?, ?> j = (Map<?, ?>) o;
+            jobs.add(new Job((String) j.get("id"), (String) j.get("type"), (String) j.get("target"),
+                    JobStatus.valueOf((String) j.get("status")), intOf(j.get("total")), intOf(j.get("completed")),
+                    Boolean.TRUE.equals(j.get("cancelRequested")), "", null, 0L));
+        }
+        return jobs;
+    }
+
+    /** Requests cancellation of a running campaign. */
+    public void cancelJob(String jobId) {
+        post("/admin/jobs/" + seg(jobId) + "/cancel", Map.of());
+    }
+
+    /** A tenant's lifecycle status, or {@code null} if the tenant is unknown. */
+    public TenantStatus tenantStatus(String tenant) {
+        Map<String, Object> resp = get("/admin/tenants/" + seg(tenant));
+        String status = (String) resp.get("status");
+        return status == null ? null : TenantStatus.valueOf(status);
+    }
+
+    public void suspendTenant(String tenant) {
+        post("/admin/tenants/" + seg(tenant) + "/suspend", Map.of());
+    }
+
+    public void resumeTenant(String tenant) {
+        post("/admin/tenants/" + seg(tenant) + "/resume", Map.of());
+    }
+
+    /** Crypto-shred deletes a tenant; {@code confirmation} must equal the tenant id (refused under legal hold). */
+    public void deleteTenant(String tenant, String confirmation) {
+        post("/admin/tenants/" + seg(tenant) + "/delete", Json.obj("confirm", confirmation));
+    }
+
+    public void placeLegalHold(String tenant) {
+        post("/admin/tenants/" + seg(tenant) + "/hold", Map.of());
+    }
+
+    public void releaseLegalHold(String tenant) {
+        post("/admin/tenants/" + seg(tenant) + "/release", Map.of());
+    }
+
+    // ---- decoding --------------------------------------------------------------
+
+    private static NodeHealth.Readiness decodeReadiness(Map<String, Object> resp) {
+        List<HealthProbe.Result> checks = new ArrayList<>();
+        for (Object o : asList(resp.get("checks"))) {
+            Map<?, ?> c = (Map<?, ?>) o;
+            checks.add(new HealthProbe.Result((String) c.get("name"),
+                    Boolean.TRUE.equals(c.get("healthy")), (String) c.get("detail")));
+        }
+        return new NodeHealth.Readiness(Boolean.TRUE.equals(resp.get("ready")),
+                NodeHealth.State.valueOf((String) resp.get("state")), List.copyOf(checks));
+    }
+
+    private static List<?> asList(Object value) {
+        return value instanceof List<?> list ? list : List.of();
+    }
+
+    private static int intOf(Object value) {
+        return value instanceof Number n ? n.intValue() : 0;
+    }
+
+    // ---- transport -------------------------------------------------------------
+
+    private Map<String, Object> get(String pathAndQuery) {
+        return send(HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET());
+    }
+
+    private Map<String, Object> post(String path, Map<String, Object> body) {
+        return send(HttpRequest.newBuilder(base.resolve(path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8)));
+    }
+
+    private Map<String, Object> send(HttpRequest.Builder builder) {
+        if (sessionId != null) {
+            builder.header(SESSION_HEADER, sessionId);
+        }
+        builder.header(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
+        builder.header(com.humanfactor.emf.repository.tracing.TraceContext.HEADER,
+                com.humanfactor.emf.repository.tracing.TraceContext.currentTraceparent());
+        HttpResponse<String> resp;
+        try {
+            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (HttpTimeoutException e) {
+            throw new TransportException("admin request to " + base + " timed out", e);
+        } catch (java.io.IOException e) {
+            throw new TransportException("admin transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+        if (resp.statusCode() / 100 != 2) {
+            Map<String, Object> json = safeParse(resp.body());
+            throw mapError(resp.statusCode(), String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())));
+        }
+        return safeParse(resp.body());
+    }
+
+    private static Map<String, Object> safeParse(String body) {
+        if (body == null || body.isEmpty()) {
+            return Map.of();
+        }
+        return Json.parseObject(body);
+    }
+
+    /** Reconstructs the server-side exception type from the HTTP status (inverse of {@code AdminHttpServer.statusFor}). */
+    private static RuntimeException mapError(int status, String message) {
+        return switch (status) {
+            case 401 -> new AuthenticationException(message);
+            case 403 -> new AccessDeniedException(message);
+            case 501 -> new AdminNotConfiguredException(
+                    message.startsWith(NOT_CONFIGURED_PREFIX) ? message.substring(NOT_CONFIGURED_PREFIX.length()) : message);
+            case 409 -> new IllegalStateException(message);
+            case 400, 404 -> new IllegalArgumentException(message);
+            default -> new TransportException("admin server error " + status + ": " + message);
+        };
+    }
+
+    private static String seg(String pathSegment) {
+        return URLEncoder.encode(pathSegment, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+}

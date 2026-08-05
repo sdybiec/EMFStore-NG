@@ -1,9 +1,10 @@
 # Design note — Administrator / operator UI
 
-**Status:** steps 1–2 of the recommendation are now **built** — the admin HTTP endpoint
+**Status:** steps 1–2 of the recommendation are **built** — the admin HTTP endpoint
 (`transport/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
-served at `GET /`), covered by `transport/AdminHttpTransportTest`; the remaining follow-ons (admin OpenAPI,
-`AdminHttpClient`, multi-node picker, real-time push) stay proposals ·
+served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin-openapi.yaml`, drift-guarded)
+and typed **`transport/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
+AdminOpenApiSpecTest}`. Remaining proposals: a multi-node picker and real-time push into the console ·
 **Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
@@ -112,6 +113,6 @@ principle says it belongs: below the UI, not inside it.
 - A full SPA design system, real-time push into the admin UI (the job/tenant views can poll; SSE is a later
   refinement reusing the `NotificationTransport` pub/sub sketch), and multi-tenant *self-service* admin
   (this note is operator-facing, not tenant-facing).
-- The admin transport's finer points — pagination for large job/tenant lists, optimistic-concurrency on
-  tenant edits, and an OpenAPI spec for the admin routes (mirroring `deploy/api/openapi.yaml`, drift-guarded
-  the same way) — are follow-ons once the endpoint exists.
+- The admin transport's finer points — pagination for large job/tenant lists and optimistic-concurrency on
+  tenant edits — remain follow-ons. (The OpenAPI spec for the admin routes and a typed `AdminHttpClient` are
+  now built — `deploy/api/admin-openapi.yaml` + `transport/AdminHttpClient`.)
