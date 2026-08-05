@@ -79,4 +79,33 @@ class HistoryBrowserTest {
         assertEquals(1, s.attributeChanges());
         assertEquals(3, s.primitives()); // create + reference + attribute
     }
+
+    @Test
+    void diffCanonizesAcrossCommitBoundaries() {
+        Version v0 = engine.history(P, Branch.DEFAULT).get(0);
+        // Two separate commits set the same attribute: v0→v1 (title null→"A"), then v1→v2 ("A"→"B").
+        engine.commit(P, cp("bob", "first", new AttributeOperation(book, "title", null, "A")), null);
+        Version v2 = engine.commit(P, cp("bob", "second", new AttributeOperation(book, "title", "A", "B")), null);
+
+        // The diff collapses the two sequential sets into one (spec §6: concatenation AND canonization).
+        Diff diff = browser.diff(P, v0.id(), v2.id());
+        assertEquals(List.of(new AttributeOperation(book, "title", null, "B")), diff.operations());
+        assertEquals(1, diff.summary().attributeChanges());
+
+        // The raw getChanges primitive is unchanged — it still returns both per-version operations verbatim,
+        // as sync and transport round-trips require.
+        assertEquals(2, engine.getChanges(P, v0.id(), v2.id()).size());
+    }
+
+    @Test
+    void diffCollapsesACreateThenDeleteAcrossCommits() {
+        Version v0 = engine.history(P, Branch.DEFAULT).get(0);
+        ModelElement ada = ModelElement.create(author, "Author");
+        engine.commit(P, cp("bob", "add", new CreateDeleteOperation(ada, false)), null);
+        Version v2 = engine.commit(P, cp("bob", "remove", new CreateDeleteOperation(ada, true)), null);
+
+        // Created in one version, deleted in the next → the net diff over the span is empty.
+        assertEquals(List.of(), browser.diff(P, v0.id(), v2.id()).operations());
+        assertEquals(2, engine.getChanges(P, v0.id(), v2.id()).size(), "each version still stores its own op");
+    }
 }
