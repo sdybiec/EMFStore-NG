@@ -1,0 +1,124 @@
+package com.humanfactor.emf.repository.chaos;
+
+import com.humanfactor.emf.repository.server.PersistenceException;
+import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * A {@link PersistenceProvider} decorator that injects faults on demand (production-readiness PROD-15,
+ * chaos / fault-injection). It arms a number of failures on the read or write path and throws a
+ * {@link PersistenceException} for each — simulating a flaky or failed datastore — so tests (or a staging
+ * chaos run) can verify Vellum degrades correctly: a commit that fails leaves no partial state, a read
+ * failure is surfaced not corrupting, and the PROD-12 retry/breaker recover a transient blip.
+ *
+ * <p>Injection is deterministic (a countdown), not random, so chaos assertions are reproducible.
+ */
+public final class FaultInjectingPersistenceProvider implements PersistenceProvider {
+
+    private final PersistenceProvider delegate;
+    private final AtomicInteger failWrites = new AtomicInteger();
+    private final AtomicInteger failReads = new AtomicInteger();
+
+    public FaultInjectingPersistenceProvider(PersistenceProvider delegate) {
+        this.delegate = delegate;
+    }
+
+    /** Arms {@code n} write-path failures (createProject / append / branch mutations / remove). */
+    public FaultInjectingPersistenceProvider failNextWrites(int n) {
+        failWrites.set(n);
+        return this;
+    }
+
+    /** Arms {@code n} read-path failures (version / versions / branches / …). */
+    public FaultInjectingPersistenceProvider failNextReads(int n) {
+        failReads.set(n);
+        return this;
+    }
+
+    private void maybeFail(AtomicInteger counter, String op) {
+        if (counter.get() > 0 && counter.getAndDecrement() > 0) {
+            throw new PersistenceException("injected fault on " + op);
+        }
+    }
+
+    // ---- writes ----------------------------------------------------------------
+
+    @Override
+    public void createProject(String projectId, Version root) {
+        maybeFail(failWrites, "createProject");
+        delegate.createProject(projectId, root);
+    }
+
+    @Override
+    public void append(String projectId, Version version) {
+        maybeFail(failWrites, "append");
+        delegate.append(projectId, version);
+    }
+
+    @Override
+    public void remove(String projectId, VersionId id) {
+        maybeFail(failWrites, "remove");
+        delegate.remove(projectId, id);
+    }
+
+    @Override
+    public void addBranch(String projectId, Branch branch) {
+        maybeFail(failWrites, "addBranch");
+        delegate.addBranch(projectId, branch);
+    }
+
+    @Override
+    public void setBranchHead(String projectId, String branchName, VersionId head) {
+        maybeFail(failWrites, "setBranchHead");
+        delegate.setBranchHead(projectId, branchName, head);
+    }
+
+    // ---- reads -----------------------------------------------------------------
+
+    @Override
+    public boolean hasProject(String projectId) {
+        maybeFail(failReads, "hasProject");
+        return delegate.hasProject(projectId);
+    }
+
+    @Override
+    public List<String> projectIds() {
+        maybeFail(failReads, "projectIds");
+        return delegate.projectIds();
+    }
+
+    @Override
+    public Version version(String projectId, VersionId id) {
+        maybeFail(failReads, "version");
+        return delegate.version(projectId, id);
+    }
+
+    @Override
+    public List<Version> versions(String projectId) {
+        maybeFail(failReads, "versions");
+        return delegate.versions(projectId);
+    }
+
+    @Override
+    public int versionCount(String projectId) {
+        maybeFail(failReads, "versionCount");
+        return delegate.versionCount(projectId);
+    }
+
+    @Override
+    public List<Branch> branches(String projectId) {
+        maybeFail(failReads, "branches");
+        return delegate.branches(projectId);
+    }
+
+    @Override
+    public Branch branch(String projectId, String name) {
+        maybeFail(failReads, "branch");
+        return delegate.branch(projectId, name);
+    }
+}

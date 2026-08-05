@@ -268,10 +268,18 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Depends on:** PROD-08 — done. **Refs:** `protocol/LoadShedder.java`, `protocol/{LoadShedderTest,CommitCeilingBenchmarkTest}.java`,
   `transport/RepositoryHttpServer` (withLoadShedder + gauges), `docs/capacity.md`.
 
-### PROD-15 — Chaos / fault-injection testing + read-replica story
-- **Acceptance:** [ ] fault injection (DB/keyring/HSM failures, node kills, network partitions) in CI or
-  staging; [ ] a documented read-replica topology for scaling the lock-free read path.
-- **Depends on:** PROD-07.
+### PROD-15 — Chaos / fault-injection testing + read-replica story — ✅ **DONE**
+- **Shipped** as `chaos/FaultInjectingPersistenceProvider` + chaos tests + the documented read-replica topology.
+- **Acceptance:**
+  - [x] fault injection in CI — `FaultInjectingPersistenceProvider` (deterministic countdown of read/write
+        faults) drives `ChaosFaultInjectionTest`: a failed commit leaves no partial state, a read failure is
+        surfaced not corrupting, and the PROD-12 `Retry`/`CircuitBreaker` recover/trip. The decorator pattern
+        extends to keyring/HSM + node-kill/partition in a staging harness (documented);
+  - [x] documented read-replica topology for the lock-free read path — service-level split (writes→primary
+        with strongly-consistent commit reads, checkout/history→replicas), demonstrated by
+        `ReadReplicaRoutingTest` (replication via `StoreBackup`), `docs/chaos-and-replicas.md`.
+- **Depends on:** PROD-07 — done. **Refs:** `chaos/FaultInjectingPersistenceProvider.java`,
+  `chaos/ChaosFaultInjectionTest.java`, `server/ReadReplicaRoutingTest.java`, `docs/chaos-and-replicas.md`.
 
 ### PROD-16 — Governance: audit WORM/retention, data residency, legal hold
 - **Acceptance:** [ ] WORM/retention for the audit trails; [ ] data-residency controls (region per

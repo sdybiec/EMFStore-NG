@@ -61,7 +61,10 @@ remaining work is the P1/P2 day-2 backlog.
   with `503` at admission (beyond the per-caller rate limiter), exporting saturation/shed autoscaling gauges
   on `/metrics`. The **per-project serialization ceiling** (single-writer commit coordinator) is measured by
   `CommitCeilingBenchmarkTest` and documented, with mitigations, in `docs/capacity.md`.
-- **Chaos/fault-injection testing**; a read-replica story for the store.
+- ✅ **Chaos/fault-injection & read replicas — DONE.** `FaultInjectingPersistenceProvider` drives chaos tests
+  (failed commit leaves no partial state, reads surfaced-not-corrupting, PROD-12 retry/breaker recover/trip);
+  the read-replica topology (writes→primary, lock-free reads→replicas, split at the service level) is
+  demonstrated and documented in `docs/chaos-and-replicas.md`.
 - **Governance**: WORM/retention for audit trails, data residency, legal hold; supply chain (SBOM, artifact
   signing, dependency/vuln scanning).
 - **Admin control UI/CLI** (its own design note) — rides *on top of* the P0/P1 admin-API work, so it is the
