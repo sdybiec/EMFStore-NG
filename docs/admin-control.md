@@ -79,13 +79,21 @@ production) so the control surface is firewalled apart from the repository trans
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition, `400` bad
 confirmation, `501` a subsystem this deployment did not wire.
 
-## The thin UI (last)
+## The operator console (thin UI)
 
-Options and considerations for that UI — and the admin HTTP transport it needs first — are worked through in
-the design note [`docs/design/admin-operator-ui.md`](design/admin-operator-ui.md).
+The `AdminHttpServer` also **serves a self-contained operator console** at `GET /` (or `/ui`) —
+[`src/main/resources/admin-ui.html`](../src/main/resources/admin-ui.html), a single page with inline CSS and
+vanilla JS, no external dependencies (served under a strict CSP). It is a **thin client over
+`AdminControlApi`**: it renders `nodeReadiness` / `listJobs` / `tenantStatus` and posts `drain` / `cancelJob`
+/ `suspend|resume|delete|hold|release`, carrying the operator session on `X-Session-Id`. It adds **no
+capability the API lacks** — every action is checked by the operator gate and recorded in the audit trail.
 
-A control UI is a thin client over `AdminControlApi` — it adds no capability the API lacks, only presentation:
-a node/drain view, a campaign-jobs table with cancel, a tenant list with suspend/delete/legal-hold, all
-gated by the same operator role and producing the same audit trail. Building the API and CLI first means the
-UI is a rendering exercise, not a second implementation of the control logic — and every privileged path is
-already tested at the API level.
+Destructive actions carry hard confirmation UX: **drain** and **cancel** prompt; **crypto-shred delete**
+requires typing the tenant id (the button stays disabled until it matches — mirroring the API's
+confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold.
+Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
+
+Options and considerations behind this — and why the admin HTTP transport had to come first — are in the
+design note [`docs/design/admin-operator-ui.md`](design/admin-operator-ui.md). Building the API and CLI
+before the page meant the UI is a rendering exercise, not a second implementation of the control logic — and
+every privileged path is already tested at the API level.

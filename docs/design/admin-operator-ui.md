@@ -1,7 +1,9 @@
 # Design note — Administrator / operator UI
 
-**Status:** sketch / proposal · **step 1 of the recommendation (the admin HTTP endpoint) is now built** —
-`transport/AdminHttpServer` + `transport/AdminHttpTransportTest`; the UI itself is still a proposal ·
+**Status:** steps 1–2 of the recommendation are now **built** — the admin HTTP endpoint
+(`transport/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
+served at `GET /`), covered by `transport/AdminHttpTransportTest`; the remaining follow-ons (admin OpenAPI,
+`AdminHttpClient`, multi-node picker, real-time push) stay proposals ·
 **Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
@@ -91,9 +93,11 @@ build before a web UI; a TUI needs none of it.
 1. ✅ **Admin HTTP endpoint** over `AdminControlApi` — the genuine missing layer; **built** as
    `transport/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
    error-status mapping mirrors the repository transport). Keep it on a separate internal port, TLS in prod.
-2. **Server-rendered + htmx control UI** (or a thin SPA if growth is expected), scoped to the write actions,
-   with hard confirmation UX for the destructive ones and a node picker for drain. It renders `nodeReadiness`
-   / `listJobs` / `tenantStatus` and posts `drain` / `cancelJob` / `suspend|resume|delete` / `hold|release`.
+2. ✅ **Server-rendered control UI** — **built** as `src/main/resources/admin-ui.html`, a self-contained page
+   (inline CSS + vanilla JS, no external deps, strict CSP) served by `AdminHttpServer` at `GET /`. Scoped to
+   the write actions, with hard confirmation UX for the destructive ones (type-to-confirm delete, drain/cancel
+   prompts). Renders `nodeReadiness` / `listJobs` / `tenantStatus` and posts the commands. (A multi-node
+   picker and real-time push remain follow-ons.)
 3. **Grafana** stays the observability pane; the UI links to the PROD-08 dashboards rather than duplicating
    them.
 4. Optionally a **TUI over `AdminCli`** as a near-zero-cost interim while (1)+(2) are built — it needs no new

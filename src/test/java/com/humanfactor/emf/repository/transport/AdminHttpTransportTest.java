@@ -147,6 +147,29 @@ class AdminHttpTransportTest {
     }
 
     @Test
+    void theOperatorConsoleIsServedAndSelfContained() throws Exception {
+        HttpResponse<String> r = get("/", null); // unauthenticated: the page is static
+        assertEquals(200, r.statusCode());
+        assertTrue(r.headers().firstValue("Content-Type").orElse("").contains("text/html"));
+        String html = r.body();
+        assertTrue(html.contains("Operator Console"), "served the console page");
+        // Self-contained — no external script/style origins (CSP would block them anyway).
+        assertTrue(!html.contains("http://") && !html.contains("https://") && !html.contains("//cdn"),
+                "the console must not reference external origins");
+        assertTrue(r.headers().firstValue("Content-Security-Policy").isPresent(), "a CSP is set");
+    }
+
+    @Test
+    void theConsoleDrivesTheActualAdminRoutes() throws Exception {
+        String html = get("/ui", null).body();
+        // Drift guard: the page must call the routes the server actually exposes.
+        for (String route : new String[] {"/login", "/admin/node", "/admin/node/drain", "/admin/jobs",
+                "/admin/tenants/", "X-Session-Id"}) {
+            assertTrue(html.contains(route), "console must reference " + route);
+        }
+    }
+
+    @Test
     void anUnwiredSubsystemIsNotImplemented() throws Exception {
         // A server whose API has no JobStore wired.
         AdminControlApi bare = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vellum — Operator Console</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5b6472; --line: #e2e6ec;
+      --accent: #2f6fed; --accent-ink: #ffffff; --ok: #1a8a4a; --warn: #b9770a; --danger: #c23a2b;
+      --chip: #eef1f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --panel: #1a1f27; --ink: #e7ebf1; --muted: #97a1b0; --line: #2a313c;
+        --accent: #5b8dff; --accent-ink: #0b0e13; --ok: #4cc880; --warn: #e0a53a; --danger: #ef6b5c;
+        --chip: #232a34;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    header {
+      display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+      border-bottom: 1px solid var(--line); background: var(--panel);
+    }
+    header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+    header .who { margin-left: auto; color: var(--muted); font-size: 13px; }
+    main { max-width: 900px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+    .panel h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    label { font-size: 13px; color: var(--muted); }
+    input {
+      background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+      border-radius: 7px; padding: 8px 10px; font: inherit; min-width: 0;
+    }
+    button {
+      border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+      border-radius: 7px; padding: 8px 12px; font: inherit; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    button.danger { color: var(--accent-ink); background: var(--danger); border-color: var(--danger); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button:disabled:hover { border-color: var(--line); }
+    .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 600; }
+    .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.danger { color: var(--danger); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    .muted { color: var(--muted); }
+    .hidden { display: none !important; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    #toast {
+      position: fixed; right: 18px; bottom: 18px; max-width: 380px; padding: 12px 14px;
+      border-radius: 9px; background: var(--panel); border: 1px solid var(--line);
+      box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 13px;
+    }
+    #toast.err { border-color: var(--danger); }
+    #toast.good { border-color: var(--ok); }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Vellum · Operator Console</h1>
+    <span class="who" id="who"></span>
+    <button id="logoutBtn" class="hidden" onclick="logout()">Sign out</button>
+  </header>
+
+  <main>
+    <!-- Login -->
+    <section class="panel" id="loginPanel">
+      <h2>Operator sign-in</h2>
+      <div class="row">
+        <input id="user" placeholder="operator" autocomplete="username">
+        <input id="pw" type="password" placeholder="password" autocomplete="current-password">
+        <button class="primary" onclick="login()">Sign in</button>
+      </div>
+      <p class="note">The console adds no privilege of its own — every action is checked by the server's
+        operator role and recorded in the audit trail. Actions target this node's admin endpoint.</p>
+    </section>
+
+    <!-- Node -->
+    <section class="panel hidden" id="nodePanel">
+      <h2>Node</h2>
+      <div class="row" style="margin-bottom:10px">
+        <span id="nodeState" class="chip">—</span>
+        <span id="nodeReady" class="muted"></span>
+        <button onclick="refreshNode()">Refresh</button>
+        <button class="danger" id="drainBtn" onclick="drain()">Drain node</button>
+      </div>
+      <div id="nodeChecks" class="muted mono"></div>
+      <p class="note">Drain begins a graceful shutdown: new commits are refused (503) and reads continue —
+        for a rolling deploy. Per-node.</p>
+    </section>
+
+    <!-- Jobs -->
+    <section class="panel hidden" id="jobsPanel">
+      <h2>Campaigns</h2>
+      <div class="row" style="margin-bottom:10px"><button onclick="refreshJobs()">Refresh</button></div>
+      <div class="scroll"><table id="jobsTable">
+        <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Progress</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+
+    <!-- Tenants -->
+    <section class="panel hidden" id="tenantPanel">
+      <h2>Tenant lifecycle</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="tenantId" placeholder="tenant id" oninput="onTenantIdInput()">
+        <button onclick="lookupTenant()">Look up</button>
+        <span id="tenantStatus" class="chip hidden">—</span>
+      </div>
+      <div class="row" id="tenantActions" style="margin-bottom:10px">
+        <button onclick="tenantAction('suspend')">Suspend</button>
+        <button onclick="tenantAction('resume')">Resume</button>
+        <button onclick="tenantAction('hold')">Place legal hold</button>
+        <button onclick="tenantAction('release')">Release hold</button>
+      </div>
+      <div class="row">
+        <label>Delete requires typing the tenant id:</label>
+        <input id="deleteConfirm" placeholder="confirm tenant id" oninput="onConfirmInput()">
+        <button class="danger" id="deleteBtn" onclick="deleteTenant()" disabled>Crypto-shred delete</button>
+      </div>
+      <p class="note"><strong>Irreversible.</strong> Delete destroys the tenant's keys and escrow copies —
+        the encrypted history becomes permanently unreadable. Refused while under legal hold.</p>
+    </section>
+  </main>
+
+  <div id="toast" class="hidden"></div>
+
+  <script>
+    'use strict';
+    let session = null, currentTenant = null;
+
+    function toast(msg, kind) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.className = kind || '';
+      clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 4200);
+    }
+
+    async function api(path, method, body) {
+      const headers = {};
+      if (session) headers['X-Session-Id'] = session;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      let json = {};
+      try { json = await res.json(); } catch (e) { /* empty body */ }
+      return { status: res.status, json };
+    }
+
+    function fail(r) {
+      const codes = { 401: 'sign in required', 403: 'not authorized (operator role required)',
+        409: 'conflict', 400: 'bad request', 501: 'not configured on this node' };
+      toast((codes[r.status] || ('error ' + r.status)) + (r.json && r.json.error ? ' — ' + r.json.error : ''), 'err');
+    }
+
+    async function login() {
+      const r = await api('/login', 'POST',
+        { username: document.getElementById('user').value, password: document.getElementById('pw').value });
+      if (r.status !== 200) { fail(r); return; }
+      session = r.json.sessionId;
+      document.getElementById('who').textContent = 'signed in as ' + r.json.username;
+      document.getElementById('logoutBtn').classList.remove('hidden');
+      document.getElementById('loginPanel').classList.add('hidden');
+      ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      refreshNode(); refreshJobs();
+    }
+
+    function logout() {
+      session = null; currentTenant = null;
+      document.getElementById('who').textContent = '';
+      document.getElementById('logoutBtn').classList.add('hidden');
+      document.getElementById('loginPanel').classList.remove('hidden');
+      ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    }
+
+    async function refreshNode() {
+      const r = await api('/admin/node', 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const chip = document.getElementById('nodeState');
+      chip.textContent = r.json.state;
+      chip.className = 'chip ' + (r.json.state === 'RUNNING' ? 'ok' : 'warn');
+      document.getElementById('nodeReady').textContent = r.json.ready ? 'ready' : 'not ready';
+      document.getElementById('nodeChecks').textContent =
+        (r.json.checks || []).map(c => c.name + '=' + (c.healthy ? 'ok' : 'FAIL')).join('  ');
+      document.getElementById('drainBtn').disabled = r.json.state !== 'RUNNING';
+    }
+
+    async function drain() {
+      if (!confirm('Begin draining this node? New commits will be refused; reads continue.')) return;
+      const r = await api('/admin/node/drain', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast('node draining', 'good'); refreshNode();
+    }
+
+    async function refreshJobs() {
+      const r = await api('/admin/jobs', 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const body = document.querySelector('#jobsTable tbody');
+      body.innerHTML = '';
+      const jobs = r.json.jobs || [];
+      if (jobs.length === 0) { body.innerHTML = '<tr><td colspan="5" class="muted">no campaigns</td></tr>'; return; }
+      for (const j of jobs) {
+        const tr = document.createElement('tr');
+        const terminal = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(j.status);
+        tr.innerHTML = '<td class="mono">' + esc(j.id) + '</td><td>' + esc(j.type) + '</td>' +
+          '<td><span class="chip ' + (j.status === 'RUNNING' ? 'ok' : (j.status === 'FAILED' ? 'danger' : '')) + '">' +
+          esc(j.status) + (j.cancelRequested ? ' (cancelling)' : '') + '</span></td>' +
+          '<td class="mono">' + j.completed + '/' + j.total + '</td><td></td>';
+        if (!terminal) {
+          const btn = document.createElement('button');
+          btn.textContent = 'Cancel'; btn.onclick = () => cancelJob(j.id);
+          tr.lastElementChild.appendChild(btn);
+        }
+        body.appendChild(tr);
+      }
+    }
+
+    async function cancelJob(id) {
+      if (!confirm('Request cancellation of campaign ' + id + '?')) return;
+      const r = await api('/admin/jobs/' + encodeURIComponent(id) + '/cancel', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast('cancel requested for ' + id, 'good'); refreshJobs();
+    }
+
+    function onTenantIdInput() {
+      document.getElementById('tenantStatus').classList.add('hidden');
+      onConfirmInput();
+    }
+
+    async function lookupTenant() {
+      const id = document.getElementById('tenantId').value.trim();
+      if (!id) return;
+      const r = await api('/admin/tenants/' + encodeURIComponent(id), 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      currentTenant = id;
+      const chip = document.getElementById('tenantStatus');
+      const s = r.json.status || 'UNKNOWN';
+      chip.textContent = s;
+      chip.className = 'chip ' + (s === 'ACTIVE' ? 'ok' : (s === 'DELETED' ? 'danger' : 'warn'));
+      chip.classList.remove('hidden');
+      onConfirmInput();
+    }
+
+    async function tenantAction(action) {
+      const id = document.getElementById('tenantId').value.trim();
+      if (!id) { toast('enter a tenant id', 'err'); return; }
+      if (action === 'hold' && !confirm('Place a legal hold on ' + id + '? Deletion and retention will be blocked.')) return;
+      const r = await api('/admin/tenants/' + encodeURIComponent(id) + '/' + action, 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast(action + ' ' + id, 'good'); lookupTenant();
+    }
+
+    function onConfirmInput() {
+      const id = document.getElementById('tenantId').value.trim();
+      const confirm = document.getElementById('deleteConfirm').value.trim();
+      document.getElementById('deleteBtn').disabled = !(id && confirm === id);
+    }
+
+    async function deleteTenant() {
+      const id = document.getElementById('tenantId').value.trim();
+      const confirmVal = document.getElementById('deleteConfirm').value.trim();
+      if (confirmVal !== id) return;
+      if (!confirm('CRYPTO-SHRED DELETE ' + id + '? This is irreversible — the encrypted history becomes permanently unreadable.')) return;
+      const r = await api('/admin/tenants/' + encodeURIComponent(id) + '/delete', 'POST', { confirm: confirmVal });
+      if (r.status !== 200) { fail(r); return; }
+      toast('deleted (crypto-shred) ' + id, 'good');
+      document.getElementById('deleteConfirm').value = '';
+      onConfirmInput(); lookupTenant();
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+  </script>
+</body>
+</html>

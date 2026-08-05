@@ -20,6 +20,7 @@ import com.sun.net.httpserver.HttpsServer;
 import javax.net.ssl.SSLContext;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -45,10 +46,13 @@ import java.util.Map;
 public final class AdminHttpServer {
 
     private static final String SESSION_HEADER = "X-Session-Id";
+    /** Sentinel: the handler already wrote its own (non-JSON) response; dispatch must not respond again. */
+    private static final Object HANDLED = new Object();
 
     private final AdminControlApi api;
     private final SessionManager sessions;
     private final HttpServer http;
+    private volatile String adminUi; // cached console HTML
 
     /** Plaintext server (loopback / internal testing only). */
     public AdminHttpServer(AdminControlApi api, SessionManager sessions, int port) {
@@ -106,7 +110,9 @@ public final class AdminHttpServer {
             String method = exchange.getRequestMethod();
             String[] p = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
             Object result = route(exchange, method, p);
-            respond(exchange, 200, result);
+            if (result != HANDLED) {
+                respond(exchange, 200, result);
+            }
         } catch (RuntimeException e) {
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
@@ -115,6 +121,12 @@ public final class AdminHttpServer {
     }
 
     private Object route(HttpExchange ex, String method, String[] p) throws IOException {
+        // The operator console (a self-contained static page). Unauthenticated to serve — every action it
+        // performs authenticates via /login and is checked by the API's operator gate.
+        if (method.equals("GET") && (p.length == 0 || p[0].isEmpty() || p[0].equals("ui"))) {
+            respondHtml(ex, adminUi());
+            return HANDLED;
+        }
         if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
             return login(body(ex));
         }
@@ -233,6 +245,34 @@ public final class AdminHttpServer {
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);
+        }
+    }
+
+    private void respondHtml(HttpExchange ex, String html) throws IOException {
+        byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        // The console is self-contained (inline CSS/JS); a strict CSP keeps it that way and blocks injection.
+        ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+                + "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'");
+        ex.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    /** Loads and caches the self-contained operator-console page from the classpath. */
+    private String adminUi() throws IOException {
+        String cached = adminUi;
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream in = AdminHttpServer.class.getResourceAsStream("/admin-ui.html")) {
+            if (in == null) {
+                throw new IOException("admin-ui.html not found on the classpath");
+            }
+            cached = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            adminUi = cached;
+            return cached;
         }
     }
 }
