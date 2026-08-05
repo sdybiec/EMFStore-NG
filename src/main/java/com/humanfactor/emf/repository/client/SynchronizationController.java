@@ -59,14 +59,18 @@ public final class SynchronizationController {
         if (!projectSpace.hasPendingOperations()) {
             return nothingToCommit();
         }
-        // Canonize before storage (spec §5.3): collapse inverse-adjacent pairs (an edit then its undo) and
-        // merge sequential attribute sets, so the committed version carries clean history. If everything
-        // cancels out (e.g. edit-then-undo), there is nothing left to commit.
-        projectSpace.canonizePending();
-        if (!projectSpace.hasPendingOperations()) {
+        // Canonize a COPY for the wire (spec §5.3): collapse inverse-adjacent pairs (an edit then its undo)
+        // and merge sequential sets, so the committed version carries clean history. The stored pending and
+        // its durable log are left exactly as recorded until the commit confirms — clearPending() below clears
+        // both together, only on success. Rewriting the durable log here (an in-place canonizePending) would
+        // truncate-then-refill it, opening a window where a crash loses uncommitted offline work; keeping it
+        // faithful is what preserves offline-reconcile durability.
+        List<AbstractOperation> operations = Canonization.canonize(projectSpace.pendingOperations());
+        if (operations.isEmpty()) {
+            projectSpace.clearPending(); // the local edits net to nothing — drop them (nothing to lose)
             return nothingToCommit();
         }
-        ChangePackage cp = new ChangePackage(projectSpace.pendingOperations(), log);
+        ChangePackage cp = new ChangePackage(operations, log);
         try {
             Version created = server.commit(projectSpace.projectId(), branch,
                     projectSpace.baseVersion(), cp, log, owner);

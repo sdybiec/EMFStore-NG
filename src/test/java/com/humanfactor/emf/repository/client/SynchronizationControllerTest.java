@@ -15,7 +15,9 @@ import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 
@@ -138,6 +140,41 @@ class SynchronizationControllerTest {
         UpdateResult r = b.update();
         assertEquals(UpdateResult.Status.UPDATED, r.status(), "a net-zero local pending must not conflict");
         assertEquals("from-A", b.projectSpace().project().element(book).getAttribute("title"));
+    }
+
+    @Test
+    void aCommitDoesNotRewriteOrEmptyTheDurablePendingLog(@TempDir Path dir) {
+        // A durable client with redundant pending — two sequential title sets that canonize to one.
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
+        ApiChangeRecorder recB = new ApiChangeRecorder();
+        recB.install(ps);
+        recB.setAttribute(book, "title", "a");
+        recB.setAttribute(book, "title", "b");
+        List<AbstractOperation> recorded = ps.pendingOperations();
+        assertEquals(2, recorded.size(), "raw pending holds both sets");
+
+        // Advance the server head so this client's commit is rejected (stale base).
+        SynchronizationController a = checkout("A");
+        recorderFor(a).setAttribute(book, "subtitle", "from-A");
+        assertTrue(a.commit(log).isCommitted());
+
+        SynchronizationController b = new SynchronizationController(server, ps, "trunk",
+                new AlwaysConflictDetection(), "B");
+        assertTrue(b.commit(log).isRejected(), "stale base → rejected");
+
+        // The commit attempt must not have rewritten (truncate-then-refill) or emptied the durable log: a
+        // crash during commit could otherwise have lost B's offline work. Recovery still yields exactly the
+        // recorded pending.
+        ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
+        assertEquals(recorded, recovered.pendingOperations(), "durable pending is intact after a commit attempt");
+    }
+
+    private InMemoryProject bookBaseProject() {
+        InMemoryProject p = new InMemoryProject();
+        p.addElement(ModelElement.create(book, "Book"));
+        return p;
     }
 
     @Test
