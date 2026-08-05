@@ -9,30 +9,35 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Small text sidecar recording a {@link ProjectSpace}'s identity and base version,
- * stored alongside the durable pending log (spec §14.2). Format: two lines —
- * {@code projectId} and {@code baseVersion} (empty line = no base version yet).
+ * Small text sidecar recording a {@link ProjectSpace}'s identity, base version, and the durable
+ * idempotency token for the current pending batch (spec §14.2, §14.3), stored alongside the durable
+ * pending log. Format: three lines — {@code projectId}, {@code baseVersion} (empty = none yet), and
+ * {@code commitToken} (empty = none). A legacy two-line header reads back with no token.
  */
 final class Header {
 
     final String projectId;
     final VersionId baseVersion;
+    final String commitToken; // null = no in-flight commit token
 
-    private Header(String projectId, VersionId baseVersion) {
+    private Header(String projectId, VersionId baseVersion, String commitToken) {
         this.projectId = projectId;
         this.baseVersion = baseVersion;
+        this.commitToken = commitToken;
     }
 
-    static void write(Path file, String projectId, VersionId baseVersion) throws IOException {
+    static void write(Path file, String projectId, VersionId baseVersion, String commitToken) throws IOException {
         String base = baseVersion == null ? "" : baseVersion.value();
-        Files.write(file, List.of(projectId, base), StandardCharsets.UTF_8);
+        String token = commitToken == null ? "" : commitToken;
+        Files.write(file, List.of(projectId, base, token), StandardCharsets.UTF_8);
     }
 
     static Header read(Path file) throws IOException {
         List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
         String projectId = lines.isEmpty() ? "" : lines.get(0);
         String base = lines.size() > 1 ? lines.get(1) : "";
+        String token = lines.size() > 2 ? lines.get(2) : "";
         VersionId baseVersion = base.isEmpty() ? null : VersionId.of(base);
-        return new Header(projectId, baseVersion);
+        return new Header(projectId, baseVersion, token.isEmpty() ? null : token);
     }
 }

@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -26,6 +27,17 @@ public interface RepositoryEndpoint {
     /** Optimistic commit carrying the caller's lock-owner identity (spec §7.1, §14.8). */
     Version commit(String projectId, String branch, VersionId expectedBase,
                    ChangePackage changePackage, LogMessage log, String owner);
+
+    /**
+     * Optimistic commit with a client idempotency token (spec §14.3): a retry carrying the same token
+     * returns the already-committed version instead of appending a duplicate. The default ignores the
+     * token (endpoints without a {@code CommitTokenStore} simply commit); {@link RepositoryService}
+     * overrides it to de-duplicate. A {@code null} token behaves like the plain commit.
+     */
+    default Version commit(String projectId, String branch, VersionId expectedBase,
+                           ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
+        return commit(projectId, branch, expectedBase, changePackage, log, owner);
+    }
 
     /** The current head version of a branch (spec §7.2). */
     VersionId headOf(String projectId, String branch);

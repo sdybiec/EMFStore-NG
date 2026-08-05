@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
@@ -68,16 +69,27 @@ public final class SynchronizationController {
         List<AbstractOperation> operations = Canonization.canonize(projectSpace.pendingOperations());
         if (operations.isEmpty()) {
             projectSpace.clearPending(); // the local edits net to nothing — drop them (nothing to lose)
+            projectSpace.clearCommitToken();
             return nothingToCommit();
         }
         ChangePackage cp = new ChangePackage(operations, log);
+        // A durable idempotency token for this pending batch (spec §14.3), reused across retries — even after a
+        // restart — so a commit whose acknowledgement was lost is de-duplicated by the server, not appended
+        // twice. Created (write-ahead) before the RPC; cleared only once the commit confirms.
+        CommitToken token = projectSpace.currentCommitToken();
         try {
             Version created = server.commit(projectSpace.projectId(), branch,
-                    projectSpace.baseVersion(), cp, log, owner);
+                    projectSpace.baseVersion(), cp, log, owner, token);
+            // Order matters for crash safety: advance the base, clear pending, then clear the token. While
+            // pending is still present the token stays too, so a retry (even at the advanced base) dedups to
+            // the same version instead of double-applying; recovery normalizes an empty-pending lingering token.
             projectSpace.setBaseVersion(created.id());
             projectSpace.clearPending();
+            projectSpace.clearCommitToken();
             return committed(created.id());
         } catch (CommitRejectedException rejected) {
+            // A rejection never recorded the token server-side, so keep pending and the token: after an
+            // update/merge the retry reuses the token safely (it commits fresh, or dedups if that ack is lost).
             return rejected();
         }
     }

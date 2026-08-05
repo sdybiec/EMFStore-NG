@@ -9,9 +9,12 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Synchronization protocols (spec §7): commit, update, sync, offline reconcile. */
@@ -223,6 +227,75 @@ class SynchronizationControllerTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertFalse(recovered.hasPendingOperations(), "durable log cleared on a successful group-commit commit");
         assertEquals(result.newVersion(), recovered.baseVersion());
+    }
+
+    @Test
+    void aDurableTokenSurvivesRestartAndDeduplicatesaRetriedCommit(@TempDir Path dir) {
+        // A durable client records an offline edit and reserves its commit token (write-ahead).
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        VersionId v0 = co.version();
+        ProjectSpace ps = new ProjectSpace(P, co.project(), v0);
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.setAttribute(book, "title", "offline");
+        CommitToken token = ps.currentCommitToken();
+
+        // The first commit reached the server (recorded token → v1) but its ACK was lost and the client
+        // crashed before clearing pending — reproduce that server-side effect under the same token.
+        Version v1 = server.commit(P, "trunk", v0,
+                new ChangePackage(ps.pendingOperations(), log), log, "B", token);
+
+        // Restart: recover pending AND the token from disk, then retry.
+        ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
+        assertEquals(token, recovered.commitToken(), "the commit token survived the restart");
+        SynchronizationController sync = new SynchronizationController(server, recovered, "trunk",
+                new AlwaysConflictDetection(), "B");
+        CommitResult result = sync.commit(log);
+
+        // De-duplicated to the original version despite the now-stale base — no duplicate appended.
+        assertTrue(result.isCommitted());
+        assertEquals(v1.id(), result.newVersion(), "retry deduplicated to the original version");
+        assertEquals(2, server.getHistory(P, "trunk").size(), "no duplicate version appended");
+        assertFalse(recovered.hasPendingOperations());
+        assertNull(recovered.commitToken(), "token cleared after the confirmed (deduped) commit");
+    }
+
+    @Test
+    void eachCommittedBatchGetsaFreshToken(@TempDir Path dir) {
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        SynchronizationController sync = new SynchronizationController(server, ps, "trunk",
+                new AlwaysConflictDetection(), "B");
+
+        rec.setAttribute(book, "title", "one");
+        assertTrue(sync.commit(log).isCommitted());
+        assertNull(ps.commitToken(), "token cleared after a confirmed commit");
+
+        // A new batch must get a fresh token, or it would be deduped to the first commit and lost.
+        rec.setAttribute(book, "title", "two");
+        assertTrue(sync.commit(log).isCommitted());
+        assertEquals(3, server.getHistory(P, "trunk").size(), "the second batch is a new version, not deduped");
+        assertEquals("two", server.checkout(P).project().element(book).getAttribute("title"));
+    }
+
+    @Test
+    void aLingeringTokenWithNoPendingIsNormalizedAwayOnRecovery(@TempDir Path dir) {
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.setAttribute(book, "title", "x");
+        ps.currentCommitToken();  // token persisted to the header
+        ps.clearPending();        // pending emptied; the header token lingers (crash before clearCommitToken)
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
+        assertFalse(recovered.hasPendingOperations());
+        assertNull(recovered.commitToken(), "empty pending ⇒ no active token after recovery");
     }
 
     @Test

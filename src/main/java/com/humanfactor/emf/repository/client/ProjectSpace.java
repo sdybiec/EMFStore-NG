@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.IOException;
@@ -36,6 +37,7 @@ public final class ProjectSpace {
 
     private Path durabilityDir;
     private DurablePendingLog log; // null unless durability enabled
+    private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
 
     public ProjectSpace(String projectId, Project project) {
         this(projectId, project, null);
@@ -125,6 +127,40 @@ public final class ProjectSpace {
         }
     }
 
+    // ---- idempotency token (spec §14.3) ---------------------------------------
+
+    /**
+     * The durable idempotency token for the current pending batch, creating and persisting one on first use
+     * (write-ahead: the token is durable before the commit is attempted). Reused across commit retries —
+     * including after a restart — so a commit whose acknowledgement was lost is de-duplicated by the server
+     * rather than appended twice. {@link #clearCommitToken()} drops it once the commit confirms; a fresh batch
+     * then gets a new token.
+     */
+    public CommitToken currentCommitToken() {
+        if (commitToken == null) {
+            commitToken = CommitToken.create();
+            if (log != null) {
+                writeHeader();
+            }
+        }
+        return commitToken;
+    }
+
+    /** The current commit token without creating one, or {@code null} if none is in flight. */
+    public CommitToken commitToken() {
+        return commitToken;
+    }
+
+    /** Drops the current commit token (after a confirmed commit, or when the batch nets to nothing). */
+    public void clearCommitToken() {
+        if (commitToken != null) {
+            commitToken = null;
+            if (log != null) {
+                writeHeader();
+            }
+        }
+    }
+
     // ---- durability (spec §14.2) ----------------------------------------------
 
     /** How the durable pending log fsyncs (spec §14.2). */
@@ -185,6 +221,11 @@ public final class ProjectSpace {
             }
             ps.durabilityDir = dir;
             ps.log = log;
+            // A commit token is meaningful only while a pending batch is uncommitted. Empty pending with a
+            // lingering token means a crash between clearing the pending log and clearing the token on a
+            // confirmed commit — normalize it away so the next batch cannot reuse (and be deduped to) it.
+            ps.commitToken = recovered.isEmpty() || header.commitToken == null
+                    ? null : new CommitToken(header.commitToken);
             return ps;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot recover project space from " + dir, e);
@@ -193,7 +234,8 @@ public final class ProjectSpace {
 
     private void writeHeader() {
         try {
-            Header.write(durabilityDir.resolve("header"), projectId, baseVersion);
+            Header.write(durabilityDir.resolve("header"), projectId, baseVersion,
+                    commitToken == null ? null : commitToken.value());
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write header", e);
         }

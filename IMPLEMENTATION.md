@@ -35,7 +35,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 801 tests, all green.**
+binding — 804 tests, all green.**
 
 ## Module layout (current)
 
@@ -277,7 +277,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (801 tests)
+## What the tests verify (804 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -293,7 +293,9 @@ Phase 1:
 - Command boundaries group edits into one (possibly nested) `CompositeOperation`.
 - `ProjectSpace`: pending accumulation/clear, base version, canonization (§5.3 — flatten
   composites, annihilate inverse-adjacent pairs, merge sequential attribute sets; applied
-  on commit so an edit-then-undo stores nothing).
+  on commit so an edit-then-undo stores nothing), and a durable per-commit idempotency
+  token (§14.3) reused across retries — even after a restart — so a lost-ack commit is
+  deduplicated, not double-applied.
 - Durability (§14.2): pending list + base version survive a simulated restart, local
   state is reconstructed as base + pending, and a torn trailing log record is
   discarded.
@@ -499,7 +501,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**801 tests, all green**), across 34 packages: the operation algebra, client change
+(**804 tests, all green**), across 34 packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
