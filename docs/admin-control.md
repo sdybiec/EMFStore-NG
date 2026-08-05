@@ -105,9 +105,16 @@ header-authenticated fetch-stream (the session stays in `X-Session-Id`, not the 
 publishes an `AdminEvent` hint on each command to an `AdminEventBus`; the endpoint fans those to open streams,
 and the console **re-pulls authoritative state** on each (the same hint-then-pull model as `VersionEvent`), so
 a lost or coalesced event self-heals. A **● live** indicator shows the stream is connected; on drop it
-reconnects, and absent a wired bus the console simply keeps working via manual refresh. The bus is per-node
-(a fleet-wide DB-tail bus is the noted follow-on), and the SSE handler runs on the server's worker pool so a
-held-open stream never starves other requests.
+reconnects, and absent a wired bus the console simply keeps working via manual refresh. The SSE handler runs
+on the server's worker pool so a held-open stream never starves other requests.
+
+The bus has two implementations behind the one interface: `InMemoryAdminEventBus` (per-node, single JVM) and
+`JdbcAdminEventBus` (**fleet-wide**). The Jdbc bus makes `publish` an append to a shared `admin_events` table;
+each node runs a **tail poller** that reads rows newer than it has seen and fans them to its local SSE
+streams — so a command on **any** node reaches consoles on **every** node (proven end to end by
+`CrossNodeAdminPushTest`). It is best-effort by design (an event is a hint; the console re-pulls), a node that
+joins later tails only new events, and a retention window prunes the table. Swap it in with
+`AdminControlApi.withEventBus(jdbcBus)` + `AdminHttpServer.withEvents(jdbcBus)` — no other change.
 
 **Multi-node picker.** Drain is *per-node* while campaigns and tenants are *fleet-wide* (shared store), so
 the console has a node picker: node-scoped calls (readiness, drain) target the selected node's admin

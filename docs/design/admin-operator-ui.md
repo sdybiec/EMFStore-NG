@@ -6,9 +6,10 @@ served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin
 and typed **`transport/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
 AdminOpenApiSpecTest}`, a **multi-node picker** (node-scoped drain targets a selected node; opt-in allowlisted
 CORS lets one console reach the fleet), and **real-time push** (`AdminEventBus` → operator-gated SSE at
-`GET /admin/events` → the console re-pulls on each hint, with a live indicator + reconnect). The full staged
-path is built; the remaining item is a fleet-wide event bus (DB-tail, per the realtime-pubsub note) in place
-of the per-node one · **Scope:** how to give operators a UI over the control features
+`GET /admin/events` → the console re-pulls on each hint, with a live indicator + reconnect), over either the
+per-node `InMemoryAdminEventBus` or the **fleet-wide `JdbcAdminEventBus`** (DB-tail: any node's command
+reaches every node's consoles). **The full staged path — including all follow-ons — is built.** ·
+**Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
 production-readiness `PROD-18` (admin control API + CLI, done), `PROD-04` (health/drain), `PROD-08`
@@ -117,8 +118,8 @@ principle says it belongs: below the UI, not inside it.
 ## What this deliberately defers
 
 - A full SPA design system and multi-tenant *self-service* admin (this note is operator-facing, not
-  tenant-facing). (Real-time push is now built via SSE — see above; a fleet-wide event bus reusing the
-  `NotificationTransport`/DB-tail pub/sub sketch, in place of the per-node bus, is the remaining refinement.)
+  tenant-facing) — both out of scope for an operator console. (Real-time push is built via SSE, over either a
+  per-node or a fleet-wide DB-tail bus — see above.)
 - The admin transport's finer points — pagination for large job/tenant lists and optimistic-concurrency on
   tenant edits — remain follow-ons. (The OpenAPI spec for the admin routes and a typed `AdminHttpClient` are
   now built — `deploy/api/admin-openapi.yaml` + `transport/AdminHttpClient`.)
