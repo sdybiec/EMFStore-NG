@@ -19,7 +19,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 | [ ] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids | — |
 | [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
 | [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
-| [ ] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management | — |
+| [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
 | [ ] | PROD-07 | P1 | [#7](https://github.com/sdybiec/EMFStore-NG/issues/7) | Distributed tracing | PROD-03 |
 | [ ] | PROD-08 | P1 | [#8](https://github.com/sdybiec/EMFStore-NG/issues/8) | Alerting / SLOs + security-event SIEM shipping | PROD-03 |
 | [ ] | PROD-09 | P1 | [#9](https://github.com/sdybiec/EMFStore-NG/issues/9) | Retention execution + orphan-version GC | PROD-02 |
@@ -91,13 +91,18 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [ ] integrity-verification tooling (scan store, verify snapshots/chain/signatures).
 - **Depends on:** PROD-06 (secrets/keyring config). **Refs:** `crypto/{TenantKeyring,EscrowVault}.java`.
 
-### PROD-06 — Configuration + secrets management
-- **Have → Need:** Java `withX` builders only → external config with precedence + startup validation, and a
-  secrets backend for DB creds, TLS keys, keyring master material.
+### PROD-06 — Configuration + secrets management — ✅ **DONE**
+- **Have → Need:** ~~Java `withX` builders only~~ → external config with precedence + startup validation, and
+  a secrets backend. **Shipped** as the `config` package.
 - **Acceptance:**
-  - [ ] config from env/file with documented precedence, validated on boot (fail fast on invalid/missing);
-  - [ ] no secrets in config files or images; Vault/KMS/env-injection for DB, TLS, keyring;
-  - [ ] a documented config reference for every tunable (snapshot interval, quotas, pool sizes, timeouts).
+  - [x] layered sources with precedence (env → file → defaults), typed fail-fast accessors, and boot
+        `Config.validate(schema)` reporting **every** missing/invalid key at once — `config/Config.java`;
+  - [x] secrets via a `SecretsProvider` seam (env `VELLUM_SECRET_*` default; Vault/KMS pluggable), never read
+        from config sources — `config/SecretsProvider.java`;
+  - [x] a documented config reference generated from the schema — `docs/config-reference.md`.
+- **Refs:** `config/{Config,ConfigSource,SecretsProvider,ConfigKey,ConfigSchema,VellumConfigKeys}.java`,
+  `config/ConfigTest.java`, `docs/config-reference.md`.
+- **Follow-on (not blocking):** wire the existing `withX` builders to read from `Config` at server startup.
 
 ---
 

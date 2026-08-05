@@ -1,0 +1,24 @@
+package com.humanfactor.emf.repository.config;
+
+/**
+ * A declared configuration key (production-readiness PROD-06): its name, whether it is required, a default,
+ * whether it is a {@link SecretsProvider secret}, and a one-line description. A {@link ConfigSchema} of these
+ * drives boot validation and is the source of truth for the documented config reference.
+ */
+public record ConfigKey(String key, boolean required, String defaultValue, boolean secret, String description) {
+
+    /** A required non-secret key with no default — boot fails if it is absent. */
+    public static ConfigKey required(String key, String description) {
+        return new ConfigKey(key, true, null, false, description);
+    }
+
+    /** An optional non-secret key with a default (may be {@code null} for "unset is fine"). */
+    public static ConfigKey optional(String key, String defaultValue, String description) {
+        return new ConfigKey(key, false, defaultValue, false, description);
+    }
+
+    /** A required secret, resolved via the {@link SecretsProvider}, never from a config source. */
+    public static ConfigKey secret(String key, String description) {
+        return new ConfigKey(key, true, null, true, description);
+    }
+}

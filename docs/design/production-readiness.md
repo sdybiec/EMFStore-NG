@@ -36,7 +36,7 @@ Everything below is the missing operability, in priority order.
 | **Structured logging** | *none* | slf4j + JSON logs, correlation ids threaded commit → coordinator → persistence, per-node, shippable |
 | **Health / readiness / drain** | `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) | cheap `/healthz`·`/readyz` (DB + keyring/HSM reachable); **node drain** (finish in-flight commits, release locks, deregister) for rolling deploys |
 | **Backup / restore / DR — tested** | append-only store (easy to copy) | point-in-time backup, a *rehearsed* restore, RPO/RTO; **key** backup/DR — ⚠️ key loss = data loss (deep-dive B) |
-| **Configuration & secrets** | Java `withX` builders only | external config (env/file precedence, startup validation); Vault/KMS/env for DB creds, TLS keys, keyring master |
+| ✅ **Configuration & secrets** | ~~Java `withX` builders only~~ → `config` package | **DONE** — layered sources with precedence + fail-fast boot validation, a `SecretsProvider` seam keeping credentials out of files, and a schema-generated `docs/config-reference.md` |
 
 The two ⚠️ items are Vellum-specific sharp edges and have deep-dives below; the other four are standard
 survivability plumbing that simply isn't present yet.
