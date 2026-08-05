@@ -173,14 +173,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/SecurityEventShipper.java`, `observability/MetricsTracerTest.java`, `admin/SecurityEventShipperTest.java`,
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
-### PROD-09 — Retention execution + orphan-version GC
-- **Have → Need:** `RetentionPolicy`/`retentionCandidates` *identify* → a safe executor + orphan cleanup.
+### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
+- **Have → Need:** ~~`RetentionPolicy`/`retentionCandidates` *identify*~~ → a safe executor + orphan cleanup.
+  **Shipped** as `admin/RetentionExecutor` + `admin/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
 - **Acceptance:**
-  - [ ] archive-then-delete executor that respects snapshots and branch ancestry (never orphan a reachable
-        version);
-  - [ ] cleanup of orphan version rows from the insert-before-advance crash window;
-  - [ ] cold-storage/archival option; every prune audited.
-- **Depends on:** PROD-02. **Refs:** `admin/RetentionPolicy.java`, `admin/AdminService.retentionCandidates`.
+  - [x] archive-then-delete executor that respects snapshots and branch ancestry — prunes only policy
+        candidates that are reachable but **not required to resolve any head** (nearest-snapshot-to-head chain
+        over all branches) and not a referenced merge parent; unsafe candidates are skipped. Proven: head
+        still resolves + `IntegrityVerifier` passes after a re-baseline prune;
+  - [x] cleanup of orphan version rows from the insert-before-advance crash window — orphan GC removes
+        versions reachable from no head, run on the **post-prune** graph (also collects prune-stranded roots);
+  - [x] cold-storage/archival option; every prune audited — `ArchiveSink` (archive-then-delete;
+        `InMemoryArchiveSink` reference), every removal an `AuditEvent`.
+- **Depends on:** PROD-02 — done. **Refs:** `admin/{RetentionExecutor,ArchiveSink,InMemoryArchiveSink}.java`,
+  `server/PersistenceProvider.remove` (InMemory + Jdbc), `server/IntegrityVerifier` (snapshot-aware root),
+  `admin/RetentionExecutorTest.java`, `docs/retention.md`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred)
 - **Need:** first-class tenant provision/suspend/**delete**, with delete implemented as audited crypto-shred.

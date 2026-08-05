@@ -65,6 +65,18 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void remove(String projectId, VersionId id) {
+        Store s = store(projectId);
+        Version removed = s.versions.remove(id);
+        if (removed != null && removed.previous() != null) {
+            Version parent = s.versions.get(removed.previous());
+            if (parent != null) {
+                parent.next().remove(id); // unlink from the predecessor's forward list
+            }
+        }
+    }
+
+    @Override
     public Version version(String projectId, VersionId id) {
         Version v = store(projectId).versions.get(id);
         if (v == null) {

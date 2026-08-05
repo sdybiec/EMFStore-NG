@@ -27,6 +27,14 @@ public interface PersistenceProvider {
     /** Appends a version and links it to its predecessor's {@code next} list. */
     void append(String projectId, Version version);
 
+    /**
+     * Removes a version from a project (production-readiness PROD-09: retention execution / orphan GC). Used
+     * only by the retention executor, which first proves the version is safe to drop — never required to
+     * {@code resolve} any branch head. Implementations also unlink it from its predecessor's {@code next}
+     * list. Removing an absent version is a no-op.
+     */
+    void remove(String projectId, VersionId id);
+
     /** The version for an id. */
     Version version(String projectId, VersionId id);
 

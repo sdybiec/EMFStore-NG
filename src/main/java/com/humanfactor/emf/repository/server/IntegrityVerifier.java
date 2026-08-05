@@ -70,16 +70,16 @@ public final class IntegrityVerifier {
                 problems.add(new Problem(projectId, "duplicate sequence " + v.sequence()
                         + " at version " + v.id().value()));
             }
-            if (v.previous() == null) {
-                roots++;
-            }
-        }
-        if (roots != 1) {
-            problems.add(new Problem(projectId, "expected exactly one root version, found " + roots));
         }
 
         for (Version v : versions) {
-            if (v.previous() != null && !byId.containsKey(v.previous())) {
+            // A version with a snapshot is self-contained: resolve stops there and never follows its
+            // previous(), so a re-baseline anchor whose predecessor was pruned (PROD-09) is a valid root,
+            // not corruption. Only a NON-snapshot version needs its previous() to resolve.
+            boolean predecessorPresent = v.previous() != null && byId.containsKey(v.previous());
+            if (v.previous() == null || (!predecessorPresent && v.hasSnapshot())) {
+                roots++;
+            } else if (!predecessorPresent) {
                 problems.add(new Problem(projectId, "version " + v.id().value()
                         + " has a dangling previous: " + v.previous().value()));
             }
@@ -93,6 +93,9 @@ public final class IntegrityVerifier {
                             + " links a missing child: " + child.value()));
                 }
             }
+        }
+        if (roots != 1) {
+            problems.add(new Problem(projectId, "expected exactly one root version, found " + roots));
         }
         return problems;
     }

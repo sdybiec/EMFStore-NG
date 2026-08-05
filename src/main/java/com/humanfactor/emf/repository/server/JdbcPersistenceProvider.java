@@ -97,6 +97,19 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void remove(String projectId, VersionId id) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "DELETE FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            ps.executeUpdate(); // absent row → 0 rows affected → no-op
+        } catch (SQLException e) {
+            throw fail("remove", e);
+        }
+    }
+
+    @Override
     public Version version(String projectId, VersionId id) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
