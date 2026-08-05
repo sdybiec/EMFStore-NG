@@ -7,7 +7,9 @@ import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.validation.ValidationException;
 import com.humanfactor.emf.repository.version.Branch;
@@ -63,6 +65,30 @@ class CommitRobustnessTest {
         Version retry = server.commit(P, Branch.DEFAULT, v0.id(), setTitle(null, "A"), log, "u", token);
         assertSame(first, retry);
         assertEquals(2, server.getHistory(P, Branch.DEFAULT).size()); // v0 + one commit only
+    }
+
+    @Test
+    void aRetriedCanonizedCommitDeduplicatesToTheSameVersion() {
+        // What SynchronizationController.doCommit sends over the wire: the canonized form of local pending.
+        List<AbstractOperation> pending = List.of(
+                new AttributeOperation(book, "title", null, "a"),
+                new AttributeOperation(book, "title", "a", "b"));
+        ChangePackage cp = new ChangePackage(Canonization.canonize(pending), log);
+        assertEquals(List.of(new AttributeOperation(book, "title", null, "b")), cp.operations(),
+                "the two sequential sets canonize to one");
+
+        CommitToken token = CommitToken.create();
+        Version first = server.commit(P, Branch.DEFAULT, v0.id(), cp, log, "u", token);
+
+        // Retry after a lost response: the base is now stale (head advanced), but the same token dedups —
+        // and because canonization is deterministic over the unchanged pending, the retried package is
+        // byte-for-byte the one already committed, so there is no divergence between client and server.
+        ChangePackage cpRetry = new ChangePackage(Canonization.canonize(pending), log);
+        assertEquals(cp.operations(), cpRetry.operations(), "canonization is deterministic across retries");
+        Version retry = server.commit(P, Branch.DEFAULT, v0.id(), cpRetry, log, "u", token);
+
+        assertSame(first, retry, "same token → same version despite the now-stale base");
+        assertEquals(2, server.getHistory(P, Branch.DEFAULT).size(), "no duplicate version was appended");
     }
 
     @Test
