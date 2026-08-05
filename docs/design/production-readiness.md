@@ -51,7 +51,7 @@ remaining work is the P1/P2 day-2 backlog.
 | ✅ **Alerting / SLOs** | ~~Prometheus exporter~~ → `MetricsTracer` + deploy artifacts | **DONE** — spans→metrics (`vellum_operation_duration_seconds` histograms + error counters), Grafana dashboard + Prometheus alerts on commit latency/latch wait/cipher/error rates, SLOs (commit p99, availability) with page thresholds, and `SecurityEventShipper` forwarding denied key-opens + auth failures to a SIEM |
 | ✅ **Retention *execution* & GC** | ~~`RetentionPolicy` / `retentionCandidates` *identify*~~ → `RetentionExecutor` | **DONE** — archive-then-delete executor that prunes only versions not required to resolve any head (re-baseline behind a snapshot; head stays resolvable + integrity-clean), post-prune orphan GC for insert-before-advance debris, cold-storage `ArchiveSink`, every prune audited |
 | Tenant lifecycle | per-tenant keys, tenant quota | provision / suspend / **delete** — delete via crypto-shred (deep-dive B), audited |
-| Admin job orchestration | synchronous admin calls | tracked, resumable, idempotent **jobs** for key-rotation→reencode campaigns, migration/rebaseline, bulk re-ACL, with progress + audit |
+| ✅ **Admin job orchestration** | ~~synchronous admin calls~~ → `CampaignRunner` + `JdbcJobStore` | **DONE** — tracked, resumable, idempotent **campaigns** (per-item checkpoint, bounded retry, operator cancel, lifecycle audit) that survive restarts and coordinate the fleet via an atomic job lease |
 | Resilience | throws / fail-closed | retry/backoff/circuit-breakers around DB and keyring/HSM; TLS/cert lifecycle; connection-pool tuning |
 | API docs & deploy artifacts | — | OpenAPI for the HTTP transport; container images + Helm/IaC for reproducible deploys |
 

@@ -199,13 +199,20 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [ ] documented caveat: unencrypted/shared-key data has no crypto-shred path.
 - **Depends on:** PROD-05, PROD-11. **Refs:** deep-dive B; `crypto/{EncryptingVersionCodec,TenantKeyring}`.
 
-### PROD-11 — Admin job orchestration (campaigns)
-- **Need:** tracked, resumable, idempotent jobs for long-running fleet actions.
+### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
+- **Need:** ~~tracked, resumable, idempotent jobs~~ for long-running fleet actions. **Shipped** as the
+  `Job`/`JobStore`/`CampaignRunner` model with a fleet-durable `JdbcJobStore`.
 - **Acceptance:**
-  - [ ] a job model (progress, checkpoint, retry, audit) for key-rotation→reencode, migration/rebaseline,
-        bulk re-ACL, tenant-delete;
-  - [ ] jobs survive node restarts and coordinate across the fleet;
-  - [ ] operator-visible status + cancel.
+  - [x] a job model (progress, checkpoint, retry, audit) — `Job` (completed/total checkpoint, cancel flag,
+        lease) + `CampaignRunner` (per-item checkpoint, bounded retry, lifecycle audit) for
+        key-rotation→reencode / migration / bulk re-ACL / tenant-delete;
+  - [x] jobs survive node restarts and coordinate across the fleet — `JdbcJobStore` persists the checkpoint
+        and gates execution with an atomic `claim` lease (`SELECT … FOR UPDATE`), so exactly one node runs a
+        job and another resumes from the checkpoint on lease expiry;
+  - [x] operator-visible status + cancel — `JobStore.list`/`find` and `requestCancel` (observed at the next
+        item boundary).
+- **Refs:** `admin/{Job,JobStatus,JobStore,InMemoryJobStore,JdbcJobStore,CampaignRunner}.java`,
+  `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `docs/campaigns.md`.
 
 ### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning
 - **Have → Need:** throws / fail-closed → transient-failure handling around DB and keyring/HSM.
