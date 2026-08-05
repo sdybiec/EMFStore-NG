@@ -88,8 +88,8 @@ public final class SynchronizationController {
             return upToDate(base);
         }
         List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
-        if (projectSpace.hasPendingOperations()
-                && conflictDetection.hasConflict(incoming, projectSpace.pendingOperations())) {
+        List<AbstractOperation> pending = canonizedPending();
+        if (!pending.isEmpty() && conflictDetection.hasConflict(incoming, pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
         for (AbstractOperation op : incoming) {
@@ -111,6 +111,18 @@ public final class SynchronizationController {
     }
 
     /**
+     * The local pending operations, canonized (spec §5.3) — the symmetric partner of {@link #incomingChanges}.
+     * Comparing canonized local changes against canonized incoming removes spurious conflicts from <b>both</b>
+     * sides: a purely local edit-then-undo (net-nothing pending) no longer appears to touch a feature the
+     * incoming span also touched. This is a non-mutating view — the stored pending stays exactly as recorded
+     * and is canonized for real at commit — so the durable log is not rewritten here, and an empty result
+     * simply means the local changes net to nothing.
+     */
+    private List<AbstractOperation> canonizedPending() {
+        return Canonization.canonize(projectSpace.pendingOperations());
+    }
+
+    /**
      * Update that resolves hard conflicts through an operation-based merge (spec §9)
      * using the given {@link HeadlessMergePolicy}, instead of merely reporting the
      * conflict. Returns {@code MERGED} on success, {@code CONFLICT} if the policy aborts
@@ -125,15 +137,15 @@ public final class SynchronizationController {
             return upToDate(base);
         }
         List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
-        if (!projectSpace.hasPendingOperations()) {
+        List<AbstractOperation> pending = canonizedPending();
+        if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
             for (AbstractOperation op : incoming) {
                 op.apply(projectSpace.project());
             }
             projectSpace.setBaseVersion(head);
             return updated(head);
         }
-        MergeResult result = merger.merge(projectSpace.project(),
-                projectSpace.pendingOperations(), incoming, policy);
+        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, policy);
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }

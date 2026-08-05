@@ -119,6 +119,28 @@ class SynchronizationControllerTest {
     }
 
     @Test
+    void aLocalEditThenUndoDoesNotConflictWithIncoming() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B"); // both based on v0
+
+        // A commits a real change to title.
+        recorderFor(a).setAttribute(book, "title", "from-A");
+        a.commit(log); // v1
+
+        // B edits the SAME feature locally, then undoes it — the raw pending is two ops that net to nothing.
+        ApiChangeRecorder recB = recorderFor(b);
+        recB.setAttribute(book, "title", "from-B");
+        recB.setAttribute(book, "title", null); // revert to the original
+        assertTrue(b.projectSpace().hasPendingOperations(), "raw pending is non-empty (two ops)");
+
+        // Raw, B's pending overlaps A's title change and would spuriously conflict under coarse detection.
+        // Canonizing the local pending to empty removes the false conflict, so B updates cleanly.
+        UpdateResult r = b.update();
+        assertEquals(UpdateResult.Status.UPDATED, r.status(), "a net-zero local pending must not conflict");
+        assertEquals("from-A", b.projectSpace().project().element(book).getAttribute("title"));
+    }
+
+    @Test
     void staleCommitIsRejected() {
         SynchronizationController a = checkout("A");
         SynchronizationController b = checkout("B"); // both based on v0
