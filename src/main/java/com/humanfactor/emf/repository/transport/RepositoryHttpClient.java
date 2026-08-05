@@ -206,7 +206,20 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     @Override
     public Version commit(String projectId, String branch, VersionId expectedBase,
                           ChangePackage changePackage, LogMessage log, String owner) {
-        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, null, false);
+        return commit(projectId, branch, expectedBase, changePackage, log, owner, null);
+    }
+
+    /**
+     * Optimistic commit as the {@link RepositoryEndpoint} carrying the caller's idempotency token (spec §14.3):
+     * the token rides the {@code Idempotency-Key} header, so a
+     * {@link com.humanfactor.emf.repository.client.SynchronizationController}'s durable per-commit token
+     * de-duplicates a retried commit over HTTP exactly as it does in-process. Large sync commits still
+     * auto-stream (the token rides the streaming path too).
+     */
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
+        Map<String, Object> resp = doCommit(projectId, branch, expectedBase, changePackage, log, token, false);
         return new Version(VersionId.of((String) resp.get("version")), (String) resp.get("branch"),
                 ((Number) resp.get("sequence")).intValue(), null, null, changePackage, null);
     }

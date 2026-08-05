@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -23,6 +24,7 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.net.ssl.SSLContext;
@@ -108,6 +110,27 @@ class RepositoryHttpTransportTest {
 
         assertEquals(List.of("trunk"), client.branches("proj"));
         assertEquals(2, client.history("proj", Branch.DEFAULT).size());
+    }
+
+    @Test
+    void theSyncTokenOverloadDeduplicatesaRetriedCommitOverHttp() {
+        // The 7-arg RepositoryEndpoint overload is the one SynchronizationController drives; it carries the
+        // durable per-commit token over the Idempotency-Key header so a retry after a lost response dedups.
+        RepositoryHttpClient client = client();
+        client.login("alice", "pw-alice");
+        VersionId base = client.share("proj", bookProject(), log);
+
+        ChangePackage cp = new ChangePackage(
+                List.of(new AttributeOperation(book, "title", null, "EMF")), log);
+        CommitToken token = CommitToken.create();
+
+        Version first = client.commit("proj", Branch.DEFAULT, base, cp, log, "alice", token);
+        // Retry with the SAME token against the now-stale base: the server dedups to the original version
+        // rather than rejecting or appending a duplicate.
+        Version retry = client.commit("proj", Branch.DEFAULT, base, cp, log, "alice", token);
+
+        assertEquals(first.id(), retry.id(), "same token → deduplicated over HTTP despite the stale base");
+        assertEquals(2, client.history("proj", Branch.DEFAULT).size(), "no duplicate version appended");
     }
 
     @Test
