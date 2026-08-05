@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -30,6 +31,7 @@ class CanonizationTest {
     private final ModelElementId book = ModelElementId.fromString("book");
     private final ModelElementId a = ModelElementId.fromString("a");
     private final ModelElementId c = ModelElementId.fromString("c");
+    private final ModelElementId d = ModelElementId.fromString("d");
 
     /** A project holding a Book with an "authors" list [a, c], title "v0", edition "e0", year "y0". */
     private InMemoryProject baseProject() {
@@ -190,6 +192,93 @@ class CanonizationTest {
         List<AbstractOperation> ops = List.of(opA, opB, opA.reverse());
         assertEquals(3, Canonization.canonize(ops).size(), "a non-adjacent inverse is left in place");
         assertSemanticsPreserved(ops); // still semantics-preserving — it just isn't minimal
+    }
+
+    // ---- reference & move operations: closing the structural-equality gap ----------------------------
+
+    @Test
+    void multiReferenceAddThenRemoveCancelsDespiteIndexMismatch() {
+        // Add d at index 2, then remove d — but the recorded remove carries a different index (apply's
+        // removeAll ignores it). Exact-equals would miss this pair; the semantic cancel catches it.
+        AbstractOperation add = new MultiReferenceOperation(book, "authors", true, 2, List.of(d));
+        AbstractOperation remove = new MultiReferenceOperation(book, "authors", false, 99, List.of(d));
+        assertNotEquals(add.reverse(), remove, "the recorded remove is structurally distinct (different index)");
+        assertTrue(Canonization.canonize(List.of(add, remove)).isEmpty(),
+                "add-then-remove of the same value is a no-op regardless of the remove's index");
+        assertSemanticsPreserved(List.of(add, remove));
+    }
+
+    @Test
+    void multiReferenceRemoveThenAddRequiresMatchingIndexToCancel() {
+        // Removing c then re-adding it only cancels when re-added at its original position (index is
+        // significant here — the reverse direction is NOT relaxed).
+        AbstractOperation remove = new MultiReferenceOperation(book, "authors", false, 1, List.of(c));
+        AbstractOperation addBack = new MultiReferenceOperation(book, "authors", true, 1, List.of(c));
+        assertTrue(Canonization.canonize(List.of(remove, addBack)).isEmpty(),
+                "re-adding at the original index restores the list — cancels");
+
+        AbstractOperation addWrong = new MultiReferenceOperation(book, "authors", true, 0, List.of(c));
+        assertEquals(2, Canonization.canonize(List.of(remove, addWrong)).size(),
+                "re-adding at a different index reorders the list — not a no-op, so preserved");
+    }
+
+    @Test
+    void multiReferenceUndoRunCollapses() {
+        // Add two references, then undo both (LIFO), with mismatched remove indices — still collapses.
+        AbstractOperation addD = new MultiReferenceOperation(book, "authors", true, 2, List.of(d));
+        AbstractOperation addE = new MultiReferenceOperation(book, "authors", true, 3,
+                List.of(ModelElementId.fromString("e")));
+        AbstractOperation removeE = new MultiReferenceOperation(book, "authors", false, 0,
+                List.of(ModelElementId.fromString("e")));
+        AbstractOperation removeD = new MultiReferenceOperation(book, "authors", false, 0, List.of(d));
+        List<AbstractOperation> ops = List.of(addD, addE, removeE, removeD);
+        assertTrue(Canonization.canonize(ops).isEmpty(), "a nested multi-reference add/undo run collapses");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void moveThenReverseCancels() {
+        AbstractOperation move = new MReferenceMoveOperation(book, "authors", a, 0, 1);
+        List<AbstractOperation> ops = List.of(move, move.reverse());
+        assertTrue(Canonization.canonize(ops).isEmpty(), "a move then its reverse cancels");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void moveToTheSameIndexIsInert() {
+        // a is at index 0 in the base; a well-formed move 0→0 is a no-op and drops.
+        AbstractOperation selfMove = new MReferenceMoveOperation(book, "authors", a, 0, 0);
+        assertTrue(Canonization.canonize(List.of(selfMove)).isEmpty(), "a move to the same index is inert");
+        assertSemanticsPreserved(List.of(selfMove));
+    }
+
+    @Test
+    void singleReferenceSequentialSetsMerge() {
+        List<AbstractOperation> ops = List.of(
+                new SingleReferenceOperation(book, "editor", null, a),
+                new SingleReferenceOperation(book, "editor", a, c));
+        List<AbstractOperation> canon = Canonization.canonize(ops);
+        assertEquals(List.of(new SingleReferenceOperation(book, "editor", null, c)), canon,
+                "null→a then a→c merges to null→c");
+        assertSemanticsPreserved(ops);
+    }
+
+    @Test
+    void singleReferenceRoundTripDrops() {
+        // Set a reference then unset it. Canonization drops both. (No semantics assertion: the in-memory model
+        // distinguishes an unset reference from a present-empty list — a representation artifact, not a
+        // canonization difference — so applying the raw pair leaves editor=[] while the empty canonization
+        // leaves it absent. Both mean "no editor".)
+        List<AbstractOperation> ops = List.of(
+                new SingleReferenceOperation(book, "editor", null, a),
+                new SingleReferenceOperation(book, "editor", a, null));
+        assertTrue(Canonization.canonize(ops).isEmpty(), "setting a reference then unsetting it drops");
+    }
+
+    @Test
+    void selfValuedReferenceSetIsInert() {
+        assertTrue(Canonization.canonize(List.of(new SingleReferenceOperation(book, "editor", a, a))).isEmpty(),
+                "a reference set to its current value is inert");
     }
 
     @Test
