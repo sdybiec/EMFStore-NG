@@ -85,6 +85,17 @@ components:
       properties:
         tenant: { type: string }
         status: { type: string, nullable: true, enum: [ACTIVE, SUSPENDED, DELETED] }
+    BackupReport:
+      type: object
+      properties:
+        ok: { type: boolean }
+        problems:
+          type: array
+          items:
+            type: object
+            properties:
+              project: { type: string }
+              detail: { type: string }
 
 security:
   - sessionId: []
@@ -274,3 +285,58 @@ paths:
       responses:
         "200": { description: Cleared., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
+
+  /admin/backup:
+    get:
+      summary: Download a point-in-time archive of the whole durable store (PROD-05)
+      description: >
+        A full data export — operator-gated and audited. The archive holds whatever the store's codec produced
+        (ciphertext under an encrypting codec), so it is protected at rest exactly like the live store.
+      responses:
+        "200":
+          description: The store archive.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/backup/verify:
+    post:
+      summary: Verify an archive without mutating any store
+      description: Decodes every version and checks each project's chain; returns the problems found (empty ⇒ sound).
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The integrity report.
+          content: { application/json: { schema: { $ref: '#/components/schemas/BackupReport' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/backup/restore:
+    post:
+      summary: Restore an archive into a fresh store (break-glass DR, irreversible)
+      description: >
+        Rebuilds this node's store from the archive. Refused (409) unless the store is empty, so it recovers a
+        fresh node and never clobbers a live one; the confirmation must equal "restore".
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          description: Must equal "restore".
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200": { description: Restored., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "501": { $ref: '#/components/responses/NotConfigured' }

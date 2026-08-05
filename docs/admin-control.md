@@ -32,8 +32,18 @@ AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), audit
         .withHealth(nodeHealth)
         .withJobs(jobStore)
         .withTenants(tenantLifecycle)
-        .withSnapshotPolicy(snapshotPolicy); // the SAME policy the VersioningEngine consults
+        .withSnapshotPolicy(snapshotPolicy) // the SAME policy the VersioningEngine consults
+        .withBackup(new StoreBackup(storeCodec), persistenceProvider); // DR: backup/verify/restore
 ```
+
+**Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/StoreBackup.java)
+is wired into the control surface so an operator can **download a point-in-time archive**, **verify** an
+archive, and **restore** into a fresh node — over the API, the CLI (`backup`/`verify`/`restore <file>`), the
+HTTP endpoint, and the console. The archive respects the storage codec (ciphertext under an encrypting codec,
+so it is protected at rest exactly like the live store — restoring one needs the tenant keys too). Backup is a
+full data export, so it is operator-gated and **audited**; verify is a read-only integrity check that mutates
+nothing. **Restore is break-glass**: it is refused unless the target store is empty *and* the caller supplies
+the confirmation `"restore"`, so it can only rebuild a fresh recovery node and never clobber a live store.
 
 ## The CLI
 
@@ -56,6 +66,10 @@ error: tenant 'acme' is under legal hold; release it first
 legal hold released on acme
 > delete acme acme
 deleted (crypto-shred) acme
+> backup /var/backups/vellum-2026-08-05.vellum
+backup written to /var/backups/vellum-2026-08-05.vellum
+> verify /var/backups/vellum-2026-08-05.vellum
+archive OK (/var/backups/vellum-2026-08-05.vellum)
 ```
 
 Privileged commands require an operator login first; each flows through the API's operator-auth check and
@@ -84,9 +98,10 @@ production) so the control surface is firewalled apart from the repository trans
 | `GET /admin/tenants/{t}` | tenant status |
 | `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
+| `GET /admin/backup` · `POST /admin/backup/verify` · `POST /admin/backup/restore?confirm=restore` | download an archive · verify an uploaded archive · restore into a fresh store |
 
-Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition, `400` bad
-confirmation, `501` a subsystem this deployment did not wire.
+Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition / restore over a
+non-empty store, `400` bad confirmation, `501` a subsystem this deployment did not wire.
 
 The routes are specified in [`deploy/api/admin-openapi.yaml`](../deploy/api/admin-openapi.yaml) (drift-guarded
 by `AdminOpenApiSpecTest`), and

@@ -1,12 +1,23 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.StoreBackup;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,6 +89,36 @@ class AdminCliTest {
         cli.execute("release acme");
         assertTrue(cli.execute("delete acme acme").contains("crypto-shred"));
         assertEquals(TenantStatus.DELETED, tenants.status("acme"));
+    }
+
+    @Test
+    void backupVerifyAndRestoreThroughTheCli(@TempDir Path dir) {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        InMemoryProject proj = new InMemoryProject();
+        proj.addElement(ModelElement.create(ModelElementId.fromString("book"), "Book"));
+        svc.share("lib", proj, log);
+        StoreBackup tool = new StoreBackup(new BinaryVersionCodec());
+
+        AdminCli srcCli = new AdminCli(new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, source), sessions);
+        srcCli.execute("login op pw");
+        String file = dir.resolve("store.vellum").toString();
+        assertTrue(srcCli.execute("backup " + file).contains("backup written"));
+        assertTrue(srcCli.execute("verify " + file).contains("OK"));
+
+        // Restore into a fresh node through the CLI rebuilds the project.
+        InMemoryPersistenceProvider target = new InMemoryPersistenceProvider();
+        AdminCli tgtCli = new AdminCli(new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, target), sessions);
+        tgtCli.execute("login op pw");
+        assertTrue(tgtCli.execute("restore " + file).contains("restored"));
+        assertTrue(target.hasProject("lib"));
+        // A second restore is refused — the store is no longer empty.
+        assertTrue(tgtCli.execute("restore " + file).startsWith("error"));
     }
 
     @Test

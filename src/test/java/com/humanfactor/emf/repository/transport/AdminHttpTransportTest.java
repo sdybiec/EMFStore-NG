@@ -6,9 +6,17 @@ import com.humanfactor.emf.repository.admin.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.Job;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantLifecycle;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.StoreBackup;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,8 +26,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -167,10 +178,11 @@ class AdminHttpTransportTest {
         String html = get("/ui", null).body();
         // Drift guard: the page must call the routes the server actually exposes.
         for (String route : new String[] {"/login", "/admin/node", "/admin/node/drain", "/admin/jobs",
-                "/admin/tenants/", "/admin/snapshots/", "/admin/events", "X-Session-Id"}) {
+                "/admin/tenants/", "/admin/snapshots/", "/admin/backup", "/admin/events", "X-Session-Id"}) {
             assertTrue(html.contains(route), "console must reference " + route);
         }
         assertTrue(html.contains("snapshotPanel"), "console must have the snapshot-interval panel");
+        assertTrue(html.contains("backupPanel"), "console must have the backup/restore panel");
     }
 
     @Test
@@ -215,6 +227,80 @@ class AdminHttpTransportTest {
                     .headers().firstValue("Access-Control-Allow-Origin").isEmpty(), "non-allowlisted origin denied");
         } finally {
             cors.stop();
+        }
+    }
+
+    @Test
+    void backupDownloadVerifyAndRestoreOverHttp() throws Exception {
+        // A source node with real history, backup wired to its store.
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        InMemoryProject proj = new InMemoryProject();
+        proj.addElement(ModelElement.create(ModelElementId.fromString("book"), "Book"));
+        svc.share("lib", proj, log);
+
+        StoreBackup tool = new StoreBackup(new BinaryVersionCodec());
+        AdminControlApi srcApi = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, source);
+        AdminHttpServer srcServer = new AdminHttpServer(srcApi, sessions, 0).start();
+
+        // A fresh (empty) recovery node.
+        InMemoryPersistenceProvider target = new InMemoryPersistenceProvider();
+        AdminControlApi tgtApi = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, target);
+        AdminHttpServer tgtServer = new AdminHttpServer(tgtApi, sessions, 0).start();
+        try {
+            String op = login("op", "pw");
+
+            // Download the archive from the source node.
+            HttpResponse<byte[]> dl = http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + srcServer.port() + "/admin/backup"))
+                    .header("X-Session-Id", op).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, dl.statusCode());
+            assertEquals("application/octet-stream", dl.headers().firstValue("Content-Type").orElse(""));
+            byte[] archive = dl.body();
+            assertTrue(archive.length > 0);
+
+            URI tgt = URI.create("http://localhost:" + tgtServer.port());
+
+            // Verify the archive against the (empty) target node — sound.
+            HttpResponse<String> ver = http.send(HttpRequest.newBuilder(tgt.resolve("/admin/backup/verify"))
+                    .header("X-Session-Id", op).header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, ver.statusCode());
+            assertTrue(ver.body().contains("\"ok\":true"));
+
+            // Restore requires the confirmation query.
+            assertEquals(400, http.send(HttpRequest.newBuilder(tgt.resolve("/admin/backup/restore"))
+                    .header("X-Session-Id", op).header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Restore into the fresh node rebuilds the project.
+            assertEquals(200, http.send(HttpRequest.newBuilder(tgt.resolve("/admin/backup/restore?confirm=restore"))
+                    .header("X-Session-Id", op).header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertTrue(target.hasProject("lib"));
+
+            // A second restore is refused (409) — the store is no longer empty.
+            assertEquals(409, http.send(HttpRequest.newBuilder(tgt.resolve("/admin/backup/restore?confirm=restore"))
+                    .header("X-Session-Id", op).header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // A non-operator cannot download a backup.
+            String user = login("user", "pw");
+            assertEquals(403, http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + srcServer.port() + "/admin/backup"))
+                    .header("X-Session-Id", user).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertFalse(source.projectIds().isEmpty()); // backup never mutates the source
+        } finally {
+            srcServer.stop();
+            tgtServer.stop();
         }
     }
 

@@ -5,6 +5,13 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.IntegrityVerifier;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * A headless operator CLI over the {@link AdminControlApi} (production-readiness PROD-18). {@link #execute(String)}
@@ -41,16 +48,48 @@ public final class AdminCli {
                 case "delete" -> { api.deleteTenant(require(), arg(t, 1), arg(t, 2)); yield "deleted (crypto-shred) " + t[1]; }
                 case "hold" -> { api.placeLegalHold(require(), arg(t, 1)); yield "legal hold placed on " + t[1]; }
                 case "release" -> { api.releaseLegalHold(require(), arg(t, 1)); yield "legal hold released on " + t[1]; }
+                case "backup" -> backup(arg(t, 1));
+                case "verify" -> verify(arg(t, 1));
+                case "restore" -> restore(arg(t, 1));
                 case "help" -> help();
                 default -> "error: unknown command '" + t[0] + "' (try help)";
             };
         } catch (AccessDeniedException e) {
             return "denied: " + e.getMessage();
+        } catch (IOException e) {
+            return "error: " + e.getMessage();
         } catch (IllegalArgumentException | IllegalStateException e) {
             return "error: " + e.getMessage();
         } catch (RuntimeException e) {
             return "error: " + e.getMessage();
         }
+    }
+
+    private String backup(String file) throws IOException {
+        try (OutputStream out = Files.newOutputStream(Path.of(file))) {
+            api.backupStore(require(), out);
+        }
+        return "backup written to " + file;
+    }
+
+    private String verify(String file) throws IOException {
+        IntegrityVerifier.Report report;
+        try (InputStream in = Files.newInputStream(Path.of(file))) {
+            report = api.verifyBackup(require(), in);
+        }
+        if (report.ok()) {
+            return "archive OK (" + file + ")";
+        }
+        StringBuilder b = new StringBuilder("archive has ").append(report.problems().size()).append(" problem(s):");
+        report.problems().forEach(p -> b.append("\n  ").append(p.projectId()).append(": ").append(p.detail()));
+        return b.toString();
+    }
+
+    private String restore(String file) throws IOException {
+        try (InputStream in = Files.newInputStream(Path.of(file))) {
+            api.restoreStore(require(), in, "restore");
+        }
+        return "restored from " + file;
     }
 
     private String login(String[] t) {
@@ -76,7 +115,7 @@ public final class AdminCli {
     private static String help() {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
-                + "  hold <t> | release <t> | help";
+                + "  hold <t> | release <t> | backup <file> | verify <file> | restore <file> | help";
     }
 
     private SessionId require() {

@@ -50,7 +50,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>Routes: {@code POST /login}; {@code GET /admin/node}, {@code POST /admin/node/drain};
  * {@code GET /admin/jobs}, {@code POST /admin/jobs/{id}/cancel}; {@code GET /admin/tenants/{t}},
- * {@code POST /admin/tenants/{t}/{suspend|resume|delete|hold|release}} (delete carries {@code {"confirm": t}}).
+ * {@code POST /admin/tenants/{t}/{suspend|resume|delete|hold|release}} (delete carries {@code {"confirm": t}});
+ * {@code GET /admin/backup} (archive download), {@code POST /admin/backup/verify},
+ * {@code POST /admin/backup/restore?confirm=restore} (disaster recovery, PROD-05).
  */
 public final class AdminHttpServer {
 
@@ -249,6 +251,18 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "snapshot-clear", "project", p[2]);
                     }
                     break;
+                case "backup":
+                    if (method.equals("GET") && p.length == 2) {
+                        return streamBackup(ex, sid);
+                    }
+                    if (method.equals("POST") && p.length == 3 && p[2].equals("verify")) {
+                        return renderReport(api.verifyBackup(sid, ex.getRequestBody()));
+                    }
+                    if (method.equals("POST") && p.length == 3 && p[2].equals("restore")) {
+                        api.restoreStore(sid, ex.getRequestBody(), queryParam(ex, "confirm"));
+                        return Json.obj("ok", true, "action", "store-restore");
+                    }
+                    break;
                 default:
                     break;
             }
@@ -309,6 +323,46 @@ public final class AdminHttpServer {
         } finally {
             sub.close();
         }
+    }
+
+    /**
+     * Streams a store archive as an {@code application/octet-stream} download. The archive is produced fully
+     * before the response is sent so a wiring/authorization failure maps to a clean JSON status (nothing
+     * half-written); it is bounded by the store's size.
+     */
+    private Object streamBackup(HttpExchange ex, SessionId sid) throws IOException {
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        api.backupStore(sid, buf);
+        byte[] archive = buf.toByteArray();
+        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"vellum-backup.vellum\"");
+        ex.sendResponseHeaders(200, archive.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(archive);
+        }
+        return HANDLED;
+    }
+
+    private static Object renderReport(com.humanfactor.emf.repository.server.IntegrityVerifier.Report report) {
+        List<Object> problems = new ArrayList<>();
+        report.problems().forEach(pr -> problems.add(Json.obj("project", pr.projectId(), "detail", pr.detail())));
+        return Json.obj("ok", report.ok(), "problems", problems);
+    }
+
+    /** Reads a query-string parameter (the archive is the request body, so restore's confirm rides the URL). */
+    private static String queryParam(HttpExchange ex, String key) {
+        String query = ex.getRequestURI().getQuery();
+        if (query == null) {
+            return null;
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            String k = eq < 0 ? pair : pair.substring(0, eq);
+            if (k.equals(key)) {
+                return eq < 0 ? "" : java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     private Object login(Map<String, Object> body) {

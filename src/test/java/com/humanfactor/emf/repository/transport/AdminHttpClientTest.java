@@ -9,10 +9,18 @@ import com.humanfactor.emf.repository.admin.JobStatus;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantLifecycle;
 import com.humanfactor.emf.repository.admin.TenantStatus;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.StoreBackup;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -146,6 +155,54 @@ class AdminHttpClientTest {
         assertNull(client.snapshotInterval("proj").override());
         // Guards: a < 1 interval is rejected at the API (400 → IllegalArgumentException on the client).
         assertThrows(IllegalArgumentException.class, () -> client.setSnapshotInterval("proj", 0));
+    }
+
+    @Test
+    void backupVerifyAndRestoreRoundTripOverTheClient() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+
+        // A source node with real history.
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        InMemoryProject proj = new InMemoryProject();
+        proj.addElement(ModelElement.create(ModelElementId.fromString("book"), "Book"));
+        svc.share("lib", proj, log);
+
+        StoreBackup tool = new StoreBackup(new BinaryVersionCodec());
+        AdminControlApi srcApi = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, source);
+        AdminHttpServer srcServer = new AdminHttpServer(srcApi, sessions, 0).start();
+
+        InMemoryPersistenceProvider target = new InMemoryPersistenceProvider();
+        AdminControlApi tgtApi = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withBackup(tool, target);
+        AdminHttpServer tgtServer = new AdminHttpServer(tgtApi, sessions, 0).start();
+        try {
+            AdminHttpClient src = new AdminHttpClient(
+                    URI.create("http://localhost:" + srcServer.port()), HttpClient.newHttpClient());
+            AdminHttpClient tgt = new AdminHttpClient(
+                    URI.create("http://localhost:" + tgtServer.port()), HttpClient.newHttpClient());
+            src.login("op", "pw");
+            tgt.login("op", "pw");
+
+            byte[] archive = src.backupStore();
+            assertTrue(archive.length > 0);
+
+            // Verify decodes into a typed, sound report.
+            assertTrue(tgt.verifyBackup(archive).ok());
+
+            // Restore rebuilds the project on the fresh node.
+            tgt.restoreStore(archive);
+            assertTrue(target.hasProject("lib"));
+
+            // A second restore is refused (409 → IllegalStateException), since the store is no longer empty.
+            assertThrows(IllegalStateException.class, () -> tgt.restoreStore(archive));
+        } finally {
+            srcServer.stop();
+            tgtServer.stop();
+        }
     }
 
     @Test

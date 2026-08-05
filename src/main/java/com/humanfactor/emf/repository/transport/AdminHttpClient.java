@@ -145,6 +145,35 @@ public final class AdminHttpClient {
         post("/admin/snapshots/" + seg(project) + "/clear", Map.of());
     }
 
+    /** Downloads a point-in-time archive of the whole durable store (a full data export). */
+    public byte[] backupStore() {
+        return sendBytes(HttpRequest.newBuilder(base.resolve("/admin/backup")).GET());
+    }
+
+    /** Verifies an archive server-side without mutating any store; returns the integrity report. */
+    public com.humanfactor.emf.repository.server.IntegrityVerifier.Report verifyBackup(byte[] archive) {
+        Map<String, Object> r = send(HttpRequest.newBuilder(base.resolve("/admin/backup/verify"))
+                .header("Content-Type", "application/octet-stream")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(archive)));
+        List<com.humanfactor.emf.repository.server.IntegrityVerifier.Problem> problems = new ArrayList<>();
+        for (Object o : asList(r.get("problems"))) {
+            Map<?, ?> pr = (Map<?, ?>) o;
+            problems.add(new com.humanfactor.emf.repository.server.IntegrityVerifier.Problem(
+                    (String) pr.get("project"), (String) pr.get("detail")));
+        }
+        return new com.humanfactor.emf.repository.server.IntegrityVerifier.Report(List.copyOf(problems));
+    }
+
+    /**
+     * Restores an archive into a fresh store — the break-glass DR path. The server refuses it (409) unless its
+     * store is empty; the required {@code "restore"} confirmation is sent for you.
+     */
+    public void restoreStore(byte[] archive) {
+        send(HttpRequest.newBuilder(base.resolve("/admin/backup/restore?confirm=restore"))
+                .header("Content-Type", "application/octet-stream")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(archive)));
+    }
+
     // ---- decoding --------------------------------------------------------------
 
     private static NodeHealth.Readiness decodeReadiness(Map<String, Object> resp) {
@@ -179,6 +208,27 @@ public final class AdminHttpClient {
     }
 
     private Map<String, Object> send(HttpRequest.Builder builder) {
+        HttpResponse<String> resp = exchange(builder, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() / 100 != 2) {
+            throw errorFrom(resp.statusCode(), safeParse(resp.body()));
+        }
+        return safeParse(resp.body());
+    }
+
+    /** Like {@link #send} but returns the raw response bytes (a backup download); errors still map by status. */
+    private byte[] sendBytes(HttpRequest.Builder builder) {
+        HttpResponse<byte[]> resp = exchange(builder, HttpResponse.BodyHandlers.ofByteArray());
+        if (resp.statusCode() / 100 != 2) {
+            throw errorFrom(resp.statusCode(), safeParse(new String(resp.body(), StandardCharsets.UTF_8)));
+        }
+        return resp.body();
+    }
+
+    private RuntimeException errorFrom(int status, Map<String, Object> json) {
+        return mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)));
+    }
+
+    private <T> HttpResponse<T> exchange(HttpRequest.Builder builder, HttpResponse.BodyHandler<T> handler) {
         if (sessionId != null) {
             builder.header(SESSION_HEADER, sessionId);
         }
@@ -186,9 +236,8 @@ public final class AdminHttpClient {
                 com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
         builder.header(com.humanfactor.emf.repository.tracing.TraceContext.HEADER,
                 com.humanfactor.emf.repository.tracing.TraceContext.currentTraceparent());
-        HttpResponse<String> resp;
         try {
-            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return http.send(builder.build(), handler);
         } catch (HttpTimeoutException e) {
             throw new TransportException("admin request to " + base + " timed out", e);
         } catch (java.io.IOException e) {
@@ -197,11 +246,6 @@ public final class AdminHttpClient {
             Thread.currentThread().interrupt();
             throw new TransportException("interrupted calling " + base, e);
         }
-        if (resp.statusCode() / 100 != 2) {
-            Map<String, Object> json = safeParse(resp.body());
-            throw mapError(resp.statusCode(), String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())));
-        }
-        return safeParse(resp.body());
     }
 
     private static Map<String, Object> safeParse(String body) {

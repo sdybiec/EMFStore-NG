@@ -1,15 +1,26 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.StoreBackup;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.time.Instant;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -95,5 +106,46 @@ class AdminControlApiTest {
     void anUnconfiguredSubsystemIsRefused() {
         AdminControlApi bare = new AdminControlApi(sessions, Set.of("op"), audit); // no withJobs
         assertThrows(IllegalStateException.class, () -> bare.listJobs(operator));
+        // Backup is likewise refused when unwired.
+        assertThrows(IllegalStateException.class, () -> bare.backupStore(operator, new ByteArrayOutputStream()));
+    }
+
+    @Test
+    void anOperatorCanBackupVerifyAndRestore() {
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        InMemoryProject proj = new InMemoryProject();
+        proj.addElement(ModelElement.create(ModelElementId.fromString("book"), "Book"));
+        svc.share("lib", proj, log);
+
+        StoreBackup tool = new StoreBackup(new BinaryVersionCodec());
+        AdminControlApi backupApi = new AdminControlApi(sessions, Set.of("op"), audit).withBackup(tool, source);
+
+        // A non-operator cannot export the store.
+        assertThrows(AccessDeniedException.class, () -> backupApi.backupStore(regularUser, new ByteArrayOutputStream()));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        backupApi.backupStore(operator, out);
+        byte[] archive = out.toByteArray();
+        assertTrue(archive.length > 0);
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("store-backup")));
+
+        // Verify is sound and read-only (source untouched).
+        assertTrue(backupApi.verifyBackup(operator, new ByteArrayInputStream(archive)).ok());
+        assertTrue(source.hasProject("lib"));
+
+        // Restore into a fresh store — bad confirmation is refused, the right one rebuilds the project.
+        InMemoryPersistenceProvider target = new InMemoryPersistenceProvider();
+        AdminControlApi restoreApi = new AdminControlApi(sessions, Set.of("op"), audit).withBackup(tool, target);
+        assertThrows(IllegalArgumentException.class,
+                () -> restoreApi.restoreStore(operator, new ByteArrayInputStream(archive), "nope"));
+        restoreApi.restoreStore(operator, new ByteArrayInputStream(archive), "restore");
+        assertTrue(target.hasProject("lib"));
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("store-restore")));
+
+        // A restore over a non-empty store is refused (it only rebuilds a fresh recovery node).
+        assertThrows(IllegalStateException.class,
+                () -> restoreApi.restoreStore(operator, new ByteArrayInputStream(archive), "restore"));
     }
 }

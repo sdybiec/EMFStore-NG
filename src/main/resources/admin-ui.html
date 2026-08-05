@@ -163,6 +163,30 @@
         faster checkout replay, more storage; higher N = less storage, slower replay. The override is
         per-project and takes effect on <strong>future</strong> commits — existing snapshots are untouched.</p>
     </section>
+
+    <!-- Backup & restore -->
+    <section class="panel hidden" id="backupPanel">
+      <h2>Backup &amp; restore</h2>
+      <div class="row" style="margin-bottom:10px">
+        <button class="primary" onclick="downloadBackup()">Download backup</button>
+        <span class="muted">a point-in-time archive of the whole store</span>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <label for="archiveFile">Archive:</label>
+        <input id="archiveFile" type="file">
+        <button onclick="verifyArchive()">Verify</button>
+        <span id="verifyInfo" class="chip hidden"></span>
+      </div>
+      <div class="row">
+        <label>Restore requires typing <span class="mono">restore</span>:</label>
+        <input id="restoreConfirm" placeholder="restore" oninput="onRestoreConfirmInput()">
+        <button class="danger" id="restoreBtn" onclick="restoreArchive()" disabled>Restore into this node</button>
+      </div>
+      <p class="note"><strong>Restore is break-glass DR.</strong> It rebuilds this node's store from the archive
+        above and is refused (409) unless the store is empty — so it recovers a fresh node and never clobbers a
+        live one. An encrypted archive also needs its tenant keys present to restore. Take backups on a quiesced
+        node for a consistent point-in-time.</p>
+    </section>
   </main>
 
   <div id="toast" class="hidden"></div>
@@ -286,7 +310,7 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
       renderNodeSelect(); refreshNode(); refreshJobs(); subscribeEvents();
     }
 
@@ -297,7 +321,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -422,6 +446,59 @@
       const r = await api('/admin/snapshots/' + encodeURIComponent(p) + '/clear', 'POST');
       if (r.status !== 200) { fail(r); return; }
       toast('snapshot interval for ' + p + ' reset to default', 'good'); lookupSnapshot();
+    }
+
+    // --- Backup & restore (PROD-05). These carry binary bodies, so they bypass the JSON api() helper. ---
+    async function downloadBackup() {
+      try {
+        const res = await fetch('/admin/backup', { headers: { 'X-Session-Id': session } });
+        if (!res.ok) { fail({ status: res.status, json: await res.json().catch(() => ({})) }); return; }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'vellum-backup.vellum';
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+        toast('backup downloaded', 'good');
+      } catch (e) { toast('backup failed — ' + e.message, 'err'); }
+    }
+
+    function pickedArchive() {
+      const f = document.getElementById('archiveFile').files[0];
+      if (!f) { toast('choose an archive file first', 'err'); return null; }
+      return f;
+    }
+
+    async function verifyArchive() {
+      const f = pickedArchive();
+      if (!f) return;
+      const res = await fetch('/admin/backup/verify',
+        { method: 'POST', headers: { 'X-Session-Id': session, 'Content-Type': 'application/octet-stream' }, body: f });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { fail({ status: res.status, json }); return; }
+      const chip = document.getElementById('verifyInfo');
+      const n = (json.problems || []).length;
+      chip.textContent = json.ok ? 'archive OK' : (n + ' problem' + (n === 1 ? '' : 's'));
+      chip.className = 'chip ' + (json.ok ? 'ok' : 'danger');
+      chip.classList.remove('hidden');
+    }
+
+    function onRestoreConfirmInput() {
+      document.getElementById('restoreBtn').disabled =
+        document.getElementById('restoreConfirm').value.trim() !== 'restore';
+    }
+
+    async function restoreArchive() {
+      const f = pickedArchive();
+      if (!f) return;
+      if (document.getElementById('restoreConfirm').value.trim() !== 'restore') return;
+      if (!confirm('Restore this archive into this node? Refused unless the store is empty; on a fresh recovery node this rebuilds the whole store.')) return;
+      const res = await fetch('/admin/backup/restore?confirm=restore',
+        { method: 'POST', headers: { 'X-Session-Id': session, 'Content-Type': 'application/octet-stream' }, body: f });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { fail({ status: res.status, json }); return; }
+      toast('store restored from archive', 'good');
+      document.getElementById('restoreConfirm').value = ''; onRestoreConfirmInput();
     }
 
     function esc(s) {

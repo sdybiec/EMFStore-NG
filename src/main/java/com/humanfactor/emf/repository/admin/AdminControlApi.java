@@ -4,7 +4,12 @@ import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.IntegrityVerifier;
+import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.StoreBackup;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,7 +36,12 @@ public final class AdminControlApi {
     private JobStore jobs;              // campaign jobs
     private TenantLifecycle tenants;    // tenant lifecycle + legal hold
     private com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy snapshots; // per-project snapshot interval
+    private StoreBackup backup;         // point-in-time archive / restore (PROD-05)
+    private PersistenceProvider store;  // the durable store backup/restore operate on
     private AdminEventBus events;       // null ⇒ no real-time push
+
+    /** The confirmation an operator must supply to restore over the durable store. */
+    static final String RESTORE_CONFIRMATION = "restore";
 
     /** The snapshot interval for a project: the effective value, the override (or null), and the default. */
     public record SnapshotInterval(String project, int effective, Integer override, int defaultInterval) {
@@ -85,9 +95,64 @@ public final class AdminControlApi {
         return this;
     }
 
+    /**
+     * Wires the disaster-recovery path (PROD-05): a {@link StoreBackup} tool and the durable {@code store} it
+     * archives / restores. Pass the store's own codec-bound {@code StoreBackup} and the same
+     * {@link PersistenceProvider} the repository service uses. Optional — absent it, the backup commands are refused.
+     */
+    public AdminControlApi withBackup(StoreBackup backup, PersistenceProvider store) {
+        this.backup = backup;
+        this.store = store;
+        return this;
+    }
+
     /** Authorizes {@code sid} as a server operator or throws — for gating the SSE stream, which runs no command. */
     public void authorizeOperator(SessionId sid) {
         requireOperator(sid);
+    }
+
+    // ---- backup / restore (disaster recovery, PROD-05) -------------------------
+
+    /**
+     * Streams a point-in-time archive of the whole durable store to {@code out} — a full data export, so it is
+     * operator-gated and audited. The archive holds whatever the store's codec produced (ciphertext under an
+     * encrypting codec), so it is protected at rest exactly like the live store.
+     */
+    public void backupStore(SessionId sid, OutputStream out) {
+        Session s = requireOperator(sid);
+        StoreBackup tool = require(backup, "backup");
+        tool.backup(store, out);
+        record(s, "store-backup", "<store>", "archive export");
+        emit("backup", "create", "<store>");
+    }
+
+    /**
+     * Verifies an archive is intact and restorable <i>without</i> mutating any store (an operator read): decodes
+     * every version and checks each project's chain, returning the problems found (empty ⇒ sound).
+     */
+    public IntegrityVerifier.Report verifyBackup(SessionId sid, InputStream archive) {
+        requireOperator(sid);
+        return require(backup, "backup").verify(archive);
+    }
+
+    /**
+     * Restores an archive into the durable store — the break-glass recovery path. Refused unless {@code
+     * confirmation} equals {@code "restore"} <b>and</b> the store is empty, so a restore can only rebuild a
+     * fresh recovery node and never clobber a live store. Destructive and audited.
+     */
+    public void restoreStore(SessionId sid, InputStream archive, String confirmation) {
+        Session s = requireOperator(sid);
+        StoreBackup tool = require(backup, "backup");
+        if (!RESTORE_CONFIRMATION.equals(confirmation)) {
+            throw new IllegalArgumentException("restore confirmation must equal \"" + RESTORE_CONFIRMATION + "\"");
+        }
+        if (!store.projectIds().isEmpty()) {
+            throw new IllegalStateException(
+                    "restore refused: the store is not empty (restore only rebuilds a fresh recovery node)");
+        }
+        tool.restore(archive, store);
+        record(s, "store-restore", "<store>", "disaster recovery");
+        emit("backup", "restore", "<store>");
     }
 
     /** A project's snapshot interval — effective value, override (or null), and the default. */
