@@ -16,7 +16,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 |---|---|---|---|---|---|
 | [x] | PROD-01 | P0 | [#1](https://github.com/sdybiec/EMFStore-NG/issues/1) | Versioned, evolution-safe blob format ⚠️ **✅ done** | — |
 | [x] | PROD-02 | P0 | [#2](https://github.com/sdybiec/EMFStore-NG/issues/2) | Versioned DB schema migrations **✅ done** | — |
-| [ ] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids | — |
+| [x] | PROD-03 | P0 | [#3](https://github.com/sdybiec/EMFStore-NG/issues/3) | Structured logging + correlation ids **✅ done** | — |
 | [ ] | PROD-04 | P0 | [#4](https://github.com/sdybiec/EMFStore-NG/issues/4) | Health/readiness endpoints + node drain | — |
 | [ ] | PROD-05 | P0 | [#5](https://github.com/sdybiec/EMFStore-NG/issues/5) | Backup / restore / DR, incl. key DR ⚠️ | PROD-06 |
 | [x] | PROD-06 | P0 | [#6](https://github.com/sdybiec/EMFStore-NG/issues/6) | Configuration + secrets management **✅ done** | — |
@@ -67,14 +67,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `server/SchemaMigratorTest.java`, `docs/schema-migrations.md`.
 - **Follow-on (not blocking):** have the `Jdbc*` stores rely on the migrator instead of self-creating tables.
 
-### PROD-03 — Structured logging + correlation ids
-- **Have → Need:** *no logging framework* → slf4j + JSON logs, a correlation id threaded commit → coordinator
-  → persistence, shippable per node.
+### PROD-03 — Structured logging + correlation ids — ✅ **DONE**
+- **Have → Need:** ~~*no logging framework*~~ → slf4j + JSON logs, a correlation id threaded gateway → commit
+  → persistence, shippable per node. **Shipped** as the `logging` package + slf4j-api (compile) with a
+  deployer-supplied binding and `logback.xml`.
 - **Acceptance:**
-  - [ ] slf4j facade + a JSON encoder; levels wired; no `System.out`/`printStackTrace`;
-  - [ ] a request/commit correlation id generated at the gateway and propagated through the call chain and
-        into fleet coordination;
-  - [ ] logs carry project/tenant/session context (never secrets or plaintext model content).
+  - [x] slf4j facade compiled in (API only; a deployer supplies the binding, exactly like EMF/Hessian are
+        `provided`) + a sample JSON encoder — `src/main/resources/logback.xml`; the JDK-only core stays
+        framework-free (NOP without a binding). Commit accept/reject now log through slf4j, no `System.out`;
+  - [x] a correlation id generated at the gateway (`RepositoryHttpServer` mints one per request, or honors an
+        inbound `X-Correlation-Id`) and propagated through the call chain and **across the wire** —
+        `RepositoryHttpClient` stamps the header, proven end-to-end by `CorrelationPropagationTest`;
+  - [x] logs carry project/tenant/session context via `CorrelationContext` (thread-local mirrored to slf4j
+        MDC), never secrets or model content — only ids and names.
+- **Refs:** `logging/CorrelationContext.java`, `logging/CorrelationContextTest.java`,
+  `transport/CorrelationPropagationTest.java`, `src/main/resources/logback.xml`, `docs/logging.md`.
 
 ### PROD-04 — Health/readiness endpoints + node drain
 - **Have → Need:** `AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*) → cheap

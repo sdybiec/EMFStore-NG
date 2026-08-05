@@ -22,6 +22,14 @@
   </properties>
 
   <dependencies>
+    <!-- Logging facade (production-readiness PROD-03). Only the SLF4J API is compiled in; a deployer
+         supplies a binding (e.g. logback-classic) plus src/main/resources/logback.xml for JSON output,
+         exactly as the EMF/Hessian bindings are 'provided'. Absent a binding, SLF4J is a no-op. -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>2.0.16</version>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -97,6 +105,16 @@
       <artifactId>org.eclipse.transformer.cli</artifactId>
       <version>0.5.0</version>
       <scope>test</scope>
+      <exclusions>
+        <!-- The transformer CLI drags in a stale slf4j-simple 1.7.x binding, incompatible with our
+             slf4j-api 2.0; on the classpath it only prints a "bindings targeting 1.7.x … ignored"
+             warning on every test run. Exclude it — tests run against the NOP provider (a deployer
+             supplies the real binding), exactly the intended no-binding behavior. -->
+        <exclusion>
+          <groupId>org.slf4j</groupId>
+          <artifactId>slf4j-simple</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <!-- Test-only embedded LDAP server (UnboundID InMemoryDirectoryServer) to exercise
          the JndiDirectoryBinder / LdapAuthenticationStrategy against a real directory over

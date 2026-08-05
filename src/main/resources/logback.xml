@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Structured (JSON-per-line) logging for a deployed Vellum server (production-readiness PROD-03).
+
+  This file is *sample deployer configuration*, not a compile-time dependency: the core is compiled
+  against the SLF4J API only (see pom.xml), and a deployer supplies a binding (logback-classic here)
+  plus this file on the classpath to activate it. Absent a binding, SLF4J is a silent no-op and this
+  file is ignored — so the JDK-only core carries no logging framework.
+
+  Every line is one JSON object carrying the MDC fields stamped by CorrelationContext:
+  correlationId (generated at the gateway or carried in on X-Correlation-Id), and the
+  project / tenant / session it applies to. Those ids make a single request traceable end to end and
+  across the wire. Never log a secret or model content — CorrelationContext holds only ids and names.
+
+  logback-classic does not ship a JSON encoder in its core; a deployer adds one of:
+    - ch.qos.logback.contrib:logback-json-classic + logback-jackson  (the <encoder> below), or
+    - net.logstash.logback:logstash-logback-encoder                  (LogstashEncoder / LoggingEventCompositeJsonEncoder).
+  The pattern-layout fallback under it keeps the file valid if no JSON encoder is present.
+-->
+<configuration>
+
+  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+    <!--
+      JSON-per-line via logback-contrib's JsonLayout wrapped in a JacksonJsonFormatter.
+      includeMdcData surfaces correlationId/project/tenant/session as top-level JSON fields.
+    -->
+    <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+      <layout class="ch.qos.logback.contrib.json.classic.JsonLayout">
+        <includeMdcData>true</includeMdcData>
+        <includeContextName>false</includeContextName>
+        <appendLineSeparator>true</appendLineSeparator>
+        <timestampFormat>yyyy-MM-dd'T'HH:mm:ss.SSSXXX</timestampFormat>
+        <jsonFormatter class="ch.qos.logback.contrib.jackson.JacksonJsonFormatter">
+          <prettyPrint>false</prettyPrint>
+        </jsonFormatter>
+      </layout>
+    </encoder>
+  </appender>
+
+  <!--
+    Plain-text fallback appender: use this instead of JSON in local/dev by pointing <root> at it.
+    The MDC fields are still rendered so correlation ids remain visible without a JSON encoder.
+  -->
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{correlationId}] project=%X{project} tenant=%X{tenant} session=%X{session} %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="JSON"/>
+  </root>
+
+</configuration>

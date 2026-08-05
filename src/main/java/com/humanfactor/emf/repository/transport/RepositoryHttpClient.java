@@ -434,6 +434,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         if (sessionId != null) {
             builder.header(SESSION_HEADER, sessionId);
         }
+        builder.header(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
+                com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
         applyRequestTimeout(builder);
         HttpResponse<String> resp;
         try {

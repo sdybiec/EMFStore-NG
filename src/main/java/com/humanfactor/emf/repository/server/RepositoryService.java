@@ -13,6 +13,9 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.List;
 
 /**
@@ -25,6 +28,8 @@ import java.util.List;
  * later phases.
  */
 public final class RepositoryService implements RepositoryEndpoint, SnapshotSource {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RepositoryService.class);
 
     /** Result of a checkout: a materialized project at a given version/branch. */
     public record CheckoutResult(Project project, VersionId version, String branch) {
@@ -149,10 +154,13 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                 }
             }
             if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
+                LOG.warn("commit rejected project={} branch={} reason=locked", projectId, branchName);
                 throw CommitRejectedException.locked(projectId);
             }
             Branch branch = engine.requireBranch(projectId, branchName);
             if (!branch.head().equals(expectedBase)) {
+                LOG.warn("commit rejected project={} branch={} reason=stale-base expected={} head={}",
+                        projectId, branchName, expectedBase.value(), branch.head().value());
                 throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
             }
             validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
@@ -163,6 +171,8 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             if (notifications != null) {
                 notifications.publish(new VersionEvent(projectId, branchName, created.id()));
             }
+            LOG.info("commit accepted project={} branch={} version={} ops={}",
+                    projectId, branchName, created.id().value(), cp.size());
             return created;
         });
     }

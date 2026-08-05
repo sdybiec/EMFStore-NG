@@ -271,6 +271,17 @@ public final class RepositoryHttpServer {
     // ---- dispatch --------------------------------------------------------------
 
     private void dispatch(HttpExchange exchange) throws IOException {
+        // Open a per-request correlation scope from the inbound header (a new id is minted if absent), so
+        // every log line for this request — through the service and fleet coordination — carries one id.
+        try (com.humanfactor.emf.repository.logging.CorrelationContext.Scope scope =
+                     com.humanfactor.emf.repository.logging.CorrelationContext.begin(
+                             exchange.getRequestHeaders().getFirst(
+                                     com.humanfactor.emf.repository.logging.CorrelationContext.HEADER))) {
+            dispatch0(exchange);
+        }
+    }
+
+    private void dispatch0(HttpExchange exchange) throws IOException {
         try {
             String method = exchange.getRequestMethod();
             String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
