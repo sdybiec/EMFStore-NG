@@ -52,7 +52,7 @@ remaining work is the P1/P2 day-2 backlog.
 | ✅ **Retention *execution* & GC** | ~~`RetentionPolicy` / `retentionCandidates` *identify*~~ → `RetentionExecutor` | **DONE** — archive-then-delete executor that prunes only versions not required to resolve any head (re-baseline behind a snapshot; head stays resolvable + integrity-clean), post-prune orphan GC for insert-before-advance debris, cold-storage `ArchiveSink`, every prune audited |
 | ✅ **Tenant lifecycle** | ~~per-tenant keys, tenant quota~~ → `TenantLifecycle` | **DONE** — provision (key/quota/ACL seed) + suspend/resume (reversible write block) + **delete via audited crypto-shred** (destroy every key generation *and* escrow copies → history permanently unreadable, log untouched), guarded by irreversible-confirmation + legal-hold (deep-dive B) |
 | ✅ **Admin job orchestration** | ~~synchronous admin calls~~ → `CampaignRunner` + `JdbcJobStore` | **DONE** — tracked, resumable, idempotent **campaigns** (per-item checkpoint, bounded retry, operator cancel, lifecycle audit) that survive restarts and coordinate the fleet via an atomic job lease |
-| Resilience | throws / fail-closed | retry/backoff/circuit-breakers around DB and keyring/HSM; TLS/cert lifecycle; connection-pool tuning |
+| ✅ **Resilience** | ~~throws / fail-closed~~ → `resilience` package | **DONE** — `Retry` (backoff, crypto stays fail-closed) + `CircuitBreaker` (opens fast, never fabricates a result) around DB/keyring, `ReloadableSslContext` for zero-downtime TLS cert rotation, connection-pool sizing/health guidance |
 | API docs & deploy artifacts | — | OpenAPI for the HTTP transport; container images + Helm/IaC for reproducible deploys |
 
 ## P2 — scale, polish, governance

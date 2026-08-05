@@ -150,6 +150,26 @@ public final class RepositoryHttpServer {
         http.createContext("/", this::dispatch);
     }
 
+    /**
+     * HTTPS server whose certificate can be <b>rotated without downtime</b> (production-readiness PROD-12):
+     * the {@link com.humanfactor.emf.repository.resilience.ReloadableSslContext} configures each new
+     * connection from its live context, so a {@code reload} after a cert renewal takes effect on the next
+     * handshake with no restart.
+     */
+    public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port,
+                                com.humanfactor.emf.repository.resilience.ReloadableSslContext tls, int backlog) {
+        this.server = server;
+        this.sessions = sessions;
+        try {
+            HttpsServer https = HttpsServer.create(new InetSocketAddress(port), backlog);
+            https.setHttpsConfigurator(tls.httpsConfigurator());
+            this.http = https;
+        } catch (IOException e) {
+            throw new TransportException("cannot bind repository server on port " + port, e);
+        }
+        http.createContext("/", this::dispatch);
+    }
+
     /** Caps how many operations one streamed commit may carry (DoS backstop). */
     public RepositoryHttpServer maxStreamedOperations(int max) {
         this.maxStreamedOperations = max;

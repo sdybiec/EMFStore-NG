@@ -219,10 +219,20 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `admin/{Job,JobStatus,JobStore,InMemoryJobStore,JdbcJobStore,CampaignRunner}.java`,
   `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `docs/campaigns.md`.
 
-### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning
-- **Have → Need:** throws / fail-closed → transient-failure handling around DB and keyring/HSM.
-- **Acceptance:** [ ] retry/backoff + circuit-breakers on DB and keyring/HSM calls (fail-closed preserved for
-  crypto); [ ] TLS cert rotation without downtime; [ ] connection-pool sizing/health documented and tuned.
+### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning — ✅ **DONE**
+- **Have → Need:** ~~throws / fail-closed~~ → transient-failure handling around DB and keyring/HSM.
+  **Shipped** as the `resilience` package (`Retry`, `CircuitBreaker`, `ReloadableSslContext`).
+- **Acceptance:**
+  - [x] retry/backoff + circuit-breakers on DB and keyring/HSM calls — `Retry` (exponential backoff, a
+        `retryOn` predicate that keeps crypto **fail-closed** — key-denial is never retried) + `CircuitBreaker`
+        (CLOSED/OPEN/HALF_OPEN, opens fast, `CircuitOpenException` never fabricates a result);
+  - [x] TLS cert rotation without downtime — `ReloadableSslContext` + a new `RepositoryHttpServer`
+        constructor; the configurator reads the live context per handshake, so `reload` needs no restart
+        (proven by `TlsRotationTest` against a live server);
+  - [x] connection-pool sizing/health documented and tuned — `docs/resilience.md` (size from
+        `commit.criticalSection` latency, validate connections, tie pool health to the `db` readiness probe).
+- **Refs:** `resilience/{Retry,CircuitBreaker,CircuitOpenException,ReloadableSslContext}.java`,
+  `resilience/{RetryTest,CircuitBreakerTest}.java`, `transport/TlsRotationTest.java`, `docs/resilience.md`.
 
 ### PROD-13 — API docs (OpenAPI) + deploy artifacts
 - **Need:** an OpenAPI spec for the HTTP transport and reproducible deploy artifacts.
