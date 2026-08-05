@@ -61,6 +61,9 @@ watch there and act through the API/CLI here.
 
 ## The thin UI (last)
 
+Options and considerations for that UI — and the admin HTTP transport it needs first — are worked through in
+the design note [`docs/design/admin-operator-ui.md`](design/admin-operator-ui.md).
+
 A control UI is a thin client over `AdminControlApi` — it adds no capability the API lacks, only presentation:
 a node/drain view, a campaign-jobs table with cancel, a tenant list with suspend/delete/legal-hold, all
 gated by the same operator role and producing the same audit trail. Building the API and CLI first means the
