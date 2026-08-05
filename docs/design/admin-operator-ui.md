@@ -4,9 +4,11 @@
 (`transport/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
 served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin-openapi.yaml`, drift-guarded)
 and typed **`transport/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
-AdminOpenApiSpecTest}`, plus a **multi-node picker** in the console (node-scoped drain targets a selected
-node; opt-in allowlisted CORS on `AdminHttpServer` lets one console reach the fleet). Remaining proposal:
-real-time push into the console · **Scope:** how to give operators a UI over the control features
+AdminOpenApiSpecTest}`, a **multi-node picker** (node-scoped drain targets a selected node; opt-in allowlisted
+CORS lets one console reach the fleet), and **real-time push** (`AdminEventBus` → operator-gated SSE at
+`GET /admin/events` → the console re-pulls on each hint, with a live indicator + reconnect). The full staged
+path is built; the remaining item is a fleet-wide event bus (DB-tail, per the realtime-pubsub note) in place
+of the per-node one · **Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
 production-readiness `PROD-18` (admin control API + CLI, done), `PROD-04` (health/drain), `PROD-08`
@@ -100,7 +102,9 @@ build before a web UI; a TUI needs none of it.
    the write actions, with hard confirmation UX for the destructive ones (type-to-confirm delete, drain/cancel
    prompts) and a **multi-node picker** — node-scoped drain targets a selected node while fleet reads stay on
    the serving node (opt-in allowlisted CORS lets one console reach the fleet). Renders `nodeReadiness` /
-   `listJobs` / `tenantStatus` and posts the commands. (Real-time push remains a follow-on.)
+   `listJobs` / `tenantStatus` and posts the commands. **Real-time push** is wired too — an `AdminEventBus`
+   fed by each command, streamed over operator-gated SSE (`GET /admin/events`), with the console re-pulling on
+   each hint and showing a live/reconnect indicator.
 3. **Grafana** stays the observability pane; the UI links to the PROD-08 dashboards rather than duplicating
    them.
 4. Optionally a **TUI over `AdminCli`** as a near-zero-cost interim while (1)+(2) are built — it needs no new
@@ -112,9 +116,9 @@ principle says it belongs: below the UI, not inside it.
 
 ## What this deliberately defers
 
-- A full SPA design system, real-time push into the admin UI (the job/tenant views can poll; SSE is a later
-  refinement reusing the `NotificationTransport` pub/sub sketch), and multi-tenant *self-service* admin
-  (this note is operator-facing, not tenant-facing).
+- A full SPA design system and multi-tenant *self-service* admin (this note is operator-facing, not
+  tenant-facing). (Real-time push is now built via SSE — see above; a fleet-wide event bus reusing the
+  `NotificationTransport`/DB-tail pub/sub sketch, in place of the per-node bus, is the remaining refinement.)
 - The admin transport's finer points — pagination for large job/tenant lists and optimistic-concurrency on
   tenant edits — remain follow-ons. (The OpenAPI spec for the admin routes and a typed `AdminHttpClient` are
   now built — `deploy/api/admin-openapi.yaml` + `transport/AdminHttpClient`.)

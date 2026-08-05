@@ -100,6 +100,15 @@ requires typing the tenant id (the button stays disabled until it matches — mi
 confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold.
 Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
 
+**Real-time push.** The console subscribes to `GET /admin/events` — an operator-gated SSE stream — via a
+header-authenticated fetch-stream (the session stays in `X-Session-Id`, not the URL). `AdminControlApi`
+publishes an `AdminEvent` hint on each command to an `AdminEventBus`; the endpoint fans those to open streams,
+and the console **re-pulls authoritative state** on each (the same hint-then-pull model as `VersionEvent`), so
+a lost or coalesced event self-heals. A **● live** indicator shows the stream is connected; on drop it
+reconnects, and absent a wired bus the console simply keeps working via manual refresh. The bus is per-node
+(a fleet-wide DB-tail bus is the noted follow-on), and the SSE handler runs on the server's worker pool so a
+held-open stream never starves other requests.
+
 **Multi-node picker.** Drain is *per-node* while campaigns and tenants are *fleet-wide* (shared store), so
 the console has a node picker: node-scoped calls (readiness, drain) target the selected node's admin
 endpoint, while fleet-scoped calls stay on the serving node. The node list is operator-managed and persisted

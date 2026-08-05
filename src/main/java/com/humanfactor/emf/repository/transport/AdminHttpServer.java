@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.admin.AdminControlApi;
+import com.humanfactor.emf.repository.admin.AdminEvent;
+import com.humanfactor.emf.repository.admin.AdminEventBus;
 import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
 import com.humanfactor.emf.repository.admin.Job;
 import com.humanfactor.emf.repository.admin.NodeHealth;
@@ -27,6 +29,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The operator admin HTTP endpoint (production-readiness PROD-18 follow-on; design note
@@ -52,8 +61,10 @@ public final class AdminHttpServer {
     private final AdminControlApi api;
     private final SessionManager sessions;
     private final HttpServer http;
+    private final ExecutorService pool;
     private volatile String adminUi; // cached console HTML
     private volatile java.util.Set<String> allowedOrigins = java.util.Set.of(); // empty ⇒ same-origin only
+    private volatile AdminEventBus events; // null ⇒ SSE stream disabled
 
     /** Plaintext server (loopback / internal testing only). */
     public AdminHttpServer(AdminControlApi api, SessionManager sessions, int port) {
@@ -75,7 +86,30 @@ public final class AdminHttpServer {
         } catch (IOException e) {
             throw new TransportException("cannot bind admin server on port " + port, e);
         }
+        // A worker pool so a held-open SSE stream (/admin/events) never starves other requests, which the
+        // JDK default single-dispatcher executor would.
+        this.pool = Executors.newCachedThreadPool(daemonFactory());
+        http.setExecutor(pool);
         http.createContext("/", this::dispatch);
+    }
+
+    private static ThreadFactory daemonFactory() {
+        AtomicInteger seq = new AtomicInteger();
+        return runnable -> {
+            Thread t = new Thread(runnable, "vellum-admin-" + seq.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
+    }
+
+    /**
+     * Enables real-time push: the console's {@code GET /admin/events} SSE stream delivers {@link AdminEvent}
+     * hints from this {@link AdminEventBus} (the same one wired into {@code AdminControlApi.withEventBus}), so
+     * consoles refresh live. Absent it, the stream endpoint is unavailable and the console falls back to polling.
+     */
+    public AdminHttpServer withEvents(AdminEventBus events) {
+        this.events = events;
+        return this;
     }
 
     /**
@@ -97,6 +131,7 @@ public final class AdminHttpServer {
 
     public void stop() {
         http.stop(0);
+        pool.shutdownNow(); // interrupt any long-lived SSE streams
     }
 
     public int port() {
@@ -166,6 +201,10 @@ public final class AdminHttpServer {
         }
         if (p.length >= 2 && p[0].equals("admin")) {
             SessionId sid = requireSession(ex);
+            if (method.equals("GET") && p.length == 2 && p[1].equals("events")) {
+                streamEvents(ex, sid); // real-time push (SSE)
+                return HANDLED;
+            }
             switch (p[1]) {
                 case "node":
                     if (method.equals("GET") && p.length == 2) {
@@ -212,6 +251,48 @@ public final class AdminHttpServer {
             default -> throw new IllegalArgumentException("no such tenant command: " + command);
         }
         return Json.obj("ok", true, "action", "tenant-" + command, "tenant", tenant);
+    }
+
+    /**
+     * Streams {@link AdminEvent}s to a console as Server-Sent Events (design note admin-operator-ui, real-time
+     * push). Operator-gated. The connection is held open on a pooled worker; each published event is written as
+     * one {@code data:} frame, with a periodic heartbeat comment so idle streams and proxies stay alive. On
+     * client disconnect (a failed write) or server stop (thread interrupt) the subscription is dropped.
+     */
+    private void streamEvents(HttpExchange ex, SessionId sid) throws IOException {
+        api.authorizeOperator(sid); // operator role required — this runs no command, so gate it here
+        AdminEventBus bus = events;
+        if (bus == null) {
+            throw new AdminNotConfiguredException("events");
+        }
+        ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        ex.getResponseHeaders().set("Connection", "keep-alive");
+        ex.sendResponseHeaders(200, 0); // 0 ⇒ chunked, open-ended
+
+        BlockingQueue<AdminEvent> queue = new LinkedBlockingQueue<>();
+        AdminEventBus.Subscription sub = bus.subscribe(queue::offer);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            while (!Thread.currentThread().isInterrupted()) {
+                AdminEvent e = queue.poll(20, TimeUnit.SECONDS);
+                if (e == null) {
+                    os.write(": ping\n\n".getBytes(StandardCharsets.UTF_8)); // heartbeat keeps the stream alive
+                } else {
+                    String frame = "data: " + Json.write(
+                            Json.obj("kind", e.kind(), "action", e.action(), "target", e.target())) + "\n\n";
+                    os.write(frame.getBytes(StandardCharsets.UTF_8));
+                }
+                os.flush();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt(); // server stop
+        } catch (IOException disconnected) {
+            // client closed the stream — normal
+        } finally {
+            sub.close();
+        }
     }
 
     private Object login(Map<String, Object> body) {

@@ -69,6 +69,7 @@
   <header>
     <h1>Vellum · Operator Console</h1>
     <span class="who" id="who"></span>
+    <span id="live" class="chip ok hidden" title="receiving live updates">● live</span>
     <button id="logoutBtn" class="hidden" onclick="logout()">Sign out</button>
   </header>
 
@@ -218,6 +219,44 @@
       toast((codes[r.status] || ('error ' + r.status)) + (r.json && r.json.error ? ' — ' + r.json.error : ''), 'err');
     }
 
+    // --- Real-time push (SSE): a header-authenticated fetch-stream from this node's /admin/events. Each event
+    //     is a hint; we re-pull the authoritative state, so a lost/coalesced event self-heals on the next one. ---
+    let eventsAbort = null;
+    function setLive(on) {
+      const el = document.getElementById('live');
+      el.classList.toggle('hidden', !on);
+    }
+    async function subscribeEvents() {
+      if (!session) return;
+      eventsAbort = new AbortController();
+      try {
+        const res = await fetch('/admin/events', { headers: { 'X-Session-Id': session }, signal: eventsAbort.signal });
+        if (!res.ok || !res.body) throw new Error('stream unavailable');
+        setLive(true);
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+            const dataLine = frame.split('\n').find(l => l.startsWith('data:'));
+            if (dataLine) { try { onAdminEvent(JSON.parse(dataLine.slice(5).trim())); } catch (e) { /* skip */ } }
+          }
+        }
+      } catch (e) { /* dropped or aborted */ }
+      setLive(false);
+      // Reconnect unless the operator signed out (which aborts the stream on purpose).
+      if (session && !(eventsAbort && eventsAbort.signal.aborted)) setTimeout(subscribeEvents, 3000);
+    }
+    function onAdminEvent(ev) {
+      if (ev.kind === 'node') refreshNode();
+      else if (ev.kind === 'job') refreshJobs();
+      else if (ev.kind === 'tenant') { if (document.getElementById('tenantId').value.trim()) lookupTenant(); }
+    }
+
     async function login() {
       const r = await api('/login', 'POST',
         { username: document.getElementById('user').value, password: document.getElementById('pw').value });
@@ -227,11 +266,13 @@
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
       ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      renderNodeSelect(); refreshNode(); refreshJobs();
+      renderNodeSelect(); refreshNode(); refreshJobs(); subscribeEvents();
     }
 
     function logout() {
       session = null; currentTenant = null;
+      if (eventsAbort) eventsAbort.abort();
+      setLive(false);
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');

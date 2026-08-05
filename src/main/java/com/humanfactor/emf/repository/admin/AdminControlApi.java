@@ -30,6 +30,7 @@ public final class AdminControlApi {
     private NodeHealth health;          // node drain / readiness
     private JobStore jobs;              // campaign jobs
     private TenantLifecycle tenants;    // tenant lifecycle + legal hold
+    private AdminEventBus events;       // null ⇒ no real-time push
 
     public AdminControlApi(SessionManager sessions, Set<String> operators, AuditLog audit) {
         this(sessions, operators, audit, System::currentTimeMillis);
@@ -56,6 +57,21 @@ public final class AdminControlApi {
     public AdminControlApi withTenants(TenantLifecycle tenants) {
         this.tenants = tenants;
         return this;
+    }
+
+    /**
+     * Attaches an {@link AdminEventBus} (real-time push): each command publishes an {@link AdminEvent} hint so
+     * subscribed consoles refresh live. Wire the same bus into {@code AdminHttpServer.withEvents} for the SSE
+     * stream. Optional — absent it, the API behaves identically, just without push.
+     */
+    public AdminControlApi withEventBus(AdminEventBus events) {
+        this.events = events;
+        return this;
+    }
+
+    /** Authorizes {@code sid} as a server operator or throws — for gating the SSE stream, which runs no command. */
+    public void authorizeOperator(SessionId sid) {
+        requireOperator(sid);
     }
 
     // ---- reads -----------------------------------------------------------------
@@ -85,6 +101,7 @@ public final class AdminControlApi {
         Session s = requireOperator(sid);
         require(health, "health").beginDrain();
         record(s, "node-drain", "<node>", "");
+        emit("node", "drain", "<node>");
     }
 
     /** Requests cancellation of a running campaign. */
@@ -92,6 +109,7 @@ public final class AdminControlApi {
         Session s = requireOperator(sid);
         require(jobs, "jobs").requestCancel(jobId);
         record(s, "job-cancel", "job:" + jobId, "");
+        emit("job", "cancel", jobId);
     }
 
     /** Suspends a tenant (block writes, keep data). */
@@ -99,6 +117,7 @@ public final class AdminControlApi {
         Session s = requireOperator(sid);
         require(tenants, "tenants").suspend(tenant);
         record(s, "tenant-suspend", tenant, "");
+        emit("tenant", "suspend", tenant);
     }
 
     /** Resumes a suspended tenant. */
@@ -106,6 +125,7 @@ public final class AdminControlApi {
         Session s = requireOperator(sid);
         require(tenants, "tenants").resume(tenant);
         record(s, "tenant-resume", tenant, "");
+        emit("tenant", "resume", tenant);
     }
 
     /** Crypto-shred deletes a tenant (confirmation must equal the tenant id; refused under legal hold). */
@@ -113,18 +133,21 @@ public final class AdminControlApi {
         Session s = requireOperator(sid);
         require(tenants, "tenants").delete(tenant, confirmation);
         record(s, "tenant-delete", tenant, "crypto-shred");
+        emit("tenant", "delete", tenant);
     }
 
     public void placeLegalHold(SessionId sid, String tenant) {
         Session s = requireOperator(sid);
         require(tenants, "tenants").placeLegalHold(tenant);
         record(s, "legal-hold-place", tenant, "");
+        emit("tenant", "hold", tenant);
     }
 
     public void releaseLegalHold(SessionId sid, String tenant) {
         Session s = requireOperator(sid);
         require(tenants, "tenants").releaseLegalHold(tenant);
         record(s, "legal-hold-release", tenant, "");
+        emit("tenant", "release", tenant);
     }
 
     // ---- gating ----------------------------------------------------------------
@@ -146,5 +169,11 @@ public final class AdminControlApi {
 
     private void record(Session s, String action, String target, String detail) {
         audit.record(new AuditEvent(s.username(), clock.getAsLong(), action, target, detail));
+    }
+
+    private void emit(String kind, String action, String target) {
+        if (events != null) {
+            events.publish(new AdminEvent(kind, action, target));
+        }
     }
 }
