@@ -1,0 +1,272 @@
+openapi: 3.0.3
+info:
+  title: Vellum Repository HTTP API
+  version: 0.1.0
+  description: >
+    The JSON/HTTPS transport for a Vellum server (production-readiness PROD-13), as served by
+    RepositoryHttpServer. Operation-based EMF model version control: share, checkout, optimistic commit,
+    history/diff, sync locks, and blob streaming, plus the ops endpoints (metrics, health, readiness).
+
+    Every call after login carries the session on X-Session-Id. A correlation id (X-Correlation-Id) and a
+    W3C trace context (traceparent) propagate through the request; a commit may carry an idempotency key
+    (X-Idempotency-Key) so a retried commit after a lost response is de-duplicated.
+
+servers:
+  - url: https://{host}:{port}
+    variables:
+      host: { default: localhost }
+      port: { default: "8443" }
+
+components:
+  securitySchemes:
+    sessionId:
+      type: apiKey
+      in: header
+      name: X-Session-Id
+  parameters:
+    Correlation:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string }
+      description: Correlation id; generated at the gateway if absent, echoed through logs and traces.
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      schema: { type: string }
+      description: W3C Trace Context; continued server-side so the request is one distributed trace.
+    Branch:
+      name: branch
+      in: query
+      required: false
+      schema: { type: string, default: trunk }
+  responses:
+    Unauthorized: { description: Authentication failed (401) }
+    Forbidden: { description: Not authorized on this project (403) }
+    QuotaExceeded:
+      description: A commit quota is exhausted (402); X-Quota-Scope names which budget.
+      headers:
+        X-Quota-Scope: { schema: { type: string } }
+    Conflict: { description: Optimistic commit rejected — base moved or a sync lock is held (409) }
+    PayloadTooLarge: { description: Streamed payload exceeded the cap (413) }
+    Unprocessable: { description: Trust-boundary validation failed (422) }
+    Locked: { description: A sync lock is unavailable (423) }
+    RateLimited:
+      description: Rejected by the edge rate limiter (429); Retry-After indicates the window.
+      headers:
+        Retry-After: { schema: { type: integer } }
+    Draining: { description: Node is draining; retry against another node (503) }
+
+security:
+  - sessionId: []
+
+paths:
+  /login:
+    post:
+      summary: Authenticate and open a session
+      security: []
+      parameters: [ { $ref: '#/components/parameters/Correlation' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: A session id and the username.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+                  username: { type: string }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /projects/{projectId}/share:
+    post:
+      summary: Share a new project (creates v0)
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Correlation' }
+      responses:
+        "200": { description: The created root version. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "402": { $ref: '#/components/responses/QuotaExceeded' }
+        "503": { $ref: '#/components/responses/Draining' }
+
+  /projects/{projectId}/checkout:
+    get:
+      summary: Check out the head of a branch
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200": { description: The materialized project at the branch head. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/checkoutVersion:
+    get:
+      summary: Check out a specific version
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The materialized project at that version. }
+
+  /projects/{projectId}/checkout-stream:
+    get:
+      summary: Check out a branch head, streamed
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200": { description: The materialized project, streamed. }
+
+  /projects/{projectId}/checkoutVersion-stream:
+    get:
+      summary: Check out a specific version, streamed
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The materialized project, streamed. }
+
+  /projects/{projectId}/head:
+    get:
+      summary: The current head version of a branch
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200":
+          description: The head version id.
+          content:
+            application/json:
+              schema: { type: object, properties: { version: { type: string } } }
+
+  /projects/{projectId}/commit:
+    post:
+      summary: Optimistic commit
+      description: Appends a change package if the branch head still equals the expected base.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+        - name: X-Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string }
+          description: Makes a retried commit exactly-once after a lost response.
+      responses:
+        "200": { description: The created version. }
+        "402": { $ref: '#/components/responses/QuotaExceeded' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/Unprocessable' }
+        "423": { $ref: '#/components/responses/Locked' }
+        "429": { $ref: '#/components/responses/RateLimited' }
+        "503": { $ref: '#/components/responses/Draining' }
+
+  /projects/{projectId}/commit-stream:
+    post:
+      summary: Optimistic commit, streamed request
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200": { description: The created version. }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "503": { $ref: '#/components/responses/Draining' }
+
+  /projects/{projectId}/changes:
+    get:
+      summary: The operations between two versions
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { type: string } }
+        - { name: to, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The list of operations. }
+
+  /projects/{projectId}/history:
+    get:
+      summary: The version history of a branch
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      responses:
+        "200": { description: The versions, oldest first. }
+
+  /projects/{projectId}/branches:
+    get:
+      summary: The branches of a project
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The branch names.
+          content:
+            application/json:
+              schema: { type: object, properties: { branches: { type: array, items: { type: string } } } }
+
+  /projects/{projectId}/lock:
+    post:
+      summary: Acquire a sync lock
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The lock token. }
+        "423": { $ref: '#/components/responses/Locked' }
+
+  /projects/{projectId}/unlock:
+    post:
+      summary: Release a sync lock
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Released. }
+
+  /blobs:
+    post:
+      summary: Upload a blob (streamed)
+      responses:
+        "200": { description: The blob ref (content hash). }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+
+  /blobs/{hash}:
+    get:
+      summary: Download a blob by content hash (streamed)
+      parameters:
+        - { name: hash, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The blob bytes. }
+        "404": { description: No such blob. }
+
+  /metrics:
+    get:
+      summary: Prometheus metrics (unauthenticated)
+      security: []
+      responses:
+        "200": { description: Prometheus text exposition. }
+
+  /healthz:
+    get:
+      summary: Liveness probe (unauthenticated)
+      security: []
+      responses:
+        "200": { description: Process alive. }
+        "503": { description: Process fatally unhealthy — restart. }
+
+  /readyz:
+    get:
+      summary: Readiness probe (unauthenticated)
+      security: []
+      responses:
+        "200": { description: Ready to serve. }
+        "503": { description: Not ready — draining or a dependency is unreachable. }

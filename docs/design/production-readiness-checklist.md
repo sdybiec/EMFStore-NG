@@ -234,11 +234,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `resilience/{Retry,CircuitBreaker,CircuitOpenException,ReloadableSslContext}.java`,
   `resilience/{RetryTest,CircuitBreakerTest}.java`, `transport/TlsRotationTest.java`, `docs/resilience.md`.
 
-### PROD-13 — API docs (OpenAPI) + deploy artifacts
-- **Need:** an OpenAPI spec for the HTTP transport and reproducible deploy artifacts.
-- **Acceptance:** [ ] OpenAPI for `RepositoryHttpServer` routes + generated client docs; [ ] signed container
-  images; [ ] Helm chart / IaC; [ ] pinned dependencies + reproducible build.
-- **Depends on:** PROD-06.
+### PROD-13 — API docs (OpenAPI) + deploy artifacts — ✅ **DONE**
+- **Need:** ~~an OpenAPI spec + reproducible deploy artifacts~~. **Shipped** as `deploy/api/openapi.yaml`,
+  `deploy/Dockerfile`, `deploy/helm/vellum`, and `docs/deployment.md`.
+- **Acceptance:**
+  - [x] OpenAPI for `RepositoryHttpServer` routes — `deploy/api/openapi.yaml` (all routes + session/correlation/
+        trace/idempotency headers + the full error-status map); `OpenApiSpecTest` guards it against drift
+        (every server route must be documented); generate client SDKs/docs with any OpenAPI generator;
+  - [x] signed container images — `deploy/Dockerfile` (multi-stage, non-root) + documented cosign sign /
+        SBOM / attest + admission verification;
+  - [x] Helm chart / IaC — `deploy/helm/vellum` (fleet replicas, `VELLUM_*` config + referenced Secret,
+        `/healthz`·`/readyz` probes + drain, TLS keystore Secret for rotation);
+  - [x] pinned dependencies + reproducible build — all `pom.xml` versions pinned, `SOURCE_DATE_EPOCH`,
+        pinned base digests (`docs/deployment.md`).
+- **Depends on:** PROD-06 — done. **Refs:** `deploy/api/openapi.yaml`, `deploy/Dockerfile`,
+  `deploy/helm/vellum/*`, `transport/OpenApiSpecTest.java`, `docs/deployment.md`.
 
 ---
 

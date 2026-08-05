@@ -1,0 +1,9 @@
+apiVersion: v2
+name: vellum
+description: >
+  Vellum — an operation-based, offline-capable version-control repository for EMF models.
+  Deploys the RepositoryHttpServer with liveness/readiness probes (PROD-04), configured
+  via VELLUM_* env + secrets (PROD-06), against a shared datastore for fleet coordination.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

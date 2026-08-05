@@ -1,0 +1,37 @@
+# Default values for the Vellum chart. Override per environment.
+
+replicaCount: 3   # a fleet; commits coordinate via the shared datastore (JdbcCommitCoordinator + lock store)
+
+image:
+  repository: ghcr.io/example/vellum
+  tag: ""          # defaults to .Chart.appVersion; pin to a digest in production (see deployment.md)
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8443
+
+# Externalized config (PROD-06): non-secret values as env, secrets from a Secret (never in values).
+config:
+  VELLUM_DB_URL: "jdbc:postgresql://vellum-db:5432/vellum"
+  VELLUM_SNAPSHOT_INTERVAL: "5"
+# Secrets are referenced, not inlined. Create the Secret out-of-band (or via your secrets operator):
+#   kubectl create secret generic vellum-secrets \
+#     --from-literal=VELLUM_SECRET_DB_PASSWORD=... --from-literal=VELLUM_SECRET_KEYRING_PASSWORD=...
+existingSecret: vellum-secrets
+
+# Probes (PROD-04): /healthz drives restart, /readyz drives rotation; preStop holds for drain.
+probes:
+  livenessPath: /healthz
+  readinessPath: /readyz
+  drainSeconds: 30
+
+terminationGracePeriodSeconds: 45   # > preStop drain + in-flight
+
+resources:
+  requests: { cpu: "500m", memory: "512Mi" }
+  limits: { cpu: "2", memory: "2Gi" }
+
+tls:
+  # Mount the server keystore from a Secret; ReloadableSslContext (PROD-12) rotates it without a restart.
+  keystoreSecret: vellum-tls
