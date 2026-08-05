@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
@@ -86,7 +87,7 @@ public final class SynchronizationController {
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> incoming = server.getChanges(projectId, base, head);
+        List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
         if (projectSpace.hasPendingOperations()
                 && conflictDetection.hasConflict(incoming, projectSpace.pendingOperations())) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
@@ -96,6 +97,17 @@ public final class SynchronizationController {
         }
         projectSpace.setBaseVersion(head);
         return updated(head);
+    }
+
+    /**
+     * The incoming span {@code base→head}, canonized (spec §5.3). The span is a linear, well-formed history,
+     * so canonization is semantics-preserving — applying it reaches the same head state — while collapsing
+     * redundancy that straddles the pulled versions. That directly <b>reduces spurious conflicts</b>: a value
+     * set and later reverted across the span no longer appears to touch that feature, and it can only remove
+     * false conflicts, never mask a real one (the conservative-detection contract, spec §8.2, is preserved).
+     */
+    private List<AbstractOperation> incomingChanges(String projectId, VersionId base, VersionId head) {
+        return Canonization.canonize(server.getChanges(projectId, base, head));
     }
 
     /**
@@ -112,7 +124,7 @@ public final class SynchronizationController {
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> incoming = server.getChanges(projectId, base, head);
+        List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
         if (!projectSpace.hasPendingOperations()) {
             for (AbstractOperation op : incoming) {
                 op.apply(projectSpace.project());

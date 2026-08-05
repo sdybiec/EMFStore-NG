@@ -98,6 +98,27 @@ class SynchronizationControllerTest {
     }
 
     @Test
+    void anIncomingSpanThatNetsToNothingDoesNotBlockUpdate() {
+        SynchronizationController a = checkout("A");
+        SynchronizationController b = checkout("B"); // both based on v0
+        VersionId v0 = b.projectSpace().baseVersion();
+
+        // A makes two commits that cancel out: set the title, then revert it to the original (absent).
+        recorderFor(a).setAttribute(book, "title", "X");
+        a.commit(log); // v1
+        recorderFor(a).setAttribute(book, "title", null);
+        VersionId v2 = a.commit(log).newVersion(); // v2 — the net effect over v0→v2 is nothing
+
+        // The raw span is two operations, so the coarse AlwaysConflictDetection would spuriously block B's
+        // update. Canonizing incoming collapses it to empty, so B updates cleanly with its pending intact.
+        assertEquals(2, server.getChanges(P, v0, v2).size(), "the raw span is non-empty");
+        recorderFor(b).setAttribute(book, "title", "from-B");
+        UpdateResult r = b.update();
+        assertEquals(UpdateResult.Status.UPDATED, r.status(), "a net-zero incoming span must not conflict");
+        assertTrue(b.projectSpace().hasPendingOperations(), "B's local pending is untouched");
+    }
+
+    @Test
     void staleCommitIsRejected() {
         SynchronizationController a = checkout("A");
         SynchronizationController b = checkout("B"); // both based on v0
