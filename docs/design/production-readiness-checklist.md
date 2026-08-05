@@ -281,10 +281,20 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Depends on:** PROD-07 — done. **Refs:** `chaos/FaultInjectingPersistenceProvider.java`,
   `chaos/ChaosFaultInjectionTest.java`, `server/ReadReplicaRoutingTest.java`, `docs/chaos-and-replicas.md`.
 
-### PROD-16 — Governance: audit WORM/retention, data residency, legal hold
-- **Acceptance:** [ ] WORM/retention for the audit trails; [ ] data-residency controls (region per
-  tenant/project); [ ] legal-hold that overrides retention and crypto-shred.
-- **Depends on:** PROD-09.
+### PROD-16 — Governance: audit WORM/retention, data residency, legal hold — ✅ **DONE**
+- **Shipped** as the `governance` package (`WormAuditLog`, `ResidencyRegistry`, `LegalHoldRegistry`).
+- **Acceptance:**
+  - [x] WORM/retention for the audit trails — `WormAuditLog`: append-only, SHA-256 hash-chained
+        (tamper-evident, `verifyIntegrity`/static `verifyChain`), with a retention floor (`purgeExpired`
+        removes only past-retention records and re-seals);
+  - [x] data-residency controls — `ResidencyRegistry` pins a tenant to a region and `requireServable`
+        refuses out-of-region access (`ResidencyViolationException`);
+  - [x] legal-hold overrides retention and crypto-shred — one shared `LegalHoldRegistry`:
+        `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held
+        tenant, `WormAuditLog` never purges a held record.
+- **Depends on:** PROD-09 — done. **Refs:** `governance/{WormAuditLog,ResidencyRegistry,ResidencyViolationException,LegalHoldRegistry}.java`,
+  `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `admin/RetentionExecutor.withLegalHolds`,
+  `admin/TenantLifecycle` (shared registry), `docs/governance.md`.
 
 ### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan
 - **Acceptance:** [ ] SBOM generated per build; [ ] artifacts signed; [ ] dependency/vuln scanning gating

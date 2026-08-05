@@ -48,6 +48,7 @@ public final class RetentionExecutor {
     private final PersistenceProvider store;
     private final ArchiveSink archive;
     private final AuditLog audit;
+    private com.humanfactor.emf.repository.governance.LegalHoldRegistry legalHold; // null ⇒ no holds consulted
 
     public RetentionExecutor(PersistenceProvider store, ArchiveSink archive, AuditLog audit) {
         this.store = store;
@@ -56,10 +57,24 @@ public final class RetentionExecutor {
     }
 
     /**
+     * Makes retention respect legal holds (production-readiness PROD-16): a project id held in {@code registry}
+     * is never pruned or GC'd — legal hold overrides retention. Supply the same registry the tenant lifecycle
+     * and WORM audit log use, so "on hold" means the same thing everywhere.
+     */
+    public RetentionExecutor withLegalHolds(com.humanfactor.emf.repository.governance.LegalHoldRegistry registry) {
+        this.legalHold = registry;
+        return this;
+    }
+
+    /**
      * Applies {@code policy} to {@code branch} of {@code projectId} and executes the safe subset, then GCs
      * orphans across the whole project. Returns what was pruned, GC'd, and skipped-as-unsafe.
      */
     public Report execute(String projectId, String branchName, RetentionPolicy policy) {
+        if (legalHold != null && legalHold.isHeld(projectId)) {
+            audit.record(new AuditEvent("retention", 0L, "retention-skipped-legal-hold", projectId, ""));
+            return new Report(List.of(), List.of(), List.of()); // legal hold overrides retention
+        }
         Map<VersionId, Version> all = indexVersions(projectId);
         Set<VersionId> reachable = reachableFromAllHeads(projectId, all);
         Set<VersionId> requiredToResolve = requiredToResolveAllHeads(projectId, all);

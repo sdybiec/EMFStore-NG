@@ -2,9 +2,9 @@ package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.crypto.EscrowVault;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
+import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
 
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -33,12 +33,21 @@ public final class TenantLifecycle {
     private final AuditLog audit;
 
     private final Map<String, TenantStatus> status = new ConcurrentHashMap<>();
-    private final Set<String> legalHold = ConcurrentHashMap.newKeySet();
+    private final LegalHoldRegistry legalHold;
 
     public TenantLifecycle(TenantKeyring keyring, EscrowVault escrow, AuditLog audit) {
+        this(keyring, escrow, audit, new LegalHoldRegistry());
+    }
+
+    /**
+     * Uses a <b>shared</b> {@link LegalHoldRegistry} (production-readiness PROD-16) so a legal hold placed here
+     * also blocks history retention and audit purge — one hold, honored everywhere.
+     */
+    public TenantLifecycle(TenantKeyring keyring, EscrowVault escrow, AuditLog audit, LegalHoldRegistry legalHold) {
         this.keyring = keyring;
         this.escrow = escrow;
         this.audit = audit;
+        this.legalHold = legalHold;
     }
 
     /**
@@ -81,20 +90,20 @@ public final class TenantLifecycle {
         }
     }
 
-    /** Places a legal hold that refuses deletion until released. */
+    /** Places a legal hold that refuses deletion (and retention) until released. */
     public void placeLegalHold(String tenant) {
         requireExists(tenant);
-        legalHold.add(tenant);
+        legalHold.place(tenant);
         audit.record(new AuditEvent("tenant-admin", 0L, "legal-hold-place", tenant, ""));
     }
 
     public void releaseLegalHold(String tenant) {
-        legalHold.remove(tenant);
+        legalHold.release(tenant);
         audit.record(new AuditEvent("tenant-admin", 0L, "legal-hold-release", tenant, ""));
     }
 
     public boolean underLegalHold(String tenant) {
-        return legalHold.contains(tenant);
+        return legalHold.isHeld(tenant);
     }
 
     /**
@@ -113,7 +122,7 @@ public final class TenantLifecycle {
         if (status.get(tenant) == TenantStatus.DELETED) {
             return; // idempotent — already shredded
         }
-        if (legalHold.contains(tenant)) {
+        if (legalHold.isHeld(tenant)) {
             throw new IllegalStateException("tenant '" + tenant + "' is under legal hold; release it first");
         }
         if (!tenant.equals(confirmation)) {

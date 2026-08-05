@@ -65,8 +65,10 @@ remaining work is the P1/P2 day-2 backlog.
   (failed commit leaves no partial state, reads surfaced-not-corrupting, PROD-12 retry/breaker recover/trip);
   the read-replica topology (writes→primary, lock-free reads→replicas, split at the service level) is
   demonstrated and documented in `docs/chaos-and-replicas.md`.
-- **Governance**: WORM/retention for audit trails, data residency, legal hold; supply chain (SBOM, artifact
-  signing, dependency/vuln scanning).
+- ✅ **Governance — DONE.** `WormAuditLog` (append-only, hash-chained tamper-evident audit trail with a
+  retention floor), `ResidencyRegistry` (per-tenant region pinning + guard), and a shared `LegalHoldRegistry`
+  that overrides retention *and* crypto-shred *and* audit purge. See `docs/governance.md`. (Supply chain is
+  PROD-17.)
 - **Admin control UI/CLI** (its own design note) — rides *on top of* the P0/P1 admin-API work, so it is the
   last mile, not the first.
 
