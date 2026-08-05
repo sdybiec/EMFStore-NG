@@ -136,4 +136,30 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Supply-chain assurance (production-readiness PROD-17), CI-only. Inactive by default so the offline
+         `mvn -o` build never needs to resolve these plugins; the supply-chain workflow activates it with
+         `-Pci` (where network is available) to emit a CycloneDX SBOM at target/bom.json per build. -->
+    <profile>
+      <id>ci</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.cyclonedx</groupId>
+            <artifactId>cyclonedx-maven-plugin</artifactId>
+            <version>2.8.0</version>
+            <executions>
+              <execution>
+                <phase>package</phase>
+                <goals>
+                  <goal>makeAggregateBom</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

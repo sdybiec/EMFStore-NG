@@ -67,8 +67,11 @@ remaining work is the P1/P2 day-2 backlog.
   demonstrated and documented in `docs/chaos-and-replicas.md`.
 - ✅ **Governance — DONE.** `WormAuditLog` (append-only, hash-chained tamper-evident audit trail with a
   retention floor), `ResidencyRegistry` (per-tenant region pinning + guard), and a shared `LegalHoldRegistry`
-  that overrides retention *and* crypto-shred *and* audit purge. See `docs/governance.md`. (Supply chain is
-  PROD-17.)
+  that overrides retention *and* crypto-shred *and* audit purge. See `docs/governance.md`.
+- ✅ **Supply chain — DONE.** The `supply-chain` CI workflow emits a CycloneDX SBOM per build (via a CI-only
+  `-Pci` Maven profile, so `mvn -o` is unaffected), gates the release on HIGH/CRITICAL vulnerabilities
+  (Trivy), and signs the release image with keyless cosign + a CycloneDX SBOM attestation. See
+  `docs/supply-chain.md`.
 - **Admin control UI/CLI** (its own design note) — rides *on top of* the P0/P1 admin-API work, so it is the
   last mile, not the first.
 

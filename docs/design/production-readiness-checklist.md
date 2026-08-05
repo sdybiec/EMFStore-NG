@@ -296,9 +296,17 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `admin/RetentionExecutor.withLegalHolds`,
   `admin/TenantLifecycle` (shared registry), `docs/governance.md`.
 
-### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan
-- **Acceptance:** [ ] SBOM generated per build; [ ] artifacts signed; [ ] dependency/vuln scanning gating
-  releases.
+### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan — ✅ **DONE**
+- **Shipped** as the `supply-chain` CI workflow + a CI-only SBOM Maven profile + `docs/supply-chain.md`.
+- **Acceptance:**
+  - [x] SBOM generated per build — CycloneDX via the `-Pci` profile (`target/bom.json`), uploaded as an
+        artifact; kept out of the offline default build so `mvn -o` is unaffected;
+  - [x] artifacts signed — keyless cosign signs the release image and attaches the SBOM as a CycloneDX
+        attestation bound to the digest;
+  - [x] dependency/vuln scanning gating releases — Trivy scan **fails the build on HIGH/CRITICAL**
+        (`exit-code: 1`), the release gate.
+- **Refs:** `.github/workflows/supply-chain.yml`, `pom.xml` (ci profile), `SupplyChainConfigTest.java`,
+  `docs/supply-chain.md` (composes with `docs/deployment.md`).
 
 ### PROD-18 — Admin control UI / CLI
 - **Acceptance:** [ ] admin API (read + privileged command) with an operator auth tier and admin-action

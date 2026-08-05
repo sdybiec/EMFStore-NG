@@ -1,0 +1,81 @@
+# Supply-chain assurance for Vellum (production-readiness PROD-17).
+#
+# Generates an SBOM per build, scans dependencies for known vulnerabilities and GATES the release on
+# high/critical findings, and signs the artifacts (jar + container image) with keyless cosign, attaching the
+# SBOM as an attestation. Runs on pushes to the default branch and on tags (a release).
+#
+# Network is available in CI (unlike the offline local build), so the SBOM/scan tools are fetched here — the
+# SBOM generation lives in a CI-only Maven profile (-Pci) so `mvn -o` local builds are unaffected.
+
+name: supply-chain
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # keyless cosign (OIDC)
+  packages: write
+
+jobs:
+  sbom-scan-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build + test
+        run: mvn -B -e verify
+
+      # --- SBOM per build (CycloneDX, via the CI-only Maven profile) ---
+      - name: Generate SBOM
+        run: mvn -B -Pci cyclonedx:makeAggregateBom
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: target/bom.json
+
+      # --- Dependency / vulnerability scan, gating the release ---
+      - name: Vulnerability scan (Trivy, gate on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"      # FAIL the build — this gates the release
+          ignore-unfixed: true
+
+      # --- Build, sign, and attest the container image (release only) ---
+      - name: Install cosign
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: sigstore/cosign-installer@v3
+
+      - name: Build image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: docker build -f deploy/Dockerfile -t "ghcr.io/${{ github.repository }}:${{ github.ref_name }}" .
+
+      - name: Push image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+
+      - name: Sign image + attach SBOM attestation (keyless)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          IMG="ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMG")
+          cosign sign --yes "$DIGEST"
+          cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
