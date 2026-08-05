@@ -5,10 +5,12 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,6 +88,56 @@ class MergerTest {
         assertEquals("incoming", title(ws));
         assertEquals("local-sub", ws.element(book).getAttribute("subtitle"));
         assertEquals(local, r.mergedPending());
+    }
+
+    @Test
+    void canonizingaNetZeroLocalEditChangesTheMergeResult() {
+        // A local edit that nets to nothing (orig→X→orig), against incoming that sets the same feature.
+        List<AbstractOperation> rawLocal = List.of(
+                new AttributeOperation(book, "title", "orig", "X"),
+                new AttributeOperation(book, "title", "X", "orig"));
+        List<AbstractOperation> incoming = List.of(new AttributeOperation(book, "title", "orig", "incoming"));
+
+        // Raw: keep-local re-applies the transient edits on top of incoming (Phase 2 rerecord) and clobbers it
+        // back to "orig" — even though the user made no net change to the title.
+        InMemoryProject rawWs = workspaceWith(rawLocal); // title == "orig" (net-zero)
+        MergeResult rawResult = merger.merge(rawWs, new ArrayList<>(rawLocal), incoming, new PreferLocalPolicy());
+        assertTrue(rawResult.isMerged());
+        assertEquals("orig", title(rawWs), "raw net-zero local clobbers incoming");
+        assertEquals(2, rawResult.mergedPending().size());
+
+        // Canonized (what SynchronizationController.update now passes): the local edit collapses to nothing,
+        // so there is no conflict and incoming stands. The merge OUTCOME differs — for the better.
+        List<AbstractOperation> canonizedLocal = Canonization.canonize(rawLocal);
+        assertTrue(canonizedLocal.isEmpty(), "the net-zero local edit canonizes away");
+        InMemoryProject canonWs = workspaceWith(rawLocal); // same workspace state (title == "orig")
+        MergeResult canonResult = merger.merge(canonWs, new ArrayList<>(canonizedLocal), incoming, new PreferLocalPolicy());
+        assertTrue(canonResult.isMerged());
+        assertEquals("incoming", title(canonWs), "canonized (empty) local lets incoming stand");
+        assertTrue(canonResult.mergedPending().isEmpty());
+    }
+
+    @Test
+    void canonizingaRealLocalChangeKeepsTheMergeStateAndMinimizesPending() {
+        // A redundant-but-real local change (orig→a→b, net orig→b) against a disjoint incoming edit.
+        List<AbstractOperation> rawLocal = List.of(
+                new AttributeOperation(book, "title", "orig", "a"),
+                new AttributeOperation(book, "title", "a", "b"));
+        List<AbstractOperation> incoming = List.of(new AttributeOperation(book, "subtitle", null, "inc"));
+
+        InMemoryProject rawWs = workspaceWith(rawLocal); // title == "b"
+        MergeResult rawResult = merger.merge(rawWs, new ArrayList<>(rawLocal), incoming, new AbortOnHardConflictPolicy());
+        assertEquals("b", title(rawWs));
+        assertEquals(2, rawResult.mergedPending().size());
+
+        // Canonized local reaches the identical merged STATE (title=b, subtitle=inc)...
+        List<AbstractOperation> canonizedLocal = Canonization.canonize(rawLocal); // [title orig→b]
+        InMemoryProject canonWs = workspaceWith(rawLocal); // same workspace state (title == "b")
+        MergeResult canonResult = merger.merge(canonWs, new ArrayList<>(canonizedLocal), incoming, new AbortOnHardConflictPolicy());
+        assertEquals("b", title(canonWs));
+        assertEquals("inc", canonWs.element(book).getAttribute("subtitle"));
+        // ...but records a minimal pending (one op, not two). For a real change, only the recording shrinks.
+        assertEquals(1, canonResult.mergedPending().size());
     }
 
     @Test
