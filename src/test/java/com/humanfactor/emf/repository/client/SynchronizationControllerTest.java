@@ -178,6 +178,54 @@ class SynchronizationControllerTest {
     }
 
     @Test
+    void canonizeOnCommitIsCorrectOnPendingRecoveredFromaGroupCommitLog(@TempDir Path dir) {
+        // Record redundant pending under GROUP_COMMIT (no explicit flush): two sequential title sets.
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        VersionId base = co.version();
+        ProjectSpace ps = new ProjectSpace(P, co.project(), base);
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.setAttribute(book, "title", "a");
+        rec.setAttribute(book, "title", "b");
+
+        // Simulate a process restart: group-commit records are already in the file, so recovery gets them.
+        ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
+        assertEquals(2, recovered.pendingOperations().size(), "group-commit records survive a process restart");
+
+        // Commit the recovered pending. Canonize-on-commit reads the in-memory pending (mode-independent) and
+        // merges the two sets into one on the wire — correct on group-committed, recovered pending.
+        SynchronizationController sync = new SynchronizationController(server, recovered, "trunk",
+                new AlwaysConflictDetection(), "B");
+        CommitResult result = sync.commit(log);
+        assertTrue(result.isCommitted());
+        assertEquals(List.of(new AttributeOperation(book, "title", null, "b")),
+                server.getChanges(P, base, result.newVersion()),
+                "the committed version carries the canonized (merged) change");
+    }
+
+    @Test
+    void aSuccessfulGroupCommitCommitDurablyClearsPending(@TempDir Path dir) {
+        RepositoryService.CheckoutResult co = server.checkout(P);
+        ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
+        ps.enableDurability(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.setAttribute(book, "title", "committed");
+
+        SynchronizationController sync = new SynchronizationController(server, ps, "trunk",
+                new AlwaysConflictDetection(), "B");
+        CommitResult result = sync.commit(log);
+        assertTrue(result.isCommitted());
+
+        // clearPending() force-truncates the log on success even under group-commit, and the header advanced,
+        // so recovery shows no pending at the new base — no double-commit on restart.
+        ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
+        assertFalse(recovered.hasPendingOperations(), "durable log cleared on a successful group-commit commit");
+        assertEquals(result.newVersion(), recovered.baseVersion());
+    }
+
+    @Test
     void staleCommitIsRejected() {
         SynchronizationController a = checkout("A");
         SynchronizationController b = checkout("B"); // both based on v0
