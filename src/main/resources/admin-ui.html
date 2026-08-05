@@ -89,14 +89,27 @@
     <section class="panel hidden" id="nodePanel">
       <h2>Node</h2>
       <div class="row" style="margin-bottom:10px">
+        <label for="nodeSelect">Target</label>
+        <select id="nodeSelect" onchange="onNodeChange()"></select>
+        <button onclick="toggleAddNode()">+ Add node</button>
+        <button id="removeNodeBtn" onclick="removeNode()">Remove</button>
+      </div>
+      <div class="row hidden" id="addNodeRow" style="margin-bottom:10px">
+        <input id="newNodeLabel" placeholder="label (e.g. node-2)">
+        <input id="newNodeBase" placeholder="https://node-2.internal:9443">
+        <button class="primary" onclick="addNode()">Save</button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
         <span id="nodeState" class="chip">—</span>
         <span id="nodeReady" class="muted"></span>
         <button onclick="refreshNode()">Refresh</button>
         <button class="danger" id="drainBtn" onclick="drain()">Drain node</button>
       </div>
       <div id="nodeChecks" class="muted mono"></div>
-      <p class="note">Drain begins a graceful shutdown: new commits are refused (503) and reads continue —
-        for a rolling deploy. Per-node.</p>
+      <p class="note">Drain is <strong>per-node</strong> — it targets the node selected above, so pick the
+        right one for a rolling deploy. Campaigns and tenants below are fleet-wide (shared store) and served
+        by this node. Reaching another node cross-origin needs its admin endpoint to allow this console's
+        origin (<span class="mono">withAllowedOrigins</span>).</p>
     </section>
 
     <!-- Jobs -->
@@ -139,17 +152,61 @@
     'use strict';
     let session = null, currentTenant = null;
 
+    // --- Multi-node picker: node-scoped calls (readiness/drain) target the selected node; fleet-scoped
+    //     calls (jobs/tenants) always use this serving node, since they read the shared store. ---
+    const NODES_KEY = 'vellum.nodes', SEL_KEY = 'vellum.node.sel';
+    let nodes = loadNodes(), selIdx = clampSel(parseInt(localStorage.getItem(SEL_KEY) || '0', 10));
+
+    function loadNodes() {
+      try { const n = JSON.parse(localStorage.getItem(NODES_KEY)); if (Array.isArray(n) && n.length) return n; }
+      catch (e) { /* fall through */ }
+      return [{ label: 'this node', base: '' }];
+    }
+    function clampSel(i) { return (Number.isInteger(i) && i >= 0 && i < nodes.length) ? i : 0; }
+    function saveNodes() { localStorage.setItem(NODES_KEY, JSON.stringify(nodes)); localStorage.setItem(SEL_KEY, String(selIdx)); }
+    function nodeBase() { return (nodes[selIdx] || nodes[0]).base; }
+
+    function renderNodeSelect() {
+      const sel = document.getElementById('nodeSelect');
+      sel.innerHTML = '';
+      nodes.forEach((n, i) => {
+        const o = document.createElement('option');
+        o.value = String(i); o.textContent = n.label + (n.base ? ' — ' + n.base : ' (serving)');
+        sel.appendChild(o);
+      });
+      sel.value = String(selIdx);
+      document.getElementById('removeNodeBtn').disabled = nodeBase() === ''; // never remove the serving node
+    }
+    function onNodeChange() { selIdx = clampSel(parseInt(document.getElementById('nodeSelect').value, 10)); saveNodes(); refreshNode(); }
+    function toggleAddNode() { document.getElementById('addNodeRow').classList.toggle('hidden'); }
+    function addNode() {
+      const label = document.getElementById('newNodeLabel').value.trim();
+      const baseRaw = document.getElementById('newNodeBase').value.trim();
+      if (!label || !baseRaw) { toast('label and endpoint URL required', 'err'); return; }
+      const base = baseRaw.replace(/\/$/, '');
+      nodes.push({ label, base }); selIdx = nodes.length - 1; saveNodes();
+      document.getElementById('newNodeLabel').value = ''; document.getElementById('newNodeBase').value = '';
+      document.getElementById('addNodeRow').classList.add('hidden');
+      renderNodeSelect(); refreshNode();
+    }
+    function removeNode() {
+      if (nodeBase() === '') return; // the serving node stays
+      nodes.splice(selIdx, 1); selIdx = 0; saveNodes(); renderNodeSelect(); refreshNode();
+    }
+
     function toast(msg, kind) {
       const t = document.getElementById('toast');
       t.textContent = msg; t.className = kind || '';
       clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 4200);
     }
 
-    async function api(path, method, body) {
+    // scope: 'node' → the selected node's endpoint; anything else → this serving node (fleet-wide reads).
+    async function api(path, method, body, scope) {
       const headers = {};
       if (session) headers['X-Session-Id'] = session;
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      const url = (scope === 'node' ? nodeBase() : '') + path;
+      const res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
       let json = {};
       try { json = await res.json(); } catch (e) { /* empty body */ }
       return { status: res.status, json };
@@ -170,7 +227,7 @@
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
       ['nodePanel', 'jobsPanel', 'tenantPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      refreshNode(); refreshJobs();
+      renderNodeSelect(); refreshNode(); refreshJobs();
     }
 
     function logout() {
@@ -182,7 +239,7 @@
     }
 
     async function refreshNode() {
-      const r = await api('/admin/node', 'GET');
+      const r = await api('/admin/node', 'GET', undefined, 'node');
       if (r.status !== 200) { fail(r); return; }
       const chip = document.getElementById('nodeState');
       chip.textContent = r.json.state;
@@ -194,10 +251,11 @@
     }
 
     async function drain() {
-      if (!confirm('Begin draining this node? New commits will be refused; reads continue.')) return;
-      const r = await api('/admin/node/drain', 'POST');
+      const label = (nodes[selIdx] || nodes[0]).label;
+      if (!confirm('Begin draining ' + label + '? New commits will be refused; reads continue.')) return;
+      const r = await api('/admin/node/drain', 'POST', undefined, 'node');
       if (r.status !== 200) { fail(r); return; }
-      toast('node draining', 'good'); refreshNode();
+      toast('draining ' + label, 'good'); refreshNode();
     }
 
     async function refreshJobs() {

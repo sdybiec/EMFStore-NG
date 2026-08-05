@@ -4,8 +4,9 @@
 (`transport/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
 served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin-openapi.yaml`, drift-guarded)
 and typed **`transport/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
-AdminOpenApiSpecTest}`. Remaining proposals: a multi-node picker and real-time push into the console ·
-**Scope:** how to give operators a UI over the control features
+AdminOpenApiSpecTest}`, plus a **multi-node picker** in the console (node-scoped drain targets a selected
+node; opt-in allowlisted CORS on `AdminHttpServer` lets one console reach the fleet). Remaining proposal:
+real-time push into the console · **Scope:** how to give operators a UI over the control features
 already shipped — node drain, campaign jobs, tenant lifecycle, governance holds — as a *thin layer* over
 `AdminControlApi`, and the one piece of transport infrastructure that layer needs first · **Related:**
 production-readiness `PROD-18` (admin control API + CLI, done), `PROD-04` (health/drain), `PROD-08`
@@ -97,8 +98,9 @@ build before a web UI; a TUI needs none of it.
 2. ✅ **Server-rendered control UI** — **built** as `src/main/resources/admin-ui.html`, a self-contained page
    (inline CSS + vanilla JS, no external deps, strict CSP) served by `AdminHttpServer` at `GET /`. Scoped to
    the write actions, with hard confirmation UX for the destructive ones (type-to-confirm delete, drain/cancel
-   prompts). Renders `nodeReadiness` / `listJobs` / `tenantStatus` and posts the commands. (A multi-node
-   picker and real-time push remain follow-ons.)
+   prompts) and a **multi-node picker** — node-scoped drain targets a selected node while fleet reads stay on
+   the serving node (opt-in allowlisted CORS lets one console reach the fleet). Renders `nodeReadiness` /
+   `listJobs` / `tenantStatus` and posts the commands. (Real-time push remains a follow-on.)
 3. **Grafana** stays the observability pane; the UI links to the PROD-08 dashboards rather than duplicating
    them.
 4. Optionally a **TUI over `AdminCli`** as a near-zero-cost interim while (1)+(2) are built — it needs no new

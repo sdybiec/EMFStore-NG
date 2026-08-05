@@ -53,6 +53,7 @@ public final class AdminHttpServer {
     private final SessionManager sessions;
     private final HttpServer http;
     private volatile String adminUi; // cached console HTML
+    private volatile java.util.Set<String> allowedOrigins = java.util.Set.of(); // empty ⇒ same-origin only
 
     /** Plaintext server (loopback / internal testing only). */
     public AdminHttpServer(AdminControlApi api, SessionManager sessions, int port) {
@@ -75,6 +76,18 @@ public final class AdminHttpServer {
             throw new TransportException("cannot bind admin server on port " + port, e);
         }
         http.createContext("/", this::dispatch);
+    }
+
+    /**
+     * Allows a single operator console to reach <b>this</b> node's admin endpoint cross-origin from the listed
+     * console origins (for the multi-node picker: one console served by node A drives node B's drain). CORS is
+     * <b>opt-in and allowlisted</b> — empty (the default) means same-origin only. Because the operator session
+     * travels in the {@code X-Session-Id} header (not a cookie), a cross-origin request cannot be forged
+     * without the token, and the allowlist bounds who may preflight it. Keep the admin port internal-only.
+     */
+    public AdminHttpServer withAllowedOrigins(String... origins) {
+        this.allowedOrigins = java.util.Set.of(origins);
+        return this;
     }
 
     public AdminHttpServer start() {
@@ -106,8 +119,13 @@ public final class AdminHttpServer {
     }
 
     private void dispatch0(HttpExchange exchange) throws IOException {
+        applyCors(exchange);
         try {
             String method = exchange.getRequestMethod();
+            if (method.equals("OPTIONS")) { // CORS preflight — headers already applied
+                exchange.sendResponseHeaders(204, -1);
+                return;
+            }
             String[] p = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
             Object result = route(exchange, method, p);
             if (result != HANDLED) {
@@ -117,6 +135,22 @@ public final class AdminHttpServer {
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
             exchange.close();
+        }
+    }
+
+    /** Emits allowlisted CORS response headers so a cross-node console (the node picker) can call this node. */
+    private void applyCors(HttpExchange ex) {
+        if (allowedOrigins.isEmpty()) {
+            return; // same-origin only (the secure default)
+        }
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin != null && allowedOrigins.contains(origin)) {
+            var h = ex.getResponseHeaders();
+            h.set("Access-Control-Allow-Origin", origin);
+            h.add("Vary", "Origin");
+            h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+            h.set("Access-Control-Allow-Headers", "X-Session-Id, Content-Type, X-Correlation-Id, traceparent");
+            h.set("Access-Control-Max-Age", "600");
         }
     }
 
@@ -252,8 +286,10 @@ public final class AdminHttpServer {
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
         // The console is self-contained (inline CSS/JS); a strict CSP keeps it that way and blocks injection.
+        // connect-src allows same-origin plus any https node endpoint (the multi-node picker targets other
+        // nodes' admin ports by URL); everything else is locked down.
         ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
-                + "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'");
+                + "script-src 'unsafe-inline'; connect-src 'self' https:; base-uri 'none'; form-action 'none'");
         ex.sendResponseHeaders(200, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);

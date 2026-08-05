@@ -100,6 +100,14 @@ requires typing the tenant id (the button stays disabled until it matches — mi
 confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold.
 Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
 
+**Multi-node picker.** Drain is *per-node* while campaigns and tenants are *fleet-wide* (shared store), so
+the console has a node picker: node-scoped calls (readiness, drain) target the selected node's admin
+endpoint, while fleet-scoped calls stay on the serving node. The node list is operator-managed and persisted
+in `localStorage`. Reaching another node cross-origin needs that node to allow the console's origin —
+`AdminHttpServer.withAllowedOrigins(...)`, an **opt-in, allowlisted** CORS grant (off by default = same-origin
+only; the operator session travels in a header, not a cookie, so a cross-origin request can't be forged
+without the token). Keep the admin port internal-only.
+
 Options and considerations behind this — and why the admin HTTP transport had to come first — are in the
 design note [`docs/design/admin-operator-ui.md`](design/admin-operator-ui.md). Building the API and CLI
 before the page meant the UI is a rendering exercise, not a second implementation of the control logic — and

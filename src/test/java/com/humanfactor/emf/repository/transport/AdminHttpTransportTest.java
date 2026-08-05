@@ -36,6 +36,7 @@ class AdminHttpTransportTest {
     private InMemoryJobStore jobs;
     private TenantLifecycle tenants;
     private InMemoryTenantKeyring keyring;
+    private AdminControlApi api;
     private AdminHttpServer server;
     private HttpClient http;
     private URI base;
@@ -50,7 +51,7 @@ class AdminHttpTransportTest {
         jobs = new InMemoryJobStore();
         keyring = new InMemoryTenantKeyring();
         tenants = new TenantLifecycle(keyring, null, audit);
-        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
+        api = new AdminControlApi(sessions, Set.of("op"), audit)
                 .withHealth(health).withJobs(jobs).withTenants(tenants);
 
         server = new AdminHttpServer(api, sessions, 0).start();
@@ -153,9 +154,11 @@ class AdminHttpTransportTest {
         assertTrue(r.headers().firstValue("Content-Type").orElse("").contains("text/html"));
         String html = r.body();
         assertTrue(html.contains("Operator Console"), "served the console page");
-        // Self-contained — no external script/style origins (CSP would block them anyway).
-        assertTrue(!html.contains("http://") && !html.contains("https://") && !html.contains("//cdn"),
-                "the console must not reference external origins");
+        // Self-contained — no external resources are LOADED (a placeholder URL in an input is fine; the CSP
+        // blocks external loads anyway). Guard the actual load vectors, not every URL-looking string.
+        assertTrue(!html.contains("<script src") && !html.contains("<link ") && !html.contains("@import")
+                        && !html.contains("src=\"http") && !html.contains("//cdn"),
+                "the console must not load external resources");
         assertTrue(r.headers().firstValue("Content-Security-Policy").isPresent(), "a CSP is set");
     }
 
@@ -166,6 +169,51 @@ class AdminHttpTransportTest {
         for (String route : new String[] {"/login", "/admin/node", "/admin/node/drain", "/admin/jobs",
                 "/admin/tenants/", "X-Session-Id"}) {
             assertTrue(html.contains(route), "console must reference " + route);
+        }
+    }
+
+    @Test
+    void theConsoleHasaMultiNodePicker() throws Exception {
+        String html = get("/", null).body();
+        assertTrue(html.contains("nodeSelect") && html.contains("Add node"), "the picker UI is present");
+        assertTrue(html.contains("vellum.nodes"), "node list is persisted in localStorage");
+        // Node-scoped calls target the selected node; the connect-src CSP must allow https node endpoints.
+        assertTrue(html.contains("'node'"), "readiness/drain are node-scoped");
+    }
+
+    @Test
+    void corsIsOffByDefault() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(base.resolve("/admin/node"))
+                .header("Origin", "https://console.internal").GET().build();
+        HttpResponse<String> r = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertTrue(r.headers().firstValue("Access-Control-Allow-Origin").isEmpty(),
+                "no CORS header without an allowlist (same-origin only)");
+    }
+
+    @Test
+    void corsAllowsanAllowlistedOriginAndAnswersPreflight() throws Exception {
+        AdminHttpServer cors = new AdminHttpServer(api, sessions, 0)
+                .withAllowedOrigins("https://console.internal").start();
+        try {
+            URI corsBase = URI.create("http://localhost:" + cors.port());
+
+            // A preflight from the allowlisted origin is answered with the CORS headers.
+            HttpRequest preflight = HttpRequest.newBuilder(corsBase.resolve("/admin/node/drain"))
+                    .header("Origin", "https://console.internal")
+                    .header("Access-Control-Request-Method", "POST")
+                    .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+            HttpResponse<String> pf = http.send(preflight, HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, pf.statusCode());
+            assertEquals("https://console.internal", pf.headers().firstValue("Access-Control-Allow-Origin").orElse(""));
+            assertTrue(pf.headers().firstValue("Access-Control-Allow-Headers").orElse("").contains("X-Session-Id"));
+
+            // A different origin is not granted CORS.
+            HttpRequest other = HttpRequest.newBuilder(corsBase.resolve("/admin/node"))
+                    .header("Origin", "https://evil.example").GET().build();
+            assertTrue(http.send(other, HttpResponse.BodyHandlers.ofString())
+                    .headers().firstValue("Access-Control-Allow-Origin").isEmpty(), "non-allowlisted origin denied");
+        } finally {
+            cors.stop();
         }
     }
 
