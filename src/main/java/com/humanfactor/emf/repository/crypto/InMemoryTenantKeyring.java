@@ -162,6 +162,13 @@ public final class InMemoryTenantKeyring implements TenantKeyring {
     }
 
     @Override
+    public void shred(String tenant) {
+        // Drop every generation's key material. cipherFor now throws for the tenant, so its encrypted-at-rest
+        // history is permanently unreadable — crypto-shred delete, without touching the append-only log.
+        tenants.remove(tenant);
+    }
+
+    @Override
     public PayloadCipher cipherFor(String tenant) {
         KeySet set = required(tenant);
         Map<Integer, PayloadCipher> byGeneration = new LinkedHashMap<>();

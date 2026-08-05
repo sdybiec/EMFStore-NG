@@ -189,15 +189,20 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `server/PersistenceProvider.remove` (InMemory + Jdbc), `server/IntegrityVerifier` (snapshot-aware root),
   `admin/RetentionExecutorTest.java`, `docs/retention.md`.
 
-### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred)
-- **Need:** first-class tenant provision/suspend/**delete**, with delete implemented as audited crypto-shred.
+### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**
+- **Need:** ~~first-class tenant provision/suspend/**delete**~~, with delete as audited crypto-shred.
+  **Shipped** as `admin/TenantLifecycle` over new `TenantKeyring.shred` + `EscrowVault.destroy` primitives.
 - **Acceptance:**
-  - [ ] provision (keys, quotas, ACL seed) and suspend (block writes, keep data);
-  - [ ] **delete = revoke + destroy every key generation** for the tenant (incl. escrow copies), rendering
-        its encrypted history unreadable without mutating the log; audited; irreversible-confirmation + legal-
-        hold window;
-  - [ ] documented caveat: unencrypted/shared-key data has no crypto-shred path.
-- **Depends on:** PROD-05, PROD-11. **Refs:** deep-dive B; `crypto/{EncryptingVersionCodec,TenantKeyring}`.
+  - [x] provision (keys, quotas, ACL seed via a seed hook) and suspend (block writes, keep data) with a
+        `requireWritable` write-path guard + `TenantNotWritableException`;
+  - [x] **delete = destroy every key generation** (`keyring.shred`) **incl. escrow copies**
+        (`escrow.destroy`), rendering the encrypted history unreadable without mutating the log; audited;
+        irreversible-confirmation (confirm == tenant id) + legal-hold window. **Proven**: after delete the
+        history reads `CipherException` *and* escrow recovery has nothing to rebuild from;
+  - [x] documented caveat: unencrypted/shared-key data has no crypto-shred path — `docs/tenant-lifecycle.md`.
+- **Depends on:** PROD-05, PROD-11 — both done. **Refs:** `admin/{TenantLifecycle,TenantStatus,TenantNotWritableException}.java`,
+  `crypto/{TenantKeyring.shred,InMemoryTenantKeyring.shred,AuditingTenantKeyring.shred,EscrowVault.destroy,InMemoryEscrowVault.destroy}`,
+  `admin/TenantLifecycleTest.java`, `docs/tenant-lifecycle.md`.
 
 ### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
 - **Need:** ~~tracked, resumable, idempotent jobs~~ for long-running fleet actions. **Shipped** as the

@@ -29,4 +29,9 @@ public final class AuditingTenantKeyring implements TenantKeyring {
     public PayloadCipher cipherFor(String tenant) {
         return new AuditingPayloadCipher(delegate.cipherFor(tenant), tenant, log, clock);
     }
+
+    @Override
+    public void shred(String tenant) {
+        delegate.shred(tenant); // crypto-shred passes through the audit decorator to the real keyring
+    }
 }

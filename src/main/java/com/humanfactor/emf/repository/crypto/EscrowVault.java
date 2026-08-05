@@ -16,4 +16,11 @@ public interface EscrowVault {
 
     /** The wrapped keys held for {@code tenant}, by generation (empty if none). */
     Map<Integer, byte[]> deposited(String tenant);
+
+    /**
+     * Destroys every wrapped key held for {@code tenant} (production-readiness PROD-10, crypto-shred delete).
+     * A tenant-delete must remove the escrow copies too — an escrowed key is a recovery path, so leaving it
+     * behind would mean the tenant is recoverable and therefore <em>not</em> deleted.
+     */
+    void destroy(String tenant);
 }

@@ -22,4 +22,9 @@ public final class InMemoryEscrowVault implements EscrowVault {
     public Map<Integer, byte[]> deposited(String tenant) {
         return new LinkedHashMap<>(wrapped.getOrDefault(tenant, Map.of()));
     }
+
+    @Override
+    public void destroy(String tenant) {
+        wrapped.remove(tenant); // the wrapped copies are gone — no recovery path remains
+    }
 }
