@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
@@ -122,9 +123,11 @@ public final class HybridRepositoryServer {
                 operations.add(WireCodec.decodeOp(frame));
             }
             LogMessage log = WireCodec.decodeLog(header.get("log"));
+            Object tokenValue = header.get("token");
+            CommitToken token = tokenValue == null ? null : new CommitToken((String) tokenValue);
             Version v = endpoint.commit((String) header.get("projectId"), (String) header.get("branch"),
                     VersionId.of((String) header.get("expectedBase")),
-                    new ChangePackage(operations, log), log, (String) header.get("owner"));
+                    new ChangePackage(operations, log), log, (String) header.get("owner"), token);
             response = map("result", map("version", v.id().value(), "branch", v.branch(),
                     "sequence", (long) v.sequence()));
         } catch (RuntimeException e) {

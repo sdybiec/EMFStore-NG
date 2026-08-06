@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
@@ -109,13 +110,34 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
             return rpc.commit(projectId, branch, expectedBase, changePackage, log, owner);
         }
         lastCommitTransport = "stream";
-        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner);
+        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, null);
+    }
+
+    /**
+     * Optimistic commit carrying the caller's idempotency token (spec §14.3), so a
+     * {@link com.humanfactor.emf.repository.client.SynchronizationController}'s durable per-commit token
+     * de-duplicates a retried commit over this hybrid transport. A tokened commit always takes the
+     * <b>streaming</b> wire — which carries the token as a neutral header field — because the RPC skeleton
+     * cannot dispatch the tokened {@code commit} overload; the small efficiency cost buys exactly-once. A
+     * {@code null} token falls back to the size-based RPC/stream routing.
+     */
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
+        if (token == null) {
+            return commit(projectId, branch, expectedBase, changePackage, log, owner);
+        }
+        lastCommitTransport = "stream";
+        return streamCommit(projectId, branch, expectedBase, changePackage, log, owner, token);
     }
 
     private Version streamCommit(String projectId, String branch, VersionId expectedBase,
-                                 ChangePackage cp, LogMessage log, String owner) {
+                                 ChangePackage cp, LogMessage log, String owner, CommitToken token) {
         Map<String, Object> header = map("projectId", projectId, "branch", branch,
                 "expectedBase", expectedBase.value(), "log", WireCodec.encodeLog(log), "owner", owner);
+        if (token != null) {
+            header.put("token", token.value());
+        }
         Iterable<byte[]> body = () -> new Iterator<byte[]>() {
             private int i = -1; // -1 emits the header frame first, then one operation per frame
 

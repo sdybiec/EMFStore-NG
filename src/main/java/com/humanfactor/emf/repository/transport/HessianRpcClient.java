@@ -73,6 +73,11 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         return proxy.commit(projectId, branch, expectedBase, changePackage, log, owner);
     }
 
+    // No token-carrying override: the Hessian RPC skeleton dispatches the interface's declared methods and
+    // does not resolve the commit(...,CommitToken) default over the proxy, so an idempotent (tokened) sync
+    // commit is routed over the streaming wire by HybridRepositoryClient instead. Left to the interface
+    // default here (which drops the token) for the rare direct RPC caller.
+
     @Override
     public VersionId headOf(String projectId, String branch) {
         return proxy.headOf(projectId, branch);

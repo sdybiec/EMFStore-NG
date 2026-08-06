@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
@@ -75,6 +76,27 @@ class HybridTransportTest {
             list.add(new AttributeOperation(book, "f" + i, null, "v" + i));
         }
         return new ChangePackage(list, log);
+    }
+
+    @Test
+    void aTokenedCommitStreamsAndDeduplicatesOverTheHybrid() {
+        // A tokened commit always streams (the RPC skeleton can't dispatch the tokened overload) and the
+        // token rides the stream header frame, so a retry after a lost response dedups.
+        VersionId base = service.share("proj", bookProject(), log).id();
+        CommitToken token = CommitToken.create();
+
+        // Even a 1-op commit streams when it carries a token.
+        Version v1 = client.commit("proj", Branch.DEFAULT, base, ops(1), log, "alice", token);
+        assertEquals("stream", client.lastCommitTransport(), "a tokened commit takes the streaming wire");
+
+        // Retry with the SAME token against the now-stale base → deduplicated, no duplicate appended.
+        Version retry = client.commit("proj", Branch.DEFAULT, base, ops(1), log, "alice", token);
+        assertEquals(v1.id(), retry.id(), "same token dedups despite the stale base");
+        assertEquals(2, service.getHistory("proj", Branch.DEFAULT).size(), "no duplicate version appended");
+
+        // A null token still uses size-based routing: a 1-op commit goes over RPC.
+        client.commit("proj", Branch.DEFAULT, v1.id(), ops(1), log, "bob", (CommitToken) null);
+        assertEquals("rpc", client.lastCommitTransport(), "a token-less small commit still uses RPC");
     }
 
     @Test
