@@ -34,7 +34,7 @@ AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), audit
         .withJobs(jobStore)
         .withTenants(tenantLifecycle)
         .withSnapshotPolicy(snapshotPolicy) // the SAME policy the VersioningEngine consults
-        .withQuotas(Map.of("identity", identityQuota, "tenant", tenantQuota)) // leaked-reservation recovery
+        .withQuotas(securedService.quotas()) // the SAME quota instances the commit path reserves against
         .withBackup(new StoreBackup(storeCodec), persistenceProvider); // DR: backup/verify/restore
 ```
 
@@ -46,9 +46,14 @@ windowed quota reclaims it on the next window roll). `reconcileQuota(sid, quota,
 recovery path: it resets the subject's held `reserved_*` counters to zero and returns the capacity reclaimed.
 It is provably safe **only once the subject has no commit in flight** — any reservation still held is then
 stale — so it is a deliberate operator action, not a background sweep (the counters carry no per-reservation
-timestamp a sweeper could age out). Confirmed usage is untouched. Wire the same `CommitQuota` instances the
-secured commit path reserves against; the in-memory and JDBC quotas both implement it (the in-memory default
-reclaims nothing, since it loses reservations on restart anyway — only a durable quota can leak one).
+timestamp a sweeper could age out). Confirmed usage is untouched. **Wire the same `CommitQuota` instances the
+secured commit path reserves against** — `SecuredRepositoryService.quotas()` hands back exactly those, by
+operator-facing name (`identity` / `tenant` / `project` / `branch` / `role` / `operation-type` /
+`metamodel-type`), so `AdminControlApi.withQuotas(securedService.quotas())` is the whole wiring and there is no
+way to reconcile a divergent copy. Only quotas actually configured are returned (an unset quota is off and has
+nothing to reconcile), and the repository-wide windowed quota is excluded because it self-heals on window roll.
+The in-memory and JDBC quotas both implement `reconcile` (the in-memory default reclaims nothing, since it
+loses reservations on restart anyway — only a durable quota can leak one).
 
 **Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/StoreBackup.java)
 is wired into the control surface so an operator can **download a point-in-time archive**, **verify** an

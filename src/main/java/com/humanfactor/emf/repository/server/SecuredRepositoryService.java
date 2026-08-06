@@ -235,6 +235,33 @@ public final class SecuredRepositoryService {
         return metamodelTypeQuota.usage(metamodelType);
     }
 
+    /**
+     * The live, enforced commit quotas by operator-facing name — the single source of truth for the admin
+     * reconcile surface (wire it straight into {@code AdminControlApi.withQuotas}). Returning the very
+     * instances this service reserves against guarantees an operator reconciles a leaked reservation (spec
+     * §13.2) on the same budget the commit path enforces, never a divergent copy. Only quotas actually
+     * configured appear — an unset quota is off ({@link UnlimitedCommitQuota}) and has nothing to reconcile.
+     * The repository-wide windowed quota is deliberately excluded: its reservations self-heal when the window
+     * rolls, so it needs no operator action (and its reconcile would be a no-op that misleads).
+     */
+    public Map<String, CommitQuota> quotas() {
+        Map<String, CommitQuota> live = new LinkedHashMap<>();
+        putIfEnforced(live, "identity", identityQuota);
+        putIfEnforced(live, "tenant", tenantQuota);
+        putIfEnforced(live, "project", projectQuota);
+        putIfEnforced(live, "branch", branchQuota);
+        putIfEnforced(live, "role", roleQuota);
+        putIfEnforced(live, "operation-type", operationTypeQuota);
+        putIfEnforced(live, "metamodel-type", metamodelTypeQuota);
+        return live;
+    }
+
+    private static void putIfEnforced(Map<String, CommitQuota> live, String name, CommitQuota quota) {
+        if (!(quota instanceof UnlimitedCommitQuota) && !(quota instanceof UnlimitedIdentityQuota)) {
+            live.put(name, quota); // an Unlimited quota is off — nothing to reconcile
+        }
+    }
+
     /** Tallies leaf operations by the metamodel type of the element each one targets. */
     private Map<String, Integer> metamodelTypeCounts(ChangePackage cp, Project base) {
         Map<ModelElementId, String> createdTypes = new HashMap<>();
