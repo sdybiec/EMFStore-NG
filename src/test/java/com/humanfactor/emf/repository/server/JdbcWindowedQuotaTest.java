@@ -4,6 +4,12 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -41,6 +47,40 @@ class JdbcWindowedQuotaTest {
         now.addAndGet(1_000); // both nodes cross into the next window
         nodeB.reserve("repo", 5).confirm(); // fresh budget, fleet-wide
         assertEquals(new QuotaUsage(1, 5), nodeA.usage("repo"));
+    }
+
+    @Test
+    void concurrentReservationsCannotBothOverrunTheWindow() throws Exception {
+        AtomicLong now = new AtomicLong(0);
+        JdbcWindowedQuota nodeA = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
+        JdbcWindowedQuota nodeB = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
+
+        // Two 3-op reservations race in the same window; together they need 6 > 5, so the SELECT … FOR UPDATE
+        // row lock (which also gates the window rollover) must let exactly one win.
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> a = pool.submit(reserveTask(nodeA, "repo", 3, barrier));
+            Future<Boolean> b = pool.submit(reserveTask(nodeB, "repo", 3, barrier));
+            long wins = List.of(a.get(), b.get()).stream().filter(Boolean::booleanValue).count();
+            assertEquals(1, wins, "exactly one reservation may win in the window — no double-overrun across nodes");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(new QuotaUsage(1, 3), nodeA.usage("repo"));
+        assertEquals(nodeA.usage("repo"), nodeB.usage("repo"));
+    }
+
+    private Callable<Boolean> reserveTask(JdbcWindowedQuota node, String subject, int ops, CyclicBarrier barrier) {
+        return () -> {
+            barrier.await(); // line both reservations up in the same window at once
+            try {
+                node.reserve(subject, ops).confirm();
+                return true;
+            } catch (WindowedQuotaExceededException rejected) {
+                return false;
+            }
+        };
     }
 
     @Test
