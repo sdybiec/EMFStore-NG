@@ -1,13 +1,16 @@
 package com.humanfactor.emf.repository.emf;
 
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
@@ -29,10 +32,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -81,6 +87,108 @@ public final class EmfModelMapper {
             throw new IllegalArgumentException("no EPackage found in " + ecoreUri);
         }
         return packages;
+    }
+
+    // ---- metamodel-derived conflict policy (spec §8.3, §8.5) -------------------
+
+    /**
+     * EAnnotation source for explicit per-feature conflict-policy overrides on an {@code EReference}. Details:
+     * {@code order} = {@code "ignore"} | {@code "significant"} (overrides {@code isOrdered()}), and
+     * {@code key} = {@code "<attributeName>"} (declares a keyed containment feature). An override always wins
+     * over the structural derivation below.
+     */
+    public static final String CONFLICT_ANNOTATION_SOURCE = "http://humanfactor.com/emf/conflict";
+
+    /**
+     * Derives a {@link FeatureConflictPolicy} from the metamodel(s), so the conflict detector learns the
+     * per-feature semantics the operation algebra erases at this boundary (the motivation in §8.5). For every
+     * many-valued reference reachable from the given roots:
+     *
+     * <ul>
+     *   <li><b>Order</b> — a feature is <em>unordered</em> (its ordering conflicts relax to none) iff
+     *       {@code EReference.isOrdered()} is false, or an override annotation says {@code order=ignore}.</li>
+     *   <li><b>Keyed uniqueness</b> — a <em>containment</em> feature is keyed by an attribute when its target
+     *       {@code EClass} has an {@code isID()} attribute, or an override annotation names one via {@code key}.</li>
+     * </ul>
+     *
+     * <p>The {@link FeatureConflictPolicy} is keyed by feature <em>name</em> (all an operation carries), so
+     * homonyms across classes are merged <b>conservatively</b>: a name is declared unordered only when
+     * <em>every</em> many-reference with that name is unordered (never silently relax an ordering conflict —
+     * §8.2), and a key is registered only when all keyed homonyms agree on it (an ambiguous key is dropped
+     * rather than guessed). Features not covered keep the safe defaults (ordered, unkeyed).
+     */
+    public FeatureConflictPolicy conflictPolicy(EPackage... metamodels) {
+        Map<String, Boolean> unorderedByName = new HashMap<>();      // name -> every homonym is unordered
+        Map<String, Set<String>> keysByName = new HashMap<>();       // name -> distinct derived key attributes
+
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (!(classifier instanceof EClass eClass)) {
+                        continue;
+                    }
+                    for (EReference reference : eClass.getEAllReferences()) {
+                        if (!reference.isMany()) {
+                            continue;
+                        }
+                        String name = reference.getName();
+                        unorderedByName.merge(name, !isOrdered(reference), (x, y) -> x && y);
+                        if (reference.isContainment()) {
+                            String key = keyAttribute(reference);
+                            if (key != null) {
+                                keysByName.computeIfAbsent(name, n -> new HashSet<>()).add(key);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FeatureConflictPolicy.Builder builder = FeatureConflictPolicy.builder();
+        unorderedByName.forEach((name, unordered) -> {
+            if (Boolean.TRUE.equals(unordered)) {
+                builder.unordered(name);
+            }
+        });
+        keysByName.forEach((name, keys) -> {
+            if (keys.size() == 1) { // unambiguous across homonyms; otherwise don't guess
+                builder.keyedBy(name, keys.iterator().next());
+            }
+        });
+        return builder.build();
+    }
+
+    private static boolean isOrdered(EReference reference) {
+        String override = conflictDetail(reference, "order");
+        if ("ignore".equalsIgnoreCase(override)) {
+            return false;
+        }
+        if ("significant".equalsIgnoreCase(override)) {
+            return true;
+        }
+        return reference.isOrdered();
+    }
+
+    private static String keyAttribute(EReference reference) {
+        String override = conflictDetail(reference, "key");
+        if (override != null && !override.isBlank()) {
+            return override;
+        }
+        EClass target = reference.getEReferenceType();
+        if (target == null) {
+            return null;
+        }
+        for (EAttribute attribute : target.getEAllAttributes()) {
+            if (attribute.isID()) {
+                return attribute.getName();
+            }
+        }
+        return null;
+    }
+
+    private static String conflictDetail(EReference reference, String detail) {
+        EAnnotation annotation = reference.getEAnnotation(CONFLICT_ANNOTATION_SOURCE);
+        return annotation == null ? null : annotation.getDetails().get(detail);
     }
 
     // ---- EMF Resource -> Project ----------------------------------------------
