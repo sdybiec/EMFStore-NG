@@ -38,7 +38,7 @@ so the build-out is a re-hosting, not a reimplementation:
 
 | Concern | Tier A | Tier B | New work? |
 |---------|--------|--------|-----------|
-| Change tracking | `ChangeRecorder` on the client | same, server-side (`NotificationChangeRecorder`) | reuse |
+| Change tracking | `ChangeRecorder` on the client | same, server-side (`NotificationChangeRecorder`, or `TransactionalChangeRecorder` per dispatched batch) | reuse |
 | Workspace | one `ProjectSpace` per checkout | N `ProjectSpace`s, one per client session | **multiplex** |
 | Merge / rerecording | `Merger` + a policy | same, driven from the view or a policy | reuse |
 | Server access | client → `SecuredRepositoryService` | in-process call to the same service | reuse |
@@ -60,7 +60,9 @@ to be baked into the SDK up front even though they only pay off at B, and the re
 - **`ProjectSpace` is an explicitly owned object**, and recorders **install *into* a ProjectSpace** — so "one
   session per client" is just "N ProjectSpaces," not a redesign. ✔
 - **Recorder backend and merge policy are SPIs** (`ChangeRecorder`, `HeadlessMergePolicy`) — B wires the same
-  seams differently. ✔
+  seams differently: because the browser view dispatches discrete command batches (§ dispatch, below), a session
+  can install the `TransactionalChangeRecorder` so each dispatched batch nets to one composite → one durable
+  write, rather than the client's `NotificationChangeRecorder`. ✔
 
 Because these hold, Tier B is an extension, not a frontier.
 
