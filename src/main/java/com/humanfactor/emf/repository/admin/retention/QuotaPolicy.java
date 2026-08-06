@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.retention;
 
 /**
  * Per-project quota policy (spec §13.2, §14.7), enforced at commit time. Throws

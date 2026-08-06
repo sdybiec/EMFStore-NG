@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.retention.InMemoryArchiveSink;
+import com.humanfactor.emf.repository.admin.retention.MaxHistoryLengthRetentionPolicy;
+import com.humanfactor.emf.repository.admin.retention.RetentionExecutor;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;

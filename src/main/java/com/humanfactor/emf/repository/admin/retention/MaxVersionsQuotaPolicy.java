@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.retention;
 
 /** Caps the number of versions a project may accumulate (spec §13.2). */
 public final class MaxVersionsQuotaPolicy implements QuotaPolicy {

@@ -1,5 +1,11 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.retention.KeepAllRetentionPolicy;
+import com.humanfactor.emf.repository.admin.retention.MaxHistoryLengthRetentionPolicy;
+import com.humanfactor.emf.repository.admin.retention.MaxVersionsQuotaPolicy;
+import com.humanfactor.emf.repository.admin.retention.QuotaExceededException;
+import com.humanfactor.emf.repository.admin.retention.QuotaPolicy;
+import com.humanfactor.emf.repository.admin.retention.UnlimitedQuotaPolicy;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

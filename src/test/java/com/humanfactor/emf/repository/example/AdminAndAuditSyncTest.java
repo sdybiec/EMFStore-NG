@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.audit.JsonLinesAuditSink;
 import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
-import com.humanfactor.emf.repository.admin.MaxHistoryLengthRetentionPolicy;
+import com.humanfactor.emf.repository.admin.retention.MaxHistoryLengthRetentionPolicy;
 import com.humanfactor.emf.repository.admin.health.ServerMetrics;
 import com.humanfactor.emf.repository.admin.audit.ShippingAuditLog;
 import com.humanfactor.emf.repository.change.ChangePackage;
