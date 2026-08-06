@@ -1,0 +1,46 @@
+# Design notes
+
+Working notes that sit beside [`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md): each takes
+one decision, records the options considered, and says what was built. They are grounded in the source tree, so
+a note and the code it describes stay in step.
+
+## Client tiers
+
+The spec sorts clients into three tiers by one structural fact — **where the EMF runtime lives** — because that
+single choice decides what a client can do (§3.2). These two notes are a pair; read them together.
+
+- **[tier-a-client.md](tier-a-client.md)** — *Building a Tier A client.* The offline, EMF-native tier: the
+  reusable **Client Core SDK** (change tracking, ProjectSpace, sync, merge/rerecording, server access) and the
+  thin frontends over it (RCP, CLI, IDEs, bots). Covers the six SDK responsibilities and the fork inside each,
+  and a chooser mapping every frontend to its recorder backend and merge policy.
+- **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
+  behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
+  gateway, and **Tier B** (server-hosted browser editing) — what it would require and why it is a v1 non-goal.
+
+**The through-line — the EMF runtime is the axis:**
+
+| Tier | EMF runtime | What it can do | Offline | Built |
+|------|-------------|----------------|---------|-------|
+| **A** — full editing clients (JVM) | on the **client** | full edit + local change capture + merge | **yes** | Core SDK + CLI (RCP is the reference frontend) |
+| **B** — thin / remote-model clients | on the **server** (session per client) | full edit, browser is a view | no | v1 non-goal (§1.2) |
+| **C** — read / query / admin clients | **none** | read, diff, mining, administration — not editing | no | gateway + history/diff + mining + admin console |
+
+Tier A gets true offline because the model is local; the moment the EMF runtime moves off the client (B) or
+away entirely (C), offline is gone and the gateway becomes the client's only door in. That one invariant is
+what both notes turn on.
+
+## Other notes
+
+- **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
+  fleet coordination, and the checkout read path.
+- **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
+  first CQRS query side).
+- **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
+  version-event delivery.
+- **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
+  a project.
+- **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
+  [`../admin-control.md`](../admin-control.md)).
+- **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
+  backlog in **[production-readiness-checklist.md](production-readiness-checklist.md)**.
+- **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
