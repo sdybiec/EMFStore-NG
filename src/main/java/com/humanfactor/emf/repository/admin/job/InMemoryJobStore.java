@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.job;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

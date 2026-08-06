@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.job.JdbcJobStore;
+import com.humanfactor.emf.repository.admin.job.Job;
+import com.humanfactor.emf.repository.admin.job.JobStatus;
+import com.humanfactor.emf.repository.admin.job.JobStore;
 import org.h2.jdbcx.JdbcDataSource;
 
 import org.junit.jupiter.api.BeforeEach;

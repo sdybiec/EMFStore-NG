@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.job;
 
 import com.humanfactor.emf.repository.admin.audit.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;

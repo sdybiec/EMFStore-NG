@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.job;
 
 /**
  * Lifecycle state of an admin campaign job (production-readiness PROD-11).

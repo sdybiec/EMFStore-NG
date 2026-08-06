@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.job.Job;
+import com.humanfactor.emf.repository.admin.job.JobStore;
 import com.humanfactor.emf.repository.admin.event.AdminEvent;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;

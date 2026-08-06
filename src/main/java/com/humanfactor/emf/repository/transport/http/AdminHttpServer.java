@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.event.AdminEvent;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
-import com.humanfactor.emf.repository.admin.Job;
+import com.humanfactor.emf.repository.admin.job.Job;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantStatus;
 import com.humanfactor.emf.repository.security.AccessDeniedException;

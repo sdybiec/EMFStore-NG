@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
-import com.humanfactor.emf.repository.admin.InMemoryJobStore;
+import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.event.JdbcAdminEventBus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantLifecycle;

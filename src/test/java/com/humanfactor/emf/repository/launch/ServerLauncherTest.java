@@ -290,8 +290,8 @@ class ServerLauncherTest {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:launcher-jobs;DB_CLOSE_DELAY=-1");
         // A campaign subsystem creates a job in the shared store (stands in for a key-rotation/migration run).
-        new com.humanfactor.emf.repository.admin.JdbcJobStore(ds)
-                .create(com.humanfactor.emf.repository.admin.Job.pending("j1", "reencode", "acme", 100));
+        new com.humanfactor.emf.repository.admin.job.JdbcJobStore(ds)
+                .create(com.humanfactor.emf.repository.admin.job.Job.pending("j1", "reencode", "acme", 100));
         ServerLauncher.Config cfg = standalone(null); // admin/admin operator
 
         try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds);
