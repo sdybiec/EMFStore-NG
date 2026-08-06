@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
 import com.humanfactor.emf.repository.admin.HealthProbe;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.change.ChangePackage;

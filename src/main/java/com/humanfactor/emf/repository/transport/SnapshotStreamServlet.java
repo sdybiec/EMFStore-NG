@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;

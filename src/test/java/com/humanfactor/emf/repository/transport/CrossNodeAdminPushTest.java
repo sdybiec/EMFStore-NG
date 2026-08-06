@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryJobStore;

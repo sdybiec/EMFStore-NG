@@ -1,5 +1,7 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.http;
 
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;
 import com.humanfactor.emf.repository.editsession.EditViewProtocol.ViewSnapshot;
 import com.humanfactor.emf.repository.editsession.SessionEvent;

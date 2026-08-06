@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.http;
 
 /**
  * A request body exceeded the server's size limit (spec §14.7): a blob upload past

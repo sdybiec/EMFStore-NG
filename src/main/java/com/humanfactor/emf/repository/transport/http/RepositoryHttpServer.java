@@ -1,5 +1,8 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.http;
 
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.blob.BlobRef;
 import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;

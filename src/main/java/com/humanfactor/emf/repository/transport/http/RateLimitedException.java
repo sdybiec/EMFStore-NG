@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.http;
 
 /**
  * The caller exceeded the edge request-rate limit (spec §14.7). Surfaced over HTTP as

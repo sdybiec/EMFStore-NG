@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.http.AdminHttpClient;
+import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
 import com.humanfactor.emf.repository.admin.InMemoryAuditLog;

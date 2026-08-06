@@ -35,8 +35,8 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
-import com.humanfactor.emf.repository.transport.AdminHttpServer;
-import com.humanfactor.emf.repository.transport.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
+import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
 
 import javax.net.ssl.SSLContext;

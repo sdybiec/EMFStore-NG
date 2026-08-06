@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.http.EditViewHttpClient;
+import com.humanfactor.emf.repository.transport.http.EditViewHttpServer;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.editsession.EditSessionHost;
 import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;

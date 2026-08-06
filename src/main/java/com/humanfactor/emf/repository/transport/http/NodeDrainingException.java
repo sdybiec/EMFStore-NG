@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.http;
 
 /**
  * Thrown when a mutating request (share / commit) reaches a node that is <b>draining</b> for shutdown
