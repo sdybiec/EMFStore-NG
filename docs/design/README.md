@@ -12,7 +12,9 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
 - **[tier-a-client.md](tier-a-client.md)** — *Building a Tier A client.* The offline, EMF-native tier: the
   reusable **Client Core SDK** (change tracking, ProjectSpace, sync, merge/rerecording, server access) and the
   thin frontends over it (RCP, CLI, IDEs, bots). Covers the six SDK responsibilities and the fork inside each,
-  and a chooser mapping every frontend to its recorder backend and merge policy.
+  the four `ChangeRecorder` backends (API, notification, command-stack, and the transaction-boundary
+  `TransactionalChangeRecorder` — one net composite per committed transaction), and a chooser mapping every
+  frontend to its recorder backend and merge policy.
   · [rendered one-page version ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
 - **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the

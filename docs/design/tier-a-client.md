@@ -6,7 +6,8 @@ and the handful of choices that configure each new one — the client-side count
 notes. · **Related:** spec §3.1–3.2 (component responsibilities, client tiers), §5 (change recording), §7.4
 (offline / crash-durable pending), §9 (operation-based merge), §16 (extension points). **Grounded in**
 `client/{ChangeRecorder,ApiChangeRecorder,ProjectSpace,DurablePendingLog,SynchronizationController,
-ConflictDetection}.java`, `emf/{NotificationChangeRecorder,CommandStackChangeRecorder,EmfModelMapper,
+ConflictDetection}.java`, `emf/{NotificationChangeRecorder,CommandStackChangeRecorder,
+TransactionalChangeRecorder,NotificationTranslator,EmfModelMapper,
 StructuredEmfRepository,EmfElementIds}.java`, `merge/{Merger,HeadlessMergePolicy,AbortOnHardConflictPolicy,
 PreferLocalPolicy,PreferIncomingPolicy,InteractiveMergePolicy,MergeAuditLog}.java`,
 `cli/Cli.java`, `transport/{RepositoryHttpClient,HessianRpcClient,HybridRepositoryClient}.java`.
@@ -66,9 +67,21 @@ The biggest fork, because it's where the EMF runtime binds in. There's no single
 - **Command-stack** (`CommandStackChangeRecorder`) — groups edits per editing-domain command, so composite
   boundaries and undo/redo grouping come for free. Only catches command-routed edits, and pulls in the editing
   domain, so it must stay separable to keep the SDK Eclipse-free.
+- **Transactional** (`TransactionalChangeRecorder`) — records the **net** change of a committed EMF Transaction
+  as one composite: however many fine-grained edits a transaction fires, they become one pending append → one
+  durable write. The batch is translated at the boundary against the transaction's committed state, so an
+  element created within it is captured with its final state and the redundant intra-transaction edits to it are
+  dropped (a value set five times, a child added then removed, costs only what survives). The natural boundary
+  for high-volume or programmatic editing; opt-in `coalescing()` additionally merges repeated edits to
+  *pre-existing* elements. Pure over EMF core — the transaction binding is a four-line post-commit
+  `ResourceSetListener` the caller registers, so `org.eclipse.emf.transaction` stays out of the SDK.
 
-*Consideration:* where the composite boundary falls. The command stack gives it; the others need an explicit
-`beginComposite()` / `endComposite()` bracket. Serious clients wire more than one backend — hence the SPI.
+The four share one `NotificationTranslator` (SET/UNSET, multi-reference ordering, cascading containment deletes);
+they differ only in *where the composite boundary falls* and *how much intra-boundary churn collapses*.
+
+*Consideration:* where the composite boundary falls — per notification, per command, or per transaction. The
+command stack and transaction give it; the others need an explicit `beginComposite()` / `endComposite()` bracket.
+Serious clients wire more than one backend — hence the SPI.
 
 ### The EMF binding boundary — `EmfModelMapper`
 
@@ -126,6 +139,7 @@ merge policy fits its autonomy. Offline is always yes — that's what Tier A mea
 | **CLI** *(scriptable)* | `ApiChangeRecorder` (explicit, EMF-free) | editing API | `Headless` — abort-on-hard-conflict | yes |
 | **Other JVM IDE** | `Notification` / command-stack | command stack | `Interactive` | yes |
 | **CI · bot · migration runner** | `ApiChangeRecorder` (generate-and-commit) | editing API | `Headless` — prefer-local / -incoming / resolver | yes |
+| **High-volume / transactional editor** | `Transactional` (net change, `coalescing()` optional) | EMF Transaction commit | `Interactive` or `Headless` | yes |
 
 ## Bottom line
 
