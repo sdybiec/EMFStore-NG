@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
-import com.humanfactor.emf.repository.server.SnapshotSource;
+import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 

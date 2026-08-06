@@ -1,5 +1,6 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.snapshot;
 
+import com.humanfactor.emf.repository.server.PersistenceException;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;

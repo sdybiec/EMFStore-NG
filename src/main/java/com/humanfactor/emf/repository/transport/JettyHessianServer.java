@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
-import com.humanfactor.emf.repository.server.SnapshotSource;
+import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.HttpConnectionFactory;

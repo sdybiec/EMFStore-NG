@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.snapshot;
 
 /**
  * A {@link SnapshotPolicy} whose per-project overrides an operator can manage at runtime (via the admin API):

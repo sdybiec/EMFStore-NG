@@ -1,4 +1,6 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.snapshot;
+
+import com.humanfactor.emf.repository.server.VersioningEngine;
 
 /**
  * Decides how often the {@link VersioningEngine} captures a full-state snapshot for a project — the space/time

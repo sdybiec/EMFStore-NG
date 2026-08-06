@@ -67,7 +67,7 @@ class AdminHttpClientTest {
         tenants = new TenantLifecycle(keyring, null, audit);
         AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
                 .withHealth(health).withJobs(jobs).withTenants(tenants)
-                .withSnapshotPolicy(new com.humanfactor.emf.repository.server.InMemorySnapshotPolicy(5));
+                .withSnapshotPolicy(new com.humanfactor.emf.repository.server.snapshot.InMemorySnapshotPolicy(5));
 
         server = new AdminHttpServer(api, sessions, 0).start();
         client = new AdminHttpClient(URI.create("http://localhost:" + server.port()), HttpClient.newHttpClient());

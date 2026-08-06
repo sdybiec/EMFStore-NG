@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.snapshot;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;

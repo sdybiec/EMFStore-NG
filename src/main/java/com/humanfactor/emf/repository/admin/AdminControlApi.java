@@ -42,7 +42,7 @@ public final class AdminControlApi {
     private NodeHealth health;          // node drain / readiness
     private JobStore jobs;              // campaign jobs
     private TenantLifecycle tenants;    // tenant lifecycle + legal hold
-    private com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy snapshots; // per-project snapshot interval
+    private com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy snapshots; // per-project snapshot interval
     private StoreBackup backup;         // point-in-time archive / restore (PROD-05)
     private PersistenceProvider store;  // the durable store backup/restore operate on
     private AdminEventBus events;       // null ⇒ no real-time push
@@ -99,11 +99,11 @@ public final class AdminControlApi {
 
     /**
      * Manages per-project snapshot-interval overrides (the space/time knob behind {@code resolve}). Supply the
-     * same {@link com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy} the versioning engine
+     * same {@link com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy} the versioning engine
      * consults, so a change here takes effect on future commits.
      */
     public AdminControlApi withSnapshotPolicy(
-            com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy snapshots) {
+            com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy snapshots) {
         this.snapshots = snapshots;
         return this;
     }

@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
+import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;

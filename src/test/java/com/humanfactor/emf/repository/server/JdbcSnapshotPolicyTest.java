@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.snapshot.JdbcSnapshotPolicy;
 import org.h2.jdbcx.JdbcDataSource;
 
 import org.junit.jupiter.api.Test;
