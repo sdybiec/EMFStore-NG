@@ -1,9 +1,12 @@
 # Design note — Tier B build-out (server-hosted editing)
 
-**Status:** planned extension — Tier B is a **v1 non-goal** (spec §1.2) and unbuilt, but the substrate it needs
-is done: the Tier A **Client Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared
-sessions, quotas, pub/sub push, load-shedding, health/drain, durable audit). This note is the build-out plan —
-what's reused, what's genuinely new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;
+**Status:** in progress — **step 1 (the headless multiplex) is built**: `editsession/{EditSession,EditSessionHost}`
+hosts N server-side sessions in one JVM (open/reattach/close/idle-evict, bounded, isolated), proven under
+concurrency by `editsession/EditSessionHostTest`. Steps 2–4 (push channel, thin view, fleet hardening) remain,
+and browser editing is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
+Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared sessions, quotas, pub/sub push,
+load-shedding, health/drain, durable audit). This note is the build-out plan — what's reused, what's genuinely
+new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;
 the concurrency + view layer, not the editing machinery. · **Related:**
 [tier-a-client.md](tier-a-client.md), [tier-bc-client.md](tier-bc-client.md),
 [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md),
@@ -105,10 +108,11 @@ truth.
 
 ## Build order
 
-1. **Prove the multiplex headless first.** Run many server-hosted `ProjectSpace`s in one JVM, driven
-   programmatically (no browser) — a direct extension of the server-side campaign/job runners. This validates
-   session isolation, memory bounding, and eviction under real concurrency *before* committing to a view
-   protocol. If the SDK survives N concurrent server sessions cleanly, the risk is retired.
+1. **Prove the multiplex headless first.** ✔ **Built** — `editsession/{EditSession,EditSessionHost}` runs many
+   server-hosted `ProjectSpace`s in one JVM, driven programmatically (no browser): open / reattach / close /
+   idle-evict, bounded per node, each session an isolated SDK instance. `EditSessionHostTest` proves isolation,
+   bounding, eviction, reattach, cross-session visibility, and concurrent sessions coordinating through the
+   shared repository via the optimistic commit/retry path. The risk is retired before any view work.
 2. **Add the push channel** on the existing `NotificationTransport`, so a session's state changes reach a
    subscriber.
 3. **Build the thin view protocol** (render + dispatch) and wire it to the session manager through the gateway.

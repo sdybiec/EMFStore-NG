@@ -1,0 +1,143 @@
+package com.humanfactor.emf.repository.editsession;
+
+import com.humanfactor.emf.repository.client.ApiChangeRecorder;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.version.Branch;
+
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
+
+/**
+ * Hosts many <b>server-side</b> {@link EditSession}s in one JVM — the Tier B multiplex (spec §3.2; design note
+ * {@code docs/design/tier-b-buildout.md}, step 1). Each session is an independent Client Core SDK instance
+ * checked out for one client; the host owns their lifecycle: <b>open</b> (checkout + install a fresh
+ * {@link ProjectSpace}/{@link ApiChangeRecorder}), <b>reattach</b> (a returning client gets its session back
+ * with pending edits intact), <b>close</b>, and idle <b>eviction</b>. Sessions are <b>isolated</b> (no shared
+ * mutable SDK state — each owns its own model copy and pending list) and <b>bounded</b> ({@code maxSessions}
+ * per node), the memory-and-concurrency cap the tier needs.
+ *
+ * <p>This is the headless core of Tier B, deliberately built and proven <i>before</i> any push channel or
+ * browser view: drive it programmatically to validate isolation, bounding, and eviction under concurrency.
+ * The request-level concurrency gate ({@code protocol/LoadShedder}) still guards individual calls; this cap
+ * bounds the far scarcer resource — long-lived, model-holding sessions.
+ */
+public final class EditSessionHost {
+
+    private static final long DEFAULT_IDLE_TIMEOUT_MILLIS = 30 * 60 * 1000L; // 30 minutes
+
+    private final SecuredRepositoryService server;
+    private final int maxSessions;
+    private final long idleTimeoutMillis;
+    private final HeadlessMergePolicy mergePolicy;
+    private final LongSupplier clock;
+
+    private final Map<String, EditSession> sessions = new ConcurrentHashMap<>();
+
+    public EditSessionHost(SecuredRepositoryService server, int maxSessions) {
+        this(server, maxSessions, DEFAULT_IDLE_TIMEOUT_MILLIS, new AbortOnHardConflictPolicy(),
+                System::currentTimeMillis);
+    }
+
+    public EditSessionHost(SecuredRepositoryService server, int maxSessions, long idleTimeoutMillis,
+                           HeadlessMergePolicy mergePolicy, LongSupplier clock) {
+        if (maxSessions < 1) {
+            throw new IllegalArgumentException("maxSessions must be >= 1: " + maxSessions);
+        }
+        this.server = server;
+        this.maxSessions = maxSessions;
+        this.idleTimeoutMillis = idleTimeoutMillis;
+        this.mergePolicy = mergePolicy;
+        this.clock = clock;
+    }
+
+    /** Opens (or reattaches) a session on the default branch. */
+    public EditSession open(String key, SessionId auth, String projectId) {
+        return open(key, auth, projectId, Branch.DEFAULT);
+    }
+
+    /**
+     * Opens a new session for {@code key}, or reattaches the existing one (returning it with its pending edits
+     * intact). A new session checks the project out under {@code auth} — so it carries that identity's
+     * authorization, exactly as a Tier A client would. At capacity the host first evicts idle sessions; if none
+     * are idle it throws {@link EditSessionUnavailableException} (backpressure).
+     */
+    public synchronized EditSession open(String key, SessionId auth, String projectId, String branch) {
+        EditSession existing = sessions.get(key);
+        if (existing != null) {
+            existing.touch();
+            return existing; // reattach — a returning client resumes its session
+        }
+        if (sessions.size() >= maxSessions) {
+            evictExpired();
+            if (sessions.size() >= maxSessions) {
+                throw new EditSessionUnavailableException(maxSessions);
+            }
+        }
+        CheckoutResult checkout = server.checkout(auth, projectId, branch);
+        ProjectSpace space = new ProjectSpace(projectId, checkout.project(), checkout.version());
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        EditSession session = new EditSession(key, auth, projectId, branch, server, space, recorder,
+                new Merger(), mergePolicy, clock);
+        sessions.put(key, session);
+        return session;
+    }
+
+    /** The open session for {@code key} (touching it), or {@code null} if none. */
+    public EditSession get(String key) {
+        EditSession session = sessions.get(key);
+        if (session != null) {
+            session.touch();
+        }
+        return session;
+    }
+
+    /** Closes and disposes a session, discarding any uncommitted edits. Returns whether one was open. */
+    public synchronized boolean close(String key) {
+        EditSession session = sessions.remove(key);
+        if (session != null) {
+            session.dispose();
+            return true;
+        }
+        return false;
+    }
+
+    /** Evicts every session idle longer than the idle timeout; returns how many were closed. */
+    public synchronized int evictExpired() {
+        long cutoff = clock.getAsLong() - idleTimeoutMillis;
+        int evicted = 0;
+        for (Iterator<Map.Entry<String, EditSession>> it = sessions.entrySet().iterator(); it.hasNext(); ) {
+            EditSession session = it.next().getValue();
+            if (session.lastAccess() < cutoff) {
+                session.dispose();
+                it.remove();
+                evicted++;
+            }
+        }
+        return evicted;
+    }
+
+    /** The number of open sessions. */
+    public int openSessions() {
+        return sessions.size();
+    }
+
+    /** The per-node session cap. */
+    public int maxSessions() {
+        return maxSessions;
+    }
+
+    /** A snapshot of the open session keys. */
+    public Set<String> keys() {
+        return Set.copyOf(sessions.keySet());
+    }
+}
