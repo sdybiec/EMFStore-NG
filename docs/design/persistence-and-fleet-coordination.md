@@ -162,6 +162,56 @@ primitives (big-endian):  u8 = 1B · i32 = 4B · i64 = 8B
 Everything above the trailer is what `EncryptingVersionCodec` sees as plaintext; the CRC32 is over the
 `FORMAT_2` header and body, so it also covers the format byte itself.
 
+**A worked decode.** The 115-byte blob below is a *real* `FORMAT_2` encoding — produced by the codec, not
+hand-written — of a small version: `id=v1`, `branch=main`, `seq=1`, `previous=v0`, no merge parent; a change
+package logged `("al", epoch 1 700 000 000 s, "init")` whose one operation sets element `e`'s `name` from
+`null` to `"Zed"`; and a snapshot holding that one element (`e : Node`, `name="Zed"`, no references).
+
+```
+0000  56 43 02 01 00 02 76 31 01 00 04 6d 61 69 6e 00
+0016  00 00 01 01 00 02 76 30 00 01 01 00 02 61 6c 01
+0032  00 00 00 00 65 53 f1 00 00 00 00 00 01 00 04 69
+0048  6e 69 74 00 00 00 01 01 01 00 01 65 01 00 04 6e
+0064  61 6d 65 00 01 00 03 5a 65 64 01 00 00 00 01 01
+0080  00 01 65 01 00 04 4e 6f 64 65 00 00 00 01 01 00
+0096  04 6e 61 6d 65 01 00 03 5a 65 64 00 00 00 00 e6
+0112  71 b7 0b
+```
+
+Read left to right against the layout above (byte offsets in decimal):
+
+| Bytes | Hex | Field | Value |
+|------:|-----|-------|-------|
+| 0–2 | `56 43 02` | header | `'V' 'C'` + FORMAT_2 |
+| 3–7 | `01 0002 7631` | str id | present · len 2 · `"v1"` |
+| 8–14 | `01 0004 6d61696e` | str branch | `"main"` |
+| 15–18 | `00000001` | i32 seq | 1 |
+| 19–23 | `01 0002 7630` | str previous | `"v0"` |
+| 24 | `00` | str mergedFrom | absent → null |
+| 25 | `01` | logMessage present? | yes |
+| 26–30 | `01 0002 616c` | str author | `"al"` |
+| 31–43 | `01 · 00000000 6553f100 · 00000000` | inst timestamp | present · epoch 1 700 000 000 s · 0 ns |
+| 44–50 | `01 0004 696e6974` | str message | `"init"` |
+| 51–54 | `00000001` | i32 operationCount | 1 |
+| 55 | `01` | op tag | OP_ATTR |
+| 56–59 | `01 0001 65` | str elementId | `"e"` |
+| 60–66 | `01 0004 6e616d65` | str feature | `"name"` |
+| 67 | `00` | val oldValue | V_NULL → null |
+| 68–73 | `01 0003 5a6564` | val newValue | V_STRING `"Zed"` |
+| 74 | `01` | hasSnapshot? | yes |
+| 75–78 | `00000001` | i32 elementCount | 1 |
+| 79–82 | `01 0001 65` | str element id | `"e"` |
+| 83–89 | `01 0004 4e6f6465` | str element type | `"Node"` |
+| 90–93 | `00000001` | i32 attrCount | 1 |
+| 94–100 | `01 0004 6e616d65` | str attr name | `"name"` |
+| 101–106 | `01 0003 5a6564` | val attr value | V_STRING `"Zed"` |
+| 107–110 | `00000000` | i32 refCount | 0 |
+| 111–114 | `e6 71 b7 0b` | u32 CRC32 | checksum of bytes 0–110 |
+
+`decode` first checks the trailing CRC32 against bytes 0–110, then reads the body left to right into exactly
+this `Version` (`readVersion` → `readChangePackage` → `readProject`). Flip any byte in 0–110 and the checksum
+no longer matches `e6 71 b7 0b`, so `FORMAT_2` rejects the blob instead of decoding a corrupted version.
+
 **Optional seal** (encryption at rest). If configured with `EncryptingVersionCodec.withCodec(...)`, those
 Java-serialized bytes are the *plaintext* and the `data` column holds ciphertext:
 
