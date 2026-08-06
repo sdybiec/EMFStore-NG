@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,6 +64,22 @@ class DistributedLockTest {
         nodeA.acquire("proj", "alice", 1000, 0);
         assertDoesNotThrow(() -> nodeB.acquire("proj", "alice", 1000, 500)); // same owner extends the lease
         assertTrue(nodeA.heldByOther("proj", "bob", 600));                    // still locked against others
+    }
+
+    @Test
+    void aReacquireAcrossNodesMintsaFreshTokenNotaDedupedOne() {
+        // Fleet-wide, a retried acquire by the same owner is NOT deduplicated to the first lease token: node B
+        // re-claims under the shared SELECT … FOR UPDATE row lock and mints a fresh, refreshed lease. Owner
+        // re-entrancy, serialized across nodes — not a token dedup.
+        LockToken first = nodeA.acquire("proj", "alice", 1000, 0);
+        LockToken retry = nodeB.acquire("proj", "alice", 1000, 100); // the retry lands on another node
+
+        assertNotEquals(first.id(), retry.id(), "each acquire mints a fresh token id, not a deduped one");
+        assertTrue(retry.expiresAt() > first.expiresAt(), "the lease is refreshed on re-acquire");
+        // Random 64-bit ids mean the superseded token cannot free the newer lease from any node.
+        nodeA.release("proj", first);
+        assertTrue(nodeB.isHeld("proj", 200), "a superseded token must not free the live lease");
+        assertDoesNotThrow(() -> nodeB.release("proj", retry)); // the current token frees it
     }
 
     @Test
