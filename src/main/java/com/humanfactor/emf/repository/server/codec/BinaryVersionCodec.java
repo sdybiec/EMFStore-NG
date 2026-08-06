@@ -130,6 +130,14 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
     }
 
+    @Override
+    public boolean shouldReencode(String projectId, byte[] data) {
+        // Cheap header sniff: anything not already FORMAT_2 (a FORMAT_1 blob, or a legacy Java-serialized
+        // 0xAC 0xED stream) re-encodes to different bytes, so a read can upgrade it in place to FORMAT_2.
+        return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
+                && data[2] == FORMAT_2);
+    }
+
     // ---- FORMAT_2 integrity trailer ------------------------------------------
 
     /** Appends a big-endian CRC32 taken over the whole {@code FORMAT_2} blob so far (header + body). */

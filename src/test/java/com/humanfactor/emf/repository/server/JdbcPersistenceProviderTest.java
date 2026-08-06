@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,71 @@ class JdbcPersistenceProviderTest {
         // ...and the migrated store still reads correctly.
         VersioningEngine migratedEngine = new VersioningEngine(migrated, 5);
         assertEquals("A", title(migratedEngine.resolve(P, migratedEngine.requireBranch(P, Branch.DEFAULT).head())));
+    }
+
+    @Test
+    void reencodeOnReadUpgradesaFormat1BlobInPlace() throws Exception {
+        JdbcDataSource ds = freshDb("onread");
+        new VersioningEngine(new JdbcPersistenceProvider(ds), 5).share(P, initial(), log); // v0 as FORMAT_2
+        plantFormat1(ds, "v0");
+        assertEquals(1, dataOf(ds, "v0")[2]); // now a FORMAT_1 blob
+
+        // Without opting in, a read leaves the on-disk format untouched.
+        new JdbcPersistenceProvider(ds).version(P, VersionId.of("v0"));
+        assertEquals(1, dataOf(ds, "v0")[2]);
+
+        // With opt-in, the read upgrades the row in place — and still returns the same version.
+        Version v = new JdbcPersistenceProvider(ds).withReencodeOnRead().version(P, VersionId.of("v0"));
+        assertEquals("v0", v.id().value());
+        assertEquals(2, dataOf(ds, "v0")[2]); // upgraded to FORMAT_2
+    }
+
+    @Test
+    void reencodeOnReadUpgradesEveryBlobOnaFullHistoryRead() throws Exception {
+        JdbcDataSource ds = freshDb("onread-all");
+        VersioningEngine e = new VersioningEngine(new JdbcPersistenceProvider(ds), 5);
+        e.share(P, initial(), log);
+        e.commit(P, setTitle(null, "A"), log);
+        plantFormat1(ds, "v0");
+        plantFormat1(ds, "v1");
+
+        List<Version> all = new JdbcPersistenceProvider(ds).withReencodeOnRead().versions(P);
+
+        assertEquals(2, all.size());
+        assertEquals(2, dataOf(ds, "v0")[2]);
+        assertEquals(2, dataOf(ds, "v1")[2]);
+    }
+
+    private static JdbcDataSource freshDb(String tag) {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:" + tag + "-" + DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");
+        return ds;
+    }
+
+    /** Rewrites a stored blob into the equivalent FORMAT_1 (drop the CRC32 trailer, set the format byte). */
+    private static void plantFormat1(JdbcDataSource ds, String id) throws Exception {
+        byte[] f2 = dataOf(ds, id);
+        byte[] f1 = java.util.Arrays.copyOf(f2, f2.length - 4);
+        f1[2] = 1;
+        try (var c = ds.getConnection();
+             var ps = c.prepareStatement("UPDATE versions SET data = ? WHERE project = ? AND id = ?")) {
+            ps.setBytes(1, f1);
+            ps.setString(2, P);
+            ps.setString(3, id);
+            ps.executeUpdate();
+        }
+    }
+
+    private static byte[] dataOf(JdbcDataSource ds, String id) throws Exception {
+        try (var c = ds.getConnection();
+             var ps = c.prepareStatement("SELECT data FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, P);
+            ps.setString(2, id);
+            try (var rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getBytes(1);
+            }
+        }
     }
 
     private static byte firstByte(JdbcDataSource ds) throws Exception {

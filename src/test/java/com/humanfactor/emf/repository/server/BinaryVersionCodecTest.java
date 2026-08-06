@@ -30,6 +30,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -146,6 +147,27 @@ class BinaryVersionCodecTest {
         PersistenceException e =
                 assertThrows(PersistenceException.class, () -> codec.decode("p", blob));
         assertTrue(e.getMessage().contains("unknown binary version format"), e.getMessage());
+    }
+
+    @Test
+    void shouldReencodeFlagsEveryNonFormat2Blob() {
+        byte[] f2 = codec.encode("p", canonical());
+        assertFalse(codec.shouldReencode("p", f2)); // already current — the cheap sniff says no
+
+        byte[] f1 = java.util.Arrays.copyOf(f2, f2.length - 4);
+        f1[2] = 1;
+        assertTrue(codec.shouldReencode("p", f1)); // a FORMAT_1 blob is stale
+
+        byte[] legacy = new JavaSerializationVersionCodec().encode("p", canonical());
+        assertTrue(codec.shouldReencode("p", legacy)); // a Java-serialized blob is stale
+    }
+
+    @Test
+    void anEncryptingCodecNeverReencodesOnRead() {
+        InMemoryTenantKeyring keyring = new InMemoryTenantKeyring().withTenant("acme");
+        EncryptingVersionCodec sealed = new EncryptingVersionCodec(codec, keyring, projectId -> "acme");
+        // Ciphertext hides the inner format, so an encrypted store defers migration to the batch reencode pass.
+        assertFalse(sealed.shouldReencode("proj", sealed.encode("proj", canonical())));
     }
 
     @Test

@@ -19,4 +19,16 @@ public interface VersionCodec {
 
     /** Decodes bytes produced by {@link #encode(String, Version)} back into a {@link Version}. */
     Version decode(String projectId, byte[] data);
+
+    /**
+     * Read-repair predicate: whether {@code data} — bytes this codec produced, possibly by an older generation
+     * of it — is in a superseded on-disk form that {@link #encode} would now write differently, so a byte-backed
+     * {@link PersistenceProvider} can upgrade the row in place as it reads it. The default is {@code false}: a
+     * codec with one stable format has nothing to migrate. Detection runs on every read, so an override must be
+     * cheap (a header sniff); a codec that cannot decide without expensive work — e.g. decrypting to see the
+     * format sealed inside — should stay {@code false} and rely on the batch re-encode pass instead.
+     */
+    default boolean shouldReencode(String projectId, byte[] data) {
+        return false;
+    }
 }

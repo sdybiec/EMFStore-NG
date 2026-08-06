@@ -30,6 +30,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
 
     private final DataSource dataSource;
     private VersionCodec codec = new BinaryVersionCodec();
+    private boolean reencodeOnRead = false;
 
     public JdbcPersistenceProvider(DataSource dataSource) {
         this.dataSource = dataSource;
@@ -42,6 +43,18 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
      */
     public JdbcPersistenceProvider withCodec(VersionCodec codec) {
         this.codec = codec;
+        return this;
+    }
+
+    /**
+     * Enables lazy, in-place format migration on read: when a version blob is read in a superseded on-disk form
+     * (see {@link VersionCodec#shouldReencode}), it is re-encoded through the current codec and rewritten to its
+     * row as a best-effort side effect — the read never fails if the rewrite does. This spreads the cost of a
+     * format upgrade across ordinary reads, complementing the eager {@link #reencode} pass. Off by default so
+     * reads stay read-only unless a store opts in (e.g. it should stay off against a read replica).
+     */
+    public JdbcPersistenceProvider withReencodeOnRead() {
+        this.reencodeOnRead = true;
         return this;
     }
 
@@ -115,6 +128,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
 
     @Override
     public Version version(String projectId, VersionId id) {
+        byte[] raw;
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT data FROM versions WHERE project = ? AND id = ?")) {
@@ -124,20 +138,60 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                 if (!rs.next()) {
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
-                return codec.decode(projectId, rs.getBytes(1));
+                raw = rs.getBytes(1);
             }
         } catch (SQLException e) {
             throw fail("version", e);
         }
+        Version v = codec.decode(projectId, raw);
+        if (reencodeOnRead && codec.shouldReencode(projectId, raw)) {
+            rewriteOnRead(projectId, List.of(id.value()), List.of(codec.encode(projectId, v)));
+        }
+        return v;
     }
 
     @Override
     public List<Version> versions(String projectId) {
         List<Version> out = new ArrayList<>();
+        List<String> staleIds = new ArrayList<>();
+        List<byte[]> staleData = new ArrayList<>();
         query("SELECT data FROM versions WHERE project = ?",
                 ps -> ps.setString(1, projectId),
-                rs -> out.add(codec.decode(projectId, rs.getBytes(1))));
+                rs -> {
+                    byte[] raw = rs.getBytes(1);
+                    Version v = codec.decode(projectId, raw);
+                    out.add(v);
+                    if (reencodeOnRead && codec.shouldReencode(projectId, raw)) {
+                        staleIds.add(v.id().value());
+                        staleData.add(codec.encode(projectId, v));
+                    }
+                });
+        rewriteOnRead(projectId, staleIds, staleData);
         return out;
+    }
+
+    /**
+     * Best-effort in-place upgrade of blobs read in a superseded format. The read has already returned correct
+     * data, so a failed rewrite is swallowed — the blob stays in its old (still-decodable) form to be retried on
+     * the next read. Rewrites are deterministic and idempotent, so concurrent readers converge on the same bytes.
+     */
+    private void rewriteOnRead(String projectId, List<String> ids, List<byte[]> data) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE versions SET data = ? WHERE project = ? AND id = ?")) {
+            for (int i = 0; i < ids.size(); i++) {
+                ps.setBytes(1, data.get(i));
+                ps.setString(2, projectId);
+                ps.setString(3, ids.get(i));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        } catch (SQLException e) {
+            // best-effort read-repair — never fail the read that triggered it
+        }
     }
 
     @Override

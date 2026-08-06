@@ -63,6 +63,16 @@ public final class EncryptingVersionCodec implements VersionCodec {
         }
     }
 
+    /**
+     * Never re-encodes on read: the stored bytes are ciphertext, so the format sealed inside cannot be sniffed
+     * without decrypting every blob on every read, and re-sealing is non-deterministic. An encrypted store
+     * migrates format (and re-keys) through the batch {@code reencode} pass instead.
+     */
+    @Override
+    public boolean shouldReencode(String projectId, byte[] data) {
+        return false;
+    }
+
     private com.humanfactor.emf.repository.crypto.PayloadCipher cipher(String projectId) {
         return keyring.cipherFor(tenantOfProject.apply(projectId));
     }
