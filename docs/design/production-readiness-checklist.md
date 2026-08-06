@@ -98,7 +98,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         after the graceful-stop window;
   - [x] orchestrator manifests wired to the probes — `docs/health-and-drain.md` (k8s liveness/readiness +
         preStop drain, HAProxy `httpchk /readyz`).
-- **Refs:** `admin/{NodeHealth,HealthProbe}.java`, `transport/NodeDrainingException.java`,
+- **Refs:** `admin/{NodeHealth,HealthProbe}.java`, `transport/http/NodeDrainingException.java`,
   `admin/NodeHealthTest.java`, `transport/HealthEndpointTest.java`, `docs/health-and-drain.md`.
 
 ### PROD-05 — Backup / restore / DR, incl. key DR ⚠️ — ✅ **DONE**
@@ -266,7 +266,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         measures the single-writer sequential ceiling; `docs/capacity.md` explains it and the mitigations
         (branch/batch/shard) plus the lock-free read path.
 - **Depends on:** PROD-08 — done. **Refs:** `protocol/LoadShedder.java`, `protocol/{LoadShedderTest,CommitCeilingBenchmarkTest}.java`,
-  `transport/RepositoryHttpServer` (withLoadShedder + gauges), `docs/capacity.md`.
+  `transport/http/RepositoryHttpServer` (withLoadShedder + gauges), `docs/capacity.md`.
 
 ### PROD-15 — Chaos / fault-injection testing + read-replica story — ✅ **DONE**
 - **Shipped** as `chaos/FaultInjectingPersistenceProvider` + chaos tests + the documented read-replica topology.

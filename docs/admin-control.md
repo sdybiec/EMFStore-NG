@@ -141,7 +141,7 @@ watch there and act through the API/CLI here.
 
 ## The admin HTTP endpoint
 
-[`AdminHttpServer`](../src/main/java/com/humanfactor/emf/repository/transport/AdminHttpServer.java) binds the
+[`AdminHttpServer`](../src/main/java/com/humanfactor/emf/repository/transport/http/AdminHttpServer.java) binds the
 in-process `AdminControlApi` to a socket, so a web UI or scripts can drive it over HTTP — the prerequisite the
 design note isolates. It is shaped exactly like the repository transport (JSON via `Json`, a per-request
 correlation + trace scope, domain-exception → status mapping) and **reuses the operator session/role gate and
@@ -166,7 +166,7 @@ non-empty store, `400` bad confirmation, `501` a subsystem this deployment did n
 
 The routes are specified in [`deploy/api/admin-openapi.yaml`](../deploy/api/admin-openapi.yaml) (drift-guarded
 by `AdminOpenApiSpecTest`), and
-[`transport/AdminHttpClient`](../src/main/java/com/humanfactor/emf/repository/transport/AdminHttpClient.java)
+[`transport/http/AdminHttpClient`](../src/main/java/com/humanfactor/emf/repository/transport/http/AdminHttpClient.java)
 is the typed remote client — `nodeReadiness()` / `listJobs()` / `tenantStatus()` and the command methods
 return the same domain objects as the in-process API, and map server statuses back to the original exception
 types, so a TUI/script drives the fleet identically whether local or remote.

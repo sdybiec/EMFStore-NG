@@ -3,14 +3,14 @@
 **Status:** Tier C is **built** — the framework-agnostic REST/JSON **gateway** (`gateway/RepositoryGateway`,
 login + read routes), the history/diff query surface (`history/{HistoryBrowser,Diff,ChangeSummary}`), batch
 **mining** (`mining/{RepositoryMiner,MiningReport}`), and the **admin console** (`AdminControlApi` →
-`transport/AdminHttpServer` + `src/main/resources/admin-ui.html`) are all shipped. **Tier B (server-hosted
+`transport/http/AdminHttpServer` + `src/main/resources/admin-ui.html`) are all shipped. **Tier B (server-hosted
 browser editing) is a v1 non-goal** (spec §1.2) — this note captures what it would require and why it's
 deferred. · **Scope:** the connectivity-dependent client tiers behind the gateway — the counterpart to the
 Tier A note. · **Related:** spec §1.2 (non-goals), §3.2 (client tiers), §6.3 (query API), §11 (mining),
 §13.1 (admin service), §16 (transport extension point). **Grounded in**
 `gateway/{RepositoryGateway,GatewayRequest,GatewayResponse}.java`,
 `history/{HistoryBrowser,Diff,VersionInfo,OperationStats}.java`, `mining/{RepositoryMiner,MiningReport}.java`,
-`admin/AdminControlApi.java`, `transport/AdminHttpServer.java`, `docs/design/tier-a-client.md` (the contrast).
+`admin/AdminControlApi.java`, `transport/http/AdminHttpServer.java`, `docs/design/tier-a-client.md` (the contrast).
 
 ---
 

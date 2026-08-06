@@ -1,9 +1,9 @@
 # Design note — Administrator / operator UI
 
 **Status:** steps 1–2 of the recommendation are **built** — the admin HTTP endpoint
-(`transport/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
+(`transport/http/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
 served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin-openapi.yaml`, drift-guarded)
-and typed **`transport/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
+and typed **`transport/http/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
 AdminOpenApiSpecTest}`, a **multi-node picker** (node-scoped drain targets a selected node; opt-in allowlisted
 CORS lets one console reach the fleet), and **real-time push** (`AdminEventBus` → operator-gated SSE at
 `GET /admin/events` → the console re-pulls on each hint, with a live indicator + reconnect), over either the
@@ -15,7 +15,7 @@ already shipped — node drain, campaign jobs, tenant lifecycle, governance hold
 production-readiness `PROD-18` (admin control API + CLI, done), `PROD-04` (health/drain), `PROD-08`
 (metrics/Grafana), `PROD-10`/`PROD-16` (tenant lifecycle, governance). **Grounded in**
 `admin/{AdminControlApi,AdminCli}.java`, `admin/{NodeHealth,JobStore,TenantLifecycle}.java`,
-`governance/{LegalHoldRegistry,WormAuditLog}.java`, `transport/RepositoryHttpServer.java`,
+`governance/{LegalHoldRegistry,WormAuditLog}.java`, `transport/http/RepositoryHttpServer.java`,
 `docs/admin-control.md`, `deploy/observability/*`.
 
 ## The control surface already exists — the UI is a rendering layer
@@ -96,7 +96,7 @@ build before a web UI; a TUI needs none of it.
 ## Recommendation — a staged, thin path
 
 1. ✅ **Admin HTTP endpoint** over `AdminControlApi` — the genuine missing layer; **built** as
-   `transport/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
+   `transport/http/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
    error-status mapping mirrors the repository transport). Keep it on a separate internal port, TLS in prod.
 2. ✅ **Server-rendered control UI** — **built** as `src/main/resources/admin-ui.html`, a self-contained page
    (inline CSS + vanilla JS, no external deps, strict CSP) served by `AdminHttpServer` at `GET /`. Scoped to
@@ -122,4 +122,4 @@ principle says it belongs: below the UI, not inside it.
   per-node or a fleet-wide DB-tail bus — see above.)
 - The admin transport's finer points — pagination for large job/tenant lists and optimistic-concurrency on
   tenant edits — remain follow-ons. (The OpenAPI spec for the admin routes and a typed `AdminHttpClient` are
-  now built — `deploy/api/admin-openapi.yaml` + `transport/AdminHttpClient`.)
+  now built — `deploy/api/admin-openapi.yaml` + `transport/http/AdminHttpClient`.)
