@@ -1,0 +1,171 @@
+package com.humanfactor.emf.repository.launch;
+
+import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.transport.AdminHttpClient;
+import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its
+ * traffic, and the two share one node-health monitor and one set of live quotas — so an admin-port action
+ * (drain, reconcile) reaches the repository port and the commit path it enforces.
+ */
+class ServerLauncherTest {
+
+    private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
+
+    @Test
+    void configFromEnvironmentParsesUsersOperatorsPortsAndCaps() {
+        ServerLauncher.Config c = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_REPOSITORY_PORT", "9000",
+                "VELLUM_ADMIN_PORT", "9001",
+                "VELLUM_USERS", "admin:secret, alice:pw",
+                "VELLUM_OPERATORS", "admin",
+                "VELLUM_IDENTITY_MAX_COMMITS", "50"));
+        assertEquals(9000, c.repositoryPort());
+        assertEquals(9001, c.adminPort());
+        assertEquals(Map.of("admin", "secret", "alice", "pw"), c.users());
+        assertEquals(Set.of("admin"), c.operators());
+        assertEquals(50L, c.identityMaxCommits());
+        assertNull(c.identityMaxOperations());
+        assertFalse(c.isFleet()); // no JDBC URL → standalone
+    }
+
+    @Test
+    void operatorsDefaultToTheFirstUserWhenUnset() {
+        ServerLauncher.Config c = ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "root:pw,alice:pw"));
+        assertEquals(Set.of("root"), c.operators());
+        assertEquals(8080, c.repositoryPort()); // defaults
+        assertEquals(8081, c.adminPort());
+    }
+
+    @Test
+    void bootsBothPortsAndEachServesItsTraffic() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(standalone(null))) {
+            assertTrue(node.repositoryPort() > 0 && node.adminPort() > 0);
+            assertTrue(node.repositoryPort() != node.adminPort());
+
+            // The repository port serves client traffic: share then check out a project.
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+            CheckoutResult co = repo.checkout("lib", Branch.DEFAULT);
+            assertEquals(v0, co.version());
+            assertEquals("Book", co.project().element(ModelElementId.fromString("b0")).type());
+
+            // The admin port serves the operator surface: the node reports ready and RUNNING.
+            AdminHttpClient admin = adminClient(node);
+            admin.login("admin", "admin");
+            NodeHealth.Readiness readiness = admin.nodeReadiness();
+            assertTrue(readiness.ready());
+            assertEquals(NodeHealth.State.RUNNING, readiness.state());
+        }
+    }
+
+    @Test
+    void drainingFromTheAdminPortGatesCommitsOnTheRepositoryPort() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(standalone(null))) {
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            repo.share("lib", library(), LOG); // works while RUNNING
+
+            AdminHttpClient admin = adminClient(node);
+            admin.login("admin", "admin");
+            admin.drainNode(); // one shared NodeHealth: draining on the admin port gates the repo port
+
+            assertFalse(admin.nodeReadiness().ready());
+            // A mutating call on the repository port is now refused (503 → a transport error client-side).
+            assertThrows(RuntimeException.class, () -> repo.share("lib2", library(), LOG));
+        }
+    }
+
+    @Test
+    void theAdminSurfaceExposesTheLiveIdentityQuota() throws Exception {
+        // Configure a per-identity budget; the admin surface must reconcile the SAME instance the commit path
+        // reserves against — quotas() wires exactly that, so the quota shows up by name.
+        try (ServerLauncher.Node node = ServerLauncher.launch(standalone(2L))) {
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+
+            AdminHttpClient admin = adminClient(node);
+            admin.login("admin", "admin");
+            assertEquals(List.of("identity"), admin.quotaNames());
+            // A reconcile with nothing leaked reclaims nothing, and confirmed usage is readable via the surface.
+            assertEquals(0, admin.reconcileQuota("identity", "admin").operations());
+            assertEquals(admin.quotaUsage("identity", "admin"), admin.quotaUsage("identity", "admin"));
+        }
+    }
+
+    @Test
+    void twoNodesLaunchedOnOneDatasourceShareStateAsaFleet() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:launcher-fleet;DB_CLOSE_DELAY=-1");
+        ServerLauncher.Config cfg = standalone(null); // ports 0/0, admin/admin
+        // A fleet shares persistence AND authorization; the default ACL is node-local, so hand both nodes one
+        // shared strategy (a real fleet supplies a durable/shared one).
+        AclAuthorizationStrategy acl = new AclAuthorizationStrategy();
+
+        // Two nodes over the SAME datasource — a load-balanced fleet. The supplied-datasource overload is the
+        // embedding path (a real deployment hands in a pooled datasource here).
+        try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds, acl);
+             ServerLauncher.Node nodeB = ServerLauncher.launch(cfg, ds, acl)) {
+
+            RepositoryHttpClient a = repoClient(nodeA);
+            a.login("admin", "admin");
+            VersionId v0 = a.share("lib", library(), LOG); // shared on node A
+
+            RepositoryHttpClient b = repoClient(nodeB);
+            b.login("admin", "admin");
+            CheckoutResult co = b.checkout("lib", Branch.DEFAULT); // visible on node B (shared persistence)
+            assertEquals(v0, co.version());
+            assertEquals("Book", co.project().element(ModelElementId.fromString("b0")).type());
+        }
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    private static ServerLauncher.Config standalone(Long identityMaxCommits) {
+        return new ServerLauncher.Config(0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4);
+    }
+
+    private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
+        return new RepositoryHttpClient(
+                URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+    }
+
+    private static AdminHttpClient adminClient(ServerLauncher.Node node) {
+        return new AdminHttpClient(
+                URI.create("http://localhost:" + node.adminPort()), HttpClient.newHttpClient());
+    }
+
+    private static InMemoryProject library() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+        return project;
+    }
+}

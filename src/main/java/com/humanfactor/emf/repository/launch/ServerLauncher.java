@@ -1,0 +1,345 @@
+package com.humanfactor.emf.repository.launch;
+
+import com.humanfactor.emf.repository.admin.AdminControlApi;
+import com.humanfactor.emf.repository.admin.AdminEventBus;
+import com.humanfactor.emf.repository.admin.HealthProbe;
+import com.humanfactor.emf.repository.admin.InMemoryAdminEventBus;
+import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.JdbcAdminEventBus;
+import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.AuthorizationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.JdbcSessionStore;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.ConfigurableSnapshotPolicy;
+import com.humanfactor.emf.repository.server.InMemoryIdentityQuota;
+import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.InMemorySnapshotPolicy;
+import com.humanfactor.emf.repository.server.JdbcCommitCoordinator;
+import com.humanfactor.emf.repository.server.JdbcIdentityQuota;
+import com.humanfactor.emf.repository.server.JdbcPersistenceProvider;
+import com.humanfactor.emf.repository.server.JdbcSnapshotPolicy;
+import com.humanfactor.emf.repository.server.IdentityQuota;
+import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.StoreBackup;
+import com.humanfactor.emf.repository.server.VersioningEngine;
+import com.humanfactor.emf.repository.transport.AdminHttpServer;
+import com.humanfactor.emf.repository.transport.RepositoryHttpServer;
+
+import javax.sql.DataSource;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The runnable server bootstrap (spec §3.2, §14.7): assembles one Vellum node and boots its <b>two</b> HTTP
+ * ports — the client-facing repository transport and the internal operator admin surface — from a single
+ * {@link Config}. It is the composition root the individual pieces (persistence, sessions, quotas, health,
+ * event bus) were built to plug into; wiring them here once means the admin surface reconciles the very quota
+ * instances the commit path enforces (via {@link SecuredRepositoryService#quotas()}), and node drain triggered
+ * from the admin port gates commits on the repository port through one shared {@link NodeHealth}.
+ *
+ * <p><b>Durability follows the datasource.</b> With {@link Config#jdbcUrl a JDBC URL} the node is a member of a
+ * horizontally-scaled fleet — persistence, sessions, the identity budget, the snapshot-interval overrides, and
+ * the admin event bus all live in the shared database, so many launched nodes behind a load balancer share one
+ * consistent state. Without one it is a single, non-durable in-memory node (development / demo). Everything
+ * else is identical.
+ *
+ * <p>Run it: {@code java com.humanfactor.emf.repository.launch.ServerLauncher}, configured by environment
+ * variables (see {@link Config#fromEnvironment()}). {@link #launch(Config)} returns a live {@link Node} for
+ * embedding and tests; {@code main} adds a shutdown hook and blocks until the process is signalled.
+ */
+public final class ServerLauncher {
+
+    private ServerLauncher() {
+    }
+
+    /**
+     * One node's launch configuration. {@code jdbcUrl} null/blank selects the in-memory single-node build;
+     * otherwise its driver must be on the classpath. {@code users} is the authentication seam (username →
+     * password) — a real deployment swaps the {@link InMemoryAuthenticationStrategy} for its identity provider;
+     * {@code operators} names the usernames granted the server-operator role. A null quota cap leaves that
+     * dimension uncapped; both null ⇒ the identity quota is off.
+     */
+    public record Config(
+            int repositoryPort,
+            int adminPort,
+            String jdbcUrl,
+            String jdbcUser,
+            String jdbcPassword,
+            Map<String, String> users,
+            Set<String> operators,
+            Long identityMaxCommits,
+            Long identityMaxOperations,
+            int snapshotInterval,
+            int workerThreads) {
+
+        public Config {
+            if (repositoryPort < 0 || adminPort < 0) {
+                throw new IllegalArgumentException("ports must be >= 0 (0 selects an ephemeral port)");
+            }
+            if (repositoryPort != 0 && repositoryPort == adminPort) {
+                throw new IllegalArgumentException("repository and admin ports must differ: " + repositoryPort);
+            }
+            if (users == null || users.isEmpty()) {
+                throw new IllegalArgumentException("at least one user must be configured");
+            }
+            if (snapshotInterval < 1) {
+                throw new IllegalArgumentException("snapshotInterval must be >= 1: " + snapshotInterval);
+            }
+            if (workerThreads < 1) {
+                throw new IllegalArgumentException("workerThreads must be >= 1: " + workerThreads);
+            }
+            users = Map.copyOf(users);
+            operators = Set.copyOf(operators == null ? Set.of() : operators);
+        }
+
+        /** True when this node joins a shared-database fleet rather than running standalone in memory. */
+        public boolean isFleet() {
+            return jdbcUrl != null && !jdbcUrl.isBlank();
+        }
+
+        /**
+         * Reads a {@link Config} from environment variables, with development defaults:
+         * <ul>
+         *   <li>{@code VELLUM_REPOSITORY_PORT} (default 8080), {@code VELLUM_ADMIN_PORT} (default 8081)</li>
+         *   <li>{@code VELLUM_JDBC_URL} / {@code VELLUM_JDBC_USER} / {@code VELLUM_JDBC_PASSWORD} — omit for in-memory</li>
+         *   <li>{@code VELLUM_USERS} = {@code "admin:secret,alice:pw"} (default {@code "admin:admin"})</li>
+         *   <li>{@code VELLUM_OPERATORS} = {@code "admin,ops"} (default: the first user)</li>
+         *   <li>{@code VELLUM_IDENTITY_MAX_COMMITS} / {@code VELLUM_IDENTITY_MAX_OPERATIONS} — omit for off</li>
+         *   <li>{@code VELLUM_SNAPSHOT_INTERVAL} (default 5), {@code VELLUM_WORKER_THREADS} (default 16)</li>
+         * </ul>
+         */
+        public static Config fromEnvironment() {
+            return fromEnvironment(System.getenv());
+        }
+
+        /** As {@link #fromEnvironment()} but reading from an explicit map — the testable core. */
+        public static Config fromEnvironment(Map<String, String> env) {
+            Map<String, String> users = parseUsers(env.getOrDefault("VELLUM_USERS", "admin:admin"));
+            String operatorsRaw = env.get("VELLUM_OPERATORS");
+            Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
+                    ? Set.of(users.keySet().iterator().next())
+                    : Set.of(operatorsRaw.split("\\s*,\\s*"));
+            return new Config(
+                    intEnv(env, "VELLUM_REPOSITORY_PORT", 8080),
+                    intEnv(env, "VELLUM_ADMIN_PORT", 8081),
+                    env.get("VELLUM_JDBC_URL"),
+                    env.get("VELLUM_JDBC_USER"),
+                    env.get("VELLUM_JDBC_PASSWORD"),
+                    users,
+                    operators,
+                    longEnv(env, "VELLUM_IDENTITY_MAX_COMMITS"),
+                    longEnv(env, "VELLUM_IDENTITY_MAX_OPERATIONS"),
+                    intEnv(env, "VELLUM_SNAPSHOT_INTERVAL", 5),
+                    intEnv(env, "VELLUM_WORKER_THREADS", 16));
+        }
+
+        private static Map<String, String> parseUsers(String raw) {
+            Map<String, String> users = new LinkedHashMap<>();
+            for (String pair : raw.split("\\s*,\\s*")) {
+                if (pair.isBlank()) {
+                    continue;
+                }
+                int colon = pair.indexOf(':');
+                if (colon < 0) {
+                    throw new IllegalArgumentException("VELLUM_USERS entry must be user:password: " + pair);
+                }
+                users.put(pair.substring(0, colon), pair.substring(colon + 1));
+            }
+            return users;
+        }
+
+        private static int intEnv(Map<String, String> env, String key, int fallback) {
+            String v = env.get(key);
+            return v == null || v.isBlank() ? fallback : Integer.parseInt(v.trim());
+        }
+
+        private static Long longEnv(Map<String, String> env, String key) {
+            String v = env.get(key);
+            return v == null || v.isBlank() ? null : Long.parseLong(v.trim());
+        }
+    }
+
+    /**
+     * A live two-port node. {@link #stop()} drains and shuts down both ports and releases the shared
+     * resources; {@link #awaitShutdown()} blocks the caller until then. Implements {@link AutoCloseable} so it
+     * can be used in a try-with-resources block (tests do this).
+     */
+    public static final class Node implements AutoCloseable {
+
+        private final RepositoryHttpServer repository;
+        private final AdminHttpServer admin;
+        private final List<Runnable> closers;
+        private final Object shutdown = new Object();
+        private volatile boolean stopped;
+
+        private Node(RepositoryHttpServer repository, AdminHttpServer admin, List<Runnable> closers) {
+            this.repository = repository;
+            this.admin = admin;
+            this.closers = closers;
+        }
+
+        /** The bound repository (client-facing) port — the real port even when {@code 0} was requested. */
+        public int repositoryPort() {
+            return repository.port();
+        }
+
+        /** The bound admin (operator) port. */
+        public int adminPort() {
+            return admin.port();
+        }
+
+        /** Stops both ports and releases shared resources; idempotent. */
+        public void stop() {
+            synchronized (shutdown) {
+                if (stopped) {
+                    return;
+                }
+                stopped = true;
+                admin.stop();          // stop the control surface first
+                repository.stop();     // then drain and stop client traffic
+                for (Runnable closer : closers) {
+                    try {
+                        closer.run();
+                    } catch (RuntimeException ignored) {
+                        // best-effort resource release; keep releasing the rest
+                    }
+                }
+                shutdown.notifyAll();
+            }
+        }
+
+        /** Blocks until {@link #stop()} is called (e.g. by the shutdown hook). */
+        public void awaitShutdown() throws InterruptedException {
+            synchronized (shutdown) {
+                while (!stopped) {
+                    shutdown.wait();
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            stop();
+        }
+    }
+
+    /**
+     * Assembles and starts a node from {@code config}, returning the live two-port {@link Node}. When the
+     * config names a JDBC URL the node is a fleet member over an unpooled {@link DriverManagerDataSource};
+     * otherwise it runs standalone in memory.
+     */
+    public static Node launch(Config config) {
+        DataSource ds = config.isFleet()
+                ? new DriverManagerDataSource(config.jdbcUrl(), config.jdbcUser(), config.jdbcPassword())
+                : null;
+        return launch(config, ds);
+    }
+
+    /**
+     * Assembles and starts a node against a caller-supplied {@code dataSource} — the embedding path a real
+     * deployment uses to hand in a pooled datasource (HikariCP, the app server's pool) instead of the unpooled
+     * default. A non-null datasource makes the node a fleet member regardless of {@code config.jdbcUrl}; a null
+     * one runs it standalone in memory. Authorization is the default per-node in-memory ACL.
+     */
+    public static Node launch(Config config, DataSource ds) {
+        return launch(config, ds, new AclAuthorizationStrategy());
+    }
+
+    /**
+     * As {@link #launch(Config, DataSource)} but with a caller-supplied {@link AuthorizationStrategy}. The
+     * default {@link AclAuthorizationStrategy} keeps its ACL in node-local memory, so a project shared on one
+     * node is not authorized on another — a multi-node fleet that shares persistence must also share a
+     * <b>durable/shared</b> authorization strategy here, or every node ends up with its own divergent ACL.
+     * (Sessions, quotas, snapshot overrides, and the event bus are already shared through the datasource.)
+     */
+    public static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization) {
+        List<Runnable> closers = new ArrayList<>();
+
+        // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node).
+        InMemoryAuthenticationStrategy auth = new InMemoryAuthenticationStrategy();
+        config.users().forEach(auth::addUser);
+        SessionManager sessions = ds != null
+                ? new SessionManager(auth, new JdbcSessionStore(ds))
+                : new SessionManager(auth);
+
+        // Persistence + the snapshot policy the versioning engine consults (durable overrides for a fleet).
+        PersistenceProvider provider = ds != null
+                ? new JdbcPersistenceProvider(ds)
+                : new InMemoryPersistenceProvider();
+        ConfigurableSnapshotPolicy snapshots = ds != null
+                ? new JdbcSnapshotPolicy(ds, config.snapshotInterval())
+                : new InMemorySnapshotPolicy(config.snapshotInterval());
+        RepositoryService repositoryService = new RepositoryService(new VersioningEngine(provider, snapshots));
+        if (ds != null) {
+            repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
+        }
+
+        // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB).
+        SecuredRepositoryService secured =
+                new SecuredRepositoryService(repositoryService, sessions, authorization);
+        if (config.identityMaxCommits() != null || config.identityMaxOperations() != null) {
+            secured.withIdentityQuota(identityQuota(ds, config));
+        }
+
+        // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
+        NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
+
+        // The real-time admin event bus (fleet-wide over the DB, else per-node).
+        AdminEventBus events;
+        if (ds != null) {
+            JdbcAdminEventBus jdbcBus = new JdbcAdminEventBus(ds);
+            closers.add(jdbcBus::close); // stops its tail poller on shutdown
+            events = jdbcBus;
+        } else {
+            events = new InMemoryAdminEventBus();
+        }
+
+        // The operator control surface, wired from the SAME live pieces the commit path uses.
+        AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), new InMemoryAuditLog())
+                .withHealth(health)
+                .withSnapshotPolicy(snapshots)
+                .withQuotas(secured.quotas())
+                .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)
+                .withEventBus(events);
+
+        // Boot both ports. The repository port serves client traffic; the admin port is internal-only.
+        RepositoryHttpServer repository =
+                new RepositoryHttpServer(secured, sessions, config.repositoryPort())
+                        .withHealth(health)
+                        .withWorkerThreads(config.workerThreads());
+        AdminHttpServer admin = new AdminHttpServer(adminApi, sessions, config.adminPort()).withEvents(events);
+
+        admin.start();
+        repository.start();
+        return new Node(repository, admin, closers);
+    }
+
+    private static IdentityQuota identityQuota(DataSource ds, Config config) {
+        long maxCommits = config.identityMaxCommits() == null
+                ? JdbcIdentityQuota.UNLIMITED : config.identityMaxCommits();
+        long maxOperations = config.identityMaxOperations() == null
+                ? JdbcIdentityQuota.UNLIMITED : config.identityMaxOperations();
+        return ds != null
+                ? new JdbcIdentityQuota(ds, maxCommits, maxOperations)
+                : new InMemoryIdentityQuota(maxCommits, maxOperations);
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Config config = Config.fromEnvironment();
+        Node node = launch(config);
+        Runtime.getRuntime().addShutdownHook(new Thread(node::stop, "vellum-shutdown"));
+        System.out.printf("Vellum node up — repository :%d, admin :%d (%s)%n",
+                node.repositoryPort(), node.adminPort(),
+                config.isFleet() ? "fleet, shared database" : "standalone, in-memory");
+        System.out.println("Press Ctrl-C to stop.");
+        node.awaitShutdown();
+    }
+}

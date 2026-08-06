@@ -180,3 +180,44 @@ Options and considerations behind this — and why the admin HTTP transport had 
 design note [`docs/design/admin-operator-ui.md`](design/admin-operator-ui.md). Building the API and CLI
 before the page meant the UI is a rendering exercise, not a second implementation of the control logic — and
 every privileged path is already tested at the API level.
+
+## Running a node (both ports)
+
+[`ServerLauncher`](../src/main/java/com/humanfactor/emf/repository/launch/ServerLauncher.java) is the runnable
+composition root — it assembles one node and boots **both** ports from a single `Config`: the client-facing
+repository transport and the internal operator admin surface. Wiring them together in one place is what makes
+the two cohere: the admin surface reconciles the very quota instances the commit path enforces
+(`AdminControlApi.withQuotas(securedService.quotas())`), and node drain triggered on the admin port gates
+commits on the repository port through **one shared `NodeHealth`**.
+
+```
+java com.humanfactor.emf.repository.launch.ServerLauncher
+```
+
+Durability follows the datasource. With a `VELLUM_JDBC_URL` the node joins a horizontally-scaled fleet —
+persistence, sessions, the identity budget, snapshot-interval overrides, and the admin event bus all live in
+the shared database, so many launched nodes behind a load balancer share one consistent state; without it, the
+node is a single, non-durable in-memory instance (development / demo). Everything else is identical.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `VELLUM_REPOSITORY_PORT` / `VELLUM_ADMIN_PORT` | `8080` / `8081` | the two ports (keep the admin port internal-only) |
+| `VELLUM_JDBC_URL` · `VELLUM_JDBC_USER` · `VELLUM_JDBC_PASSWORD` | — | shared-DB fleet member; omit for in-memory |
+| `VELLUM_USERS` | `admin:admin` | `user:password` pairs (the auth seam — swap the strategy for a real IdP) |
+| `VELLUM_OPERATORS` | first user | usernames granted the server-operator role |
+| `VELLUM_IDENTITY_MAX_COMMITS` · `VELLUM_IDENTITY_MAX_OPERATIONS` | — | per-identity budget; omit to leave it off |
+| `VELLUM_SNAPSHOT_INTERVAL` · `VELLUM_WORKER_THREADS` | `5` · `16` | snapshot cadence · repository worker pool |
+
+`ServerLauncher.launch(config)` returns a live `Node` (`repositoryPort()`, `adminPort()`, `stop()`,
+`awaitShutdown()`) for embedding and tests; `main` adds a shutdown hook and blocks. The datasource is any
+`javax.sql.DataSource` — the launcher uses an unpooled `DriverManagerDataSource` over the URL, which a real
+deployment fronts with a connection pool by handing the `launch(config, dataSource)` overload a pooled
+datasource instead. `ServerLauncherTest` proves the whole thing end to end: both ports serve their traffic, an
+admin-port drain gates the repository port through the shared health monitor, and two nodes launched on one
+datasource share persisted state as a fleet.
+
+One caveat the launcher is explicit about: the default `AclAuthorizationStrategy` keeps its ACL in node-local
+memory, so a project shared on one node is not authorized on another. Sessions, quotas, snapshot overrides, and
+the event bus are all shared through the datasource, but authorization is not — a multi-node fleet must hand
+`launch(config, dataSource, authorization)` a **shared/durable** `AuthorizationStrategy`, or each node ends up
+with its own divergent ACL.
