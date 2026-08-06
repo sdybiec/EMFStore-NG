@@ -29,8 +29,10 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.CRC32;
 
 /**
  * The <b>explicit, class-shape-independent</b> {@link VersionCodec} (spec §12; production-readiness PROD-01).
@@ -45,6 +47,12 @@ import java.util.Map;
  * decoded through {@link JavaSerializationVersionCodec}. A {@link JdbcPersistenceProvider#reencode} pass reads
  * legacy blobs and rewrites them in this format — the format-migration path.
  *
+ * <p><b>Format versions.</b> {@link #decode} dispatches on the third header byte. {@code FORMAT_1} is the
+ * golden-locked base layout; {@code FORMAT_2} is that same body followed by a trailing CRC32 that detects
+ * corruption of a blob at rest (see {@link #withChecksum()}). Unknown formats are rejected rather than
+ * mis-read. The default codec writes {@code FORMAT_1}; a newer format is opt-in on write and always understood
+ * on read, so a store can be migrated forward one blob at a time via {@link JdbcPersistenceProvider#reencode}.
+ *
  * <p>Composes under {@link EncryptingVersionCodec} exactly like the legacy codec: this produces/consumes the
  * plaintext {@code Version} bytes, and the encryption layer seals/opens them on top.
  */
@@ -53,6 +61,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int MAGIC_0 = 'V';
     private static final int MAGIC_1 = 'C';
     private static final byte FORMAT_1 = 1;
+    private static final byte FORMAT_2 = 2; // FORMAT_1 body + a trailing CRC32 integrity check
 
     // Operation type tags.
     private static final int OP_ATTR = 1;
@@ -77,18 +86,41 @@ public final class BinaryVersionCodec implements VersionCodec {
 
     private final VersionCodec legacy = new JavaSerializationVersionCodec();
 
+    /** The format this codec writes. Decoding accepts every known format regardless of this. */
+    private final byte writeFormat;
+
+    public BinaryVersionCodec() {
+        this(FORMAT_1);
+    }
+
+    private BinaryVersionCodec(byte writeFormat) {
+        this.writeFormat = writeFormat;
+    }
+
+    /**
+     * A codec that writes {@code FORMAT_2} — the {@code FORMAT_1} body followed by a CRC32 integrity trailer —
+     * so a blob corrupted at rest is caught on {@link #decode} instead of decoding to a silently-wrong version.
+     * Reads are unchanged: any {@code BinaryVersionCodec} decodes every known format. The default codec keeps
+     * writing {@code FORMAT_1} (the golden-locked wire format), so moving a store to checksummed blobs is an
+     * explicit opt-in, migratable one blob at a time via {@link JdbcPersistenceProvider#reencode}.
+     */
+    public BinaryVersionCodec withChecksum() {
+        return new BinaryVersionCodec(FORMAT_2);
+    }
+
     @Override
     public byte[] encode(String projectId, Version version) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(MAGIC_0);
             out.writeByte(MAGIC_1);
-            out.writeByte(FORMAT_1);
+            out.writeByte(writeFormat);
             writeVersion(out, version);
         } catch (IOException e) {
             throw new PersistenceException("encode version (binary)", e);
         }
-        return bytes.toByteArray();
+        byte[] blob = bytes.toByteArray();
+        return writeFormat == FORMAT_2 ? appendChecksum(blob) : blob;
     }
 
     @Override
@@ -96,16 +128,63 @@ public final class BinaryVersionCodec implements VersionCodec {
         if (!(data.length >= 2 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
             return legacy.decode(projectId, data); // an older Java-serialized blob (0xAC 0xED)
         }
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
-            in.skipBytes(2); // magic
-            byte format = in.readByte();
-            if (format != FORMAT_1) {
+        if (data.length < 3) {
+            throw new PersistenceException("truncated binary version blob (no format byte)", null);
+        }
+        int format = data[2] & 0xFF;
+        int bodyEnd;                                   // exclusive end of the version body within data
+        switch (format) {
+            case FORMAT_1:
+                bodyEnd = data.length;                 // no trailer
+                break;
+            case FORMAT_2:
+                bodyEnd = verifyChecksum(data);        // validates + strips the CRC32 trailer
+                break;
+            default:
                 throw new PersistenceException("unknown binary version format: " + format, null);
-            }
+        }
+        // The body layout is shared across formats, so every format reads through the same readVersion; only
+        // the framing differs (FORMAT_2's trailer here). A future body-shape change adds a case that reads the
+        // bounded body region [3, bodyEnd) with its own readVersionN.
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, bodyEnd - 3))) {
             return readVersion(in);
         } catch (IOException e) {
             throw new PersistenceException("decode version (binary)", e);
         }
+    }
+
+    // ---- FORMAT_2 integrity trailer ------------------------------------------
+
+    /** Appends a big-endian CRC32 taken over the whole {@code FORMAT_2} blob so far (header + body). */
+    private static byte[] appendChecksum(byte[] blob) {
+        CRC32 crc = new CRC32();
+        crc.update(blob, 0, blob.length);
+        long v = crc.getValue();
+        byte[] out = Arrays.copyOf(blob, blob.length + 4);
+        out[blob.length]     = (byte) (v >>> 24);
+        out[blob.length + 1] = (byte) (v >>> 16);
+        out[blob.length + 2] = (byte) (v >>> 8);
+        out[blob.length + 3] = (byte) v;
+        return out;
+    }
+
+    /** Validates a {@code FORMAT_2} trailer and returns the body end (exclusive); throws if truncated or corrupt. */
+    private static int verifyChecksum(byte[] data) {
+        if (data.length < 3 + 4) {
+            throw new PersistenceException("truncated FORMAT_2 blob (missing CRC32 trailer)", null);
+        }
+        int bodyEnd = data.length - 4;
+        CRC32 crc = new CRC32();
+        crc.update(data, 0, bodyEnd);
+        long expected = crc.getValue();
+        long actual = ((long) (data[bodyEnd] & 0xFF) << 24)
+                | ((long) (data[bodyEnd + 1] & 0xFF) << 16)
+                | ((long) (data[bodyEnd + 2] & 0xFF) << 8)
+                | (data[bodyEnd + 3] & 0xFF);
+        if (expected != actual) {
+            throw new PersistenceException("FORMAT_2 checksum mismatch: version blob is corrupt", null);
+        }
+        return bodyEnd;
     }
 
     // ---- Version -------------------------------------------------------------

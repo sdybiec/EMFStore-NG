@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.JavaSerializationVersionCodec;
+import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
@@ -29,6 +30,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The explicit, class-shape-independent {@link BinaryVersionCodec} (PROD-01): a rich version — every operation
@@ -92,6 +95,54 @@ class BinaryVersionCodecTest {
         } catch (Exception e) {
             throw new RuntimeException("cannot read golden " + resource, e);
         }
+    }
+
+    // ---- FORMAT_2: the checksummed dispatch path -------------------------------
+
+    @Test
+    void aFormat2ChecksummedBlobRoundTrips() {
+        byte[] blob = codec.withChecksum().encode("p", canonical());
+        assertEquals('V', blob[0]);
+        assertEquals('C', blob[1]);
+        assertEquals(2, blob[2]); // FORMAT_2
+        // The write format is independent of read dispatch: a plain codec decodes the checksummed blob too.
+        assertVersionEquals(canonical(), codec.decode("p", blob));
+        assertVersionEquals(canonical(), codec.withChecksum().decode("p", blob));
+    }
+
+    @Test
+    void aFormat2BlobIsaFormat1BodyPlusaFourByteTrailer() {
+        byte[] f1 = codec.encode("p", canonical());
+        byte[] f2 = codec.withChecksum().encode("p", canonical());
+        assertEquals(f1.length + 4, f2.length);
+        // Body (everything but the format byte and the trailer) is identical across the two formats.
+        f1[2] = 2;
+        assertArrayEquals(f1, java.util.Arrays.copyOf(f2, f1.length));
+    }
+
+    @Test
+    void aCorruptFormat2BlobIsRejected() {
+        byte[] blob = codec.withChecksum().encode("p", canonical());
+        blob[blob.length / 2] ^= 0x01; // flip a bit in the body — FORMAT_1 would decode to a wrong version
+        PersistenceException e =
+                assertThrows(PersistenceException.class, () -> codec.decode("p", blob));
+        assertTrue(e.getMessage().contains("checksum mismatch"), e.getMessage());
+    }
+
+    @Test
+    void aTruncatedFormat2TrailerIsRejected() {
+        byte[] blob = codec.withChecksum().encode("p", canonical());
+        byte[] chopped = java.util.Arrays.copyOf(blob, blob.length - 2); // lose part of the CRC32
+        assertThrows(PersistenceException.class, () -> codec.decode("p", chopped));
+    }
+
+    @Test
+    void anUnknownFormatByteIsRejected() {
+        byte[] blob = codec.encode("p", canonical());
+        blob[2] = 0x07; // neither FORMAT_1 nor FORMAT_2
+        PersistenceException e =
+                assertThrows(PersistenceException.class, () -> codec.decode("p", blob));
+        assertTrue(e.getMessage().contains("unknown binary version format"), e.getMessage());
     }
 
     @Test
