@@ -37,8 +37,11 @@ import com.humanfactor.emf.repository.server.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.Tls;
 
+import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,7 +76,8 @@ public final class ServerLauncher {
      * otherwise its driver must be on the classpath. {@code users} is the authentication seam (username →
      * password) — a real deployment swaps the {@link InMemoryAuthenticationStrategy} for its identity provider;
      * {@code operators} names the usernames granted the server-operator role. A null quota cap leaves that
-     * dimension uncapped; both null ⇒ the identity quota is off.
+     * dimension uncapped; both null ⇒ the identity quota is off. {@code adminTlsKeystore} (a PKCS#12 path) turns
+     * the admin port to HTTPS; null/blank leaves it plaintext (loopback / development only).
      */
     public record Config(
             int repositoryPort,
@@ -86,7 +90,9 @@ public final class ServerLauncher {
             Long identityMaxCommits,
             Long identityMaxOperations,
             int snapshotInterval,
-            int workerThreads) {
+            int workerThreads,
+            String adminTlsKeystore,
+            String adminTlsPassword) {
 
         public Config {
             if (repositoryPort < 0 || adminPort < 0) {
@@ -113,6 +119,11 @@ public final class ServerLauncher {
             return jdbcUrl != null && !jdbcUrl.isBlank();
         }
 
+        /** True when the admin port is configured for HTTPS (a keystore is set). */
+        public boolean isAdminTls() {
+            return adminTlsKeystore != null && !adminTlsKeystore.isBlank();
+        }
+
         /**
          * Reads a {@link Config} from environment variables, with development defaults:
          * <ul>
@@ -122,6 +133,8 @@ public final class ServerLauncher {
          *   <li>{@code VELLUM_OPERATORS} = {@code "admin,ops"} (default: the first user)</li>
          *   <li>{@code VELLUM_IDENTITY_MAX_COMMITS} / {@code VELLUM_IDENTITY_MAX_OPERATIONS} — omit for off</li>
          *   <li>{@code VELLUM_SNAPSHOT_INTERVAL} (default 5), {@code VELLUM_WORKER_THREADS} (default 16)</li>
+         *   <li>{@code VELLUM_ADMIN_TLS_KEYSTORE} / {@code VELLUM_ADMIN_TLS_PASSWORD} — a PKCS#12 keystore to
+         *       serve the admin port over HTTPS; omit for plaintext (loopback / development only)</li>
          * </ul>
          */
         public static Config fromEnvironment() {
@@ -146,7 +159,9 @@ public final class ServerLauncher {
                     longEnv(env, "VELLUM_IDENTITY_MAX_COMMITS"),
                     longEnv(env, "VELLUM_IDENTITY_MAX_OPERATIONS"),
                     intEnv(env, "VELLUM_SNAPSHOT_INTERVAL", 5),
-                    intEnv(env, "VELLUM_WORKER_THREADS", 16));
+                    intEnv(env, "VELLUM_WORKER_THREADS", 16),
+                    env.get("VELLUM_ADMIN_TLS_KEYSTORE"),
+                    env.get("VELLUM_ADMIN_TLS_PASSWORD"));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -342,11 +357,21 @@ public final class ServerLauncher {
                 new RepositoryHttpServer(secured, sessions, config.repositoryPort())
                         .withHealth(health)
                         .withWorkerThreads(config.workerThreads());
-        AdminHttpServer admin = new AdminHttpServer(adminApi, sessions, config.adminPort()).withEvents(events);
+        // The admin port is internal-only; serve it over HTTPS when a keystore is configured (the production
+        // posture — the control surface should not travel in the clear even on an internal network).
+        AdminHttpServer admin = config.isAdminTls()
+                ? new AdminHttpServer(adminApi, sessions, config.adminPort(), adminTls(config))
+                : new AdminHttpServer(adminApi, sessions, config.adminPort());
+        admin.withEvents(events);
 
         admin.start();
         repository.start();
         return new Node(repository, admin, closers);
+    }
+
+    private static SSLContext adminTls(Config config) {
+        String password = config.adminTlsPassword() == null ? "" : config.adminTlsPassword();
+        return Tls.fromKeyStore(Path.of(config.adminTlsKeystore()), password.toCharArray());
     }
 
     private static IdentityQuota identityQuota(DataSource ds, Config config) {
@@ -363,8 +388,9 @@ public final class ServerLauncher {
         Config config = Config.fromEnvironment();
         Node node = launch(config);
         Runtime.getRuntime().addShutdownHook(new Thread(node::stop, "vellum-shutdown"));
-        System.out.printf("Vellum node up — repository :%d, admin :%d (%s)%n",
+        System.out.printf("Vellum node up — repository :%d, admin :%d %s (%s)%n",
                 node.repositoryPort(), node.adminPort(),
+                config.isAdminTls() ? "[admin TLS]" : "[admin plaintext]",
                 config.isFleet() ? "fleet, shared database" : "standalone, in-memory");
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();

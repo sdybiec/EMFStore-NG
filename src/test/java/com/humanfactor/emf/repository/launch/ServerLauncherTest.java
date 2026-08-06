@@ -8,14 +8,17 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.transport.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.Tls;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 
+import javax.net.ssl.SSLContext;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +54,18 @@ class ServerLauncherTest {
         assertEquals(50L, c.identityMaxCommits());
         assertNull(c.identityMaxOperations());
         assertFalse(c.isFleet()); // no JDBC URL → standalone
+    }
+
+    @Test
+    void adminTlsIsOffByDefaultAndReadFromTheEnvironment() {
+        assertFalse(ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw")).isAdminTls());
+        ServerLauncher.Config tls = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_USERS", "admin:pw",
+                "VELLUM_ADMIN_TLS_KEYSTORE", "/etc/vellum/admin.p12",
+                "VELLUM_ADMIN_TLS_PASSWORD", "secret"));
+        assertTrue(tls.isAdminTls());
+        assertEquals("/etc/vellum/admin.p12", tls.adminTlsKeystore());
+        assertEquals("secret", tls.adminTlsPassword());
     }
 
     @Test
@@ -147,7 +162,7 @@ class ServerLauncherTest {
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4);
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
             owner.login("admin", "admin");
@@ -195,6 +210,29 @@ class ServerLauncherTest {
     }
 
     @Test
+    void theAdminPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
+        Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
+                keystore.toString(), "changeit");
+        assertTrue(cfg.isAdminTls());
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            // The admin port speaks TLS: an HTTPS client trusting the keystore CA connects and drives it.
+            SSLContext tls = Tls.fromKeyStore(keystore, "changeit".toCharArray());
+            AdminHttpClient admin = AdminHttpClient.https(
+                    URI.create("https://localhost:" + node.adminPort()), tls);
+            admin.login("admin", "admin");
+            assertEquals(NodeHealth.State.RUNNING, admin.nodeReadiness().state());
+
+            // A plaintext HTTP client cannot talk to the now-TLS admin port.
+            AdminHttpClient plaintext = new AdminHttpClient(
+                    URI.create("http://localhost:" + node.adminPort()), HttpClient.newHttpClient());
+            assertThrows(RuntimeException.class, () -> plaintext.login("admin", "admin"));
+        }
+    }
+
+    @Test
     void campaignJobsAreDurableAndFleetCoordinatedAcrossLaunchedNodes() throws Exception {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:launcher-jobs;DB_CLOSE_DELAY=-1");
@@ -225,7 +263,7 @@ class ServerLauncherTest {
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
         return new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4);
+                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null);
     }
 
     private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
