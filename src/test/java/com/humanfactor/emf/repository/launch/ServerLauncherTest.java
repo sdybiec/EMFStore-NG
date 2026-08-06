@@ -143,6 +143,35 @@ class ServerLauncherTest {
         }
     }
 
+    @Test
+    void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
+        // admin is the operator + project owner; bob is an ordinary user with no grant.
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4);
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            RepositoryHttpClient owner = repoClient(node);
+            owner.login("admin", "admin");
+            owner.share("lib", library(), LOG); // admin becomes owner (ADMIN grant)
+
+            RepositoryHttpClient bob = repoClient(node);
+            bob.login("bob", "pw");
+            assertThrows(RuntimeException.class, () -> bob.checkout("lib", Branch.DEFAULT)); // no grant → denied
+
+            // The operator grants bob READER through the admin port...
+            AdminHttpClient admin = adminClient(node);
+            admin.login("admin", "admin");
+            admin.grantRole("lib", "bob", com.humanfactor.emf.repository.security.Role.READER);
+
+            // ...and it is enforced on the repository port at once: bob can now read.
+            CheckoutResult co = bob.checkout("lib", Branch.DEFAULT);
+            assertEquals("Book", co.project().element(ModelElementId.fromString("b0")).type());
+
+            // Revoking through the admin port locks bob back out.
+            admin.revokeRole("lib", "bob");
+            assertThrows(RuntimeException.class, () -> bob.checkout("lib", Branch.DEFAULT));
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {

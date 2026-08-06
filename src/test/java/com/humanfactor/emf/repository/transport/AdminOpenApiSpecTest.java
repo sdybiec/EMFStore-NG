@@ -32,6 +32,10 @@ class AdminOpenApiSpecTest {
             "/admin/quotas",
             "/admin/quotas/{quota}/{subject}",
             "/admin/quotas/{quota}/{subject}/reconcile",
+            "/admin/acl/{project}",
+            "/admin/acl/{project}/{username}",
+            "/admin/acl/{project}/{username}/grant",
+            "/admin/acl/{project}/{username}/revoke",
             "/admin/backup",
             "/admin/backup/verify",
             "/admin/backup/restore");

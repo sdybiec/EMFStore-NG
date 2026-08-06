@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AclStore;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
@@ -12,6 +14,7 @@ import com.humanfactor.emf.repository.server.StoreBackup;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,12 +47,17 @@ public final class AdminControlApi {
     private PersistenceProvider store;  // the durable store backup/restore operate on
     private AdminEventBus events;       // null ⇒ no real-time push
     private final Map<String, CommitQuota> quotas = new ConcurrentHashMap<>(); // named commit quotas (reconcile)
+    private AclStore acl;               // per-project role grants (ACL administration)
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
 
     /** The snapshot interval for a project: the effective value, the override (or null), and the default. */
     public record SnapshotInterval(String project, int effective, Integer override, int defaultInterval) {
+    }
+
+    /** One project ACL grant: the user and the role they hold. */
+    public record AclGrant(String username, Role role) {
     }
 
     public AdminControlApi(SessionManager sessions, Set<String> operators, AuditLog audit) {
@@ -121,6 +129,18 @@ public final class AdminControlApi {
      */
     public AdminControlApi withQuotas(Map<String, ? extends CommitQuota> quotas) {
         this.quotas.putAll(quotas);
+        return this;
+    }
+
+    /**
+     * Wires per-project ACL administration (spec §10, §13.2): grant / revoke / read the role a user holds on a
+     * project, fleet-wide. Pass the same {@link AclStore} the authorization strategy reads
+     * ({@code new AclAuthorizationStrategy(store)}), so a grant here is enforced on the very next commit — a
+     * {@link com.humanfactor.emf.repository.security.JdbcAclStore} makes it authoritative across every node.
+     * Optional — absent it, the ACL commands are refused.
+     */
+    public AdminControlApi withAcl(AclStore acl) {
+        this.acl = acl;
         return this;
     }
 
@@ -229,6 +249,20 @@ public final class AdminControlApi {
         return requireQuota(quota).usage(subject);
     }
 
+    /** Every ACL grant on a project — {@code (username, role)}, sorted by username (operator only). */
+    public List<AclGrant> listAcl(SessionId sid, String projectId) {
+        requireOperator(sid);
+        List<AclGrant> grants = new ArrayList<>();
+        require(acl, "acl").grantsFor(projectId).forEach((user, role) -> grants.add(new AclGrant(user, role)));
+        return grants;
+    }
+
+    /** The role a user holds on a project, or {@code null} if none (operator only). */
+    public Role aclRoleOf(SessionId sid, String projectId, String username) {
+        requireOperator(sid);
+        return require(acl, "acl").roleOf(projectId, username);
+    }
+
     // ---- privileged commands (each audited) ------------------------------------
 
     /** Begins draining this node for a rolling deploy. */
@@ -298,6 +332,26 @@ public final class AdminControlApi {
                 "released commits=" + released.commits() + " ops=" + released.operations());
         emit("quota", "reconcile", quota + ":" + subject);
         return released;
+    }
+
+    /**
+     * Grants {@code username} a {@code role} on {@code projectId} (permission administration, spec §13.2),
+     * replacing any existing grant. Fleet-wide when the wired {@link AclStore} is durable, and enforced on the
+     * next commit. Operator-gated and audited.
+     */
+    public void grantRole(SessionId sid, String projectId, String username, Role role) {
+        Session s = requireOperator(sid);
+        require(acl, "acl").put(projectId, username, role);
+        record(s, "acl-grant", projectId, username + "=" + role.name());
+        emit("acl", "grant", projectId);
+    }
+
+    /** Revokes {@code username}'s grant on {@code projectId}; a no-op if there was none. Audited. */
+    public void revokeRole(SessionId sid, String projectId, String username) {
+        Session s = requireOperator(sid);
+        require(acl, "acl").remove(projectId, username);
+        record(s, "acl-revoke", projectId, username);
+        emit("acl", "revoke", projectId);
     }
 
     // ---- gating ----------------------------------------------------------------

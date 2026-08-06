@@ -183,6 +183,31 @@
         any reservation still held is then stale. Confirmed usage is untouched.</p>
     </section>
 
+    <!-- ACL administration -->
+    <section class="panel hidden" id="aclPanel">
+      <h2>Project access (ACL)</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="aclProject" placeholder="project id" oninput="document.querySelector('#aclTable tbody').innerHTML=''">
+        <button onclick="listAcl()">List grants</button>
+      </div>
+      <div class="scroll"><table id="aclTable">
+        <thead><tr><th>User</th><th>Role</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="row" style="margin-top:10px">
+        <input id="aclUser" placeholder="username">
+        <select id="aclRole">
+          <option value="READER">READER</option>
+          <option value="WRITER">WRITER</option>
+          <option value="ADMIN">ADMIN</option>
+        </select>
+        <button class="primary" onclick="grantAcl()">Grant / update</button>
+      </div>
+      <p class="note">Grants are <strong>per project</strong> and cumulative (ADMIN ⊇ WRITER ⊇ READER). A change
+        here is enforced on the next commit and — over a shared (JDBC) ACL — takes effect fleet-wide on every
+        node. Revoking your own last ADMIN grant can lock you out of administering the project.</p>
+    </section>
+
     <!-- Backup & restore -->
     <section class="panel hidden" id="backupPanel">
       <h2>Backup &amp; restore</h2>
@@ -324,6 +349,9 @@
         const subj = document.getElementById('quotaSubject').value.trim();
         if (subj && ev.target === sel + ':' + subj) lookupQuota();
       }
+      else if (ev.kind === 'acl') {
+        if (document.getElementById('aclProject').value.trim() === ev.target) listAcl();
+      }
     }
 
     async function login() {
@@ -334,7 +362,7 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
       renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); subscribeEvents();
     }
 
@@ -345,7 +373,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -508,6 +536,46 @@
       const rel = r.json.released || {};
       toast('reconciled — released ' + (rel.commits || 0) + ' commits, ' + (rel.operations || 0) + ' ops', 'good');
       lookupQuota();
+    }
+
+    // --- ACL administration (per-project role grants; fleet-wide over a shared ACL). ---
+    async function listAcl() {
+      const p = document.getElementById('aclProject').value.trim();
+      if (!p) { toast('enter a project id', 'err'); return; }
+      const r = await api('/admin/acl/' + encodeURIComponent(p), 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const body = document.querySelector('#aclTable tbody');
+      body.innerHTML = '';
+      const grants = r.json.grants || [];
+      if (grants.length === 0) { body.innerHTML = '<tr><td colspan="3" class="muted">no grants</td></tr>'; return; }
+      for (const g of grants) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td class="mono">' + esc(g.username) + '</td><td>' +
+          '<span class="chip">' + esc(g.role) + '</span></td><td></td>';
+        const btn = document.createElement('button');
+        btn.textContent = 'Revoke'; btn.onclick = () => revokeAcl(g.username);
+        tr.lastElementChild.appendChild(btn);
+        body.appendChild(tr);
+      }
+    }
+    async function grantAcl() {
+      const p = document.getElementById('aclProject').value.trim();
+      const user = document.getElementById('aclUser').value.trim();
+      const role = document.getElementById('aclRole').value;
+      if (!p) { toast('enter a project id', 'err'); return; }
+      if (!user) { toast('enter a username', 'err'); return; }
+      const r = await api('/admin/acl/' + encodeURIComponent(p) + '/' + encodeURIComponent(user) + '/grant',
+        'POST', { role });
+      if (r.status !== 200) { fail(r); return; }
+      toast('granted ' + role + ' to ' + user + ' on ' + p, 'good');
+      document.getElementById('aclUser').value = ''; listAcl();
+    }
+    async function revokeAcl(user) {
+      const p = document.getElementById('aclProject').value.trim();
+      if (!confirm('Revoke ' + user + ' on ' + p + '?')) return;
+      const r = await api('/admin/acl/' + encodeURIComponent(p) + '/' + encodeURIComponent(user) + '/revoke', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast('revoked ' + user + ' on ' + p, 'good'); listAcl();
     }
 
     // --- Backup & restore (PROD-05). These carry binary bodies, so they bypass the JSON api() helper. ---

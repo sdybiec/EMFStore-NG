@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.security;
 
+import java.util.Map;
+
 /**
  * Storage seam behind {@link AclAuthorizationStrategy} (spec §10, §14.7): the per-project role grants,
  * separated from the authorization <em>logic</em> so the same rank/satisfies rules run over either node-local
@@ -16,4 +18,7 @@ public interface AclStore {
 
     /** Removes the user's grant on a project; a no-op if there was none. */
     void remove(String projectId, String username);
+
+    /** Every grant on a project — {@code username → role} — for operator ACL administration; empty if none. */
+    Map<String, Role> grantsFor(String projectId);
 }

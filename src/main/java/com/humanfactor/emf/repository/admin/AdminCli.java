@@ -51,6 +51,9 @@ public final class AdminCli {
                 case "quotas" -> String.join(" ", api.quotaNames(require()));
                 case "quota-usage" -> usage(arg(t, 1), arg(t, 2));
                 case "reconcile" -> reconcile(arg(t, 1), arg(t, 2));
+                case "acl" -> acl(arg(t, 1));
+                case "acl-grant" -> aclGrant(arg(t, 1), arg(t, 2), arg(t, 3));
+                case "acl-revoke" -> aclRevoke(arg(t, 1), arg(t, 2));
                 case "backup" -> backup(arg(t, 1));
                 case "verify" -> verify(arg(t, 1));
                 case "restore" -> restore(arg(t, 1));
@@ -77,6 +80,29 @@ public final class AdminCli {
         var released = api.reconcileQuota(require(), quota, subject);
         return "reconciled " + quota + " " + subject + ": released commits="
                 + released.commits() + " ops=" + released.operations();
+    }
+
+    private String acl(String project) {
+        var grants = api.listAcl(require(), project);
+        if (grants.isEmpty()) {
+            return "(no grants on " + project + ")";
+        }
+        StringBuilder b = new StringBuilder();
+        for (var g : grants) {
+            b.append(g.username()).append(' ').append(g.role().name()).append('\n');
+        }
+        return b.toString().stripTrailing();
+    }
+
+    private String aclGrant(String project, String user, String role) {
+        api.grantRole(require(), project, user,
+                com.humanfactor.emf.repository.security.Role.valueOf(role.toUpperCase(java.util.Locale.ROOT)));
+        return "granted " + role.toUpperCase(java.util.Locale.ROOT) + " to " + user + " on " + project;
+    }
+
+    private String aclRevoke(String project, String user) {
+        api.revokeRole(require(), project, user);
+        return "revoked " + user + " on " + project;
     }
 
     private String backup(String file) throws IOException {
@@ -130,7 +156,8 @@ public final class AdminCli {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
-                + "  reconcile <quota> <subject> | backup <file> | verify <file> | restore <file> | help";
+                + "  reconcile <quota> <subject> | acl <project> | acl-grant <project> <user> <role> |\n"
+                + "  acl-revoke <project> <user> | backup <file> | verify <file> | restore <file> | help";
     }
 
     private SessionId require() {

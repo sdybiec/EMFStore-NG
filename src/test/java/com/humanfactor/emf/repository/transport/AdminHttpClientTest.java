@@ -242,6 +242,34 @@ class AdminHttpClientTest {
     }
 
     @Test
+    void aclAdministrationRoundTripsOverTheClient() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        var acl = new com.humanfactor.emf.repository.security.InMemoryAclStore();
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog()).withAcl(acl);
+        AdminHttpServer aclServer = new AdminHttpServer(api, sessions, 0).start();
+        try {
+            AdminHttpClient c = new AdminHttpClient(
+                    URI.create("http://localhost:" + aclServer.port()), HttpClient.newHttpClient());
+            c.login("op", "pw");
+
+            assertTrue(c.listAcl("lib").isEmpty());
+            assertNull(c.aclRoleOf("lib", "bob"));
+
+            c.grantRole("lib", "bob", com.humanfactor.emf.repository.security.Role.WRITER);
+            assertEquals(com.humanfactor.emf.repository.security.Role.WRITER, c.aclRoleOf("lib", "bob"));
+            assertEquals(com.humanfactor.emf.repository.security.Role.WRITER, acl.roleOf("lib", "bob"));
+            assertEquals(1, c.listAcl("lib").size());
+            assertEquals("bob", c.listAcl("lib").get(0).username());
+
+            c.revokeRole("lib", "bob");
+            assertNull(c.aclRoleOf("lib", "bob"));
+        } finally {
+            aclServer.stop();
+        }
+    }
+
+    @Test
     void aNonOperatorGetsAccessDenied() {
         client.login("user", "pw");
         assertThrows(AccessDeniedException.class, () -> client.drainNode());

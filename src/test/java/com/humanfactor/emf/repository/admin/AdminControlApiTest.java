@@ -23,10 +23,12 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -154,6 +156,36 @@ class AdminControlApiTest {
             this.reconciledSubject = subject;
             return released;
         }
+    }
+
+    @Test
+    void anOperatorAdministersProjectAclAndItIsGatedAndAudited() {
+        com.humanfactor.emf.repository.security.InMemoryAclStore acl =
+                new com.humanfactor.emf.repository.security.InMemoryAclStore();
+        AdminControlApi aclApi = new AdminControlApi(sessions, Set.of("op"), audit).withAcl(acl);
+        var role = com.humanfactor.emf.repository.security.Role.WRITER;
+
+        // A non-operator can neither read nor administer the ACL.
+        assertThrows(AccessDeniedException.class, () -> aclApi.grantRole(regularUser, "lib", "bob", role));
+        assertThrows(AccessDeniedException.class, () -> aclApi.listAcl(regularUser, "lib"));
+
+        // Grant lands in the store, is audited with the (user=role) detail, and is reflected in reads.
+        aclApi.grantRole(operator, "lib", "bob", role);
+        assertEquals(role, aclApi.aclRoleOf(operator, "lib", "bob"));
+        assertEquals(role, acl.roleOf("lib", "bob")); // the SAME store the authorization strategy would read
+        assertEquals(List.of(new AdminControlApi.AclGrant("bob", role)), aclApi.listAcl(operator, "lib"));
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("acl-grant")
+                && e.target().equals("lib") && e.detail().equals("bob=WRITER")));
+
+        // Revoke removes it and is audited.
+        aclApi.revokeRole(operator, "lib", "bob");
+        assertNull(aclApi.aclRoleOf(operator, "lib", "bob"));
+        assertTrue(aclApi.listAcl(operator, "lib").isEmpty());
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("acl-revoke")));
+
+        // ACL commands are refused when the subsystem is unwired.
+        AdminControlApi bare = new AdminControlApi(sessions, Set.of("op"), audit);
+        assertThrows(AdminNotConfiguredException.class, () -> bare.listAcl(operator, "lib"));
     }
 
     @Test

@@ -103,6 +103,17 @@ components:
         subject: { type: string }
         commits: { type: integer, format: int64 }
         operations: { type: integer, format: int64 }
+    AclGrants:
+      type: object
+      properties:
+        project: { type: string }
+        grants:
+          type: array
+          items:
+            type: object
+            properties:
+              username: { type: string }
+              role: { type: string, enum: [READER, WRITER, ADMIN] }
 
 security:
   - sessionId: []
@@ -344,6 +355,69 @@ paths:
                   quota: { type: string }
                   subject: { type: string }
                   released: { $ref: '#/components/schemas/QuotaUsage' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/acl/{project}:
+    get:
+      summary: List a project's ACL grants
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The grants (username → role), sorted by username.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AclGrants' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/acl/{project}/{username}:
+    get:
+      summary: The role a user holds on a project (null if none)
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: username, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The user's role, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { type: string }
+                  username: { type: string }
+                  role: { type: string, nullable: true, enum: [READER, WRITER, ADMIN] }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/acl/{project}/{username}/grant:
+    post:
+      summary: Grant a user a role on a project (fleet-wide, enforced on the next commit)
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: username, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [READER, WRITER, ADMIN] }
+      responses:
+        "200": { description: Granted., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/acl/{project}/{username}/revoke:
+    post:
+      summary: Revoke a user's grant on a project (no-op if none)
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: username, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Revoked., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
 

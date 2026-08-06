@@ -5,6 +5,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Shared, database-backed {@link AclStore} (spec §10, §14.7) for horizontal scale: every node points at one
@@ -75,6 +77,24 @@ public final class JdbcAclStore implements AclStore {
             delete(c, projectId, username);
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc acl revoke failed", e);
+        }
+    }
+
+    @Override
+    public Map<String, Role> grantsFor(String projectId) {
+        Map<String, Role> grants = new TreeMap<>(); // sorted by username
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT username, role FROM acl WHERE project_id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    grants.put(rs.getString(1), Role.valueOf(rs.getString(2)));
+                }
+            }
+            return grants;
+        } catch (SQLException e) {
+            throw new IllegalStateException("jdbc acl list failed", e);
         }
     }
 

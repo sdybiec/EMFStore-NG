@@ -16,6 +16,7 @@ audit trail**:
 | `tenantStatus` / `suspendTenant` / `resumeTenant` / `deleteTenant` | `TenantLifecycle` | PROD-10 |
 | `placeLegalHold` / `releaseLegalHold` | `TenantLifecycle` + `LegalHoldRegistry` | PROD-16 |
 | `quotaUsage` / `reconcileQuota` | `CommitQuota` (leaked-reservation recovery) | §13.2 |
+| `listAcl` / `aclRoleOf` / `grantRole` / `revokeRole` | `AclStore` (per-project role grants) | §10, §13.2 |
 
 Every call resolves the session, checks it holds the **server-operator role** (a username set, distinct from
 project ACLs), and records an `AuditEvent` — so who did what privileged action, and when, is always on the
@@ -37,6 +38,16 @@ AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), audit
         .withQuotas(securedService.quotas()) // the SAME quota instances the commit path reserves against
         .withBackup(new StoreBackup(storeCodec), persistenceProvider); // DR: backup/verify/restore
 ```
+
+**ACL administration (§10, §13.2).** An operator grants, revokes, and reads the per-project role a user holds
+— the permission-administration surface over the same [`AclStore`](../src/main/java/com/humanfactor/emf/repository/security/AclStore.java)
+the authorization strategy enforces. Wire it with `withAcl(aclStore)`, passing the store behind
+`new AclAuthorizationStrategy(store)`; a change is enforced on the **next commit**, and over a durable
+[`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java) it is authoritative
+**fleet-wide** — a grant on any node is honored on every node. Roles are cumulative (`ADMIN ⊇ WRITER ⊇
+READER`); each grant/revoke is operator-gated and audited (`acl-grant` / `acl-revoke`). The operator role that
+guards this surface is distinct from the project ACL it edits — an operator administers grants without needing
+a grant on the project itself.
 
 **Quota reconcile (leaked-reservation crash recovery, §13.2).** A commit quota holds capacity with a
 **two-phase reservation**: `reserve` before the model commit, then `confirm` (book it) or `cancel` (refund it)
@@ -95,6 +106,13 @@ identity tenant
 identity alice: commits=42 ops=1337
 > reconcile identity alice
 reconciled identity alice: released commits=1 ops=8
+> acl-grant gutenberg bob WRITER
+granted WRITER to bob on gutenberg
+> acl gutenberg
+alice ADMIN
+bob WRITER
+> acl-revoke gutenberg bob
+revoked bob on gutenberg
 ```
 
 Privileged commands require an operator login first; each flows through the API's operator-auth check and
@@ -124,6 +142,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
 | `GET /admin/quotas` · `GET /admin/quotas/{q}/{subject}` · `POST /admin/quotas/{q}/{subject}/reconcile` | list quotas · read a subject's usage · reclaim a leaked reservation |
+| `GET /admin/acl/{p}` · `GET /admin/acl/{p}/{u}` · `POST /admin/acl/{p}/{u}/{grant\|revoke}` | list grants · read a user's role · grant `{"role": "WRITER"}` / revoke |
 | `GET /admin/backup` · `POST /admin/backup/verify` · `POST /admin/backup/restore?confirm=restore` | download an archive · verify an uploaded archive · restore into a fresh store |
 
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition / restore over a
@@ -150,7 +169,10 @@ requires typing the tenant id (the button stays disabled until it matches — mi
 confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold. The
 **quota-reconcile** panel lists the wired quotas, reads a subject's confirmed usage, and (behind a confirm
 that spells out the "no commit in flight" precondition) reclaims a leaked reservation, reporting the capacity
-released. Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
+released. The **project-access (ACL)** panel lists a project's grants, grants or updates a user's role from a
+picker, and revokes per row — the permission-administration surface, enforced on the next commit and (over a
+shared ACL) fleet-wide. Observability stays in Grafana (PROD-08); the console is the *control* pane, and links
+out for dashboards.
 
 **Real-time push.** The console subscribes to `GET /admin/events` — an operator-gated SSE stream — via a
 header-authenticated fetch-stream (the session stays in `X-Session-Id`, not the URL). `AdminControlApi`

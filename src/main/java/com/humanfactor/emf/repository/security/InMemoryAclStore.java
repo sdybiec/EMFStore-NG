@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.security;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.TreeMap;
 
 /**
  * The default, node-local {@link AclStore}: per-project role grants held in process memory. Correct for a
@@ -28,5 +29,11 @@ public final class InMemoryAclStore implements AclStore {
         if (project != null) {
             project.remove(username);
         }
+    }
+
+    @Override
+    public Map<String, Role> grantsFor(String projectId) {
+        Map<String, Role> project = acl.get(projectId);
+        return project == null ? Map.of() : new TreeMap<>(project); // a sorted snapshot
     }
 }

@@ -170,6 +170,35 @@ public final class AdminHttpClient {
         return decodeUsage(released instanceof Map<?, ?> m ? castMap(m) : r);
     }
 
+    /** Every ACL grant on a project — {@code (username, role)}, sorted by username. */
+    public List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> listAcl(String project) {
+        List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> grants = new ArrayList<>();
+        for (Object o : asList(get("/admin/acl/" + seg(project)).get("grants"))) {
+            Map<?, ?> g = (Map<?, ?>) o;
+            grants.add(new com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant(
+                    (String) g.get("username"),
+                    com.humanfactor.emf.repository.security.Role.valueOf((String) g.get("role"))));
+        }
+        return grants;
+    }
+
+    /** The role a user holds on a project, or {@code null} if none. */
+    public com.humanfactor.emf.repository.security.Role aclRoleOf(String project, String username) {
+        Object role = get("/admin/acl/" + seg(project) + "/" + seg(username)).get("role");
+        return role == null ? null : com.humanfactor.emf.repository.security.Role.valueOf((String) role);
+    }
+
+    /** Grants a user a role on a project (replacing any existing grant); fleet-wide over a durable ACL. */
+    public void grantRole(String project, String username,
+            com.humanfactor.emf.repository.security.Role role) {
+        post("/admin/acl/" + seg(project) + "/" + seg(username) + "/grant", Json.obj("role", role.name()));
+    }
+
+    /** Revokes a user's grant on a project; a no-op if there was none. */
+    public void revokeRole(String project, String username) {
+        post("/admin/acl/" + seg(project) + "/" + seg(username) + "/revoke", Map.of());
+    }
+
     /** Downloads a point-in-time archive of the whole durable store (a full data export). */
     public byte[] backupStore() {
         return sendBytes(HttpRequest.newBuilder(base.resolve("/admin/backup")).GET());

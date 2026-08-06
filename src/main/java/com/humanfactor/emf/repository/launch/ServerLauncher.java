@@ -8,7 +8,9 @@ import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.JdbcAdminEventBus;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.JdbcAclStore;
 import com.humanfactor.emf.repository.security.JdbcSessionStore;
@@ -252,19 +254,24 @@ public final class ServerLauncher {
      * {@link JdbcAclStore}-backed ACL (shared across nodes), a standalone node the in-memory ACL.
      */
     public static Node launch(Config config, DataSource ds) {
-        AuthorizationStrategy authorization = ds != null
-                ? new AclAuthorizationStrategy(new JdbcAclStore(ds)) // fleet-wide ACL over the shared DB
-                : new AclAuthorizationStrategy();                    // node-local ACL (standalone)
-        return launch(config, ds, authorization);
+        // One ACL store, shared by the enforcing authorization strategy and the operator ACL-admin surface —
+        // durable/fleet-wide over a datasource, node-local in memory otherwise.
+        AclStore aclStore = ds != null ? new JdbcAclStore(ds) : new InMemoryAclStore();
+        return launch(config, ds, new AclAuthorizationStrategy(aclStore), aclStore);
     }
 
     /**
      * As {@link #launch(Config, DataSource)} but with a caller-supplied {@link AuthorizationStrategy} — for a
      * deployment whose authorization lives in its own system (an external policy service, LDAP groups) rather
      * than the repository database. The datasource-driven overload already shares the ACL fleet-wide via
-     * {@link JdbcAclStore}; use this only to override that with a different authorization backend.
+     * {@link JdbcAclStore}; use this only to override that with a different authorization backend. The built-in
+     * ACL-admin surface is off in this mode (the deployment administers its own authorization).
      */
     public static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization) {
+        return launch(config, ds, authorization, null);
+    }
+
+    private static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization, AclStore aclStore) {
         List<Runnable> closers = new ArrayList<>();
 
         // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node).
@@ -313,6 +320,9 @@ public final class ServerLauncher {
                 .withQuotas(secured.quotas())
                 .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)
                 .withEventBus(events);
+        if (aclStore != null) {
+            adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
+        }
 
         // Boot both ports. The repository port serves client traffic; the admin port is internal-only.
         RepositoryHttpServer repository =

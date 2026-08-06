@@ -53,6 +53,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@code POST /admin/tenants/{t}/{suspend|resume|delete|hold|release}} (delete carries {@code {"confirm": t}});
  * {@code GET /admin/quotas}, {@code GET /admin/quotas/{quota}/{subject}},
  * {@code POST /admin/quotas/{quota}/{subject}/reconcile} (leaked-reservation crash recovery, spec §13.2);
+ * {@code GET /admin/acl/{project}}, {@code GET /admin/acl/{project}/{user}},
+ * {@code POST /admin/acl/{project}/{user}/{grant|revoke}} (grant carries {@code {"role": "WRITER"}});
  * {@code GET /admin/backup} (archive download), {@code POST /admin/backup/verify},
  * {@code POST /admin/backup/restore?confirm=restore} (disaster recovery, PROD-05).
  */
@@ -266,6 +268,24 @@ public final class AdminHttpServer {
                                 "released", renderUsage(p[2], p[3], released));
                     }
                     break;
+                case "acl":
+                    if (method.equals("GET") && p.length == 3) {
+                        return renderAcl(p[2], api.listAcl(sid, p[2]));
+                    }
+                    if (method.equals("GET") && p.length == 4) {
+                        var role = api.aclRoleOf(sid, p[2], p[3]);
+                        return Json.obj("project", p[2], "username", p[3],
+                                "role", role == null ? null : role.name());
+                    }
+                    if (method.equals("POST") && p.length == 5 && p[4].equals("grant")) {
+                        api.grantRole(sid, p[2], p[3], parseRole(body(ex)));
+                        return Json.obj("ok", true, "action", "acl-grant", "project", p[2], "username", p[3]);
+                    }
+                    if (method.equals("POST") && p.length == 5 && p[4].equals("revoke")) {
+                        api.revokeRole(sid, p[2], p[3]);
+                        return Json.obj("ok", true, "action", "acl-revoke", "project", p[2], "username", p[3]);
+                    }
+                    break;
                 case "backup":
                     if (method.equals("GET") && p.length == 2) {
                         return streamBackup(ex, sid);
@@ -361,6 +381,27 @@ public final class AdminHttpServer {
     private static Object renderUsage(String quota, String subject,
             com.humanfactor.emf.repository.server.QuotaUsage u) {
         return Json.obj("quota", quota, "subject", subject, "commits", u.commits(), "operations", u.operations());
+    }
+
+    private static Object renderAcl(String project, List<AdminControlApi.AclGrant> grants) {
+        List<Object> rows = new ArrayList<>();
+        for (AdminControlApi.AclGrant g : grants) {
+            rows.add(Json.obj("username", g.username(), "role", g.role().name()));
+        }
+        return Json.obj("project", project, "grants", rows);
+    }
+
+    /** Reads the required {@code role} field from a grant body, mapping a bad/absent value to 400. */
+    private static com.humanfactor.emf.repository.security.Role parseRole(Map<String, Object> body) {
+        Object v = body.get("role");
+        if (!(v instanceof String s) || s.isBlank()) {
+            throw new IllegalArgumentException("missing 'role' (READER|WRITER|ADMIN)");
+        }
+        try {
+            return com.humanfactor.emf.repository.security.Role.valueOf(s.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException bad) {
+            throw new IllegalArgumentException("unknown role '" + s + "' (expected READER|WRITER|ADMIN)");
+        }
     }
 
     private static Object renderReport(com.humanfactor.emf.repository.server.IntegrityVerifier.Report report) {
