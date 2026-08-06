@@ -1,11 +1,12 @@
 # Design note — Tier B build-out (server-hosted editing)
 
-**Status:** in progress — **steps 1–2 are built**: `editsession/{EditSession,EditSessionHost}` hosts N
-server-side sessions in one JVM (open/reattach/close/idle-evict, bounded, isolated), and each session pushes
-hints to a view (`SessionEvent`: local `EDITED`/`COMMITTED`/`UPDATED`, plus `REMOTE_ADVANCED` when a peer moves
-the head — over the existing `event/NotificationTransport`). Proven by `editsession/{EditSessionHostTest,
-EditSessionPushTest}`, including the hint-then-pull loop headless. Steps 3–4 (thin browser view, fleet
-hardening) remain, and browser editing is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
+**Status:** in progress — **steps 1–3 are built**: `editsession/{EditSession,EditSessionHost}` hosts N
+server-side sessions in one JVM (open/reattach/close/idle-evict, bounded, isolated); each session pushes hints
+to a view (`SessionEvent`, over the existing `event/NotificationTransport`); and the thin view protocol
+(`EditViewProtocol` + `ViewCommand`) does framework-agnostic **dispatch** (view → recorder) and **render**
+(server → JSON projection). Proven by `editsession/{EditSessionHostTest,EditSessionPushTest,EditViewProtocolTest}`.
+Step 4 (fleet hardening — session affinity/relocation under drain, per-node caps, reconnect) remains, as does a
+concrete WebSocket/HTTP transport binding; browser editing is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
 Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared sessions, quotas, pub/sub push,
 load-shedding, health/drain, durable audit). This note is the build-out plan — what's reused, what's genuinely
 new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;
@@ -121,7 +122,11 @@ truth.
    `VersionEvent`s to matching sessions, suppressing the committer's self-hint). `EditSessionPushTest` proves
    the hint-then-pull loop end to end. A `ProjectSpace.onChange` hook (a no-op for Tier A) turns each recorded
    edit into a hint.
-3. **Build the thin view protocol** (render + dispatch) and wire it to the session manager through the gateway.
+3. **Build the thin view protocol.** ✔ **Built** — `EditViewProtocol` is the framework-agnostic surface over
+   the host: **dispatch** routes a `ViewCommand` (create/set/reference/delete/group — JSON-codec'd) into the
+   session's recorder, and every call **renders** the authoritative model as a JSON projection; `subscribe`
+   maps the session's `SessionEvent`s to JSON for the transport to push. The view holds no model. Proven by
+   `EditViewProtocolTest`. A concrete WebSocket/HTTP binding of this protocol remains.
 4. **Harden for the fleet** — session affinity/relocation under drain, per-node session caps via `LoadShedder`,
    and reconnect semantics.
 
