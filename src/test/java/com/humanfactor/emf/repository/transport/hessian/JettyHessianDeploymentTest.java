@@ -1,5 +1,6 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
+import com.humanfactor.emf.repository.transport.Tls;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

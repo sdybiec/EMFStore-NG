@@ -1,5 +1,6 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
+import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 

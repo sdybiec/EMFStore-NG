@@ -1,5 +1,7 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
+import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;

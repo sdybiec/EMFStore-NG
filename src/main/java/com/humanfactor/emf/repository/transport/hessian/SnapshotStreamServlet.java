@@ -1,5 +1,7 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;

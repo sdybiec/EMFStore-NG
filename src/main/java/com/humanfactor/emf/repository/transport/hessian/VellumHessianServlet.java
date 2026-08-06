@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 

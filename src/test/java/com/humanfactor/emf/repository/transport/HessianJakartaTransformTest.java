@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.hessian.VellumHessianServlet;
 import com.caucho.hessian.server.HessianSkeleton;
 
 import jakarta.servlet.http.HttpServlet;

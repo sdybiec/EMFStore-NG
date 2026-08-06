@@ -12,8 +12,8 @@ import com.humanfactor.emf.repository.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.transport.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 

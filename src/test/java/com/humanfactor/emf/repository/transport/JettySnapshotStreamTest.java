@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamClient;
+import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamServlet;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

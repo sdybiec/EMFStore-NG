@@ -13,9 +13,9 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
-import com.humanfactor.emf.repository.transport.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.JettyHessianServer;
-import com.humanfactor.emf.repository.transport.SnapshotStreamClient;
+import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamClient;
 import com.humanfactor.emf.repository.version.Branch;
 
 import org.eclipse.emf.common.util.Enumerator;
