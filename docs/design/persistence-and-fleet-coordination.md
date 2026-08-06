@@ -254,6 +254,53 @@ Bytes 447–450 are the CRC32 over 0–446. The parse consumes the blob exactly 
 the length — which is what `theFormat2GoldenBlobIsStable`'s byte-for-byte re-encode guarantee pins in place
 release to release.
 
+**The legacy Java-serialized golden, decoded.** The third fixture, `version-legacy.b64`, is the *same*
+canonical version written by the old default codec — but it is **not a Vellum format at all**. It is a raw JDK
+Object Serialization stream (`ObjectOutputStream.writeObject`); `decode` recognizes it by its `0xAC 0xED` magic
+— distinct from binary's `'V' 'C'` — and routes it unchanged to `JavaSerializationVersionCodec` (legacy,
+decode-only). Its first 96 bytes:
+
+```
+0000  ac ed 00 05 73 72 00 2e 63 6f 6d 2e 68 75 6d 61
+0016  6e 66 61 63 74 6f 72 2e 65 6d 66 2e 72 65 70 6f
+0032  73 69 74 6f 72 79 2e 76 65 72 73 69 6f 6e 2e 56
+0048  65 72 73 69 6f 6e 00 00 00 00 00 00 00 01 02 00
+0064  08 49 00 08 73 65 71 75 65 6e 63 65 4c 00 06 62
+0080  72 61 6e 63 68 74 00 12 4c 6a 61 76 61 2f 6c 61
+```
+
+Those bytes are the JDK's `TC_CLASSDESC` for `Version` — the class descriptor the protocol emits, not a field
+layout Vellum chose:
+
+| Bytes | Hex | JDK stream element |
+|------:|-----|--------------------|
+| 0–1 | `ac ed` | STREAM_MAGIC |
+| 2–3 | `00 05` | stream version 5 |
+| 4 | `73` | TC_OBJECT |
+| 5 | `72` | TC_CLASSDESC |
+| 6–7 | `00 2e` | class-name length 46 |
+| 8–53 | `636f6d…` | `"com.humanfactor.emf.repository.version.Version"` |
+| 54–61 | `00…01` | serialVersionUID = 1 |
+| 62 | `02` | flags = SC_SERIALIZABLE |
+| 63–64 | `00 08` | field count 8 |
+| 65–75 | `49 0008 "sequence"` | field `int sequence` |
+| 76–94 | `4c 0006 "branch" 74 0012 "Ljava/lang/String;"` | field `String branch` |
+
+…and it continues like that for **3423 bytes — 7.6× the 451-byte FORMAT_2 blob for the identical version** —
+because the stream inlines the fully-qualified class name, serialVersionUID, and field descriptors of *every*
+type in the object graph. Reading down it, the class names appear one after another:
+
+```
+Version · ChangePackage · VersionId · Snapshot · List · LogMessage · Instant ·
+AttributeOperation · FeatureOperation · AbstractOperation · ModelElementId · …
+```
+
+That is the whole reason the binary codec exists (PROD-01): a Java-serialized blob is **coupled to class
+shape** — rename, move, or re-field any of those classes and `readObject` can no longer decode history already
+in the store. `BinaryVersionCodec` writes the same version as its *structure* under a codec-owned format (the
+layout above), so the domain classes stay free to change; the legacy format survives only so old blobs keep
+reading until `reencode` (eager or on-read) rewrites them into `FORMAT_2`.
+
 **Optional seal** (encryption at rest). If configured with `EncryptingVersionCodec.withCodec(...)`, those
 Java-serialized bytes are the *plaintext* and the `data` column holds ciphertext:
 
