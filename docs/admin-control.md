@@ -248,6 +248,7 @@ node is a single, non-durable in-memory instance (development / demo). Everythin
 | `VELLUM_SNAPSHOT_INTERVAL` · `VELLUM_WORKER_THREADS` | `5` · `16` | snapshot cadence · repository worker pool |
 | `VELLUM_ADMIN_TLS_KEYSTORE` · `VELLUM_ADMIN_TLS_PASSWORD` | — | PKCS#12 keystore to serve the admin port over HTTPS; omit for plaintext (loopback / dev only) |
 | `VELLUM_REPOSITORY_TLS_KEYSTORE` · `VELLUM_REPOSITORY_TLS_PASSWORD` | — | the same for the client-facing repository port |
+| `VELLUM_JDBC_POOL_SIZE` | `10` | max pooled connections on the fleet path; `0` opens a fresh connection per operation (unpooled) |
 
 Both ports serve HTTPS when a keystore is configured — set `VELLUM_ADMIN_TLS_KEYSTORE` for the admin port and
 `VELLUM_REPOSITORY_TLS_KEYSTORE` for the client-facing repository port (each a PKCS#12 holding that port's key +
@@ -259,12 +260,17 @@ for each port, that an HTTPS client trusting the keystore CA drives it while a p
 is refused.
 
 `ServerLauncher.launch(config)` returns a live `Node` (`repositoryPort()`, `adminPort()`, `stop()`,
-`awaitShutdown()`) for embedding and tests; `main` adds a shutdown hook and blocks. The datasource is any
-`javax.sql.DataSource` — the launcher uses an unpooled `DriverManagerDataSource` over the URL, which a real
-deployment fronts with a connection pool by handing the `launch(config, dataSource)` overload a pooled
-datasource instead. `ServerLauncherTest` proves the whole thing end to end: both ports serve their traffic, an
-admin-port drain gates the repository port through the shared health monitor, and two nodes launched on one
-datasource share persisted state as a fleet.
+`awaitShutdown()`) for embedding and tests; `main` adds a shutdown hook and blocks. On the fleet path the
+launcher builds a bounded [`PooledDataSource`](../src/main/java/com/humanfactor/emf/repository/launch/PooledDataSource.java)
+over the JDBC URL (`VELLUM_JDBC_POOL_SIZE` connections, default 10; `0` opts back to an unpooled
+`DriverManagerDataSource`) — a dependency-free pool that reuses connections, resets a returned connection to a
+clean state, validates on reuse, and bounds concurrency, keeping the "`java.sql` only, no vendor lock-in"
+posture rather than pulling in HikariCP. The launcher owns and closes that pool on `stop()`. A deployment that
+prefers a battle-tested pool hands its own `DataSource` to the `launch(config, dataSource)` overload instead
+(the caller then owns its lifecycle). `ServerLauncherTest` proves the whole thing end to end: both ports serve
+their traffic, an admin-port drain gates the repository port through the shared health monitor, two nodes
+launched on one datasource share persisted state as a fleet, and the fleet path runs the real stores over the
+launcher-owned pool; `PooledDataSourceTest` covers the pool's reuse, reset, bounding, and shutdown behavior.
 
 Authorization is shared fleet-wide too: with a datasource the launcher backs the ACL with a
 [`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java), so a project

@@ -96,7 +96,8 @@ public final class ServerLauncher {
             String adminTlsKeystore,
             String adminTlsPassword,
             String repositoryTlsKeystore,
-            String repositoryTlsPassword) {
+            String repositoryTlsPassword,
+            int jdbcPoolSize) {
 
         public Config {
             if (repositoryPort < 0 || adminPort < 0) {
@@ -113,6 +114,9 @@ public final class ServerLauncher {
             }
             if (workerThreads < 1) {
                 throw new IllegalArgumentException("workerThreads must be >= 1: " + workerThreads);
+            }
+            if (jdbcPoolSize < 0) {
+                throw new IllegalArgumentException("jdbcPoolSize must be >= 0 (0 disables pooling): " + jdbcPoolSize);
             }
             users = Map.copyOf(users);
             operators = Set.copyOf(operators == null ? Set.of() : operators);
@@ -146,6 +150,8 @@ public final class ServerLauncher {
          *       serve the admin port over HTTPS; omit for plaintext (loopback / development only)</li>
          *   <li>{@code VELLUM_REPOSITORY_TLS_KEYSTORE} / {@code VELLUM_REPOSITORY_TLS_PASSWORD} — the same for
          *       the client-facing repository port</li>
+         *   <li>{@code VELLUM_JDBC_POOL_SIZE} (default 10) — max pooled connections on the fleet path; 0 opens
+         *       a fresh connection per operation (unpooled)</li>
          * </ul>
          */
         public static Config fromEnvironment() {
@@ -174,7 +180,8 @@ public final class ServerLauncher {
                     env.get("VELLUM_ADMIN_TLS_KEYSTORE"),
                     env.get("VELLUM_ADMIN_TLS_PASSWORD"),
                     env.get("VELLUM_REPOSITORY_TLS_KEYSTORE"),
-                    env.get("VELLUM_REPOSITORY_TLS_PASSWORD"));
+                    env.get("VELLUM_REPOSITORY_TLS_PASSWORD"),
+                    intEnv(env, "VELLUM_JDBC_POOL_SIZE", 10));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -269,28 +276,32 @@ public final class ServerLauncher {
 
     /**
      * Assembles and starts a node from {@code config}, returning the live two-port {@link Node}. When the
-     * config names a JDBC URL the node is a fleet member over an unpooled {@link DriverManagerDataSource};
-     * otherwise it runs standalone in memory.
+     * config names a JDBC URL the node is a fleet member over a {@link PooledDataSource} (a bounded connection
+     * pool of {@code jdbcPoolSize}, or an unpooled {@link DriverManagerDataSource} when the size is 0);
+     * otherwise it runs standalone in memory. The launcher owns and closes this datasource on {@link Node#stop()}.
      */
     public static Node launch(Config config) {
-        DataSource ds = config.isFleet()
-                ? new DriverManagerDataSource(config.jdbcUrl(), config.jdbcUser(), config.jdbcPassword())
-                : null;
-        return launch(config, ds);
+        DataSource ds = config.isFleet() ? buildDataSource(config) : null;
+        return launchWith(config, ds, ds != null); // the launcher owns the datasource it built
     }
 
     /**
      * Assembles and starts a node against a caller-supplied {@code dataSource} — the embedding path a real
-     * deployment uses to hand in a pooled datasource (HikariCP, the app server's pool) instead of the unpooled
-     * default. A non-null datasource makes the node a fleet member regardless of {@code config.jdbcUrl}; a null
-     * one runs it standalone in memory. Authorization follows the datasource too: a fleet gets a
-     * {@link JdbcAclStore}-backed ACL (shared across nodes), a standalone node the in-memory ACL.
+     * deployment uses to hand in its own pooled datasource (HikariCP, the app server's pool) instead of the
+     * launcher's built-in {@link PooledDataSource}. A non-null datasource makes the node a fleet member
+     * regardless of {@code config.jdbcUrl}; a null one runs it standalone in memory. Authorization follows the
+     * datasource too: a fleet gets a {@link JdbcAclStore}-backed ACL (shared across nodes), a standalone node
+     * the in-memory ACL. The caller owns the datasource's lifecycle — {@link Node#stop()} does not close it.
      */
     public static Node launch(Config config, DataSource ds) {
+        return launchWith(config, ds, false); // the caller owns the datasource
+    }
+
+    private static Node launchWith(Config config, DataSource ds, boolean ownsDataSource) {
         // One ACL store, shared by the enforcing authorization strategy and the operator ACL-admin surface —
         // durable/fleet-wide over a datasource, node-local in memory otherwise.
         AclStore aclStore = ds != null ? new JdbcAclStore(ds) : new InMemoryAclStore();
-        return launch(config, ds, new AclAuthorizationStrategy(aclStore), aclStore);
+        return launch(config, ds, new AclAuthorizationStrategy(aclStore), aclStore, ownsDataSource);
     }
 
     /**
@@ -301,11 +312,15 @@ public final class ServerLauncher {
      * ACL-admin surface is off in this mode (the deployment administers its own authorization).
      */
     public static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization) {
-        return launch(config, ds, authorization, null);
+        return launch(config, ds, authorization, null, false);
     }
 
-    private static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization, AclStore aclStore) {
+    private static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization, AclStore aclStore,
+                               boolean ownsDataSource) {
         List<Runnable> closers = new ArrayList<>();
+        if (ownsDataSource && ds instanceof AutoCloseable closeable) {
+            closers.add(() -> closeQuietly(closeable)); // the launcher built the pool; close it on shutdown
+        }
 
         // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node).
         InMemoryAuthenticationStrategy auth = new InMemoryAuthenticationStrategy();
@@ -384,6 +399,26 @@ public final class ServerLauncher {
         return new Node(repository, admin, closers);
     }
 
+    /** How long a borrow blocks for a pooled connection before failing when all are checked out. */
+    private static final long POOL_BORROW_TIMEOUT_MILLIS = 10_000;
+
+    /** The launcher's default fleet datasource: a bounded {@link PooledDataSource}, or unpooled at size 0. */
+    private static DataSource buildDataSource(Config config) {
+        DriverManagerDataSource physical =
+                new DriverManagerDataSource(config.jdbcUrl(), config.jdbcUser(), config.jdbcPassword());
+        return config.jdbcPoolSize() > 0
+                ? new PooledDataSource(physical, config.jdbcPoolSize(), POOL_BORROW_TIMEOUT_MILLIS)
+                : physical;
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        try {
+            closeable.close();
+        } catch (Exception ignored) {
+            // best-effort resource release on shutdown
+        }
+    }
+
     private static SSLContext tls(String keystore, String password) {
         return Tls.fromKeyStore(Path.of(keystore), (password == null ? "" : password).toCharArray());
     }
@@ -402,10 +437,14 @@ public final class ServerLauncher {
         Config config = Config.fromEnvironment();
         Node node = launch(config);
         Runtime.getRuntime().addShutdownHook(new Thread(node::stop, "vellum-shutdown"));
+        String backend = config.isFleet()
+                ? "fleet, shared database" + (config.jdbcPoolSize() > 0
+                        ? " (pool " + config.jdbcPoolSize() + ")" : " (unpooled)")
+                : "standalone, in-memory";
         System.out.printf("Vellum node up — repository :%d %s, admin :%d %s (%s)%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                config.isFleet() ? "fleet, shared database" : "standalone, in-memory");
+                backend);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
     }

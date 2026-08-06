@@ -54,6 +54,7 @@ class ServerLauncherTest {
         assertEquals(50L, c.identityMaxCommits());
         assertNull(c.identityMaxOperations());
         assertFalse(c.isFleet()); // no JDBC URL → standalone
+        assertEquals(10, c.jdbcPoolSize()); // pooled by default on the fleet path
     }
 
     @Test
@@ -170,7 +171,7 @@ class ServerLauncherTest {
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null);
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
             owner.login("admin", "admin");
@@ -222,7 +223,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
-                keystore.toString(), "changeit", null, null);
+                keystore.toString(), "changeit", null, null, 10);
         assertTrue(cfg.isAdminTls());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -245,7 +246,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
-                null, null, keystore.toString(), "changeit");
+                null, null, keystore.toString(), "changeit", 10);
         assertTrue(cfg.isRepositoryTls());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -262,6 +263,26 @@ class ServerLauncherTest {
                     URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
             assertThrows(RuntimeException.class, () -> plaintext.login("admin", "admin"));
         }
+    }
+
+    @Test
+    void theFleetPathRunsOveraPooledDatasourceItOwnsAndCloses() throws Exception {
+        // A JDBC URL (not an injected DataSource) → the launcher builds and owns a PooledDataSource, exercised
+        // end to end by the real JDBC stores on the commit path.
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0,
+                "jdbc:h2:mem:launcher-pool;DB_CLOSE_DELAY=-1", null, null,
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 3);
+        assertTrue(cfg.isFleet());
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+            // Many round trips reuse pooled connections rather than opening one each.
+            for (int i = 0; i < 8; i++) {
+                assertEquals(v0, repo.checkout("lib", Branch.DEFAULT).version());
+            }
+        } // Node.stop() closes the launcher-owned pool
     }
 
     @Test
@@ -295,7 +316,7 @@ class ServerLauncherTest {
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
         return new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null);
+                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null, 10);
     }
 
     private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
