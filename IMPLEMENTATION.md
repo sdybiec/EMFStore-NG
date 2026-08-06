@@ -5,6 +5,13 @@ Implementation of **Vellum** (system codename *EMFStore-NG*) — the design in
 its phased plan (spec §17). Brand on top, `com.humanfactor.emf.repository` library
 identity underneath.
 
+## Contents
+
+- [Build](#build) · [Progress by phase](#progress) · [Module layout](#module-layout)
+- [Design note: EMF-independent core](#design-note-operation-core-is-emf-independent) · [EMF binding](#emf-binding)
+- [What the tests verify](#what-the-tests-verify-891-tests) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
+- Summary: [Transports & deployments](#networking-transports-and-deployments) · [Performance & benchmarks](#performance-and-benchmarks) · [EMF example suite](#the-emf-example-suite) · [Design notes](#design-notes) · [Streaming & the edge](#streaming-and-the-networking-edge) · [Fleet quotas](#fleet-quotas) · [Scope boundaries](#scope-boundaries)
+
 ## Build
 
 Maven, **Java 17+** (consistent with the sibling Cambium and Tessera frameworks):
@@ -35,128 +42,80 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 882 tests, all green.**
+binding — 891 tests, all green.**
 
-## Module layout (current)
+## Module layout
 
-```
-src/main/java/com/humanfactor/emf/repository/
-  model/        ModelElementId, ModelElement (interface) + InMemoryModelElement,
-                Project (interface), InMemoryProject
-  operation/    AbstractOperation → FeatureOperation → Attribute/Reference…,
-                CreateDeleteOperation, CompositeOperation  (the §4.2 taxonomy)
-  change/       ChangePackage, LogMessage  (§4.3)
-  version/      VersionId, Version, Branch, Snapshot  (the version tree, §4.3)
-  client/       ChangeRecorder (SPI, §5.4), ApiChangeRecorder (default),
-                ProjectSpace (§3.1), DurablePendingLog (§14.2, sync-each or
-                group-commit fsync via ProjectSpace.DurabilityMode + flush();
-                compact binary records via WireCodec.encodeOpBinary)
-  server/       PersistenceProvider (§12) + InMemoryPersistenceProvider,
-                VersioningEngine (§6.2), RepositoryService (§6.3, optimistic
-                commit §7.1/§14.8), LockManager (leased sync locks §7.3/§14.8)
-                over LockStore SPI (+InMemory, shared JdbcLockStore for
-                distributed locking), CommitCoordinator SPI (+Local, shared
-                JdbcCommitCoordinator for distributed commit-under-lock),
-                CommitTokenStore SPI (+InMemory, shared JdbcCommitTokenStore for
-                fleet-wide idempotency), CommitQuota SPI keyed by subject —
-                identity-scoped (+Unlimited/InMemory, shared JdbcIdentityQuota),
-                tenant-scoped (+UnlimitedCommitQuota/InMemoryTenantQuota, shared
-                JdbcTenantQuota) over a TenantResolver (+Single/Map), and
-                project-scoped (+InMemoryProjectQuota, shared JdbcProjectQuota),
-                branch-scoped (+InMemoryBranchQuota, shared JdbcBranchQuota,
-                keyed by the (project,branch) pair), role-scoped
-                (+InMemoryRoleQuota, shared JdbcRoleQuota) over a RoleResolver
-                (+AclRoleResolver), time-windowed (+WindowedCommitQuota,
-                shared JdbcWindowedQuota — a throughput ceiling that resets each
-                window), per-operation-type (+InMemoryOperationTypeQuota, shared
-                JdbcOperationTypeQuota) over an OperationClassifier (byLeafType),
-                and per-metamodel-type (+InMemoryMetamodelTypeQuota, shared
-                JdbcMetamodelTypeQuota — keyed by the EClass of the element each
-                operation touches) — for fleet-wide per-identity/-tenant/-project/
-                -branch/-role/-op-type/-metamodel-type budgets plus a windowed rate
-                cap §13.2, RepositoryEndpoint (sync contract §7)
-  client/       …plus SynchronizationController (commit/update/sync §7),
-                ConflictDetection seam, AlwaysConflictDetection (§8.3),
-                FineGrainedConflictDetection (Phase 4 adapter)
-  conflict/     ConflictDetectionStrategy (SPI §8.3), AlwaysTrue + FineGrained
-                (§8.4/§8.5), Severity, ConflictDetector (+requires-closure),
-                Conflict/ConflictResult, ConflictDetectionConfig
-  merge/        Merger (two-phase, §9), Decision, MergeChoice, MergeResult,
-                HeadlessMergePolicy (§3.2) + Abort/PreferLocal/PreferIncoming
-  security/     AuthenticationStrategy (+InMemory) & SessionManager (§10/§14.7),
-                LdapAuthenticationStrategy (production default) over DirectoryBinder
-                seam + JndiDirectoryBinder (JDK JNDI), SessionStore SPI (+InMemory,
-                shared JdbcSessionStore for horizontal scale), AuthorizationStrategy +
-                AclAuthorizationStrategy, Role/Action, Credentials/Session
-  server/       …plus SecuredRepositoryService guarding all calls (§10)
-  history/      HistoryBrowser view-model (§6.3): VersionInfo/Diff/ChangeSummary,
-                OperationStats
-  integrity/    IntegrityConstraint SPI + ReferentialIntegrityConstraint,
-                IntegrityChecker, SoftConflictService (§8.5; EMF Validation = prod,
-                see emf/EmfValidationConstraint)
-  mining/       RepositoryMiner + MiningReport (§11)
-  admin/        AdminService (audited, §13.1), AuditLog (+InMemory) with
-                ShippingAuditLog → AuditSink (+JsonLinesAuditSink) for log
-                shipping (§13.5), RetentionPolicy + QuotaPolicy (+defaults),
-                MaintenanceMode, ServerMetrics
-  migration/    MigrationStrategy SPI (§13.4) + AttributeRenameMigration,
-                MigrationService (re-baseline; Cambium = prod binding)
-  cambium/      ModelUpgrader SPI (Cambium UpgradingResourceSet seam) +
-                CambiumMigrationStrategy (Project ⇄ EMF-stream adapter, §13.4)
-  tessera/      FragmentationPolicy SPI (Tessera isFragmenting seam) +
-                TesseraPartitioningStrategy (EReference → core-split adapter, §14.4)
-  cli/          Cli — headless command frontend over the Core SDK (§3.2, Tier A)
-                + runnable REPL main
-  gateway/      RepositoryGateway — framework-agnostic REST/JSON seam (§3.2,
-                Tiers B/C) + GatewayRequest/GatewayResponse
-  transport/    JSON/HTTP(S) client↔server transport (§3.2, §14.7):
-                RepositoryHttpServer (JDK jdk.httpserver, TLS; tunable connection
-                backlog, worker-pool executor, graceful-drain stop, request/response
-                time limits) + RepositoryHttpClient (java.net.http remote stub; connect
-                + per-request timeouts) over WireCodec + Json (dependency-free codec)
-                + Tls; plus the Hessian binary binding behind the same RepositoryEndpoint
-                seam — HessianRepositoryServer + RemoteRepositoryService over WireCodec +
-                Hessian-2, guarded by HessianTypeAllowlist (whitelist deserialization);
-                RPC variant (HessianRpcServer/Client) + hybrid (HybridRepositoryServer/
-                Client, RPC + framed streaming, both wires over one TLS SSLContext via
-                JavaNetHessianConnectionFactory) + a Jetty 12 jakarta.servlet deployment
-                (JettyHessianServer + VellumHessianServlet wrapping HessianSkeleton,
-                plaintext/TLS) + an alternative Jetty deployment (TransformedHessianServer)
-                that mounts Caucho's own HessianServlet after the Eclipse Transformer ports
-                it javax→jakarta, via a surgical child-first loader of only the transformed
-                classes. Hessian is a `provided` dependency (opt-in, like EMF);
-                jakarta.servlet-api + jetty-ee10-servlet are `provided` too
-  validation/   CommitValidator (trust boundary §14.1) + ValidationException
-  protocol/     FormatVersion + ProtocolNegotiator (§14.3), CommitToken (§14.3),
-                RateLimiter (§14.7)
-  blob/         BlobStore (+ streaming put(InputStream)/open seam) + InMemoryBlobStore
-                (content-addressed, dedup+GC, §14.6) + FilesystemBlobStore (streaming,
-                disk-backed, durable production backend); streamed over transport /blobs
-  event/        NotificationTransport + InMemory + VersionEvent (§14.5)
-  observability/ PrometheusExporter (text exposition) + RequestCounters (§13.3);
-                exposed over transport /metrics scrape endpoint
-  partition/    PartitioningStrategy (Tessera seam §14.4): NoPartitioning +
-                ContainmentFragmenting, Partition
-  server/       …plus JdbcPersistenceProvider (§12 extension point, java.sql)
-  emf/          EmfModelMapper — EMF Resource (EObjects/XMI) ⇄ Project binding
-                (§4.1/§6.1), incl. file-based loaders loadMetamodel(.ecore) +
-                loadXmi(Path) for large instances and EmfEnums (enum ↔ literal-name
-                at the boundary, so the core stays EMF-free); EmfElementIds; NotificationChangeRecorder
-                (EMF-notification-driven ChangeRecorder, §5.2); CommandStack-
-                ChangeRecorder (command-stack listener → auto-composite, §5.4);
-                EmfProject + EmfModelElement (write-through EMF-backed Project);
-                EmfValidationConstraint (EMF Validation → IntegrityConstraint, §8.5).
-                EMF deps are 'provided', so the core stays Eclipse-free.
-src/test/java/...   algebra axioms (§4.2, §8), recording + composites,
-                    ProjectSpace, crash-recoverable durability (§14.2),
-                    versioning (resolve/diff/snapshot-spacing/branch), service,
-                    sync protocols (§7), leased locks (§7.3/§14.8),
-                    fine-grained conflict rules + detector, fine-grained sync,
-                    merge (policies/rerecording), update-with-merge,
-                    authentication/sessions, ACL authorization, secured service
-```
+`src/main/java/com/humanfactor/emf/repository/`, grouped by concern. Packages large enough to become their own
+trees (`server`, `transport`, `admin`) are split into sub-packages — see the
+[package-structure design notes](docs/design) for the decompositions.
 
-## Design note — operation core is EMF-independent (for now)
+**Core model & operations**
+- `model/` — `ModelElementId`, `ModelElement` (+`InMemoryModelElement`), `Project` (+`InMemoryProject`) (§4.1)
+- `operation/` — the §4.2 taxonomy: `AbstractOperation → FeatureOperation → Attribute/Reference…`, `CreateDeleteOperation`, `CompositeOperation`
+- `change/` — `ChangePackage`, `LogMessage` (§4.3)
+- `version/` — `VersionId`, `Version`, `Branch`, `Snapshot` — the version tree (§4.3)
+
+**Client Core SDK**
+- `client/` — `ChangeRecorder` SPI (+`ApiChangeRecorder`), `ProjectSpace` (§3.1), `DurablePendingLog` (§14.2), `SynchronizationController` (§7)
+- `conflict/` — `ConflictDetectionStrategy` SPI, `FineGrained`/`AlwaysTrue`, `ConflictDetector` (§8.3–8.5)
+- `merge/` — two-phase `Merger`, `HeadlessMergePolicy` (+Abort/PreferLocal/PreferIncoming) (§9, §3.2)
+
+**Server & fleet coordination** — `server/` is the service surface (`RepositoryService`, `SecuredRepositoryService`, `VersioningEngine`, `RepositoryEndpoint`); the rest is split by concern:
+- `server.persistence/` — `PersistenceProvider` SPI (+InMemory/Jdbc), schema tooling, `StoreBackup` (§12)
+- `server.commit/` — `CommitCoordinator` + `CommitTokenStore` (+Local/InMemory/Jdbc) — commit-under-lock & idempotency (§7.1, §14.3)
+- `server.lock/` — `LockManager`, `LockStore` (+InMemory/Jdbc) — leased sync locks (§7.3, §14.8)
+- `server.snapshot/` — `SnapshotPolicy` cadence + `SnapshotSource`
+- `server.codec/` — `VersionCodec` (Binary/Java/Encrypting), `IntegrityVerifier` (§12, §14.5)
+- `server.quota/` — the `CommitQuota` family: identity / tenant / project / branch / role / window / op-type / metamodel-type budgets, each +InMemory/Jdbc (§13.2)
+- `server.resolver/` — `TenantResolver` / `RoleResolver` — commit attribution feeding the quotas
+
+**Security** — `security/` — pluggable authn (+`Ldap` over `DirectoryBinder`) & sessions (`SessionStore` +InMemory/Jdbc), authz (`AclAuthorizationStrategy`, `AclStore`) (§10, §14.7)
+
+**Administration & operations** — `admin/` is the control surface (`AdminControlApi`, `AdminService`, `AdminCli`); split by subsystem:
+- `admin.audit/` — `AuditLog` (+InMemory/Jdbc) + sink chain + `SecurityEventShipper` (§13.5)
+- `admin.job/` — `JobStore` (+InMemory/Jdbc), `CampaignRunner`
+- `admin.retention/` — `RetentionPolicy` / `QuotaPolicy` families, `RetentionExecutor`, `ArchiveSink` (§13.2)
+- `admin.event/` — `AdminEventBus` (+InMemory / Jdbc DB-tail)
+- `admin.health/` — `HealthProbe`, `NodeHealth` (drain), `MaintenanceMode`, `ServerMetrics`
+- `admin.tenant/` — `TenantLifecycle` provisioning
+- `observability/` — Prometheus exporter, request counters (§13.3); `governance/`
+
+**History, mining, integrity**
+- `history/` — `HistoryBrowser` view-model: `VersionInfo` / `Diff` / `ChangeSummary` (§6.3)
+- `mining/` — `RepositoryMiner` + `MiningReport` (§11)
+- `integrity/` — `IntegrityConstraint` SPI + `ReferentialIntegrityConstraint`, `SoftConflictService` (§8.5)
+
+**Transport & frontends**
+- `transport/` — the wire core (`WireCodec`, `Json`, `Tls`) over two protocol bindings:
+  - `transport.http/` — Admin / Repository / EditView HTTP(S) client+servers (JDK `jdk.httpserver`)
+  - `transport.hessian/` — the Hessian binary stack (RPC, hybrid, Jetty/Caucho servlet deployments, snapshot streaming); `provided` deps
+- `gateway/` — framework-agnostic REST/JSON seam, Tiers B/C (§3.2)
+- `cli/` — headless command frontend over the Core SDK, Tier A
+- `editsession/` — server-hosted edit-session multiplex (Tier B extension)
+- `event/` — `NotificationTransport` + `VersionEvent` (§14.5)
+
+**Robustness, scale & platform**
+- `protocol/` — `ProtocolNegotiator`, `CommitToken`, `RateLimiter`, `LoadShedder` (§14.3, §14.7)
+- `validation/` — `CommitValidator` trust boundary (§14.1)
+- `blob/` — `BlobStore` (+InMemory / Filesystem; content-addressed, streaming) (§14.6)
+- `partition/` — `PartitioningStrategy` (Tessera seam) (§14.4)
+- `resilience/`, `chaos/`, `config/`, `launch/` (`ServerLauncher`), `logging/`, `tracing/`
+
+**EMF & ecosystem bindings** (all `provided`; the core stays Eclipse-free)
+- `emf/` — `EmfModelMapper`, `NotificationChangeRecorder`, `EmfProject`, `EmfValidationConstraint` (§4.1/§5/§8.5)
+- `cambium/` — `CambiumMigrationStrategy` over the `ModelUpgrader` seam (§13.4)
+- `tessera/` — `TesseraPartitioningStrategy` over `FragmentationPolicy` (§14.4)
+- `migration/` — `MigrationStrategy` SPI + `MigrationService` (§13.4)
+
+**Cryptography** (§14.5)
+- `crypto/` — cipher suites & payload ciphers, tenant keyrings, KEM/signature schemes, escrow, HSM, key-usage audit
+- `signing/` — signed commits, history audit, chain-of-custody
+
+The test tree (`src/test/java/…`) mirrors these packages; what each suite verifies is in
+[What the tests verify](#what-the-tests-verify-891-tests) below.
+
+## Design note: operation core is EMF-independent
 
 The operation algebra (spec §4.2) is defined over the abstract attributed-graph model
 (spec §4.1), independent of any concrete metamodel. Phase 0 therefore implements it as
@@ -168,7 +127,9 @@ The **EMF/Ecore binding** — an EMF-`Resource`-backed `Project`, notification-d
 change recording (spec §5), and Cambium/Tessera integration — arrives with the
 model-integration layer, implementing the same interfaces.
 
-### EMF binding — in progress
+### EMF binding
+
+#### 1 · EmfModelMapper — the share/checkout boundary
 
 The first increment of the EMF integration layer is landed: **`EmfModelMapper`**
 (`emf/` package) bridges a real EMF `Resource` (EObjects, XMI) and the repository's
@@ -180,6 +141,8 @@ Project→EMF, EMF→Project (identity-preserving), operation-drives-EMF, and XM
 serialization round-trip. EMF is a `provided` dependency, so the Eclipse-free core is
 unaffected for consumers who don't use the binding.
 
+#### 2 · NotificationChangeRecorder (§5.2)
+
 Second increment landed: **`NotificationChangeRecorder`** (spec §5.2) — the
 EMF-notification-driven `ChangeRecorder`. It attaches an `EContentAdapter` to the model
 resource and translates each EMF `Notification` (attribute set, single/multi reference
@@ -188,6 +151,8 @@ operation — producing the *same* operations `ApiChangeRecorder` produces by ha
 Verified against a real EMF runtime: editing a live EMF model records operations that
 replay to exactly the mapped EMF state, and attribute operations carry the correct
 old/new values.
+
+#### 3 · Write-through EmfProject
 
 Third increment landed: a **write-through EMF-backed `Project`** (`EmfProject` +
 `EmfModelElement`). `ModelElement` is now an interface (`InMemoryModelElement` is the
@@ -198,6 +163,8 @@ model — no in-memory mirror. `EmfProject.copy()` yields a detached serializabl
 `InMemoryProject` snapshot, so version snapshots stay serializable. Verified: attribute/
 create/reference operations mutate real EObjects, and recorded operations replay onto a
 fresh EMF-backed project reproducing the model.
+
+#### 4 · Cambium migration adapter (§13.4)
 
 Fourth increment landed: the **Cambium migration adapter** (`cambium/` package, spec
 §13.4). `CambiumMigrationStrategy` implements the `MigrationStrategy` SPI and owns the
@@ -211,6 +178,8 @@ identity triangle — so the versioning engine and operation algebra stay EMF/Ca
 Verified against a real EMF runtime: a version-stamped `title → name` upgrade migrates a
 project's state, leaves the input untouched, and re-baselines the branch head through
 `MigrationService` (older history preserved read-only under the old schema).
+
+#### 5 · Tessera partitioning adapter (§14.4)
 
 Fifth increment landed: the **Tessera partitioning adapter** (`tessera/` package, spec
 §14.4). `TesseraPartitioningStrategy` implements the core `PartitioningStrategy` SPI and
@@ -226,6 +195,8 @@ dynamic Book/Chapter/Section metamodel: fragmenting on `chapters` splits at chap
 boundaries (sections stay inside their chapter), fragmenting on nothing yields one
 whole-project partition, and fragmenting on every containment gives total partitioning.
 
+#### 6 · Command-stack listener (§5.2/§5.4)
+
 Sixth increment landed: the **EMF command-stack listener** (`CommandStackChangeRecorder`,
 spec §5.2/§5.4). It wraps the `NotificationChangeRecorder` and registers as an EMF
 `CommandStackListener`: the operations translated from the notifications a command fires
@@ -239,6 +210,8 @@ only a small sink seam on `NotificationChangeRecorder` (translated ops route thr
 `BasicCommandStack`: a multi-edit command groups into one composite of the right size, a
 single-edit command is not wrapped, separate commands stay separate, and the grouped
 composite replays to the mapped EMF state.
+
+#### 7 · EMF Validation integrity binding (§8.5)
 
 Seventh increment landed: the **EMF Validation integrity binding** (`EmfValidationConstraint`,
 spec §8.5). It implements the `IntegrityConstraint` SPI by materializing the project state as
@@ -260,6 +233,8 @@ integration layer is functionally complete: EMF models can be checked in, edited
 applied directly, versioned, migrated across metamodel versions, partitioned for large-model
 handling, validated with EMF Validation, and materialized back to EMF/XMI.
 
+#### 8 · LDAP authentication binding (§10)
+
 Eighth increment landed: the **LDAP production authentication binding** (`security/`
 package, spec §10). `LdapAuthenticationStrategy` implements the `AuthenticationStrategy` SPI
 and authenticates by binding to the directory as the user — the standard, safe LDAP flow. It
@@ -277,7 +252,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (882 tests)
+## What the tests verify (891 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -501,7 +476,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**882 tests, all green**), across 34 packages: the operation algebra, client change
+(**891 tests, all green**), across 36 top-level packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -512,6 +487,10 @@ exactly-once commit, and a Prometheus `/metrics` scrape endpoint and
 audit-log shipping for observability export), and the EMF integration layer (mapper, notification
 recorder, command-stack listener, write-through project, Cambium migration adapter, Tessera
 partitioning adapter, EMF Validation integrity binding).
+
+## Networking transports and deployments
+
+### JSON/HTTPS transport (§3.2, §14.7)
 
 The **JSON/HTTPS transport** (`transport/` package, spec §3.2/§14.7) is the first networking
 increment beyond the in-process service: `RepositoryHttpServer` binds the
@@ -532,6 +511,8 @@ through `SecuredRepositoryService`, so a retried commit after a lost response re
 already-committed version instead of appending a duplicate (verified both at the secured layer
 and over the wire).
 
+### Hessian binary binding
+
 **The Hessian binary binding realizes the seam** (spec §3.2, §14.7): `HessianRepositoryServer` and
 `RemoteRepositoryService` (which `implements RepositoryEndpoint`) speak the same `WireCodec` neutral
 representation the JSON transport uses, but carried as a Hessian-2 binary body instead of JSON text —
@@ -546,6 +527,8 @@ and lock acquire+release round-trip, the full operation taxonomy (typed values a
 survives the Hessian wire, a stale commit maps back to `CommitRejectedException`, and the guard
 refuses to instantiate an unlisted class while the neutral wire round-trips intact.
 
+### Hessian RPC variant (prototype)
+
 *A prototype RPC variant also exists* (`HessianRpcServer`/`HessianRpcClient`), built on
 `HessianSkeleton` + `HessianProxyFactory` behind the same `RepositoryEndpoint` seam — deliberately
 on the skeleton, not `HessianServlet`, so it is servlet-namespace-agnostic and drops onto Jetty 12
@@ -559,6 +542,8 @@ values, shared references), a stale commit re-throws as `CommitRejectedException
 fault, and the guard refuses to construct a class outside the allowed packages. The trade-offs vs
 the neutral-map binding — it forgoes streaming (RPC buffers the whole graph) and costs the custom
 serializer factory — are why the neutral-map binding remains the production default.
+
+### Hybrid RPC + streaming
 
 *A hybrid resolves the RPC-vs-streaming trade-off* (`HybridRepositoryServer`/`HybridRepositoryClient`):
 one server on one port with an RPC context (`/rpc`, `HessianSkeleton`) for the small chatty calls
@@ -577,6 +562,8 @@ framed streaming share the same handshake. Verified over a real self-signed HTTP
 small `commit` go through RPC over TLS, a large `commit` streams over TLS, `getChanges` streams back over
 TLS, and a client without the cert in its trust store is refused at the handshake.
 
+### Jetty 12 (Jakarta) deployment
+
 *The RPC endpoint also stands up on a real Jetty 12 (`jakarta.servlet`) container*
 (`JettyHessianServer` + `VellumHessianServlet`): because `HessianSkeleton` is servlet-namespace-agnostic
 (`invoke(InputStream, OutputStream, SerializerFactory)`), the Jakarta deployment needs *no* jar rewriting
@@ -593,6 +580,8 @@ separate, CI-verified proof (`HessianJakartaTransformTest`, driving the transfor
 Jakarta servlet) — the trivial string-replacement port, for anyone who would rather subclass Caucho's
 servlet than wrap the skeleton.
 
+### Transformed Caucho-servlet deployment
+
 *And that transformed servlet is wired onto Jetty as an alternative deployment* (`TransformedHessianServer`):
 it mounts Caucho's own `HessianServlet`, ported by the transformer, from a supplied jakarta jar. The subtlety
 is classloading. The transformer rewrites exactly five servlet-touching classes (`HessianServlet`,
@@ -608,6 +597,8 @@ through `setSerializerFactory`, the live endpoint through `setHome`/`setHomeAPI`
 builds the skeleton. Verified over real Jetty sockets, plaintext and TLS: Caucho's transformed servlet serves
 the full raw-domain taxonomy, identical to the skeleton-wrapping deployment — the difference is purely which
 servlet class dispatches.
+
+### Deployment benchmark
 
 *Benchmarked under load, the two deployments are equivalent* (`DeploymentBenchmarkTest`, opt-in via
 `-Dvellum.bench=true` so it stays out of the normal suite). Sixteen concurrent client threads drive both
@@ -628,6 +619,10 @@ with the untyped-collection serializer reverted to Hessian's default, the same 1
 ~5–6 ms p50 — a **~2.8–3.3× throughput gain** (and ~3–3.7× lower p50) over the full Jetty/HTTP path. The
 pure-decode 5.5× is diluted by the network, encode, and server work, but the bulk-transfer win is decisive
 and both deployments benefit equally.
+
+## Performance and benchmarks
+
+### getChanges serialization profiling
 
 *Profiling the `getChanges` serialization* (`GetChangesSerializationProfile`, a standalone JFR harness)
 isolates the change-set marshalling the RPC path does — `Hessian2Output.writeObject(List<Operation>)` on the
@@ -667,6 +662,8 @@ when it denies a hostile class and degrades it to a map. Verified: `Map.of` roun
 domain field-map insertion order survives (`LinkedHashMap`), the allowlist guard still refuses to construct
 denied types, and decode stays at ≈0.4 µs/op (maps were never the bottleneck).
 
+### Offline-workflow benchmark
+
 *The offline client workflow is benchmarked against a real EMF model* (`OfflineWorkflowBenchmarkTest`, opt-in
 via `-Dvellum.bench=true`). It loads an **Extended Library** metamodel from `src/test/resources/models/library.ecore`
 and a "Project Gutenberg" instance (`GutenbergModel`, a deterministic, size-scalable generator that stands in
@@ -681,6 +678,8 @@ per-record `fsync` in `DurablePendingLog` cost **~280× an in-memory record** (~
 checkout (~2 ms), reopen (~5 ms), and commit-encode+server (~4 ms) negligible beside it. Offline edit
 throughput was disk-`fsync`-bound at ~1k ops/s.
 
+### Group-commit durability
+
 *Group-commit fixes it.* `DurablePendingLog` gained a fsync policy (`ProjectSpace.DurabilityMode` —
 `SYNC_EACH`, the unchanged default, or `GROUP_COMMIT`): under group-commit `append` only <em>writes</em> the
 record — so it is durable across a process restart (the §14.2 property: the bytes are in the file), which
@@ -692,6 +691,8 @@ fsync-bound), the offline cycle's record phase drops from **~195 ms to ~6 ms (~3
 from ~207 ms to ~18 ms (~11×, 4.8 → 54 cycles/s)** — the phases are now balanced (checkout ~2.5, record ~6,
 reopen ~5, commit ~4.5 ms) with no single dominator.
 
+### Compact pending-log codec
+
 *A compact per-record codec then removes the remaining serialization cost.* Each record was ~480 bytes of
 Java `ObjectOutputStream` (fresh class descriptors every record), which bounded both the write (record) and
 read (reopen/recover) phases. `DurablePendingLog` now serializes each op with `WireCodec.encodeOpBinary` —
@@ -702,6 +703,8 @@ no second copy of the taxonomy), just without JSON punctuation or Java class des
 one, falls from ~5 ms to ~1.9 ms. End to end the two fixes together take the offline-commit cycle from the
 original **~207 ms (sync-each + Java serialization) to ~13 ms — a ~16× speedup** — and offline edit throughput
 from ~1k to ~100k ops/s.
+
+### Sync-side scenario benchmarks
 
 *Four server / sync-side scenarios round out the picture* (`SyncScenarioBenchmarkTest`, opt-in), each against
 the real gutenberg model. **Large checkout** materializes the model into a client in ~0.9 ms for ~1,150
@@ -716,6 +719,10 @@ fixed feature set) so neither element-growth nor JIT ordering skews it — the s
 benchmarks taught. **Merge** — an operation-based `update` with a `PreferLocalPolicy` and fine-grained conflict
 detection over two diverging 100-op edits — completes in ~0.3 ms (p95 ~0.45 ms), so headless merging is cheap
 per sync. None of the four is a current bottleneck; the benchmark exists so a regression in any would show.
+
+## The EMF example suite
+
+### Worked EMF-client tutorial
 
 *A worked EMF-client tutorial runs on the real Gutenberg library model* (`example` package), covering all
 three of its goals — multi-client editing over the network, near-real-time sync, and command-driven
@@ -759,6 +766,8 @@ simplified: the `Library.books` feature-map group maps through its derived `borr
 containment subsets, and the external `Person` `patrons` type reconstructs by name via `EmfTypes` (which
 searches the metamodel, every package reachable from it through reference target types, and the resource-set
 registry) — the whole real model round-trips share → checkout → sync.
+
+### The example tests — one per capability
 
 **Forty-two example tests prove the foundation** — a worked `client` tutorial on the real
 Gutenberg library model, one example test per capability:
@@ -811,6 +820,8 @@ to its *default* literal (`Mystery`, value 0) leaves the feature `eIsSet`-false,
 the metamodel-agnostic layer distinguishes null from a default-valued enum, worth handling as the tutorial
 grows.
 
+### Structure-metamodel design spike
+
 A **design spike** (`StructureManipulationSpikeTest` over `structure.ecore`) validates
 [the reserved structure metamodel design note](docs/design/reserved-structure-metamodel.md) — how a project
 names and hierarchically organizes the multiple models it holds. It confirms the `structure` metamodel
@@ -831,6 +842,8 @@ versions the single unified `Project` (one history), and secured overloads (a `S
 resource is written), while a `RepositoryHttpClient` overload runs the same share/checkout **over the
 JSON/HTTPS wire** (`StructuredShareCheckoutOverHttpsTest`). Exploratory design validation, kept out of the
 42-demo tutorial roster.
+
+## Design notes
 
 The [persistence & fleet-coordination design note](docs/design/persistence-and-fleet-coordination.md) traces
 the storage layer end to end: exactly what bytes a commit writes (the delta-or-snapshot `Version` blob, its
@@ -853,6 +866,10 @@ layer is production-grade, the operability layer is the gap — with deep-dives 
 Java-serialization blob format (needs a versioned format behind `VersionCodec`) and deletion under an
 append-only log (crypto-shredding per-tenant keys as a first-class, audited tenant-delete).
 
+## Streaming and the networking edge
+
+### Client sync protocol over the wire
+
 The **client sync protocol runs unchanged over the network**: the server operations a
 synchronizing client needs (commit / head / getChanges / acquire+release lock) are extracted
 as the `RepositoryEndpoint` interface, which both the in-process `RepositoryService` and the
@@ -862,6 +879,8 @@ by a test where the controller commits, updates, and locked-syncs entirely throu
 client (the transport adds `lock`/`unlock` endpoints; lock ownership is the authenticated
 session principal, and a lock held by another client surfaces as `423 Locked` →
 `LockUnavailableException`).
+
+### Large change packages stream
 
 **Large change packages stream** (spec §3.2): a commit over the stream threshold (or
 `commitStream`) is sent as NDJSON — one header line, then one operation per line — so neither
@@ -874,6 +893,8 @@ atomically — so this streams the *transfer and parse*, not the storage. Verifi
 commit matches a buffered one, a 5,000-operation package round-trips, `commit` auto-streams
 above the threshold, and an over-cap stream is rejected without advancing the branch.
 
+### Large checkouts stream
+
 **Large checkouts stream too** (spec §3.2): `checkoutStream` / `checkoutVersionStream` receive
 the snapshot as NDJSON over a chunked response — one header line, then one model element per
 line — which the server writes element-by-element and the client decodes element-by-element,
@@ -881,6 +902,8 @@ so a large project is never buffered whole in either direction. The checkout is 
 any bytes are sent, so authorization/lookup failures still map cleanly to their status codes.
 Verified result-identical to a buffered checkout, on a 5,000-element project, for a specific
 version, and with a 403 mapping back to `AccessDeniedException` through the streaming path.
+
+### Binary blobs stream
 
 **Binary blobs stream too** (spec §14.6): a `/blobs` upload streams the request body straight
 into the content-addressed store through a size-capped stream (`putBlob`, dedup means upload is
@@ -892,6 +915,8 @@ session, an over-cap upload is drained then rejected with `413 → PayloadTooLar
 a missing blob is `404`. Verified: round-trip + dedup, an 8&nbsp;MiB blob streamed up (from an
 `InputStream`) and down (into an `OutputStream`), a missing blob 404, unauthenticated rejection,
 and the size cap.
+
+### Filesystem blob backend
 
 **The production blob backend streams to disk** (spec §14.6): `FilesystemBlobStore` is the
 disk-backed, content-addressed store that stands in for the in-memory default behind the same
@@ -905,12 +930,16 @@ over the same directory, GC leaving referenced and non-blob files untouched) and
 the transport (an 8&nbsp;MiB blob streamed up to a single on-disk file and back down, and a blob
 still readable through a *fresh* server started over the same root).
 
+### Edge rate limiting
+
 **Edge rate limiting is wired** (spec §14.7): with `withRateLimiter(...)`, every request is
 checked at the transport edge — before routing or authentication — keyed by the caller's
 session (authenticated) or client IP (unauthenticated, e.g. login, which also blunts credential
 stuffing). An over-limit request is rejected with `429 → RateLimitedException` and a
 `Retry-After` hint, without touching the service. Verified: per-session requests are throttled
 past the limit, and one throttled client does not starve another (each key has its own budget).
+
+### Connection & timeout tuning
 
 **Connection and timeout tuning is wired** (spec §14.7): the server takes an explicit connection
 backlog (constructor), serves requests on a bounded worker pool via `withWorkerThreads(n)` /
@@ -924,6 +953,10 @@ each call with `withRequestTimeout(...)` and a connect timeout through the
 run on the named worker pool (and the default executor does not), the backlog constructor serves,
 a graceful stop returns cleanly and the endpoint stops serving, and a 250&nbsp;ms request timeout
 fails fast against a server that hangs for seconds.
+
+## Fleet quotas
+
+### Identity quota
 
 **Identity-keyed quota enforcement is wired** (spec §13.2, §14.7): `SecuredRepositoryService`
 `.withIdentityQuota(...)` charges every commit to the authenticated caller's *cumulative* budget —
@@ -943,6 +976,8 @@ stale-base rejection consumes no quota, 16 threads racing one budget grant exact
 over-count), the JDBC binding shares and refunds across two nodes, and the 402 maps back over both
 the buffered and streamed commit paths.
 
+### Tenant quota
+
 **Tenant-level quota enforcement layers on top** (spec §13.2, §14.7): the same `CommitQuota`
 contract, keyed by *tenant* rather than identity, enforces an aggregate budget shared by every
 identity in a tenant — so a commit that fits the caller's own budget can still be rejected because
@@ -960,6 +995,8 @@ tenant table does not collide with an identity quota over the same datasource, t
 readable per caller, and each scope's 402 maps back to its own exception type over the wire
 (buffered and streamed).
 
+### Project quota
+
 **Per-project quota** (spec §13.2, §14.7): the same `CommitQuota` contract keyed by
 *project id* caps the total commits and/or operations one project may accumulate — a bound on the
 size of a project's history — regardless of who writes. Because the project id is a direct commit
@@ -970,6 +1007,8 @@ engine on their own `project_quota` table, throwing `ProjectQuotaExceededExcepti
 rejected commit consumes no project quota, the JDBC quotas coexist on one datasource without
 key collision, and the project 402 maps back to its own type (buffered and streamed) while an
 identity overrun on the same server still maps to the identity type.
+
+### Branch quota
 
 **Per-branch quota is the finest scope** (spec §13.2, §14.7): the same contract keyed by the
 composite *(project, branch)* pair caps one branch's commits and/or operations, so branches of the
@@ -984,6 +1023,8 @@ independently (one exhausted, the other keeps its full budget), a rejected commi
 quota, all four JDBC quota tables coexist on one datasource under the same key string, and the branch
 402 maps back to its own type (buffered and streamed) while a project overrun still maps to project.
 
+### Role quota
+
 **Per-role quota meters by who-you-are-acting-as** (spec §10, §13.2, §14.7): the same contract keyed
 by the *role* the writer holds on the project caps a role's commits and/or operations, so everyone
 sharing a role draws down one budget — a `contributor` role can be metered more tightly than a
@@ -997,6 +1038,8 @@ together. Verified: two writers pool the shared `WRITER` budget while an `ADMIN`
 a rejected commit consumes no role quota, all five JDBC quota tables coexist on one datasource under
 the same key string, and the role 402 maps back to its own type (buffered and streamed) while an
 identity overrun still maps to identity.
+
+### Time-window quota
 
 **A time-window quota caps aggregate throughput** (spec §13.2, §14.7): distinct from the five
 cumulative subject budgets, this is a repository-wide ceiling on the commits and/or operations
@@ -1014,6 +1057,8 @@ and fleet-wide across two nodes); a reservation held across a roll does not corr
 rejected commit consumes no window budget; and the window 402 maps back to its own type (buffered and
 streamed) while an identity overrun still maps to identity.
 
+### Operation-type quota
+
 **A per-operation-type quota caps a kind of change** (spec §4.2, §13.2, §14.7): the same contract
 keyed by the *operation type* from the taxonomy (attribute edits, reference changes, create/delete,
 …) bounds how much of one kind of change may accumulate, independently of total volume — e.g.
@@ -1029,6 +1074,8 @@ has room, composites are flattened to their leaf types (a 2-leaf composite count
 commit refunds every type it touched, the JDBC table does not collide with other scopes, and the
 type 402 maps back to its own type (buffered and streamed) while an identity overrun still maps to
 identity.
+
+### Metamodel-type quota
 
 **A per-metamodel-type quota caps churn on a kind of element** (spec §4.1, §13.2, §14.7): the
 companion to the operation-type quota, keyed by the *metamodel type* (EClass) of the element each
@@ -1047,6 +1094,8 @@ identity.
 With commit, checkout, and blob streaming, edge rate limiting, connection/timeout tuning, and
 identity-, tenant-, project-, branch-, role-, time-window, per-operation-type, *and* per-metamodel-type quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
+
+## Scope boundaries
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
 EMF-independent by design (the algebra is metamodel-agnostic, §4.1). The EMF/Ecore binding
