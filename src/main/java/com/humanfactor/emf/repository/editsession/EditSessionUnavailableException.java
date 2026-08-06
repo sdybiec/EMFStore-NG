@@ -11,4 +11,8 @@ public final class EditSessionUnavailableException extends IllegalStateException
     public EditSessionUnavailableException(int maxSessions) {
         super("edit-session host is at capacity (" + maxSessions + " sessions); retry later or use another node");
     }
+
+    public EditSessionUnavailableException(int maxSessions, String reason) {
+        super("edit-session host unavailable (" + reason + ", cap " + maxSessions + "); use another node");
+    }
 }

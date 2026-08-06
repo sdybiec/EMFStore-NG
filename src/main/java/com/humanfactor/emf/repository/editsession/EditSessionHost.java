@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.editsession;
 
+import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.event.NotificationTransport;
@@ -7,6 +8,7 @@ import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
@@ -44,7 +46,9 @@ public final class EditSessionHost {
 
     private final Map<String, EditSession> sessions = new ConcurrentHashMap<>();
     private final Set<String> subscribedProjects = ConcurrentHashMap.newKeySet();
+    private final LoadShedder admission; // the per-node session cap + backpressure metrics
     private volatile NotificationTransport notifications; // null ⇒ no remote-commit hints
+    private volatile NodeHealth health;                   // null ⇒ no drain integration
 
     public EditSessionHost(SecuredRepositoryService server, int maxSessions) {
         this(server, maxSessions, DEFAULT_IDLE_TIMEOUT_MILLIS, new AbortOnHardConflictPolicy(),
@@ -61,6 +65,7 @@ public final class EditSessionHost {
         this.idleTimeoutMillis = idleTimeoutMillis;
         this.mergePolicy = mergePolicy;
         this.clock = clock;
+        this.admission = new LoadShedder(maxSessions); // sessions are the scarce, model-holding resource
     }
 
     /**
@@ -71,6 +76,21 @@ public final class EditSessionHost {
      */
     public EditSessionHost withNotifications(NotificationTransport notifications) {
         this.notifications = notifications;
+        return this;
+    }
+
+    /**
+     * Folds this host into the node's drain lifecycle (spec §14.7, PROD-04). Once {@link NodeHealth#beginDrain}
+     * is called the host <b>refuses new sessions</b> (so the load balancer routes new clients to another node)
+     * while letting current clients keep working; when drain completes it hints every open session's view to
+     * {@link SessionEvent.Kind#RELOCATING} — reconnect elsewhere and replay uncommitted edits. Existing sessions
+     * hold no durable state (no offline), so a fully-drained node discards only work the view can replay.
+     */
+    public EditSessionHost withHealth(NodeHealth health) {
+        this.health = health;
+        if (health != null) {
+            health.onDrain(this::onDrainComplete); // fires once, at completeDrain()
+        }
         return this;
     }
 
@@ -89,23 +109,31 @@ public final class EditSessionHost {
         EditSession existing = sessions.get(key);
         if (existing != null) {
             existing.touch();
-            return existing; // reattach — a returning client resumes its session
+            return existing; // reattach — a returning client resumes its session, even while draining
         }
-        if (sessions.size() >= maxSessions) {
-            evictExpired();
-            if (sessions.size() >= maxSessions) {
-                throw new EditSessionUnavailableException(maxSessions);
-            }
+        if (health != null && health.draining()) {
+            throw new EditSessionUnavailableException(maxSessions, "node is draining");
         }
-        CheckoutResult checkout = server.checkout(auth, projectId, branch);
-        ProjectSpace space = new ProjectSpace(projectId, checkout.project(), checkout.version());
-        ApiChangeRecorder recorder = new ApiChangeRecorder();
-        recorder.install(space);
-        EditSession session = new EditSession(key, auth, projectId, branch, server, space, recorder,
-                new Merger(), mergePolicy, clock);
-        sessions.put(key, session);
-        subscribeToProject(projectId);
-        return session;
+        if (admission.inFlight() >= maxSessions) {
+            evictExpired(); // free slots held by idle sessions before admitting a new one
+        }
+        if (!admission.tryAcquire()) {
+            throw new EditSessionUnavailableException(maxSessions);
+        }
+        try {
+            CheckoutResult checkout = server.checkout(auth, projectId, branch);
+            ProjectSpace space = new ProjectSpace(projectId, checkout.project(), checkout.version());
+            ApiChangeRecorder recorder = new ApiChangeRecorder();
+            recorder.install(space);
+            EditSession session = new EditSession(key, auth, projectId, branch, server, space, recorder,
+                    new Merger(), mergePolicy, clock);
+            sessions.put(key, session);
+            subscribeToProject(projectId);
+            return session;
+        } catch (RuntimeException failedCheckout) {
+            admission.release(); // give the slot back on a checkout/authorization failure
+            throw failedCheckout;
+        }
     }
 
     /** Subscribes the host to a project's version events once (idempotent); fans them to that project's sessions. */
@@ -139,6 +167,7 @@ public final class EditSessionHost {
         EditSession session = sessions.remove(key);
         if (session != null) {
             session.dispose();
+            admission.release(); // free the session slot
             return true;
         }
         return false;
@@ -153,10 +182,18 @@ public final class EditSessionHost {
             if (session.lastAccess() < cutoff) {
                 session.dispose();
                 it.remove();
+                admission.release();
                 evicted++;
             }
         }
         return evicted;
+    }
+
+    /** Drain completed: tell every open session's view to reconnect to another node and replay its edits. */
+    private void onDrainComplete() {
+        for (EditSession session : sessions.values()) {
+            session.signalRelocating();
+        }
     }
 
     /** The number of open sessions. */
@@ -167,6 +204,21 @@ public final class EditSessionHost {
     /** The per-node session cap. */
     public int maxSessions() {
         return maxSessions;
+    }
+
+    /** Fraction of the session cap in use, {@code [0,1]} — the backpressure signal for the deploy/LB. */
+    public double saturation() {
+        return admission.saturation();
+    }
+
+    /** How many session opens have been admitted over this host's life. */
+    public long admittedSessions() {
+        return admission.admitted();
+    }
+
+    /** How many session opens have been shed (refused at capacity) over this host's life. */
+    public long sheddedSessions() {
+        return admission.shed();
     }
 
     /** A snapshot of the open session keys. */

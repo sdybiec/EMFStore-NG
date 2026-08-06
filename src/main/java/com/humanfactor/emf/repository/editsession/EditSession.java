@@ -206,6 +206,11 @@ public final class EditSession {
         }
     }
 
+    /** Hints the view that this node is draining — reconnect elsewhere and replay uncommitted edits. */
+    void signalRelocating() {
+        emit(SessionEvent.Kind.RELOCATING, projectSpace.baseVersion());
+    }
+
     private void emit(SessionEvent.Kind kind, VersionId head) {
         SessionEvent event = new SessionEvent(key, kind, head);
         for (Consumer<SessionEvent> listener : viewListeners) {

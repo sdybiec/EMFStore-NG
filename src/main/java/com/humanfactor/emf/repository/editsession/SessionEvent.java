@@ -19,6 +19,8 @@ public record SessionEvent(String sessionKey, Kind kind, VersionId head) {
         /** The session pulled remote changes; its model and base advanced to {@code head}. */
         UPDATED,
         /** A peer moved the branch head past this session's base ({@code head}) — a hint to {@code update()}. */
-        REMOTE_ADVANCED
+        REMOTE_ADVANCED,
+        /** This node is draining — the view should reconnect to another node and replay its uncommitted edits. */
+        RELOCATING
     }
 }
