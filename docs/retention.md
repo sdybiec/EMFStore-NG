@@ -1,8 +1,8 @@
 # History retention & orphan GC
 
 Vellum's history is append-only, but a deployment still needs to bound growth and clean up crash debris
-(production-readiness PROD-09). The [`RetentionPolicy`](../src/main/java/com/humanfactor/emf/repository/admin/RetentionPolicy.java)
-*identifies* prunable versions; [`RetentionExecutor`](../src/main/java/com/humanfactor/emf/repository/admin/RetentionExecutor.java)
+(production-readiness PROD-09). The [`RetentionPolicy`](../src/main/java/com/humanfactor/emf/repository/admin/retention/RetentionPolicy.java)
+*identifies* prunable versions; [`RetentionExecutor`](../src/main/java/com/humanfactor/emf/repository/admin/retention/RetentionExecutor.java)
 *executes* the prune — safely, archiving then deleting, and **never removing a version required to resolve a
 branch head**.
 
@@ -41,8 +41,8 @@ old root left disconnected once the middle history is re-baselined.
 
 ## Archive then delete
 
-Every removed version is handed to an [`ArchiveSink`](../src/main/java/com/humanfactor/emf/repository/admin/ArchiveSink.java)
-(cold storage — object store, WORM bucket; [`InMemoryArchiveSink`](../src/main/java/com/humanfactor/emf/repository/admin/InMemoryArchiveSink.java)
+Every removed version is handed to an [`ArchiveSink`](../src/main/java/com/humanfactor/emf/repository/admin/retention/ArchiveSink.java)
+(cold storage — object store, WORM bucket; [`InMemoryArchiveSink`](../src/main/java/com/humanfactor/emf/repository/admin/retention/InMemoryArchiveSink.java)
 is the reference) **before** it is deleted from the live store, so a prune is never a pure loss — the history
 can be produced for audit, legal hold, or a cold restore. Every removal is recorded in the `AuditLog`.
 

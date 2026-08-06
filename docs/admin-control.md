@@ -24,9 +24,9 @@ project ACLs), and records an `AuditEvent` — so who did what privileged action
 record. A command against a subsystem the deployment didn't wire is refused, not silently ignored.
 
 **The audit trail is durable and fleet-wide.** Those `AuditEvent`s flow into the wired
-[`AuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/AuditLog.java): the default
+[`AuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/AuditLog.java): the default
 `InMemoryAuditLog` is node-local and lost on restart, but a
-[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcAuditLog.java) makes the trail
+[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java) makes the trail
 append-only in the shared database — an action recorded on any node is visible from every node and survives the
 fleet restarting. A database-generated sequence gives every event a stable total order across nodes even when
 two share a millisecond. An operator reads it back with `recentAudit(sid, limit)` (newest first, bounded);
@@ -287,9 +287,9 @@ Authorization is shared fleet-wide too: with a datasource the launcher backs the
 shared or a role granted on one node is authoritative on every node — the same one-row-per-`(project, user)`
 model as the in-memory ACL, just durable and shared (proven by `JdbcAclStoreTest`, and end to end through the
 launcher by `ServerLauncherTest`). Over a datasource the launcher also wires the durable, fleet-coordinated
-[`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcJobStore.java) (a campaign survives a
+[`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/job/JdbcJobStore.java) (a campaign survives a
 node restart and its atomic claim-lease means only one node runs it) and the durable, fleet-wide
-[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcAuditLog.java). So sessions, quotas,
+[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java). So sessions, quotas,
 snapshot overrides, the event bus, the ACL, campaign jobs, and the audit trail are **all** consistent across the
 fleet — every piece of node state and every operator control. A deployment whose authorization lives elsewhere
 (an external policy service, LDAP groups) can still hand `launch(config, dataSource, authorization)` its own

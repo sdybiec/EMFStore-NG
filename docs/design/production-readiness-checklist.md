@@ -86,8 +86,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-04 — Health/readiness endpoints + node drain — ✅ **DONE**
 - **Have → Need:** ~~`AdminService.metrics` (operator-gated), `MaintenanceMode` (per-*project*)~~ → cheap
-  `/healthz`·`/readyz` and a **node** drain lifecycle for rolling deploys. **Shipped** as `admin/NodeHealth`
-  + `admin/HealthProbe`, wired into `RepositoryHttpServer.withHealth`.
+  `/healthz`·`/readyz` and a **node** drain lifecycle for rolling deploys. **Shipped** as `admin/health/NodeHealth`
+  + `admin/health/HealthProbe`, wired into `RepositoryHttpServer.withHealth`.
 - **Acceptance:**
   - [x] unauthenticated-cheap `/healthz` (process alive; fails only on `markFatal`) and `/readyz` (runs a
         pluggable probe per dependency — DB, keyring/HSM — reachable), handled before auth/rate-limit/count
@@ -159,7 +159,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-08 — Alerting / SLOs + security-event SIEM shipping — ✅ **DONE**
 - **Need:** ~~Grafana + alerts~~, and security events shipped to a SIEM. **Shipped** as the `observability`
-  metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/SecurityEventShipper`.
+  metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/audit/SecurityEventShipper`.
 - **Acceptance:**
   - [x] dashboards + alerts on commit latency, latch wait (`commit.criticalSection`), cipher latency, error
         rates, edge rate-limiting — `MetricsTracer` turns the PROD-07 spans into
@@ -170,12 +170,12 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] security events shipped to a SIEM — `SecurityEventShipper` forwards denied key-opens and auth failures
         as `AuditEvent`s through the existing `AuditSink`/`ShippingAuditLog` path; SIEM alerts on spikes.
 - **Depends on:** PROD-03 — done. **Refs:** `observability/{MetricsTracer,Histogram,PrometheusExporter}.java`,
-  `admin/SecurityEventShipper.java`, `observability/MetricsTracerTest.java`, `admin/SecurityEventShipperTest.java`,
+  `admin/audit/SecurityEventShipper.java`, `observability/MetricsTracerTest.java`, `admin/audit/SecurityEventShipperTest.java`,
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
 - **Have → Need:** ~~`RetentionPolicy`/`retentionCandidates` *identify*~~ → a safe executor + orphan cleanup.
-  **Shipped** as `admin/RetentionExecutor` + `admin/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
+  **Shipped** as `admin/retention/RetentionExecutor` + `admin/retention/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
 - **Acceptance:**
   - [x] archive-then-delete executor that respects snapshots and branch ancestry — prunes only policy
         candidates that are reachable but **not required to resolve any head** (nearest-snapshot-to-head chain
@@ -191,7 +191,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**
 - **Need:** ~~first-class tenant provision/suspend/**delete**~~, with delete as audited crypto-shred.
-  **Shipped** as `admin/TenantLifecycle` over new `TenantKeyring.shred` + `EscrowVault.destroy` primitives.
+  **Shipped** as `admin/tenant/TenantLifecycle` over new `TenantKeyring.shred` + `EscrowVault.destroy` primitives.
 - **Acceptance:**
   - [x] provision (keys, quotas, ACL seed via a seed hook) and suspend (block writes, keep data) with a
         `requireWritable` write-path guard + `TenantNotWritableException`;
@@ -293,8 +293,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held
         tenant, `WormAuditLog` never purges a held record.
 - **Depends on:** PROD-09 — done. **Refs:** `governance/{WormAuditLog,ResidencyRegistry,ResidencyViolationException,LegalHoldRegistry}.java`,
-  `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `admin/RetentionExecutor.withLegalHolds`,
-  `admin/TenantLifecycle` (shared registry), `docs/governance.md`.
+  `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `admin/retention/RetentionExecutor.withLegalHolds`,
+  `admin/tenant/TenantLifecycle` (shared registry), `docs/governance.md`.
 
 ### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan — ✅ **DONE**
 - **Shipped** as the `supply-chain` CI workflow + a CI-only SBOM Maven profile + `docs/supply-chain.md`.

@@ -49,6 +49,10 @@ what both notes turn on.
   `transport` was split by protocol binding into a five-file shared wire core over `http` and `hessian`, the
   `top ← http ← hessian` dependency DAG, and why the Hessian white-box tests moved with the code rather than
   widening its internals to public.
+- **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
+  split from a 39-file catch-all into a four-file control surface over six operator subsystems (`audit`,
+  `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and
+  the three package-private test seams whose white-box tests moved with the code.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a

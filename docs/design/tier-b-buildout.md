@@ -75,7 +75,7 @@ fleet-hardening work — so Tier B inherits it rather than building it:
   limit, exactly what bounds how many live edit sessions a node admits.
 - **Push** — `event/{NotificationTransport,VersionEvent}` (server→client version events) and the proven
   DB-tail fan-out pattern of `AdminEventBus`/`JdbcAdminEventBus`: the transport a view needs to receive updates.
-- **Rolling deploys** — `admin/NodeHealth` drain: a draining node must migrate or quiesce its edit sessions
+- **Rolling deploys** — `admin/health/NodeHealth` drain: a draining node must migrate or quiesce its edit sessions
   before it stops.
 - **Audit & quotas** — the same durable, fleet-wide surfaces already guard and record every commit.
 

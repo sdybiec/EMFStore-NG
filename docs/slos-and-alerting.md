@@ -49,9 +49,9 @@ Route `severity: page` vs `severity: ticket` in Alertmanager. Percentiles use `h
 ## Security-event shipping to a SIEM
 
 Administrative audit events already ship to an external sink via
-[`ShippingAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/ShippingAuditLog.java) →
-[`AuditSink`](../src/main/java/com/humanfactor/emf/repository/admin/AuditSink.java). PROD-08 adds
-[`SecurityEventShipper`](../src/main/java/com/humanfactor/emf/repository/admin/SecurityEventShipper.java),
+[`ShippingAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/ShippingAuditLog.java) →
+[`AuditSink`](../src/main/java/com/humanfactor/emf/repository/admin/audit/AuditSink.java). PROD-08 adds
+[`SecurityEventShipper`](../src/main/java/com/humanfactor/emf/repository/admin/audit/SecurityEventShipper.java),
 which turns the two security signals a security team pages on into audit events on the same sink:
 
 - **denied key-opens** — a wrong-key or attack signal (`security.key-open-denied`), fed from each

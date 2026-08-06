@@ -7,14 +7,14 @@ transient failure, or an operator cancel never leaves the fleet half-done or dou
 
 ## The model
 
-- [`Job`](../src/main/java/com/humanfactor/emf/repository/admin/Job.java) — an immutable snapshot: `type`,
+- [`Job`](../src/main/java/com/humanfactor/emf/repository/admin/job/Job.java) — an immutable snapshot: `type`,
   `target`, `status`, a `completed`/`total` checkpoint into a work-list, a `cancelRequested` flag, and the
   `owner`/`leaseExpiry` fleet lease.
-- [`JobStore`](../src/main/java/com/humanfactor/emf/repository/admin/JobStore.java) — durable, fleet-shared
-  storage. [`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcJobStore.java) makes a
+- [`JobStore`](../src/main/java/com/humanfactor/emf/repository/admin/job/JobStore.java) — durable, fleet-shared
+  storage. [`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/job/JdbcJobStore.java) makes a
   campaign **survive a restart** (the checkpoint is persisted) and **coordinate the fleet** (an atomic
   `claim` lease, `SELECT … FOR UPDATE`, so only one node runs a job). `InMemoryJobStore` is the reference.
-- [`CampaignRunner`](../src/main/java/com/humanfactor/emf/repository/admin/CampaignRunner.java) — drives a job
+- [`CampaignRunner`](../src/main/java/com/humanfactor/emf/repository/admin/job/CampaignRunner.java) — drives a job
   over a work-list, checkpointing after every item.
 
 ## Guarantees

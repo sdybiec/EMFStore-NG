@@ -12,7 +12,7 @@ right-to-erasure and tenant-delete hard for event-sourced systems. Vellum's esca
 `TenantKeyring`, **destroying that tenant's keys renders its entire encrypted history permanently
 unreadable** — effective, irreversible deletion **without touching the append-only log**.
 
-[`TenantLifecycle.delete`](../src/main/java/com/humanfactor/emf/repository/admin/TenantLifecycle.java) makes
+[`TenantLifecycle.delete`](../src/main/java/com/humanfactor/emf/repository/admin/tenant/TenantLifecycle.java) makes
 this first-class:
 
 ```java

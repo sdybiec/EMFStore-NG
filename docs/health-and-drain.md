@@ -33,8 +33,8 @@ the same shape, the offending check `healthy:false` and a short `detail`:
 
 ## Wiring probes
 
-[`admin/NodeHealth`](../src/main/java/com/humanfactor/emf/repository/admin/NodeHealth.java) holds the state;
-[`admin/HealthProbe`](../src/main/java/com/humanfactor/emf/repository/admin/HealthProbe.java) is one cheap
+[`admin/health/NodeHealth`](../src/main/java/com/humanfactor/emf/repository/admin/health/NodeHealth.java) holds the state;
+[`admin/health/HealthProbe`](../src/main/java/com/humanfactor/emf/repository/admin/health/HealthProbe.java) is one cheap
 dependency check. A deployer registers a probe per critical dependency and hands the `NodeHealth` to the
 server:
 
