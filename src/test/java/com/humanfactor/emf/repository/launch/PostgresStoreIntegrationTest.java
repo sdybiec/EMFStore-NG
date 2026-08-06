@@ -10,9 +10,9 @@ import com.humanfactor.emf.repository.security.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
-import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
-import com.humanfactor.emf.repository.server.JdbcIdentityQuota;
-import com.humanfactor.emf.repository.server.QuotaUsage;
+import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
+import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

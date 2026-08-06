@@ -14,11 +14,11 @@ import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.server.InMemoryTenantQuota;
+import com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota;
 import com.humanfactor.emf.repository.server.MapTenantResolver;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
-import com.humanfactor.emf.repository.server.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 

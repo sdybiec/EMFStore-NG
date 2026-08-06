@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server;
+import com.humanfactor.emf.repository.server.quota.CommitQuota;
 
 /**
  * Maps an authenticated identity to the tenant it belongs to (spec §13.2), so the tenant-scoped

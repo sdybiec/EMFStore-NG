@@ -386,7 +386,7 @@ public final class AdminHttpServer {
     }
 
     private static Object renderUsage(String quota, String subject,
-            com.humanfactor.emf.repository.server.QuotaUsage u) {
+            com.humanfactor.emf.repository.server.quota.QuotaUsage u) {
         return Json.obj("quota", quota, "subject", subject, "commits", u.commits(), "operations", u.operations());
     }
 

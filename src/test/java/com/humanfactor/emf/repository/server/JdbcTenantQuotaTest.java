@@ -1,5 +1,10 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
+import com.humanfactor.emf.repository.server.quota.JdbcTenantQuota;
+import com.humanfactor.emf.repository.server.quota.QuotaUsage;
+import com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

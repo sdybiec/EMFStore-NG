@@ -10,13 +10,13 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.InMemoryIdentityQuota;
+import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
-import com.humanfactor.emf.repository.server.WindowedCommitQuota;
-import com.humanfactor.emf.repository.server.WindowedQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.WindowedCommitQuota;
+import com.humanfactor.emf.repository.server.quota.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 

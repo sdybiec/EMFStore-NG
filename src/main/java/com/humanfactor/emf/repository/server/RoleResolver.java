@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server;
+import com.humanfactor.emf.repository.server.quota.CommitQuota;
 
 /**
  * Resolves the role an identity acts in on a project (spec §10, §13.2), so the role-scoped

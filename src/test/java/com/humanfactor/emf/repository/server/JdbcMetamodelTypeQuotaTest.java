@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.quota.JdbcMetamodelTypeQuota;
+import com.humanfactor.emf.repository.server.quota.JdbcOperationTypeQuota;
+import com.humanfactor.emf.repository.server.quota.MetamodelTypeQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

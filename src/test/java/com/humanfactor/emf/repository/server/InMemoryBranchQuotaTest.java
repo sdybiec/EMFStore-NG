@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.quota.BranchQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.CommitQuota;
+import com.humanfactor.emf.repository.server.quota.InMemoryBranchQuota;
+import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

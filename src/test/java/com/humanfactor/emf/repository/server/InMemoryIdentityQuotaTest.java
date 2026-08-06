@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.quota.IdentityQuota;
+import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
+import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

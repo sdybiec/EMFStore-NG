@@ -10,12 +10,12 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.IdentityQuota;
-import com.humanfactor.emf.repository.server.IdentityQuotaExceededException;
-import com.humanfactor.emf.repository.server.InMemoryIdentityQuota;
-import com.humanfactor.emf.repository.server.InMemoryOperationTypeQuota;
+import com.humanfactor.emf.repository.server.quota.IdentityQuota;
+import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
+import com.humanfactor.emf.repository.server.quota.InMemoryOperationTypeQuota;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.server.OperationTypeQuotaExceededException;
+import com.humanfactor.emf.repository.server.quota.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
@@ -64,7 +64,7 @@ class OperationTypeQuotaTransportTest {
     }
 
     private RepositoryHttpClient startWith(IdentityQuota identityQuota,
-                                           com.humanfactor.emf.repository.server.CommitQuota opTypeQuota) {
+                                           com.humanfactor.emf.repository.server.quota.CommitQuota opTypeQuota) {
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
         SessionManager sessions = new SessionManager(users);
         RepositoryService rs = new RepositoryService(new InMemoryPersistenceProvider());
