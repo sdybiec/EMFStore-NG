@@ -4,6 +4,12 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,6 +58,40 @@ class JdbcIdentityQuotaTest {
 
         nodeB.reserve("alice", 5).confirm(); // full budget available again, from the other node
         assertEquals(new QuotaUsage(1, 5), nodeA.usage("alice"));
+    }
+
+    @Test
+    void concurrentReservationsCannotBothOverrunTheBudget() throws Exception {
+        JdbcIdentityQuota nodeA = JdbcIdentityQuota.ofMaxOperations(ds, 10);
+        JdbcIdentityQuota nodeB = JdbcIdentityQuota.ofMaxOperations(ds, 10); // same datasource
+
+        // Two 6-op reservations race across nodes; together they need 12 > 10, so the SELECT … FOR UPDATE
+        // row lock must let exactly one win — never both slip past the check-then-increment.
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> a = pool.submit(reserveTask(nodeA, "alice", 6, barrier));
+            Future<Boolean> b = pool.submit(reserveTask(nodeB, "alice", 6, barrier));
+            long wins = List.of(a.get(), b.get()).stream().filter(Boolean::booleanValue).count();
+            assertEquals(1, wins, "exactly one reservation may win — no double-overrun across nodes");
+        } finally {
+            pool.shutdownNow();
+        }
+        // Only the winner's usage is booked; the budget was never overrun.
+        assertEquals(new QuotaUsage(1, 6), nodeA.usage("alice"));
+        assertEquals(nodeA.usage("alice"), nodeB.usage("alice"));
+    }
+
+    private Callable<Boolean> reserveTask(JdbcIdentityQuota node, String subject, int ops, CyclicBarrier barrier) {
+        return () -> {
+            barrier.await(); // line both reservations up on the same subject at once
+            try {
+                node.reserve(subject, ops).confirm();
+                return true;
+            } catch (IdentityQuotaExceededException rejected) {
+                return false;
+            }
+        };
     }
 
     @Test
