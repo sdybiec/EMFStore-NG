@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.resolver.AclRoleResolver;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryRoleQuota;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;

@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.resolver;
 
 /**
  * The default {@link TenantResolver} (spec §13.2): places every identity in one tenant. With the

@@ -1,5 +1,5 @@
 package com.humanfactor.emf.repository.server.quota;
-import com.humanfactor.emf.repository.server.RoleResolver;
+import com.humanfactor.emf.repository.server.resolver.RoleResolver;
 
 import javax.sql.DataSource;
 

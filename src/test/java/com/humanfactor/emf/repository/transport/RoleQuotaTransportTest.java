@@ -10,7 +10,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.AclRoleResolver;
+import com.humanfactor.emf.repository.server.resolver.AclRoleResolver;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;

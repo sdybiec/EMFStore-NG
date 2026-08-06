@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.resolver.MapTenantResolver;
+import com.humanfactor.emf.repository.server.resolver.SingleTenantResolver;
+import com.humanfactor.emf.repository.server.resolver.TenantResolver;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;

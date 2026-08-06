@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.resolver;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 
 /**

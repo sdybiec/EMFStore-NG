@@ -15,7 +15,7 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota;
-import com.humanfactor.emf.repository.server.MapTenantResolver;
+import com.humanfactor.emf.repository.server.resolver.MapTenantResolver;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException;

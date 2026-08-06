@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.resolver.AclRoleResolver;
+import com.humanfactor.emf.repository.server.resolver.RoleResolver;
+import com.humanfactor.emf.repository.server.resolver.SingleTenantResolver;
+import com.humanfactor.emf.repository.server.resolver.TenantResolver;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.server.quota.OperationClassifier;
