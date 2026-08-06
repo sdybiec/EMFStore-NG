@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
@@ -82,6 +83,22 @@ class HessianTransportTest {
         assertEquals(1, committed.sequence());
         assertEquals(committed.id(), client.headOf("proj", Branch.DEFAULT));
         assertEquals(cp.operations(), client.getChanges("proj", base, committed.id()));
+    }
+
+    @Test
+    void theSyncTokenOverloadDeduplicatesaRetriedCommitOverHessian() {
+        // The 7-arg RepositoryEndpoint overload SynchronizationController drives carries the durable per-commit
+        // token as a request field, so a retry after a lost response dedups over the Hessian wire.
+        VersionId base = service.share("proj", bookProject(), log).id();
+        ChangePackage cp = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "EMF")), log);
+        CommitToken token = CommitToken.create();
+
+        Version first = client.commit("proj", Branch.DEFAULT, base, cp, log, "alice", token);
+        // Retry with the SAME token against the now-stale base → deduplicated to the original version.
+        Version retry = client.commit("proj", Branch.DEFAULT, base, cp, log, "alice", token);
+
+        assertEquals(first.id(), retry.id(), "same token → deduplicated over Hessian despite the stale base");
+        assertEquals(2, service.getHistory("proj", Branch.DEFAULT).size(), "no duplicate version appended");
     }
 
     @Test

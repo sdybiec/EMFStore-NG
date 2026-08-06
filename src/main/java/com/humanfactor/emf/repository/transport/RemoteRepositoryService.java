@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
@@ -55,6 +56,18 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
     @Override
     public Version commit(String projectId, String branch, VersionId expectedBase,
                           ChangePackage changePackage, LogMessage log, String owner) {
+        return commit(projectId, branch, expectedBase, changePackage, log, owner, null);
+    }
+
+    /**
+     * Optimistic commit carrying the caller's idempotency token (spec §14.3): the token travels as a request
+     * field, so a {@link com.humanfactor.emf.repository.client.SynchronizationController}'s durable per-commit
+     * token de-duplicates a retried commit over Hessian exactly as it does in-process. A {@code null} token
+     * is omitted and behaves like the plain commit.
+     */
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
         Map<String, Object> req = request("commit");
         req.put("projectId", projectId);
         req.put("branch", branch);
@@ -62,6 +75,9 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
         req.put("changePackage", WireCodec.encodeChangePackage(changePackage));
         req.put("log", WireCodec.encodeLog(log));
         req.put("owner", owner);
+        if (token != null) {
+            req.put("token", token.value());
+        }
         Map<String, Object> r = call(req);
         return new Version(VersionId.of((String) r.get("version")), (String) r.get("branch"),
                 ((Number) r.get("sequence")).intValue(), null, null, changePackage, null);

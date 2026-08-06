@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.LockUnavailableException;
@@ -89,13 +90,16 @@ public final class HessianRepositoryServer {
     private Object route(String method, Map<String, Object> req) {
         switch (method) {
             case "commit": {
+                Object tokenValue = req.get("token");
+                CommitToken token = tokenValue == null ? null : new CommitToken((String) tokenValue);
                 Version v = endpoint.commit(
                         (String) req.get("projectId"),
                         (String) req.get("branch"),
                         VersionId.of((String) req.get("expectedBase")),
                         WireCodec.decodeChangePackage(req.get("changePackage")),
                         WireCodec.decodeLog(req.get("log")),
-                        (String) req.get("owner"));
+                        (String) req.get("owner"),
+                        token);
                 return map("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
             }
             case "headOf": {
