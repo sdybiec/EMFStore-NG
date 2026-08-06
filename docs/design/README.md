@@ -13,9 +13,15 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   reusable **Client Core SDK** (change tracking, ProjectSpace, sync, merge/rerecording, server access) and the
   thin frontends over it (RCP, CLI, IDEs, bots). Covers the six SDK responsibilities and the fork inside each,
   and a chooser mapping every frontend to its recorder backend and merge policy.
+  · [rendered one-page version ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
 - **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
   gateway, and **Tier B** (server-hosted browser editing) — what it would require and why it is a v1 non-goal.
+  · [rendered one-page version ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
+
+The Markdown notes are the source of record; the "rendered one-page version" links are the same content as
+laid-out, interactive artifacts (diagram, chooser table, light/dark) — private by default, so they open only
+for accounts they've been shared with.
 
 **The through-line — the EMF runtime is the axis:**
 
