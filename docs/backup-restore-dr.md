@@ -9,7 +9,7 @@ and the drilled key-DR path — with the RPO/RTO targets.
 
 | Layer | Tool | Captured? |
 |---|---|---|
-| Durable history — versions + branch heads | [`server/StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/StoreBackup.java) | **yes** — the data |
+| Durable history — versions + branch heads | [`server/persistence/StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
 | Tenant keys (all generations) | key **escrow** ([`crypto/EscrowVault`](../src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
 | Coordination tables — locks, commit tokens, cumulative quota counters | — | **no** (rebuilt / reset on restore) |
 
@@ -23,7 +23,7 @@ fresh. The tradeoff to accept and document:
 ## The archive respects encryption at rest
 
 `StoreBackup` serializes every version through the **same `VersionCodec` the store uses**. With an
-[`EncryptingVersionCodec`](../src/main/java/com/humanfactor/emf/repository/server/EncryptingVersionCodec.java)
+[`EncryptingVersionCodec`](../src/main/java/com/humanfactor/emf/repository/server/codec/EncryptingVersionCodec.java)
 the archive is **ciphertext**, sealed under the tenant keys — exactly like the live store. Two consequences:
 
 1. A backup file is not a plaintext leak; losing a backup tape does not expose model content.

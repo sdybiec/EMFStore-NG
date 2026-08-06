@@ -4,9 +4,9 @@
 capability Vellum still needs to run as a production service, prioritized P0/P1/P2, with have-vs-need per
 item and two deep-dives on the sharpest risks · **Related:** the persistence, history-audit, real-time
 pub/sub, and admin-UI design notes; spec §12–§14.
-**Grounded in** `server/JavaSerializationVersionCodec.java`, `version/Version.java:19`,
+**Grounded in** `server/codec/JavaSerializationVersionCodec.java`, `version/Version.java:19`,
 `server/Jdbc*` (schema DDL), `admin/*` (AdminService, ShippingAuditLog, RetentionPolicy, ServerMetrics),
-`crypto/{EncryptingVersionCodec,TenantKeyring}.java`, `server/JdbcCommitCoordinator.java`.
+`crypto/{EncryptingVersionCodec,TenantKeyring}.java`, `server/commit/JdbcCommitCoordinator.java`.
 
 > Tracked as an issue-ready backlog with checkboxes, ids, acceptance criteria, and dependencies in
 > [`production-readiness-checklist.md`](production-readiness-checklist.md).

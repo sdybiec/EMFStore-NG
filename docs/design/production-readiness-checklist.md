@@ -44,19 +44,19 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   now the default for `JdbcPersistenceProvider` and `EncryptingVersionCodec`.
 - **Acceptance:**
   - [x] a format-version byte (`'V' 'C' 0x01`) + explicit encoding for `Version`/`ChangePackage`/every op —
-        `server/BinaryVersionCodec.java`;
+        `server/codec/BinaryVersionCodec.java`;
   - [x] a **golden-blob compatibility test** — `BinaryVersionCodecTest` pins a frozen format-1 golden (encode
         + decode lock) and a legacy Java-serialized golden (fallback-read lock), under
         `src/test/resources/golden/`;
   - [x] a format-migration path — `JdbcPersistenceProvider.reencode` reads legacy (auto-detected by the
         `0xAC 0xED` vs `'V''C'` magic) and rewrites in binary in place (tested);
   - [x] legacy blobs keep decoding via the self-dispatching fallback — no flag day.
-- **Refs:** `server/BinaryVersionCodec.java`, `server/BinaryVersionCodecTest.java`,
+- **Refs:** `server/codec/BinaryVersionCodec.java`, `server/BinaryVersionCodecTest.java`,
   `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
 ### PROD-02 — Versioned DB schema migrations — ✅ **DONE**
 - **Have → Need:** ~~`CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store~~ → ordered, tracked, versioned
-  migrations. **Shipped** as `server/SchemaMigrator` + `server/VellumSchema`.
+  migrations. **Shipped** as `server/persistence/SchemaMigrator` + `server/persistence/VellumSchema`.
 - **Acceptance:**
   - [x] a `schema_migrations` ledger + ordered migrations — V1 baseline covers all 15 tables
         (`projects`/`versions`/`branches`, `commit_latch`, `locks`, `commit_tokens`, `sessions`, and every
@@ -64,7 +64,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] `migrate()` idempotent; `verify()` fails fast on an unmigrated schema; a **newer** schema is refused
         (older node vs newer store); tested against a populated DB;
   - [x] documented zero-downtime additive path — `docs/schema-migrations.md` (V2 = nullable `versions.seq`).
-- **Refs:** `server/{SchemaMigrator,Migration,VellumSchema,SchemaMigrationException}.java`,
+- **Refs:** `server/persistence/{SchemaMigrator,Migration,VellumSchema,SchemaMigrationException}.java`,
   `server/SchemaMigratorTest.java`, `docs/schema-migrations.md`.
 - **Follow-on (not blocking):** have the `Jdbc*` stores rely on the migrator instead of self-creating tables.
 
@@ -103,8 +103,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-05 — Backup / restore / DR, incl. key DR ⚠️ — ✅ **DONE**
 - **Have → Need:** ~~append-only store (easy to copy)~~ → point-in-time backup + a **rehearsed** restore +
-  key backup/DR (key loss = data loss for encrypted tenants). **Shipped** as `server/StoreBackup` +
-  `server/IntegrityVerifier`, over the existing escrow key-DR machinery.
+  key backup/DR (key loss = data loss for encrypted tenants). **Shipped** as `server/persistence/StoreBackup` +
+  `server/codec/IntegrityVerifier`, over the existing escrow key-DR machinery.
 - **Acceptance:**
   - [x] documented, automated backup of the store with an RPO — `StoreBackup.backup` writes a portable
         archive of every project (versions + branch heads) through the store's own `VersionCodec`, so an
@@ -119,7 +119,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] integrity-verification tooling — `IntegrityVerifier` (live store) + `StoreBackup.verify` (archive)
         share one rule set: one root, resolvable `previous`/`mergedFrom`, unique sequences, branch heads
         exist; archive verify also decodes every version (a missing key ⇒ a reported problem, not a throw).
-- **Depends on:** PROD-06 (secrets/keyring config) — done. **Refs:** `server/{StoreBackup,IntegrityVerifier}.java`,
+- **Depends on:** PROD-06 (secrets/keyring config) — done. **Refs:** `server/persistence/StoreBackup.java`, `server/codec/IntegrityVerifier.java`,
   `server/{StoreBackupTest,IntegrityVerifierTest}.java`, `example/KeyDisasterRecoveryDrillTest.java`,
   `crypto/{EscrowRecoveryAgent,EscrowVault}.java`, `docs/backup-restore-dr.md`.
 
@@ -186,7 +186,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] cold-storage/archival option; every prune audited — `ArchiveSink` (archive-then-delete;
         `InMemoryArchiveSink` reference), every removal an `AuditEvent`.
 - **Depends on:** PROD-02 — done. **Refs:** `admin/{RetentionExecutor,ArchiveSink,InMemoryArchiveSink}.java`,
-  `server/PersistenceProvider.remove` (InMemory + Jdbc), `server/IntegrityVerifier` (snapshot-aware root),
+  `server/persistence/PersistenceProvider.remove` (InMemory + Jdbc), `server/codec/IntegrityVerifier` (snapshot-aware root),
   `admin/RetentionExecutorTest.java`, `docs/retention.md`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**

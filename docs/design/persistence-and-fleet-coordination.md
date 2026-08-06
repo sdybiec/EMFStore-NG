@@ -4,9 +4,9 @@
 store, how the `Jdbc*` collaborators coordinate multiple server nodes against that one store, and how
 checkout/resolve reads the state back · **Related:** spec §6.2 (version tree), §7.1/§14.8 (optimistic
 commit), §12 (persistence seam), §13.2 (quotas), §14.5 (encryption at rest).
-**Grounded in** `server/VersioningEngine.java`, `server/JdbcPersistenceProvider.java`,
-`server/JdbcCommitCoordinator.java`, `server/JdbcLockStore.java`, `server/JdbcCommitTokenStore.java`,
-`server/JdbcKeyedQuota.java`, `server/{JavaSerialization,Encrypting}VersionCodec.java`,
+**Grounded in** `server/VersioningEngine.java`, `server/persistence/JdbcPersistenceProvider.java`,
+`server/commit/JdbcCommitCoordinator.java`, `server/lock/JdbcLockStore.java`, `server/commit/JdbcCommitTokenStore.java`,
+`server/quota/JdbcKeyedQuota.java`, `server/codec/{JavaSerialization,Encrypting}VersionCodec.java`,
 `crypto/{AesGcm,Versioned}PayloadCipher.java`.
 
 ## The model being persisted

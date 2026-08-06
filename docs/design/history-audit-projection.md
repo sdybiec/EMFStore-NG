@@ -6,7 +6,7 @@ useful CQRS query side for Vellum · **Related:** spec §6.2 (version tree), §6
 (audit, encryption at rest); companion to `docs/design/persistence-and-fleet-coordination.md`.
 **Grounded in** `version/Version.java`, `change/{ChangePackage,LogMessage}.java`,
 `operation/{AbstractOperation,CompositeOperation}.java`, `server/VersioningEngine.java`,
-`server/JdbcPersistenceProvider.java`.
+`server/persistence/JdbcPersistenceProvider.java`.
 
 ## Why this, and why it's cheap
 

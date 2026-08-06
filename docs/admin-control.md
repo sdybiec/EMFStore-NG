@@ -77,7 +77,7 @@ nothing to reconcile), and the repository-wide windowed quota is excluded becaus
 The in-memory and JDBC quotas both implement `reconcile` (the in-memory default reclaims nothing, since it
 loses reservations on restart anyway — only a durable quota can leak one).
 
-**Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/StoreBackup.java)
+**Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java)
 is wired into the control surface so an operator can **download a point-in-time archive**, **verify** an
 archive, and **restore** into a fresh node — over the API, the CLI (`backup`/`verify`/`restore <file>`), the
 HTTP endpoint, and the console. The archive respects the storage codec (ciphertext under an encrypting codec,

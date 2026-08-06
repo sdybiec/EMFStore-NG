@@ -41,6 +41,10 @@ what both notes turn on.
 
 ## Other notes
 
+- **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
+  from a 72-file catch-all into a five-file service facade over seven cohesive sub-packages
+  (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`), the rule for what stays at the
+  top level, and how the two-way persistence coupling is kept as explicit back-imports.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a

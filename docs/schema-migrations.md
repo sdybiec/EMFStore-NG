@@ -2,7 +2,7 @@
 
 Vellum's shared-store schema evolves through **ordered, versioned migrations** (production-readiness PROD-02),
 not ad-hoc `CREATE TABLE IF NOT EXISTS`. The migrations are the single source of truth in
-`server/VellumSchema.MIGRATIONS`, run by `server/SchemaMigrator`.
+`server/persistence/VellumSchema.MIGRATIONS`, run by `server/persistence/SchemaMigrator`.
 
 ## How it works
 
