@@ -67,20 +67,34 @@ class BinaryVersionCodecTest {
         byte[] blob = codec.encode("p", canonical());
         assertEquals('V', blob[0]);
         assertEquals('C', blob[1]);
-        assertEquals(1, blob[2]); // format version
+        assertEquals(2, blob[2]); // format version — FORMAT_2 is the default write format
     }
 
     /**
      * The format lock: the checked-in golden blob decodes to the canonical version, AND re-encoding the
      * canonical version reproduces the golden bytes exactly. An accidental change to the wire format (a
      * reordered field, a dropped tag) breaks this and forces a conscious decision — this is the PROD-01
-     * guarantee that history stays readable across releases.
+     * guarantee that history stays readable across releases. FORMAT_2 is now the default write format, so the
+     * lock is on the FORMAT_2 bytes.
      */
     @Test
-    void theFormat1GoldenBlobIsStable() {
-        byte[] golden = goldenBytes("/golden/version-format-1.b64");
+    void theFormat2GoldenBlobIsStable() {
+        byte[] golden = goldenBytes("/golden/version-format-2.b64");
+        assertEquals(2, golden[2]);                                  // it is a FORMAT_2 blob
         assertVersionEquals(canonical(), codec.decode("p", golden)); // the golden still decodes
         assertArrayEquals(golden, codec.encode("p", canonical()));   // and the encoder still produces it
+    }
+
+    /**
+     * The legacy-read lock for FORMAT_1: blobs written by the previous default write format (no checksum
+     * trailer) must keep decoding after the flip to FORMAT_2. The encoder no longer produces FORMAT_1, so this
+     * is decode-only — the same posture as the Java-serialized fallback below.
+     */
+    @Test
+    void theFormat1GoldenBlobStillDecodes() {
+        byte[] golden = goldenBytes("/golden/version-format-1.b64");
+        assertEquals(1, golden[2]);                                  // it is a FORMAT_1 blob
+        assertVersionEquals(canonical(), codec.decode("p", golden));
     }
 
     /** The legacy-read lock: a Java-serialized blob captured from the old default codec still decodes. */
@@ -97,23 +111,12 @@ class BinaryVersionCodecTest {
         }
     }
 
-    // ---- FORMAT_2: the checksummed dispatch path -------------------------------
+    // ---- FORMAT_2: the checksummed default, and the FORMAT_1 dispatch path ------
 
     @Test
-    void aFormat2ChecksummedBlobRoundTrips() {
-        byte[] blob = codec.withChecksum().encode("p", canonical());
-        assertEquals('V', blob[0]);
-        assertEquals('C', blob[1]);
-        assertEquals(2, blob[2]); // FORMAT_2
-        // The write format is independent of read dispatch: a plain codec decodes the checksummed blob too.
-        assertVersionEquals(canonical(), codec.decode("p", blob));
-        assertVersionEquals(canonical(), codec.withChecksum().decode("p", blob));
-    }
-
-    @Test
-    void aFormat2BlobIsaFormat1BodyPlusaFourByteTrailer() {
-        byte[] f1 = codec.encode("p", canonical());
-        byte[] f2 = codec.withChecksum().encode("p", canonical());
+    void theDefaultFormat2BlobIsaFormat1BodyPlusaFourByteTrailer() {
+        byte[] f1 = goldenBytes("/golden/version-format-1.b64"); // the old default write format
+        byte[] f2 = codec.encode("p", canonical());              // the new default write format
         assertEquals(f1.length + 4, f2.length);
         // Body (everything but the format byte and the trailer) is identical across the two formats.
         f1[2] = 2;
@@ -122,8 +125,8 @@ class BinaryVersionCodecTest {
 
     @Test
     void aCorruptFormat2BlobIsRejected() {
-        byte[] blob = codec.withChecksum().encode("p", canonical());
-        blob[blob.length / 2] ^= 0x01; // flip a bit in the body — FORMAT_1 would decode to a wrong version
+        byte[] blob = codec.encode("p", canonical());
+        blob[blob.length / 2] ^= 0x01; // flip a bit in the body — without the trailer this would decode wrong
         PersistenceException e =
                 assertThrows(PersistenceException.class, () -> codec.decode("p", blob));
         assertTrue(e.getMessage().contains("checksum mismatch"), e.getMessage());
@@ -131,7 +134,7 @@ class BinaryVersionCodecTest {
 
     @Test
     void aTruncatedFormat2TrailerIsRejected() {
-        byte[] blob = codec.withChecksum().encode("p", canonical());
+        byte[] blob = codec.encode("p", canonical());
         byte[] chopped = java.util.Arrays.copyOf(blob, blob.length - 2); // lose part of the CRC32
         assertThrows(PersistenceException.class, () -> codec.decode("p", chopped));
     }

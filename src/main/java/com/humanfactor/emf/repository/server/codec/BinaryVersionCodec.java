@@ -47,11 +47,11 @@ import java.util.zip.CRC32;
  * decoded through {@link JavaSerializationVersionCodec}. A {@link JdbcPersistenceProvider#reencode} pass reads
  * legacy blobs and rewrites them in this format — the format-migration path.
  *
- * <p><b>Format versions.</b> {@link #decode} dispatches on the third header byte. {@code FORMAT_1} is the
- * golden-locked base layout; {@code FORMAT_2} is that same body followed by a trailing CRC32 that detects
- * corruption of a blob at rest (see {@link #withChecksum()}). Unknown formats are rejected rather than
- * mis-read. The default codec writes {@code FORMAT_1}; a newer format is opt-in on write and always understood
- * on read, so a store can be migrated forward one blob at a time via {@link JdbcPersistenceProvider#reencode}.
+ * <p><b>Format versions.</b> {@link #decode} dispatches on the third header byte. The codec writes
+ * {@code FORMAT_2} — the base body followed by a trailing CRC32 that catches corruption of a blob at rest —
+ * and still reads {@code FORMAT_1} (the same body without the trailer), so blobs already in a store keep
+ * decoding. Unknown formats are rejected rather than mis-read. {@link JdbcPersistenceProvider#reencode}
+ * rewrites {@code FORMAT_1} (and Java-serialized) blobs forward into {@code FORMAT_2} one at a time.
  *
  * <p>Composes under {@link EncryptingVersionCodec} exactly like the legacy codec: this produces/consumes the
  * plaintext {@code Version} bytes, and the encryption layer seals/opens them on top.
@@ -86,41 +86,18 @@ public final class BinaryVersionCodec implements VersionCodec {
 
     private final VersionCodec legacy = new JavaSerializationVersionCodec();
 
-    /** The format this codec writes. Decoding accepts every known format regardless of this. */
-    private final byte writeFormat;
-
-    public BinaryVersionCodec() {
-        this(FORMAT_1);
-    }
-
-    private BinaryVersionCodec(byte writeFormat) {
-        this.writeFormat = writeFormat;
-    }
-
-    /**
-     * A codec that writes {@code FORMAT_2} — the {@code FORMAT_1} body followed by a CRC32 integrity trailer —
-     * so a blob corrupted at rest is caught on {@link #decode} instead of decoding to a silently-wrong version.
-     * Reads are unchanged: any {@code BinaryVersionCodec} decodes every known format. The default codec keeps
-     * writing {@code FORMAT_1} (the golden-locked wire format), so moving a store to checksummed blobs is an
-     * explicit opt-in, migratable one blob at a time via {@link JdbcPersistenceProvider#reencode}.
-     */
-    public BinaryVersionCodec withChecksum() {
-        return new BinaryVersionCodec(FORMAT_2);
-    }
-
     @Override
     public byte[] encode(String projectId, Version version) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(MAGIC_0);
             out.writeByte(MAGIC_1);
-            out.writeByte(writeFormat);
+            out.writeByte(FORMAT_2);
             writeVersion(out, version);
         } catch (IOException e) {
             throw new PersistenceException("encode version (binary)", e);
         }
-        byte[] blob = bytes.toByteArray();
-        return writeFormat == FORMAT_2 ? appendChecksum(blob) : blob;
+        return appendChecksum(bytes.toByteArray());
     }
 
     @Override
