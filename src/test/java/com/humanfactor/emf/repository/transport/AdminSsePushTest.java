@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
-import com.humanfactor.emf.repository.admin.InMemoryAdminEventBus;
+import com.humanfactor.emf.repository.admin.event.InMemoryAdminEventBus;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Proves real-time push over SSE (design note admin-operator-ui): a console subscribed to
- * {@code GET /admin/events} receives an {@link com.humanfactor.emf.repository.admin.AdminEvent} the moment an
+ * {@code GET /admin/events} receives an {@link com.humanfactor.emf.repository.admin.event.AdminEvent} the moment an
  * operator command changes state — the stream is operator-gated, and unavailable when no event bus is wired.
  */
 class AdminSsePushTest {

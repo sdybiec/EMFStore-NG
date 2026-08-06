@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.event;
 
 import org.h2.jdbcx.JdbcDataSource;
 

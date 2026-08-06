@@ -1,13 +1,13 @@
 package com.humanfactor.emf.repository.launch;
 
 import com.humanfactor.emf.repository.admin.AdminControlApi;
-import com.humanfactor.emf.repository.admin.AdminEventBus;
+import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.health.HealthProbe;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
-import com.humanfactor.emf.repository.admin.InMemoryAdminEventBus;
+import com.humanfactor.emf.repository.admin.event.InMemoryAdminEventBus;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryJobStore;
-import com.humanfactor.emf.repository.admin.JdbcAdminEventBus;
+import com.humanfactor.emf.repository.admin.event.JdbcAdminEventBus;
 import com.humanfactor.emf.repository.admin.audit.JdbcAuditLog;
 import com.humanfactor.emf.repository.admin.JdbcJobStore;
 import com.humanfactor.emf.repository.admin.JobStore;

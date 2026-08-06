@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.event;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;

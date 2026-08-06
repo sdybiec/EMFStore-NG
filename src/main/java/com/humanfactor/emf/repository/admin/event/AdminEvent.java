@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.event;
 
 /**
  * A hint that some admin state changed (production-readiness PROD-18 follow-on; design note admin-operator-ui):
