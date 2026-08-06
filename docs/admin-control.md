@@ -15,6 +15,7 @@ audit trail**:
 | `listJobs` / `cancelJob` | `JobStore` (campaigns) | PROD-11 |
 | `tenantStatus` / `suspendTenant` / `resumeTenant` / `deleteTenant` | `TenantLifecycle` | PROD-10 |
 | `placeLegalHold` / `releaseLegalHold` | `TenantLifecycle` + `LegalHoldRegistry` | PROD-16 |
+| `quotaUsage` / `reconcileQuota` | `CommitQuota` (leaked-reservation recovery) | §13.2 |
 
 Every call resolves the session, checks it holds the **server-operator role** (a username set, distinct from
 project ACLs), and records an `AuditEvent` — so who did what privileged action, and when, is always on the
@@ -33,8 +34,21 @@ AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), audit
         .withJobs(jobStore)
         .withTenants(tenantLifecycle)
         .withSnapshotPolicy(snapshotPolicy) // the SAME policy the VersioningEngine consults
+        .withQuotas(Map.of("identity", identityQuota, "tenant", tenantQuota)) // leaked-reservation recovery
         .withBackup(new StoreBackup(storeCodec), persistenceProvider); // DR: backup/verify/restore
 ```
+
+**Quota reconcile (leaked-reservation crash recovery, §13.2).** A commit quota holds capacity with a
+**two-phase reservation**: `reserve` before the model commit, then `confirm` (book it) or `cancel` (refund it)
+as the commit settles. A node that dies **mid-commit**, between reserve and settle, leaves the reservation
+held forever — permanently shrinking a cumulative (identity/tenant/…) budget, since those never self-heal (a
+windowed quota reclaims it on the next window roll). `reconcileQuota(sid, quota, subject)` is the operator
+recovery path: it resets the subject's held `reserved_*` counters to zero and returns the capacity reclaimed.
+It is provably safe **only once the subject has no commit in flight** — any reservation still held is then
+stale — so it is a deliberate operator action, not a background sweep (the counters carry no per-reservation
+timestamp a sweeper could age out). Confirmed usage is untouched. Wire the same `CommitQuota` instances the
+secured commit path reserves against; the in-memory and JDBC quotas both implement it (the in-memory default
+reclaims nothing, since it loses reservations on restart anyway — only a durable quota can leak one).
 
 **Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/StoreBackup.java)
 is wired into the control surface so an operator can **download a point-in-time archive**, **verify** an
@@ -70,6 +84,12 @@ deleted (crypto-shred) acme
 backup written to /var/backups/vellum-2026-08-05.vellum
 > verify /var/backups/vellum-2026-08-05.vellum
 archive OK (/var/backups/vellum-2026-08-05.vellum)
+> quotas
+identity tenant
+> quota-usage identity alice
+identity alice: commits=42 ops=1337
+> reconcile identity alice
+reconciled identity alice: released commits=1 ops=8
 ```
 
 Privileged commands require an operator login first; each flows through the API's operator-auth check and
@@ -98,6 +118,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `GET /admin/tenants/{t}` | tenant status |
 | `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
+| `GET /admin/quotas` · `GET /admin/quotas/{q}/{subject}` · `POST /admin/quotas/{q}/{subject}/reconcile` | list quotas · read a subject's usage · reclaim a leaked reservation |
 | `GET /admin/backup` · `POST /admin/backup/verify` · `POST /admin/backup/restore?confirm=restore` | download an archive · verify an uploaded archive · restore into a fresh store |
 
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition / restore over a
@@ -121,8 +142,10 @@ capability the API lacks** — every action is checked by the operator gate and 
 
 Destructive actions carry hard confirmation UX: **drain** and **cancel** prompt; **crypto-shred delete**
 requires typing the tenant id (the button stays disabled until it matches — mirroring the API's
-confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold.
-Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
+confirmation), warns that it is irreversible, and surfaces the `409` if the tenant is under legal hold. The
+**quota-reconcile** panel lists the wired quotas, reads a subject's confirmed usage, and (behind a confirm
+that spells out the "no commit in flight" precondition) reclaims a leaked reservation, reporting the capacity
+released. Observability stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
 
 **Real-time push.** The console subscribes to `GET /admin/events` — an operator-gated SSE stream — via a
 header-authenticated fetch-stream (the session stays in `X-Session-Id`, not the URL). `AdminControlApi`

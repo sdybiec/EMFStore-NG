@@ -19,8 +19,11 @@ import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.JdbcIdentityQuota;
+import com.humanfactor.emf.repository.server.QuotaUsage;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.StoreBackup;
+import org.h2.jdbcx.JdbcDataSource;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -202,6 +205,39 @@ class AdminHttpClientTest {
         } finally {
             srcServer.stop();
             tgtServer.stop();
+        }
+    }
+
+    @Test
+    void quotaUsageAndReconcileRoundTripOverTheClient() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+
+        JdbcDataSource db = new JdbcDataSource();
+        db.setURL("jdbc:h2:mem:adminquota;DB_CLOSE_DELAY=-1");
+        JdbcIdentityQuota identity = JdbcIdentityQuota.ofMaxOperations(db, 10);
+        identity.reserve("alice", 4).confirm(); // booked usage
+        identity.reserve("alice", 6);           // a reservation leaked by a mid-commit crash
+
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), new InMemoryAuditLog())
+                .withQuotas(java.util.Map.of("identity", identity));
+        AdminHttpServer quotaServer = new AdminHttpServer(api, sessions, 0).start();
+        try {
+            AdminHttpClient c = new AdminHttpClient(
+                    URI.create("http://localhost:" + quotaServer.port()), HttpClient.newHttpClient());
+            c.login("op", "pw");
+
+            assertEquals(List.of("identity"), c.quotaNames());
+            assertEquals(new QuotaUsage(1, 4), c.quotaUsage("identity", "alice")); // confirmed usage only
+
+            // Reconcile reclaims the leaked 6-op reservation and returns the reclaimed capacity, decoded typed.
+            assertEquals(new QuotaUsage(1, 6), c.reconcileQuota("identity", "alice"));
+            assertEquals(new QuotaUsage(1, 4), c.quotaUsage("identity", "alice")); // confirmed usage stands
+
+            // An unknown quota name maps back to NotConfigured (501).
+            assertThrows(AdminNotConfiguredException.class, () -> c.reconcileQuota("tenant", "acme"));
+        } finally {
+            quotaServer.stop();
         }
     }
 

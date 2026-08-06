@@ -11,7 +11,9 @@ import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.CommitQuota;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.QuotaUsage;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.StoreBackup;
 
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -100,6 +103,57 @@ class AdminControlApiTest {
         assertEquals(TenantStatus.DELETED, api.tenantStatus(operator, "acme"));
 
         assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("tenant-delete")));
+    }
+
+    @Test
+    void anOperatorReconcilesAQuotaAndItIsGatedAndAudited() {
+        RecordingQuota identity = new RecordingQuota(new QuotaUsage(1, 6), new QuotaUsage(3, 40));
+        AdminControlApi quotaApi = new AdminControlApi(sessions, Set.of("op"), audit)
+                .withQuotas(Map.of("identity", identity));
+
+        // A non-operator can neither read nor reconcile a quota.
+        assertThrows(AccessDeniedException.class, () -> quotaApi.reconcileQuota(regularUser, "identity", "alice"));
+        assertThrows(AccessDeniedException.class, () -> quotaApi.quotaUsage(regularUser, "identity", "alice"));
+
+        assertEquals(java.util.List.of("identity"), quotaApi.quotaNames(operator));
+        assertEquals(new QuotaUsage(3, 40), quotaApi.quotaUsage(operator, "identity", "alice"));
+
+        // Reconcile delegates to the quota, returns the reclaimed capacity, and is audited with the amount.
+        assertEquals(new QuotaUsage(1, 6), quotaApi.reconcileQuota(operator, "identity", "alice"));
+        assertEquals("alice", identity.reconciledSubject);
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("quota-reconcile")
+                && e.target().equals("identity:alice") && e.detail().contains("ops=6")));
+
+        // An unknown quota name is refused as an unwired subsystem.
+        assertThrows(AdminNotConfiguredException.class, () -> quotaApi.reconcileQuota(operator, "tenant", "acme"));
+    }
+
+    /** A {@link CommitQuota} that records the reconcile call and returns a fixed released/usage figure. */
+    private static final class RecordingQuota implements CommitQuota {
+        private final QuotaUsage released;
+        private final QuotaUsage usage;
+        private String reconciledSubject;
+
+        RecordingQuota(QuotaUsage released, QuotaUsage usage) {
+            this.released = released;
+            this.usage = usage;
+        }
+
+        @Override
+        public Reservation reserve(String subject, int operations) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public QuotaUsage usage(String subject) {
+            return usage;
+        }
+
+        @Override
+        public QuotaUsage reconcile(String subject) {
+            this.reconciledSubject = subject;
+            return released;
+        }
     }
 
     @Test

@@ -29,6 +29,9 @@ class AdminOpenApiSpecTest {
             "/admin/tenants/{tenant}/release",
             "/admin/snapshots/{project}",
             "/admin/snapshots/{project}/clear",
+            "/admin/quotas",
+            "/admin/quotas/{quota}/{subject}",
+            "/admin/quotas/{quota}/{subject}/reconcile",
             "/admin/backup",
             "/admin/backup/verify",
             "/admin/backup/restore");

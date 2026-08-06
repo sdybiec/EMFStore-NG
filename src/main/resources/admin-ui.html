@@ -164,6 +164,25 @@
         per-project and takes effect on <strong>future</strong> commits — existing snapshots are untouched.</p>
     </section>
 
+    <!-- Quota reconcile -->
+    <section class="panel hidden" id="quotaPanel">
+      <h2>Quota reconcile</h2>
+      <div class="row" style="margin-bottom:10px">
+        <label for="quotaSelect">Quota</label>
+        <select id="quotaSelect"></select>
+        <input id="quotaSubject" placeholder="subject (identity / tenant / …)" oninput="document.getElementById('quotaInfo').classList.add('hidden')">
+        <button onclick="lookupQuota()">Look up usage</button>
+        <span id="quotaInfo" class="chip hidden"></span>
+      </div>
+      <div class="row">
+        <button class="danger" onclick="reconcileQuota()">Reconcile (reclaim leaked reservation)</button>
+      </div>
+      <p class="note">A reservation is normally confirmed or cancelled as a commit settles; a node that dies
+        <strong>mid-commit</strong> leaks one, permanently shrinking a cumulative budget. Reconcile resets the
+        subject's held reservation to zero. Only run it once the subject has <strong>no commit in flight</strong> —
+        any reservation still held is then stale. Confirmed usage is untouched.</p>
+    </section>
+
     <!-- Backup & restore -->
     <section class="panel hidden" id="backupPanel">
       <h2>Backup &amp; restore</h2>
@@ -300,6 +319,11 @@
       else if (ev.kind === 'snapshot') {
         if (document.getElementById('snapProject').value.trim() === ev.target) lookupSnapshot();
       }
+      else if (ev.kind === 'quota') {
+        const sel = document.getElementById('quotaSelect').value;
+        const subj = document.getElementById('quotaSubject').value.trim();
+        if (subj && ev.target === sel + ':' + subj) lookupQuota();
+      }
     }
 
     async function login() {
@@ -310,8 +334,8 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      renderNodeSelect(); refreshNode(); refreshJobs(); subscribeEvents();
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); subscribeEvents();
     }
 
     function logout() {
@@ -321,7 +345,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -446,6 +470,44 @@
       const r = await api('/admin/snapshots/' + encodeURIComponent(p) + '/clear', 'POST');
       if (r.status !== 200) { fail(r); return; }
       toast('snapshot interval for ' + p + ' reset to default', 'good'); lookupSnapshot();
+    }
+
+    // --- Quota reconcile (leaked-reservation crash recovery). Fleet-wide reads, served by this node. ---
+    async function loadQuotas() {
+      const r = await api('/admin/quotas', 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const sel = document.getElementById('quotaSelect');
+      sel.innerHTML = '';
+      for (const name of (r.json.quotas || [])) {
+        const o = document.createElement('option');
+        o.value = name; o.textContent = name;
+        sel.appendChild(o);
+      }
+    }
+    async function lookupQuota() {
+      const q = document.getElementById('quotaSelect').value;
+      const subj = document.getElementById('quotaSubject').value.trim();
+      if (!q) { toast('no quotas configured on this node', 'err'); return; }
+      if (!subj) { toast('enter a subject', 'err'); return; }
+      const r = await api('/admin/quotas/' + encodeURIComponent(q) + '/' + encodeURIComponent(subj), 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const chip = document.getElementById('quotaInfo');
+      chip.textContent = 'committed: ' + r.json.commits + ' commits, ' + r.json.operations + ' ops';
+      chip.className = 'chip ok';
+      chip.classList.remove('hidden');
+    }
+    async function reconcileQuota() {
+      const q = document.getElementById('quotaSelect').value;
+      const subj = document.getElementById('quotaSubject').value.trim();
+      if (!q) { toast('no quotas configured on this node', 'err'); return; }
+      if (!subj) { toast('enter a subject', 'err'); return; }
+      if (!confirm('Reconcile ' + q + ' / ' + subj + '? Only do this when the subject has NO commit in flight — '
+        + 'it resets any held reservation to zero.')) return;
+      const r = await api('/admin/quotas/' + encodeURIComponent(q) + '/' + encodeURIComponent(subj) + '/reconcile', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      const rel = r.json.released || {};
+      toast('reconciled — released ' + (rel.commits || 0) + ' commits, ' + (rel.operations || 0) + ' ops', 'good');
+      lookupQuota();
     }
 
     // --- Backup & restore (PROD-05). These carry binary bodies, so they bypass the JSON api() helper. ---

@@ -4,14 +4,18 @@ import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.CommitQuota;
 import com.humanfactor.emf.repository.server.IntegrityVerifier;
 import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.QuotaUsage;
 import com.humanfactor.emf.repository.server.StoreBackup;
 
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
@@ -39,6 +43,7 @@ public final class AdminControlApi {
     private StoreBackup backup;         // point-in-time archive / restore (PROD-05)
     private PersistenceProvider store;  // the durable store backup/restore operate on
     private AdminEventBus events;       // null ⇒ no real-time push
+    private final Map<String, CommitQuota> quotas = new ConcurrentHashMap<>(); // named commit quotas (reconcile)
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
@@ -103,6 +108,19 @@ public final class AdminControlApi {
     public AdminControlApi withBackup(StoreBackup backup, PersistenceProvider store) {
         this.backup = backup;
         this.store = store;
+        return this;
+    }
+
+    /**
+     * Registers the named commit quotas an operator may inspect and {@linkplain #reconcileQuota reconcile}
+     * (crash-recovery for leaked reservations, spec §13.2). The key is the operator-facing name — {@code
+     * "identity"}, {@code "tenant"}, {@code "project"}, {@code "branch"}, {@code "role"}, {@code
+     * "operation-type"}, {@code "metamodel-type"}, {@code "window"} — the value the {@link CommitQuota} the
+     * secured commit path reserves against. Merged into any already registered. Optional — absent it, the quota
+     * commands are refused.
+     */
+    public AdminControlApi withQuotas(Map<String, ? extends CommitQuota> quotas) {
+        this.quotas.putAll(quotas);
         return this;
     }
 
@@ -199,6 +217,18 @@ public final class AdminControlApi {
         return require(tenants, "tenants").status(tenant);
     }
 
+    /** The names of the registered commit quotas, sorted — what an operator may reconcile (operator only). */
+    public List<String> quotaNames(SessionId sid) {
+        requireOperator(sid);
+        return List.copyOf(new TreeMap<>(quotas).keySet());
+    }
+
+    /** A subject's confirmed usage under a named quota (operator only). */
+    public QuotaUsage quotaUsage(SessionId sid, String quota, String subject) {
+        requireOperator(sid);
+        return requireQuota(quota).usage(subject);
+    }
+
     // ---- privileged commands (each audited) ------------------------------------
 
     /** Begins draining this node for a rolling deploy. */
@@ -255,6 +285,21 @@ public final class AdminControlApi {
         emit("tenant", "release", tenant);
     }
 
+    /**
+     * Reclaims a stale reservation leaked into a named quota (crash recovery, spec §13.2): resets the subject's
+     * held {@code reserved_*} counters to zero and returns the capacity reclaimed. Only safe once the subject
+     * has no commit in flight — a reservation still held then is stale from a node that died mid-commit, so
+     * this is a deliberate operator action, gated and audited. Returns {@code (0,0)} when nothing was held.
+     */
+    public QuotaUsage reconcileQuota(SessionId sid, String quota, String subject) {
+        Session s = requireOperator(sid);
+        QuotaUsage released = requireQuota(quota).reconcile(subject);
+        record(s, "quota-reconcile", quota + ":" + subject,
+                "released commits=" + released.commits() + " ops=" + released.operations());
+        emit("quota", "reconcile", quota + ":" + subject);
+        return released;
+    }
+
     // ---- gating ----------------------------------------------------------------
 
     private Session requireOperator(SessionId sid) {
@@ -270,6 +315,14 @@ public final class AdminControlApi {
             throw new AdminNotConfiguredException(name);
         }
         return dependency;
+    }
+
+    private CommitQuota requireQuota(String quota) {
+        CommitQuota q = quotas.get(quota);
+        if (q == null) {
+            throw new AdminNotConfiguredException("quota:" + quota);
+        }
+        return q;
     }
 
     private void record(Session s, String action, String target, String detail) {

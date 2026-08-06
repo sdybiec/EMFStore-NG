@@ -41,4 +41,9 @@ public final class JdbcProjectQuota implements CommitQuota {
     public QuotaUsage usage(String projectId) {
         return engine.usage(projectId);
     }
+
+    @Override
+    public QuotaUsage reconcile(String projectId) {
+        return engine.reconcile(projectId);
+    }
 }

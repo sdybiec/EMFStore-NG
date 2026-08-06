@@ -41,4 +41,9 @@ public final class JdbcRoleQuota implements CommitQuota {
     public QuotaUsage usage(String role) {
         return engine.usage(role);
     }
+
+    @Override
+    public QuotaUsage reconcile(String role) {
+        return engine.reconcile(role);
+    }
 }

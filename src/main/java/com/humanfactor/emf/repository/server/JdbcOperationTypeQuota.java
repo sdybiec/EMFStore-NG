@@ -41,4 +41,9 @@ public final class JdbcOperationTypeQuota implements CommitQuota {
     public QuotaUsage usage(String operationType) {
         return engine.usage(operationType);
     }
+
+    @Override
+    public QuotaUsage reconcile(String operationType) {
+        return engine.reconcile(operationType);
+    }
 }

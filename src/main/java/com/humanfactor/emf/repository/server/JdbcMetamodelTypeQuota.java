@@ -41,4 +41,9 @@ public final class JdbcMetamodelTypeQuota implements CommitQuota {
     public QuotaUsage usage(String metamodelType) {
         return engine.usage(metamodelType);
     }
+
+    @Override
+    public QuotaUsage reconcile(String metamodelType) {
+        return engine.reconcile(metamodelType);
+    }
 }

@@ -106,6 +106,31 @@ final class JdbcKeyedQuota implements CommitQuota {
         }
     }
 
+    @Override
+    public QuotaUsage reconcile(String subject) {
+        try (Connection c = dataSource.getConnection()) {
+            boolean autoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                // Take the same row lock reserve uses, so a concurrent reserve on this subject can't
+                // interleave with the reset: the reconcile happens strictly before or after it.
+                Row held = selectForUpdate(c, subject);
+                if (held == null || (held.reservedCommits == 0 && held.reservedOps == 0)) {
+                    c.rollback();
+                    return new QuotaUsage(0, 0); // nothing held — no stale reservation to reclaim
+                }
+                QuotaUsage released = new QuotaUsage(held.reservedCommits, held.reservedOps);
+                clearReservations(c, subject);
+                c.commit();
+                return released;
+            } finally {
+                c.setAutoCommit(autoCommit);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("jdbc quota reconcile failed", e);
+        }
+    }
+
     private Reservation jdbcReservation(String subject, int operations) {
         return new Reservation() {
             private boolean settled;
@@ -162,6 +187,14 @@ final class JdbcKeyedQuota implements CommitQuota {
             return true;
         } catch (SQLException duplicateKey) {
             return false; // another node inserted first
+        }
+    }
+
+    private void clearReservations(Connection c, String subject) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE " + table + " SET reserved_commits = 0, reserved_ops = 0 WHERE subject = ?")) {
+            ps.setString(1, subject);
+            ps.executeUpdate();
         }
     }
 

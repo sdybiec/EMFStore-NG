@@ -48,6 +48,9 @@ public final class AdminCli {
                 case "delete" -> { api.deleteTenant(require(), arg(t, 1), arg(t, 2)); yield "deleted (crypto-shred) " + t[1]; }
                 case "hold" -> { api.placeLegalHold(require(), arg(t, 1)); yield "legal hold placed on " + t[1]; }
                 case "release" -> { api.releaseLegalHold(require(), arg(t, 1)); yield "legal hold released on " + t[1]; }
+                case "quotas" -> String.join(" ", api.quotaNames(require()));
+                case "quota-usage" -> usage(arg(t, 1), arg(t, 2));
+                case "reconcile" -> reconcile(arg(t, 1), arg(t, 2));
                 case "backup" -> backup(arg(t, 1));
                 case "verify" -> verify(arg(t, 1));
                 case "restore" -> restore(arg(t, 1));
@@ -63,6 +66,17 @@ public final class AdminCli {
         } catch (RuntimeException e) {
             return "error: " + e.getMessage();
         }
+    }
+
+    private String usage(String quota, String subject) {
+        var u = api.quotaUsage(require(), quota, subject);
+        return quota + " " + subject + ": commits=" + u.commits() + " ops=" + u.operations();
+    }
+
+    private String reconcile(String quota, String subject) {
+        var released = api.reconcileQuota(require(), quota, subject);
+        return "reconciled " + quota + " " + subject + ": released commits="
+                + released.commits() + " ops=" + released.operations();
     }
 
     private String backup(String file) throws IOException {
@@ -115,7 +129,8 @@ public final class AdminCli {
     private static String help() {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
-                + "  hold <t> | release <t> | backup <file> | verify <file> | restore <file> | help";
+                + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
+                + "  reconcile <quota> <subject> | backup <file> | verify <file> | restore <file> | help";
     }
 
     private SessionId require() {

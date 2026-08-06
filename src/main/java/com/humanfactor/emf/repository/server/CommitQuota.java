@@ -28,6 +28,19 @@ public interface CommitQuota {
     /** The subject's confirmed (committed) usage; zero for a subject that has never committed. */
     QuotaUsage usage(String subject);
 
+    /**
+     * Releases any reservations still held for {@code subject}, returning the capacity reclaimed
+     * ({@code commits}, {@code operations}) — the crash-recovery path (spec §13.2). A reservation is normally
+     * {@linkplain Reservation#confirm() confirmed} or {@linkplain Reservation#cancel() cancelled}, but a node
+     * that dies mid-commit leaves one held forever, permanently shrinking a cumulative budget. An operator
+     * calls this once the subject has no commit in flight, so any held reservation is stale; committed usage
+     * is untouched. The default reclaims nothing — only a durable (JDBC) quota holds a reservation that can
+     * outlive a crash; an in-memory quota loses its reservations on restart.
+     */
+    default QuotaUsage reconcile(String subject) {
+        return new QuotaUsage(0, 0);
+    }
+
     /** A held reservation, settled exactly once by {@link #confirm()} or {@link #cancel()}. */
     interface Reservation {
 

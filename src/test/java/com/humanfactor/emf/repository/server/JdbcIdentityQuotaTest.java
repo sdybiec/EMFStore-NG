@@ -109,4 +109,42 @@ class JdbcIdentityQuotaTest {
         JdbcIdentityQuota quota = JdbcIdentityQuota.ofMaxOperations(ds, 10);
         assertEquals(new QuotaUsage(0, 0), quota.usage("nobody"));
     }
+
+    @Test
+    void reconcileReclaimsALeakedReservationFleetWide() {
+        JdbcIdentityQuota nodeA = JdbcIdentityQuota.ofMaxOperations(ds, 10);
+        JdbcIdentityQuota nodeB = JdbcIdentityQuota.ofMaxOperations(ds, 10);
+
+        nodeA.reserve("alice", 4).confirm();     // 4 booked
+        nodeA.reserve("alice", 6);               // reserved but never settled — the node "crashed" mid-commit
+        // The leaked reservation shrinks the budget on every node: 4 committed + 6 held leaves nothing.
+        assertThrows(IdentityQuotaExceededException.class, () -> nodeB.reserve("alice", 1));
+
+        // An operator reconciles from another node once alice has no commit in flight; the stale 6-op hold is
+        // reclaimed and returned, while confirmed usage stands.
+        assertEquals(new QuotaUsage(1, 6), nodeB.reconcile("alice"));
+        assertEquals(new QuotaUsage(1, 4), nodeA.usage("alice"));
+        nodeB.reserve("alice", 6).confirm();     // the reclaimed capacity is usable again, fleet-wide
+        assertEquals(new QuotaUsage(2, 10), nodeA.usage("alice"));
+    }
+
+    @Test
+    void reconcileWithNothingHeldReclaimsNothing() {
+        JdbcIdentityQuota quota = JdbcIdentityQuota.ofMaxOperations(ds, 10);
+        assertEquals(new QuotaUsage(0, 0), quota.reconcile("nobody")); // no row at all
+        quota.reserve("alice", 3).confirm();
+        assertEquals(new QuotaUsage(0, 0), quota.reconcile("alice"));  // row exists, but nothing reserved
+        assertEquals(new QuotaUsage(1, 3), quota.usage("alice"));      // confirmed usage untouched
+    }
+
+    @Test
+    void reconcileLeavesAnInFlightReservationConfirmable() {
+        JdbcIdentityQuota quota = JdbcIdentityQuota.ofMaxOperations(ds, 10);
+        // A reconcile races a live reservation. reconcile clears whatever is held at the moment it takes the
+        // row lock; a reservation taken AFTER it still settles normally against its own reserved counters.
+        quota.reconcile("alice"); // nothing held yet — a no-op
+        CommitQuota.Reservation live = quota.reserve("alice", 5);
+        live.confirm();
+        assertEquals(new QuotaUsage(1, 5), quota.usage("alice"));
+    }
 }

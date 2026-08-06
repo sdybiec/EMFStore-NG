@@ -145,6 +145,31 @@ public final class AdminHttpClient {
         post("/admin/snapshots/" + seg(project) + "/clear", Map.of());
     }
 
+    /** The names of the commit quotas this node exposes for inspection and reconcile, sorted. */
+    public List<String> quotaNames() {
+        List<String> names = new ArrayList<>();
+        for (Object o : asList(get("/admin/quotas").get("quotas"))) {
+            names.add((String) o);
+        }
+        return List.copyOf(names);
+    }
+
+    /** A subject's confirmed usage under a named quota. */
+    public com.humanfactor.emf.repository.server.QuotaUsage quotaUsage(String quota, String subject) {
+        return decodeUsage(get("/admin/quotas/" + seg(quota) + "/" + seg(subject)));
+    }
+
+    /**
+     * Reclaims a stale reservation leaked into a named quota (crash recovery, spec §13.2) and returns the
+     * capacity reclaimed. Only run once the subject has no commit in flight — any reservation still held is
+     * then stale from a node that died mid-commit.
+     */
+    public com.humanfactor.emf.repository.server.QuotaUsage reconcileQuota(String quota, String subject) {
+        Map<String, Object> r = post("/admin/quotas/" + seg(quota) + "/" + seg(subject) + "/reconcile", Map.of());
+        Object released = r.get("released");
+        return decodeUsage(released instanceof Map<?, ?> m ? castMap(m) : r);
+    }
+
     /** Downloads a point-in-time archive of the whole durable store (a full data export). */
     public byte[] backupStore() {
         return sendBytes(HttpRequest.newBuilder(base.resolve("/admin/backup")).GET());
@@ -185,6 +210,20 @@ public final class AdminHttpClient {
         }
         return new NodeHealth.Readiness(Boolean.TRUE.equals(resp.get("ready")),
                 NodeHealth.State.valueOf((String) resp.get("state")), List.copyOf(checks));
+    }
+
+    private static com.humanfactor.emf.repository.server.QuotaUsage decodeUsage(Map<String, Object> r) {
+        return new com.humanfactor.emf.repository.server.QuotaUsage(
+                longOf(r.get("commits")), longOf(r.get("operations")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Map<?, ?> m) {
+        return (Map<String, Object>) m;
+    }
+
+    private static long longOf(Object value) {
+        return value instanceof Number n ? n.longValue() : 0L;
     }
 
     private static List<?> asList(Object value) {

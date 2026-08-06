@@ -40,4 +40,9 @@ public final class JdbcIdentityQuota implements IdentityQuota {
     public QuotaUsage usage(String identity) {
         return engine.usage(identity);
     }
+
+    @Override
+    public QuotaUsage reconcile(String identity) {
+        return engine.reconcile(identity);
+    }
 }

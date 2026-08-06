@@ -42,4 +42,9 @@ public final class JdbcBranchQuota implements CommitQuota {
     public QuotaUsage usage(String branchKey) {
         return engine.usage(branchKey);
     }
+
+    @Override
+    public QuotaUsage reconcile(String branchKey) {
+        return engine.reconcile(branchKey);
+    }
 }

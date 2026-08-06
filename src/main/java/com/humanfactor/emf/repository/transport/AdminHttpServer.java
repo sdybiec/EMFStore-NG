@@ -51,6 +51,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Routes: {@code POST /login}; {@code GET /admin/node}, {@code POST /admin/node/drain};
  * {@code GET /admin/jobs}, {@code POST /admin/jobs/{id}/cancel}; {@code GET /admin/tenants/{t}},
  * {@code POST /admin/tenants/{t}/{suspend|resume|delete|hold|release}} (delete carries {@code {"confirm": t}});
+ * {@code GET /admin/quotas}, {@code GET /admin/quotas/{quota}/{subject}},
+ * {@code POST /admin/quotas/{quota}/{subject}/reconcile} (leaked-reservation crash recovery, spec §13.2);
  * {@code GET /admin/backup} (archive download), {@code POST /admin/backup/verify},
  * {@code POST /admin/backup/restore?confirm=restore} (disaster recovery, PROD-05).
  */
@@ -251,6 +253,19 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "snapshot-clear", "project", p[2]);
                     }
                     break;
+                case "quotas":
+                    if (method.equals("GET") && p.length == 2) {
+                        return Json.obj("quotas", List.copyOf(api.quotaNames(sid)));
+                    }
+                    if (method.equals("GET") && p.length == 4) {
+                        return renderUsage(p[2], p[3], api.quotaUsage(sid, p[2], p[3]));
+                    }
+                    if (method.equals("POST") && p.length == 5 && p[4].equals("reconcile")) {
+                        var released = api.reconcileQuota(sid, p[2], p[3]);
+                        return Json.obj("ok", true, "action", "quota-reconcile", "quota", p[2], "subject", p[3],
+                                "released", renderUsage(p[2], p[3], released));
+                    }
+                    break;
                 case "backup":
                     if (method.equals("GET") && p.length == 2) {
                         return streamBackup(ex, sid);
@@ -341,6 +356,11 @@ public final class AdminHttpServer {
             os.write(archive);
         }
         return HANDLED;
+    }
+
+    private static Object renderUsage(String quota, String subject,
+            com.humanfactor.emf.repository.server.QuotaUsage u) {
+        return Json.obj("quota", quota, "subject", subject, "commits", u.commits(), "operations", u.operations());
     }
 
     private static Object renderReport(com.humanfactor.emf.repository.server.IntegrityVerifier.Report report) {
