@@ -53,6 +53,39 @@ rather than mis-read, and within a format an **unknown operation/value tag throw
 (fail-closed). FORMAT_2's trailing CRC32 turns a blob corrupted at rest into a decode error instead of a
 silently-wrong version.
 
+## The three fixtures, decoded — one version, three formats
+
+The dispatch above isn't abstract: the three checked-in golden fixtures are the *same* canonical version (the
+one `BinaryVersionCodecTest` builds) written in each format. Their opening bytes — exactly what `decode` sniffs
+— and their sizes show the dispatch and the format differences on real bytes:
+
+| Fixture | Size | Opening bytes | Dispatch |
+|---------|-----:|---------------|----------|
+| `version-legacy.b64` | 3423 B | `ac ed 00 05 73 72 …` | `0xAC 0xED` → legacy `JavaSerializationVersionCodec` |
+| `version-format-1.b64` | 447 B | `56 43 01 01 00 02 76 33 …` | `'V' 'C' 01` → read body |
+| `version-format-2.b64` | 451 B | `56 43 02 01 00 02 76 33 …` | `'V' 'C' 02` → verify CRC32, read body |
+
+Three things the bytes make plain:
+
+- **The legacy blob is ~7.6× larger** for the identical version, because a JDK serialization stream inlines the
+  fully-qualified class name, `serialVersionUID`, and field descriptors of *every* type in the object graph —
+  its header is literally `TC_CLASSDESC "com.humanfactor.emf.repository.version.Version" …`, and the class
+  names of `ChangePackage`, `Snapshot`, the operation classes, `ModelElementId`, … all follow inline. That
+  class-shape coupling — refactor a class and `readObject` can no longer decode stored history — is the whole
+  reason the binary format exists.
+- **FORMAT_1 and FORMAT_2 are byte-identical** except the format byte (`01` → `02`) and FORMAT_2's trailing
+  CRC32: `447 + 4 = 451`, and after the 3-byte header both continue the same (`01 00 02 76 33 …` = the `id`
+  string `"v3"`). Upgrading a FORMAT_1 blob is exactly that — stamp the byte, append the checksum — which is
+  all `reencode` (eager or on-read) does to it. A legacy blob, by contrast, is fully re-encoded from its
+  decoded `Version`, not patched.
+- **All three decode to the identical `Version`** — which is precisely what the golden-lock tests assert
+  (`theFormat2GoldenBlobIsStable`, `theFormat1GoldenBlobStillDecodes`, `theLegacyGoldenBlobStillDecodes`).
+
+The full field-by-field decode of each blob — the binary body walked byte by byte for a minimal version and for
+this golden one, and the JDK class-descriptor header — lives in
+[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md) §1; this note keeps the view at
+the header/dispatch level that the migration turns on.
+
 ## Writing: the newest only, after every reader can read it
 
 The codec writes exactly one format — today FORMAT_2. FORMAT_1 and Java serialization are **decode-only**: the
