@@ -432,7 +432,7 @@ public final class AdminHttpServer {
         }
     }
 
-    private static Object renderReport(com.humanfactor.emf.repository.server.IntegrityVerifier.Report report) {
+    private static Object renderReport(com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report report) {
         List<Object> problems = new ArrayList<>();
         report.problems().forEach(pr -> problems.add(Json.obj("project", pr.projectId(), "detail", pr.detail())));
         return Json.obj("ok", report.ok(), "problems", problems);

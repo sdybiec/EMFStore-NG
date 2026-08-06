@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
+import com.humanfactor.emf.repository.server.codec.JavaSerializationVersionCodec;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;

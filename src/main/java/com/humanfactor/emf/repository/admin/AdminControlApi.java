@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
-import com.humanfactor.emf.repository.server.IntegrityVerifier;
+import com.humanfactor.emf.repository.server.codec.IntegrityVerifier;
 import com.humanfactor.emf.repository.server.PersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.StoreBackup;

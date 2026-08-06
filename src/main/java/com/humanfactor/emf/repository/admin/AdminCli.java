@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.IntegrityVerifier;
+import com.humanfactor.emf.repository.server.codec.IntegrityVerifier;
 
 import java.io.IOException;
 import java.io.InputStream;

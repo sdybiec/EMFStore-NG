@@ -217,17 +217,17 @@ public final class AdminHttpClient {
     }
 
     /** Verifies an archive server-side without mutating any store; returns the integrity report. */
-    public com.humanfactor.emf.repository.server.IntegrityVerifier.Report verifyBackup(byte[] archive) {
+    public com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report verifyBackup(byte[] archive) {
         Map<String, Object> r = send(HttpRequest.newBuilder(base.resolve("/admin/backup/verify"))
                 .header("Content-Type", "application/octet-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(archive)));
-        List<com.humanfactor.emf.repository.server.IntegrityVerifier.Problem> problems = new ArrayList<>();
+        List<com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Problem> problems = new ArrayList<>();
         for (Object o : asList(r.get("problems"))) {
             Map<?, ?> pr = (Map<?, ?>) o;
-            problems.add(new com.humanfactor.emf.repository.server.IntegrityVerifier.Problem(
+            problems.add(new com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Problem(
                     (String) pr.get("project"), (String) pr.get("detail")));
         }
-        return new com.humanfactor.emf.repository.server.IntegrityVerifier.Report(List.copyOf(problems));
+        return new com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report(List.copyOf(problems));
     }
 
     /**

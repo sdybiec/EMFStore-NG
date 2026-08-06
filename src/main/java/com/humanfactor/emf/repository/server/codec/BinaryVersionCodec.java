@@ -1,5 +1,7 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.codec;
 
+import com.humanfactor.emf.repository.server.JdbcPersistenceProvider;
+import com.humanfactor.emf.repository.server.PersistenceException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
