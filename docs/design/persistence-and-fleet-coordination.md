@@ -122,6 +122,46 @@ the blob protects the snapshot too. On decode, `readProject` rebuilds a fresh `I
 `EncryptingVersionCodec` this whole structure — snapshot bytes included — is the plaintext that then gets
 sealed.
 
+**The full FORMAT_2 layout**, header to trailer (offsets grow downward; multi-byte integers are big-endian,
+`java.io.DataOutput`):
+
+```
+┌─ HEADER · 3 bytes ─────────────────────────────────────────────────
+│ 0x56 'V'   0x43 'C'   0x02 format
+├─ BODY · writeVersion ──────────────────────────────────────────────
+│ str    id
+│ str    branch
+│ i32    seq
+│ str    previous
+│ str    mergedFrom
+│ ChangePackage:
+│   u8      logMessage present?  →  str author · inst timestamp · str message
+│   i32     operationCount
+│   op ×N   u8 tag + tag-specific fields
+│           OP_ATTR = str elementId · str feature · val old · val new
+│           (OP_SINGLE_REF / OP_MULTI_REF / OP_MOVE / OP_CREATE_DELETE /
+│            OP_COMPOSITE each have their own field layout)
+│ u8     hasSnapshot?
+│ Project — present only when hasSnapshot:
+│   i32     elementCount
+│   elem ×M str id · str type
+│           i32 attrCount · [ str name · val value ] ×attrCount
+│           i32 refCount  · [ str feature · i32 n · str id ×n ] ×refCount
+├─ TRAILER · 4 bytes ────────────────────────────────────────────────
+│ u32    CRC32 over header + body
+└────────────────────────────────────────────────────────────────────
+
+primitives (big-endian):  u8 = 1B · i32 = 4B · i64 = 8B
+  str   u8 present-flag, then if present  u16 length + modified-UTF-8 bytes   (writeStr)
+  inst  u8 present-flag, then if present  i64 epoch-seconds + i32 nanos       (writeInstant)
+  val   u8 type-tag, then payload:  V_NULL → –   V_STRING → u16+UTF-8         (writeValue)
+        V_BOOL → u8   V_INT → i32   V_LONG/V_DOUBLE → 8B   V_FLOAT/V_SHORT/V_BYTE/V_CHAR → 2–4B
+        V_JAVA → i32 length + ObjectOutputStream blob  (escape for exotic values only)
+```
+
+Everything above the trailer is what `EncryptingVersionCodec` sees as plaintext; the CRC32 is over the
+`FORMAT_2` header and body, so it also covers the format byte itself.
+
 **Optional seal** (encryption at rest). If configured with `EncryptingVersionCodec.withCodec(...)`, those
 Java-serialized bytes are the *plaintext* and the `data` column holds ciphertext:
 
