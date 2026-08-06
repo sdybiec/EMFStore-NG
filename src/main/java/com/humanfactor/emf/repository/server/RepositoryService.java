@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
+import com.humanfactor.emf.repository.server.lock.LockManager;
+import com.humanfactor.emf.repository.server.lock.LockStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
@@ -7,7 +10,7 @@ import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;

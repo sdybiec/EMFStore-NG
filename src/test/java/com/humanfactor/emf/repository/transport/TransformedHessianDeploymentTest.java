@@ -12,7 +12,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;

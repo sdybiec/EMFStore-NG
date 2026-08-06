@@ -1,6 +1,6 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.lock;
 
-import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
 
 /**
  * Backing store for the per-project {@code sync} lock (spec §7.3, §14.8). Extracting it as an

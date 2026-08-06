@@ -23,7 +23,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
-import com.humanfactor.emf.repository.server.LockUnavailableException;
+import com.humanfactor.emf.repository.server.lock.LockUnavailableException;
 import com.humanfactor.emf.repository.server.quota.MetamodelTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.ProjectQuotaExceededException;

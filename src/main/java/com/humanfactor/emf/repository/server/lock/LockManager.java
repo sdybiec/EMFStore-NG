@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.lock;
 
 /**
  * Per-project leased locks for {@code sync} (spec §7.3, §14.8). A lock has a lease; a

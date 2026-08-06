@@ -1,6 +1,6 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.lock;
 
-import com.humanfactor.emf.repository.server.LockManager.LockToken;
+import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
