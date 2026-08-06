@@ -6,8 +6,8 @@ checkout/resolve reads the state back · **Related:** spec §6.2 (version tree),
 commit), §12 (persistence seam), §13.2 (quotas), §14.5 (encryption at rest).
 **Grounded in** `server/VersioningEngine.java`, `server/persistence/JdbcPersistenceProvider.java`,
 `server/commit/JdbcCommitCoordinator.java`, `server/lock/JdbcLockStore.java`, `server/commit/JdbcCommitTokenStore.java`,
-`server/quota/JdbcKeyedQuota.java`, `server/codec/{JavaSerialization,Encrypting}VersionCodec.java`,
-`crypto/{AesGcm,Versioned}PayloadCipher.java`.
+`server/quota/JdbcKeyedQuota.java`, `server/codec/{Binary,JavaSerialization,Encrypting}VersionCodec.java`,
+`version/{Version,Snapshot}.java`, `crypto/{AesGcm,Versioned}PayloadCipher.java`.
 
 ## The model being persisted
 
@@ -64,16 +64,63 @@ provider.setBranchHead`.
 `seq % snapshotInterval == 0` or this is a branch point. So a typical commit is a **pure delta**; every
 ~5th commit additionally embeds a full deep-copied `Project`.
 
-**Encode to bytes** (`JdbcPersistenceProvider.insertVersion:213` → `codec.encode`). The default
-`JavaSerializationVersionCodec` writes the `Version` object graph with `ObjectOutputStream`
-(`Version`/`ChangePackage`/`AbstractOperation`/`Snapshot`/`Project` are all `Serializable`):
+**Encode to bytes** (`JdbcPersistenceProvider.insertVersion:289` → `codec.encode`). The default is the
+`BinaryVersionCodec` — an explicit, class-shape-independent format. It does **not** serialize the Java object
+graph; it writes each field by hand under a self-describing header. (Its versioning, decode dispatch, and the
+FORMAT_1→FORMAT_2 migration are their own note — [version-format-migration.md](version-format-migration.md);
+here we care about the *byte layout*.) Every blob opens with a 3-byte header — `'V' 'C'` magic + a format byte
+— and the current `FORMAT_2` appends a trailing CRC32 over the whole blob so at-rest corruption surfaces as a
+decode error instead of a silently-wrong version:
 
 ```
-Version{ id="v3", branch="main", seq=3, previous="v2",
-         changePackage = [ Attr(e,title,old→new), MultiRef(...), … ] + LogMessage(author,ts,msg),
-         snapshot = null }                       ← delta-only commit (typical)
-                                                 ← every ~5th: snapshot = full serialized Project
+[ 'V'(0x56) 'C'(0x43) 0x02 ][ …version body… ][ CRC32 ]
 ```
+
+The body (`writeVersion:177`) writes each `Version` field explicitly and in order — `id`, `branch`, `seq`,
+`previous`, `mergedFrom` — then the `ChangePackage`: its `LogMessage` (author, timestamp, message), a count,
+and each operation under a one-byte **type tag** (`OP_ATTR`, `OP_SINGLE_REF`, `OP_MULTI_REF`, `OP_MOVE`,
+`OP_CREATE_DELETE`, `OP_COMPOSITE`) so decode reconstructs the right operation class. It ends with a
+`hasSnapshot` boolean and, when set, the full project:
+
+```
+Version{ id="v3", branch="main", seq=3, previous="v2", mergedFrom=null,
+         changePackage = [ OP_ATTR(e,title,old→new), OP_MULTI_REF(...), … ] + LogMessage(author,ts,msg),
+         hasSnapshot=false }                      ← delta-only commit (typical)
+                                                  ← every ~5th / branch point: hasSnapshot=true + the project below
+```
+
+Because the layout is owned by the codec, not the domain classes, `Version`, the operation classes, and
+`Project` can be refactored without breaking `decode` of history already in the store. The previous default,
+`JavaSerializationVersionCodec` (a plain `ObjectOutputStream.writeObject` over the `Serializable` object
+graph), survives only as a **decode-only** legacy format that `decode` still recognizes by its `0xAC 0xED`
+stream magic.
+
+**Serializing a snapshot's deep copy.** A `Snapshot` holds a *deep-copied* `Project`: `Snapshot.of(project)`
+stores `project.copy()` and `state()` hands back a further fresh `copy()` (`version/Snapshot.java:22,27`), so a
+snapshot never aliases live project state. That deep copy is **in-memory cloning, not serialization** — it is
+what isolates the snapshot; turning it into bytes is a separate step that happens only at a byte-backed store.
+(The in-memory provider skips it entirely and keeps the copied `Project` as a live object.)
+
+When a snapshotted version is encoded, `writeProject:364` walks `snapshot.state()` *structurally* rather than
+serializing an object graph — element count, then each element as its id, type, typed attributes, and
+reference edges:
+
+```
+project  : [ elementCount ]                     then, per element:
+element  : [ id ][ type ]
+           [ attrCount ]   then per attribute:  [ name ][ tagged value ]
+           [ refCount ]    then per reference:  [ feature ][ targetCount ][ target id … ]
+value    : [ type-tag ][ payload ]              V_STRING | V_INT | V_LONG | V_BOOL | V_DOUBLE | … | V_JAVA
+```
+
+Attribute values carry a **type tag** (`writeValue:448`): JDK-stable types (`String`, the boxed primitives)
+are written explicitly, and only an exotic value escapes to `V_JAVA` — a single `ObjectOutputStream` blob for
+that one value, not the model. So a snapshot is stored as its *shape* — element ids, types, typed attributes,
+reference edges — in the codec's own stable format, and the class-shape independence that protects the rest of
+the blob protects the snapshot too. On decode, `readProject` rebuilds a fresh `InMemoryProject` and
+`Snapshot.of` re-copies it, so a decoded snapshot is as isolated as an encoded one. Under
+`EncryptingVersionCodec` this whole structure — snapshot bytes included — is the plaintext that then gets
+sealed.
 
 **Optional seal** (encryption at rest). If configured with `EncryptingVersionCodec.withCodec(...)`, those
 Java-serialized bytes are the *plaintext* and the `data` column holds ciphertext:
@@ -172,10 +219,13 @@ engine.resolve`; reconstruction in `VersioningEngine.resolve` (`server/Versionin
    (`SELECT data FROM versions WHERE project=? AND id=?`), walk back via `previous` (one SELECT per hop)
    until a version `hasSnapshot`, take `snapshot.state()` (a fresh deep copy — `version/Snapshot.java:27`),
    then apply the intervening change packages forward.
-3. **Decode each blob** — the exact inverse of §1's encode. `JavaSerializationVersionCodec` reads the object
-   graph; `EncryptingVersionCodec` reads the 4-byte generation stamp, dispatches to that generation's key,
-   and GCM-opens `[nonce | ct | tag]` — the tag is verified, so a wrong key or tampered blob raises
-   `CipherException`, never silent garbage.
+3. **Decode each blob** — the exact inverse of §1's encode. `BinaryVersionCodec.decode` sniffs the header and
+   dispatches on the format byte (verifying `FORMAT_2`'s CRC32), still reading `FORMAT_1` and — by the
+   `0xAC 0xED` magic — legacy Java-serialized blobs (see
+   [version-format-migration.md](version-format-migration.md)). Under encryption, `EncryptingVersionCodec`
+   first reads the 4-byte generation stamp, dispatches to that generation's key, and GCM-opens
+   `[nonce | ct | tag]` — the tag is verified, so a wrong key or tampered blob raises `CipherException`, never
+   silent garbage.
 4. Return `CheckoutResult(project, head, branch)`.
 
 **Read cost is bounded by the snapshot cadence, not history length:** a checkout reads 1 branch row + (hops
@@ -193,16 +243,20 @@ and is still consistent, because of append-only immutability:
   reads run fully concurrent with commits and with each other. Fleet-wide, reads scale by just adding nodes
   (or replicas); the only shared-state touch is the single-row head lookup.
 
-**Reencode caveat.** `reencode()` (`JdbcPersistenceProvider.java:186`) is the sole operation that mutates
-the `data` column — re-sealing each blob under a new key during rotation. A checkout interleaving with it
-reads either the old-key or new-key ciphertext of a version, and **both open**, because the codec dispatches
-by the blob's own generation stamp and the keyring keeps the superseded generation until the pass completes.
-The plaintext is identical either way; only the sealing key differs.
+**Reencode caveat.** The `data` column is mutated only by re-encoding a version to a form that decodes to the
+same plaintext — `reencode()` (`JdbcPersistenceProvider.java:257`), the eager batch pass that re-seals each
+blob under a new key during rotation and/or upgrades its format, and the opt-in reencode-on-read path that does
+the same lazily as a best-effort side effect of a read (see
+[version-format-migration.md](version-format-migration.md)). A checkout interleaving with a key rotation reads
+either the old-key or new-key ciphertext of a version, and **both open**, because the codec dispatches by the
+blob's own generation stamp and the keyring keeps the superseded generation until the pass completes. The
+plaintext is identical either way; only the sealing key (or wire format) differs.
 
 ## Invariants (the load-bearing facts)
 
 - **Append-only, immutable versions.** Nothing rewrites a version's identity or links; `data` is rewritten
-  only by `reencode`, and only to a form that decodes to the same plaintext.
+  only by re-encoding (the `reencode` batch or the opt-in reencode-on-read), and only to a form that decodes to
+  the same plaintext — a re-key or a format upgrade.
 - **Insert-before-advance.** A version row exists before any head points at it; a crash yields at worst an
   unreferenced orphan.
 - **One latch serializes commits per project; reads take no latch.** Writers coordinate; readers don't.
