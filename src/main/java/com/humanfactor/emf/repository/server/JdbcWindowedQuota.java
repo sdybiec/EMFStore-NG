@@ -5,7 +5,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.function.LongSupplier;
+import java.util.Calendar;
+import java.util.TimeZone;
 
 /**
  * Shared, database-backed time-window {@link CommitQuota} (spec §13.2, §14.7) for horizontal scale:
@@ -21,6 +22,11 @@ import java.util.function.LongSupplier;
  * reservation captures the window it was taken in; {@code confirm}/{@code cancel} are single
  * {@code UPDATE}s gated on that {@code window_start}, so if the window has since rolled they affect
  * no rows (the reservation belonged to a window that is gone).
+ *
+ * <p><b>The window clock is the database's, not the node's</b> (default {@code SELECT
+ * CURRENT_TIMESTAMP}, read on the reserve transaction's own connection). All nodes therefore share
+ * one monotonic clock, so the window boundary is the same fleet-wide and cannot drift with node
+ * wall-clock skew. A {@link DbClock} can be injected to drive time deterministically in tests.
  */
 public final class JdbcWindowedQuota implements CommitQuota {
 
@@ -29,18 +35,28 @@ public final class JdbcWindowedQuota implements CommitQuota {
 
     private static final int MAX_INSERT_RETRIES = 5;
 
+    /**
+     * Reads "now" (epoch millis) from a live database connection, so every node in the fleet shares the one
+     * database clock rather than its own wall clock (spec §14.7). The default is {@link #databaseNow}; tests
+     * inject a controllable one.
+     */
+    @FunctionalInterface
+    public interface DbClock {
+        long nowMillis(Connection c) throws SQLException;
+    }
+
     private final DataSource dataSource;
     private final long maxCommits;
     private final long maxOperations;
     private final long windowMillis;
-    private final LongSupplier clock;
+    private final DbClock clock;
 
     public JdbcWindowedQuota(DataSource dataSource, long maxCommits, long maxOperations, long windowMillis) {
-        this(dataSource, maxCommits, maxOperations, windowMillis, System::currentTimeMillis);
+        this(dataSource, maxCommits, maxOperations, windowMillis, JdbcWindowedQuota::databaseNow);
     }
 
     public JdbcWindowedQuota(DataSource dataSource, long maxCommits, long maxOperations, long windowMillis,
-                            LongSupplier clock) {
+                            DbClock clock) {
         if (windowMillis <= 0) {
             throw new IllegalArgumentException("windowMillis must be > 0: " + windowMillis);
         }
@@ -66,11 +82,11 @@ public final class JdbcWindowedQuota implements CommitQuota {
         if (operations < 0) {
             throw new IllegalArgumentException("operations must be >= 0: " + operations);
         }
-        long now = clock.getAsLong();
         try (Connection c = dataSource.getConnection()) {
             boolean autoCommit = c.getAutoCommit();
             c.setAutoCommit(false);
             try {
+                long now = clock.nowMillis(c); // the shared database clock, read inside the transaction
                 for (int attempt = 0; attempt < MAX_INSERT_RETRIES; attempt++) {
                     Row held = selectForUpdate(c, subject);
                     long windowStart;
@@ -123,22 +139,38 @@ public final class JdbcWindowedQuota implements CommitQuota {
 
     @Override
     public QuotaUsage usage(String subject) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT window_start, committed_commits, committed_ops FROM windowed_quota WHERE subject = ?")) {
-            ps.setString(1, subject);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return new QuotaUsage(0, 0);
+        try (Connection c = dataSource.getConnection()) {
+            long windowStart;
+            long committedCommits;
+            long committedOps;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT window_start, committed_commits, committed_ops FROM windowed_quota WHERE subject = ?")) {
+                ps.setString(1, subject);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return new QuotaUsage(0, 0);
+                    }
+                    windowStart = rs.getLong(1);
+                    committedCommits = rs.getLong(2);
+                    committedOps = rs.getLong(3);
                 }
-                long windowStart = rs.getLong(1);
-                if (clock.getAsLong() - windowStart >= windowMillis) {
-                    return new QuotaUsage(0, 0); // the window has elapsed
-                }
-                return new QuotaUsage(rs.getLong(2), rs.getLong(3));
             }
+            if (clock.nowMillis(c) - windowStart >= windowMillis) {
+                return new QuotaUsage(0, 0); // the window has elapsed
+            }
+            return new QuotaUsage(committedCommits, committedOps);
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc windowed quota usage failed", e);
+        }
+    }
+
+    /** The default {@link DbClock}: the database server's own time, so all nodes agree. */
+    private static long databaseNow(Connection c) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT CURRENT_TIMESTAMP");
+             ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            // Read in a fixed zone so nodes with different JVM default time zones still agree on the instant.
+            return rs.getTimestamp(1, Calendar.getInstance(TimeZone.getTimeZone("UTC"))).getTime();
         }
     }
 

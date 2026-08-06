@@ -36,8 +36,8 @@ class JdbcWindowedQuotaTest {
     @Test
     void oneWindowBudgetIsSharedAcrossNodesAndResets() {
         AtomicLong now = new AtomicLong(0);
-        JdbcWindowedQuota nodeA = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
-        JdbcWindowedQuota nodeB = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
+        JdbcWindowedQuota nodeA = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, c -> now.get());
+        JdbcWindowedQuota nodeB = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, c -> now.get());
 
         nodeA.reserve("repo", 3).confirm();
         // A different node sees the window usage and refuses what would overrun the shared budget.
@@ -50,10 +50,25 @@ class JdbcWindowedQuotaTest {
     }
 
     @Test
+    void theDefaultClockIsTheSharedDatabaseClock() {
+        // No injected clock: both nodes read time from the one database (SELECT CURRENT_TIMESTAMP), so the
+        // window budget is enforced fleet-wide without depending on either node's wall clock. A long window
+        // keeps the assertion independent of real elapsed time.
+        JdbcWindowedQuota nodeA = JdbcWindowedQuota.ofMaxOperationsPerWindow(ds, 5, 3_600_000);
+        JdbcWindowedQuota nodeB = JdbcWindowedQuota.ofMaxOperationsPerWindow(ds, 5, 3_600_000);
+
+        nodeA.reserve("repo", 3).confirm();
+        assertThrows(WindowedQuotaExceededException.class, () -> nodeB.reserve("repo", 3)); // 3+3 > 5
+        nodeB.reserve("repo", 2).confirm();
+        assertEquals(new QuotaUsage(2, 5), nodeA.usage("repo"));
+        assertEquals(nodeA.usage("repo"), nodeB.usage("repo"));
+    }
+
+    @Test
     void concurrentReservationsCannotBothOverrunTheWindow() throws Exception {
         AtomicLong now = new AtomicLong(0);
-        JdbcWindowedQuota nodeA = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
-        JdbcWindowedQuota nodeB = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
+        JdbcWindowedQuota nodeA = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, c -> now.get());
+        JdbcWindowedQuota nodeB = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, c -> now.get());
 
         // Two 3-op reservations race in the same window; together they need 6 > 5, so the SELECT … FOR UPDATE
         // row lock (which also gates the window rollover) must let exactly one win.
@@ -86,7 +101,7 @@ class JdbcWindowedQuotaTest {
     @Test
     void aReservationSettledAfterAWindowRollIsANoOp() {
         AtomicLong now = new AtomicLong(0);
-        JdbcWindowedQuota quota = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, now::get);
+        JdbcWindowedQuota quota = new JdbcWindowedQuota(ds, JdbcWindowedQuota.UNLIMITED, 5, 1_000, c -> now.get());
 
         CommitQuota.Reservation stale = quota.reserve("repo", 2); // window [0,1000)
         now.addAndGet(1_000);
