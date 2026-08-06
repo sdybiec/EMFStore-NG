@@ -25,7 +25,7 @@ import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy
 import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.InMemorySnapshotPolicy;
-import com.humanfactor.emf.repository.server.JdbcCommitCoordinator;
+import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.JdbcSnapshotPolicy;

@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
-import com.humanfactor.emf.repository.server.JdbcCommitCoordinator;
+import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;

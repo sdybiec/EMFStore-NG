@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.commit;
 
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.Version;

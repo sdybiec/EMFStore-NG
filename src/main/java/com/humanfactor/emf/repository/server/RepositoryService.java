@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.commit.CommitCoordinator;
+import com.humanfactor.emf.repository.server.commit.CommitTokenStore;
+import com.humanfactor.emf.repository.server.commit.InMemoryCommitTokenStore;
+import com.humanfactor.emf.repository.server.commit.LocalCommitCoordinator;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
