@@ -9,7 +9,7 @@ identity underneath.
 
 - [Build](#build) · [Progress by phase](#progress) · [Module layout](#module-layout)
 - [Design note: EMF-independent core](#design-note-operation-core-is-emf-independent) · [EMF binding](#emf-binding)
-- [What the tests verify](#what-the-tests-verify-891-tests) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
+- [What the tests verify](#what-the-tests-verify-897-tests) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
 - Summary: [Transports & deployments](#networking-transports-and-deployments) · [Performance & benchmarks](#performance-and-benchmarks) · [EMF example suite](#the-emf-example-suite) · [Design notes](#design-notes) · [Streaming & the edge](#streaming-and-the-networking-edge) · [Fleet quotas](#fleet-quotas) · [Scope boundaries](#scope-boundaries)
 
 ## Build
@@ -42,7 +42,7 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 891 tests, all green.**
+binding — 897 tests, all green.**
 
 ## Module layout
 
@@ -113,7 +113,7 @@ trees (`server`, `transport`, `admin`) are split into sub-packages — see the
 - `signing/` — signed commits, history audit, chain-of-custody
 
 The test tree (`src/test/java/…`) mirrors these packages; what each suite verifies is in
-[What the tests verify](#what-the-tests-verify-891-tests) below.
+[What the tests verify](#what-the-tests-verify-897-tests) below.
 
 ## Design note: operation core is EMF-independent
 
@@ -252,7 +252,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (891 tests)
+## What the tests verify (897 tests)
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -392,10 +392,16 @@ Phase 10:
 ### Recording backend note
 
 `ApiChangeRecorder` is the metamodel-agnostic default: edits go through an explicit
-API that mutates and records in one step. The EMF `NotificationChangeRecorder`
-(notification-driven, command-stack composites) and `TransactionalChangeRecorder`
-(EMF Transaction) produce the same operations and arrive with the EMF layer,
-implementing the same `ChangeRecorder` SPI.
+API that mutates and records in one step. Three EMF recorders implement the same
+`ChangeRecorder` SPI over a shared `NotificationTranslator`, differing only in where the
+composite/durability boundary falls: `NotificationChangeRecorder` (one operation per EMF
+notification), `CommandStackChangeRecorder` (one composite per command), and
+`TransactionalChangeRecorder` (the **net change** of a committed EMF transaction as one
+composite — one durable write per transaction, the high-volume/high-arrival-rate boundary;
+a created element is captured with its final state and redundant intra-transaction edits to
+it are dropped). The transaction binding is a four-line post-commit `ResourceSetListener`
+the consumer registers; `org.eclipse.emf.transaction` stays a provided/opt-in dependency
+like the rest of the EMF layer.
 
 Phase 11:
 - **JDBC persistence provider** (§12 extension point): `JdbcPersistenceProvider` stores
@@ -476,7 +482,7 @@ Everything pluggable, with its default and production binding, in one place:
 ## Summary
 
 All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**891 tests, all green**), across 36 top-level packages: the operation algebra, client change
+(**897 tests, all green**), across 36 top-level packages: the operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a

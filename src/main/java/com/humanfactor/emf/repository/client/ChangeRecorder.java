@@ -11,10 +11,10 @@ package com.humanfactor.emf.repository.client;
  *   <li>{@link ApiChangeRecorder} — the metamodel-agnostic default used here: edits go
  *       through an explicit editing API that mutates and records in one step.</li>
  *   <li>{@code NotificationChangeRecorder} (EMF) — records the same operations from EMF
- *       notifications, with command-stack boundaries as composites (spec §5.2). Lands
- *       with the EMF integration layer.</li>
- *   <li>{@code TransactionalChangeRecorder} (EMF Transaction) — batched
- *       transaction-boundary recording (spec §5.4). Also EMF-layer.</li>
+ *       notifications, with command-stack boundaries as composites (spec §5.2).</li>
+ *   <li>{@code TransactionalChangeRecorder} (EMF Transaction) — records the net change of a
+ *       committed transaction as one composite (spec §5.4): the high-volume batch boundary,
+ *       one durable write per transaction.</li>
  * </ul>
  */
 public interface ChangeRecorder {
