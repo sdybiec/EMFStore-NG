@@ -18,6 +18,9 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
   gateway, and **Tier B** (server-hosted browser editing) — what it would require and why it is a v1 non-goal.
   · [rendered one-page version ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
+- **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* The build order
+  and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
+  genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
 
 The Markdown notes are the source of record; the "rendered one-page version" links are the same content as
 laid-out, interactive artifacts (diagram, chooser table, light/dark) — private by default, so they open only
