@@ -247,13 +247,16 @@ node is a single, non-durable in-memory instance (development / demo). Everythin
 | `VELLUM_IDENTITY_MAX_COMMITS` · `VELLUM_IDENTITY_MAX_OPERATIONS` | — | per-identity budget; omit to leave it off |
 | `VELLUM_SNAPSHOT_INTERVAL` · `VELLUM_WORKER_THREADS` | `5` · `16` | snapshot cadence · repository worker pool |
 | `VELLUM_ADMIN_TLS_KEYSTORE` · `VELLUM_ADMIN_TLS_PASSWORD` | — | PKCS#12 keystore to serve the admin port over HTTPS; omit for plaintext (loopback / dev only) |
+| `VELLUM_REPOSITORY_TLS_KEYSTORE` · `VELLUM_REPOSITORY_TLS_PASSWORD` | — | the same for the client-facing repository port |
 
-The admin port is internal-only and should not travel in the clear even on an internal network: set
-`VELLUM_ADMIN_TLS_KEYSTORE` (a PKCS#12 holding the node's key + cert) and the launcher serves it over HTTPS via
-[`Tls.fromKeyStore`](../src/main/java/com/humanfactor/emf/repository/transport/Tls.java); omit it only for a
-loopback/dev node. `ServerLauncherTest` proves an HTTPS client trusting the keystore CA drives the admin port
-while a plaintext client to the same port is refused. (The client-facing repository port takes TLS the same
-way at construction; the launcher exposes the admin-port knob because that is the surface it stands up itself.)
+Both ports serve HTTPS when a keystore is configured — set `VELLUM_ADMIN_TLS_KEYSTORE` for the admin port and
+`VELLUM_REPOSITORY_TLS_KEYSTORE` for the client-facing repository port (each a PKCS#12 holding that port's key +
+cert), and the launcher serves them over HTTPS via
+[`Tls.fromKeyStore`](../src/main/java/com/humanfactor/emf/repository/transport/Tls.java); omit a keystore only
+for a loopback/dev node. The two ports take **independent** keystores on purpose — the repository port often
+faces clients with a public certificate while the admin port uses an internal CA. `ServerLauncherTest` proves,
+for each port, that an HTTPS client trusting the keystore CA drives it while a plaintext client to the same port
+is refused.
 
 `ServerLauncher.launch(config)` returns a live `Node` (`repositoryPort()`, `adminPort()`, `stop()`,
 `awaitShutdown()`) for embedding and tests; `main` adds a shutdown hook and blocks. The datasource is any

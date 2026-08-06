@@ -57,15 +57,23 @@ class ServerLauncherTest {
     }
 
     @Test
-    void adminTlsIsOffByDefaultAndReadFromTheEnvironment() {
-        assertFalse(ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw")).isAdminTls());
+    void tlsIsOffByDefaultAndReadFromTheEnvironmentPerPort() {
+        ServerLauncher.Config off = ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw"));
+        assertFalse(off.isAdminTls());
+        assertFalse(off.isRepositoryTls());
+
         ServerLauncher.Config tls = ServerLauncher.Config.fromEnvironment(Map.of(
                 "VELLUM_USERS", "admin:pw",
                 "VELLUM_ADMIN_TLS_KEYSTORE", "/etc/vellum/admin.p12",
-                "VELLUM_ADMIN_TLS_PASSWORD", "secret"));
+                "VELLUM_ADMIN_TLS_PASSWORD", "secret",
+                "VELLUM_REPOSITORY_TLS_KEYSTORE", "/etc/vellum/repo.p12",
+                "VELLUM_REPOSITORY_TLS_PASSWORD", "hunter2"));
         assertTrue(tls.isAdminTls());
         assertEquals("/etc/vellum/admin.p12", tls.adminTlsKeystore());
         assertEquals("secret", tls.adminTlsPassword());
+        assertTrue(tls.isRepositoryTls());
+        assertEquals("/etc/vellum/repo.p12", tls.repositoryTlsKeystore());
+        assertEquals("hunter2", tls.repositoryTlsPassword());
     }
 
     @Test
@@ -162,7 +170,7 @@ class ServerLauncherTest {
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null);
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
             owner.login("admin", "admin");
@@ -214,7 +222,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
-                keystore.toString(), "changeit");
+                keystore.toString(), "changeit", null, null);
         assertTrue(cfg.isAdminTls());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -228,6 +236,30 @@ class ServerLauncherTest {
             // A plaintext HTTP client cannot talk to the now-TLS admin port.
             AdminHttpClient plaintext = new AdminHttpClient(
                     URI.create("http://localhost:" + node.adminPort()), HttpClient.newHttpClient());
+            assertThrows(RuntimeException.class, () -> plaintext.login("admin", "admin"));
+        }
+    }
+
+    @Test
+    void theRepositoryPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
+        Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
+                null, null, keystore.toString(), "changeit");
+        assertTrue(cfg.isRepositoryTls());
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            // The client-facing repository port speaks TLS: an HTTPS client shares then checks out over it.
+            SSLContext tls = Tls.fromKeyStore(keystore, "changeit".toCharArray());
+            RepositoryHttpClient repo = RepositoryHttpClient.https(
+                    URI.create("https://localhost:" + node.repositoryPort()), tls);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+            assertEquals(v0, repo.checkout("lib", Branch.DEFAULT).version());
+
+            // A plaintext client cannot talk to the now-TLS repository port.
+            RepositoryHttpClient plaintext = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
             assertThrows(RuntimeException.class, () -> plaintext.login("admin", "admin"));
         }
     }
@@ -263,7 +295,7 @@ class ServerLauncherTest {
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
         return new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null);
+                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null);
     }
 
     private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
