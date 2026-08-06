@@ -55,6 +55,10 @@ what both notes turn on.
   the three package-private test seams whose white-box tests moved with the code.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path.
+- **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
+  format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
+  fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
+  lazy opt-in reencode-on-read) that upgrade a store without ever forcing a rewrite before a read.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
   first CQRS query side).
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
