@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.admin.health.HealthProbe;
 import com.humanfactor.emf.repository.admin.job.Job;
 import com.humanfactor.emf.repository.admin.job.JobStatus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.TenantStatus;
+import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 

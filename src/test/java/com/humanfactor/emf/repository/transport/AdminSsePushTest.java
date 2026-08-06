@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.admin.event.InMemoryAdminEventBus;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.TenantLifecycle;
+import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionId;

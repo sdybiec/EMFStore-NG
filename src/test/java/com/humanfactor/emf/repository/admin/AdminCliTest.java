@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
+import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
 import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.job.Job;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;

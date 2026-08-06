@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
+import com.humanfactor.emf.repository.admin.tenant.TenantNotWritableException;
+import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
