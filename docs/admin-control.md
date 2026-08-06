@@ -272,6 +272,16 @@ their traffic, an admin-port drain gates the repository port through the shared 
 launched on one datasource share persisted state as a fleet, and the fleet path runs the real stores over the
 launcher-owned pool; `PooledDataSourceTest` covers the pool's reuse, reset, bounding, and shutdown behavior.
 
+**PostgreSQL integration profile.** The JDBC stores and the pool are unit-tested on H2; `PostgresStoreIntegrationTest`
+re-runs the dialect-sensitive paths — the audit log's `GENERATED … AS IDENTITY` ordering, the job-store and
+quota `SELECT … FOR UPDATE` leases, the ACL/session upserts, all through the launcher's `PooledDataSource` —
+against a **real PostgreSQL**. It is opt-in: the whole class self-skips unless `POSTGRES_URL` is set, and the
+PostgreSQL driver ships only in the `postgres-it` Maven profile (inactive by default, so the offline `mvn -o`
+build never resolves it — the same posture as the CI/SBOM profile). Run it against a database with
+`POSTGRES_URL=… POSTGRES_USER=… POSTGRES_PASSWORD=… mvn -Ppostgres-it test -Dtest=PostgresStoreIntegrationTest`.
+Cases key their rows by a unique per-run tag, so reruns against a persistent database neither collide nor
+interfere.
+
 Authorization is shared fleet-wide too: with a datasource the launcher backs the ACL with a
 [`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java), so a project
 shared or a role granted on one node is authoritative on every node — the same one-row-per-`(project, user)`

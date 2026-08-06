@@ -161,5 +161,23 @@
         </plugins>
       </build>
     </profile>
+
+    <!-- PostgreSQL integration tests. Inactive by default so the offline `mvn -o` build never resolves the
+         driver; activate with `-Ppostgres-it` (where the network can fetch it) to put the PostgreSQL JDBC
+         driver on the test classpath. PostgresStoreIntegrationTest still self-skips unless POSTGRES_URL is set,
+         so the profile alone touches no database. Run it, e.g.:
+           POSTGRES_URL=jdbc:postgresql://localhost:5432/vellum POSTGRES_USER=vellum POSTGRES_PASSWORD=... \
+             mvn -Ppostgres-it test -Dtest=PostgresStoreIntegrationTest -->
+    <profile>
+      <id>postgres-it</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.postgresql</groupId>
+          <artifactId>postgresql</artifactId>
+          <version>42.7.4</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
   </profiles>
 </project>
