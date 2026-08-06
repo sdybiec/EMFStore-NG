@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -34,7 +35,7 @@ public final class SynchronizationController {
     private final String branch;
     private final ConflictDetection conflictDetection;
     private final String clientId;
-    private final Merger merger = new Merger();
+    private final Merger merger;
 
     public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace) {
         this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
@@ -48,6 +49,26 @@ public final class SynchronizationController {
         this.branch = branch;
         this.conflictDetection = conflictDetection;
         this.clientId = clientId;
+        this.merger = new Merger();
+    }
+
+    /**
+     * Unified-wiring constructor (spec §8.3): both the update-time conflict gate and the {@link Merger} are
+     * driven by <b>one</b> {@link ConflictDetector}, so a custom {@code ConflictDetectionStrategy} (e.g. one
+     * carrying a {@code FeatureConflictPolicy}) configures the whole sync path at once. Passing separate
+     * detectors is the standing gotcha — the update decision and the merge decisions could disagree, one gate
+     * blocking on a conflict the other would auto-merge. This constructor makes them share the strategy by
+     * construction: the gate is a {@link FineGrainedConflictDetection} over the detector, and the merger uses
+     * the same detector.
+     */
+    public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace,
+                                     String branch, ConflictDetector detector, String clientId) {
+        this.server = server;
+        this.projectSpace = projectSpace;
+        this.branch = branch;
+        this.conflictDetection = new FineGrainedConflictDetection(detector);
+        this.clientId = clientId;
+        this.merger = new Merger(detector);
     }
 
     /** Pushes local pending operations as a new version (spec §7.1). */

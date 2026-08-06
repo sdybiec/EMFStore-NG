@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.conflict;
 
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
@@ -10,22 +11,60 @@ import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * The default, fine-grained conflict-detection strategy (spec §8.4, §8.5). Detects
- * conflicts at the attribute and reference level of model elements, with hard/soft
- * severity per the reference-index tables of §8.5.
+ * The default, fine-grained conflict-detection strategy (spec §8.4, §8.5). Detects conflicts at the
+ * attribute and reference level of model elements, with hard/soft severity per the reference-index tables
+ * of §8.5.
+ *
+ * <p><b>Domain customization (spec §8.3).</b> The structural tables are metamodel-agnostic — they assume
+ * every multi-valued reference is ordered and impose no uniqueness. A {@link FeatureConflictPolicy} supplies
+ * the per-feature semantics the operation algebra otherwise erases:
+ *
+ * <ul>
+ *   <li><b>Order-relax</b> — for a feature the policy declares <em>unordered</em>, a conflict that is purely
+ *       about resulting order (soft) is downgraded to {@link Severity#NONE}. A hard add-vs-remove is a real
+ *       presence conflict and is kept.</li>
+ *   <li><b>Keyed uniqueness</b> — for a feature the policy declares <em>keyed</em>, concurrently adding two
+ *       different elements that share a key value is raised to {@link Severity#HARD} (an overlay on the
+ *       structural verdict).</li>
+ * </ul>
+ *
+ * <p>With {@link FeatureConflictPolicy#defaults()} both hooks are inert and the strategy behaves exactly as the
+ * shipped default. Raising severity (keyed uniqueness) is always contract-safe (spec §8.2); lowering it
+ * (order-relax) is safe only for genuinely order-insensitive features, which the policy asserts.
  */
 public final class FineGrainedConflictStrategy implements ConflictDetectionStrategy {
 
     private enum Kind { ADD, REMOVE, MOVE }
 
+    private final FeatureConflictPolicy policy;
+
+    public FineGrainedConflictStrategy() {
+        this(FeatureConflictPolicy.defaults());
+    }
+
+    public FineGrainedConflictStrategy(FeatureConflictPolicy policy) {
+        this.policy = policy;
+    }
+
     @Override
     public Severity conflicts(AbstractOperation a, AbstractOperation b) {
+        // The structural verdict, then the keyed-uniqueness overlay folded in by max: the overlay can only
+        // raise severity, so it never violates the conservative-approximation contract (spec §8.2).
+        return Severity.max(baseConflicts(a, b), keyedUniquenessSeverity(a, b));
+    }
+
+    /** The structural (metamodel-agnostic) verdict of §8.4, with per-feature order-relaxation in §8.5. */
+    private Severity baseConflicts(AbstractOperation a, AbstractOperation b) {
         // Composition (§8.4): a composite conflicts if any contained op does.
         if (a instanceof CompositeOperation c) {
             return maxConflict(c.subOperationsStar(), b, true);
@@ -86,9 +125,19 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         return false;
     }
 
-    // ---- reference-index severity tables (spec §8.5) --------------------------
+    // ---- reference-index severity tables (spec §8.5), with per-feature order relaxation ----
 
     private Severity referenceIndexSeverity(MultiReferenceOperation a, MultiReferenceOperation b) {
+        Severity structural = indexTables(a, b);
+        // Order-relax: a feature whose order is not significant has no ordering conflict — the soft (index)
+        // verdict becomes NONE. The hard add-vs-remove verdict is a presence conflict, not ordering, and stays.
+        if (structural == Severity.SOFT && !policy.isOrdered(a.featureName())) {
+            return Severity.NONE;
+        }
+        return structural;
+    }
+
+    private Severity indexTables(MultiReferenceOperation a, MultiReferenceOperation b) {
         Kind ka = kind(a);
         Kind kb = kind(b);
         boolean sameX = intersects(values(a), values(b));
@@ -127,12 +176,81 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         return new HashSet<>(op.values());
     }
 
+    // ---- keyed-uniqueness overlay (spec §8.5) ----------------------------------
+
+    /**
+     * A hard conflict when the two operations add <em>different</em> elements sharing a key value into the
+     * same keyed feature — the domain constraint the structural tables (which only see element ids and index)
+     * cannot express. Returns {@link Severity#NONE} when no feature is keyed.
+     */
+    private Severity keyedUniquenessSeverity(AbstractOperation a, AbstractOperation b) {
+        List<KeyedAdd> localAdds = keyedAdditions(a);
+        if (localAdds.isEmpty()) {
+            return Severity.NONE;
+        }
+        List<KeyedAdd> incomingAdds = keyedAdditions(b);
+        for (KeyedAdd la : localAdds) {
+            for (KeyedAdd ia : incomingAdds) {
+                if (la.feature().equals(ia.feature())
+                        && Objects.equals(la.key(), ia.key())
+                        && !la.element().equals(ia.element())) {
+                    return Severity.HARD;
+                }
+            }
+        }
+        return Severity.NONE;
+    }
+
+    /**
+     * The keyed additions an operation performs: for each add into a keyed feature, the (feature, key, element)
+     * it introduces. The key is read from the element's own create in the same operation — the realistic
+     * recording shape, since a containment add groups the child's {@link CreateDeleteOperation} and the
+     * reference add in one composite. An element added but not created here has no resolvable key and is left
+     * to the server-side integrity check (spec §8.5): a per-operation-pair rule can only see concurrent adds.
+     */
+    private List<KeyedAdd> keyedAdditions(AbstractOperation op) {
+        List<AbstractOperation> primitives = flatten(op);
+        Map<ModelElementId, ModelElement> createdHere = new HashMap<>();
+        for (AbstractOperation p : primitives) {
+            if (p instanceof CreateDeleteOperation cd && !cd.isDelete()) {
+                for (ModelElement e : cd.elements()) {
+                    createdHere.put(e.id(), e);
+                }
+            }
+        }
+        List<KeyedAdd> adds = new ArrayList<>();
+        for (AbstractOperation p : primitives) {
+            if (!(p instanceof MultiReferenceOperation m) || !m.isAdd()
+                    || p instanceof MReferenceMoveOperation) {
+                continue;
+            }
+            Optional<String> keyAttribute = policy.uniqueKey(m.featureName());
+            if (keyAttribute.isEmpty()) {
+                continue;
+            }
+            for (ModelElementId value : m.values()) {
+                ModelElement created = createdHere.get(value);
+                if (created == null) {
+                    continue; // pre-existing element — its key is not in this op; integrity check covers it
+                }
+                adds.add(new KeyedAdd(m.featureName(), created.getAttribute(keyAttribute.get()), value));
+            }
+        }
+        return adds;
+    }
+
+    private static List<AbstractOperation> flatten(AbstractOperation op) {
+        return op instanceof CompositeOperation c ? c.subOperationsStar() : List.of(op);
+    }
+
+    private record KeyedAdd(String feature, Object key, ModelElementId element) {}
+
     // ---- helpers ---------------------------------------------------------------
 
     private Severity maxConflict(List<AbstractOperation> subs, AbstractOperation other, boolean subsAreLeft) {
         Severity worst = Severity.NONE;
         for (AbstractOperation sub : subs) {
-            Severity s = subsAreLeft ? conflicts(sub, other) : conflicts(other, sub);
+            Severity s = subsAreLeft ? baseConflicts(sub, other) : baseConflicts(other, sub);
             worst = Severity.max(worst, s);
             if (worst == Severity.HARD) {
                 return worst;
