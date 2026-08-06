@@ -16,6 +16,8 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -54,7 +56,10 @@ public final class EditSession {
     private final HeadlessMergePolicy mergePolicy;
     private final LongSupplier clock;
 
+    private final List<Consumer<SessionEvent>> viewListeners = new CopyOnWriteArrayList<>();
     private volatile long lastAccess;
+    private volatile boolean committing;       // suppresses the self-hint from our own commit's VersionEvent
+    private volatile boolean applyingRemote;   // suppresses EDITED while an update re-records merged operations
 
     EditSession(String key, SessionId auth, String projectId, String branch, SecuredRepositoryService server,
                 ProjectSpace projectSpace, ApiChangeRecorder recorder, Merger merger,
@@ -70,6 +75,25 @@ public final class EditSession {
         this.mergePolicy = mergePolicy;
         this.clock = clock;
         this.lastAccess = clock.getAsLong();
+        projectSpace.onChange(this::onLocalChange); // recorded edits become EDITED view hints
+    }
+
+    /** A subscription to a session's view stream; {@link #close()} stops delivery. */
+    @FunctionalInterface
+    public interface Subscription extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /**
+     * Subscribes a view to this session's push hints (spec §3.2): local edits ({@code EDITED}), the session's
+     * own {@code COMMITTED}/{@code UPDATED} transitions, and {@code REMOTE_ADVANCED} when a peer moves the
+     * branch head past this session's base. Best-effort — a listener that throws does not affect others. The
+     * returned {@link Subscription} unsubscribes.
+     */
+    public Subscription subscribe(Consumer<SessionEvent> listener) {
+        viewListeners.add(listener);
+        return () -> viewListeners.remove(listener);
     }
 
     /** The host-assigned session key (the reattach handle). */
@@ -115,9 +139,16 @@ public final class EditSession {
             return projectSpace.baseVersion();
         }
         ChangePackage cp = new ChangePackage(projectSpace.pendingOperations(), log);
-        Version committed = server.commit(auth, projectId, branch, projectSpace.baseVersion(), cp, log);
-        projectSpace.setBaseVersion(committed.id());
-        projectSpace.clearPending();
+        committing = true; // the server publishes our VersionEvent synchronously — don't hint ourselves
+        Version committed;
+        try {
+            committed = server.commit(auth, projectId, branch, projectSpace.baseVersion(), cp, log);
+            projectSpace.setBaseVersion(committed.id());
+            projectSpace.clearPending();
+        } finally {
+            committing = false;
+        }
+        emit(SessionEvent.Kind.COMMITTED, committed.id());
         return committed.id();
     }
 
@@ -133,19 +164,57 @@ public final class EditSession {
             return UpdateOutcome.UP_TO_DATE;
         }
         List<AbstractOperation> incoming = server.getChanges(auth, projectId, projectSpace.baseVersion(), head);
-        if (!projectSpace.hasPendingOperations()) {
-            incoming.forEach(op -> op.apply(projectSpace.project()));
+        applyingRemote = true; // re-recording merged operations must not masquerade as fresh local EDITs
+        try {
+            if (!projectSpace.hasPendingOperations()) {
+                incoming.forEach(op -> op.apply(projectSpace.project()));
+                projectSpace.setBaseVersion(head);
+                emit(SessionEvent.Kind.UPDATED, head);
+                return UpdateOutcome.FAST_FORWARDED;
+            }
+            MergeResult result = merger.merge(projectSpace.project(), projectSpace.pendingOperations(), incoming, mergePolicy);
+            if (result.isAborted()) {
+                return UpdateOutcome.ABORTED;
+            }
+            projectSpace.clearPending();
+            result.mergedPending().forEach(projectSpace::record);
             projectSpace.setBaseVersion(head);
-            return UpdateOutcome.FAST_FORWARDED;
+        } finally {
+            applyingRemote = false;
         }
-        MergeResult result = merger.merge(projectSpace.project(), projectSpace.pendingOperations(), incoming, mergePolicy);
-        if (result.isAborted()) {
-            return UpdateOutcome.ABORTED;
-        }
-        projectSpace.clearPending();
-        result.mergedPending().forEach(projectSpace::record);
-        projectSpace.setBaseVersion(head);
+        emit(SessionEvent.Kind.UPDATED, head);
         return UpdateOutcome.MERGED;
+    }
+
+    // ---- push channel ----------------------------------------------------------
+
+    /**
+     * Called by the host when a {@code VersionEvent} lands for this session's project/branch. Emits a
+     * {@link SessionEvent.Kind#REMOTE_ADVANCED} hint when a peer moved the head past this session's base;
+     * suppressed while this session is itself committing (its own event is not news to it).
+     */
+    void noteRemoteHead(VersionId head) {
+        if (committing || head.equals(projectSpace.baseVersion())) {
+            return;
+        }
+        emit(SessionEvent.Kind.REMOTE_ADVANCED, head);
+    }
+
+    private void onLocalChange() {
+        if (!applyingRemote) {
+            emit(SessionEvent.Kind.EDITED, projectSpace.baseVersion());
+        }
+    }
+
+    private void emit(SessionEvent.Kind kind, VersionId head) {
+        SessionEvent event = new SessionEvent(key, kind, head);
+        for (Consumer<SessionEvent> listener : viewListeners) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException ignored) {
+                // best-effort: a failing view must not break delivery to others
+            }
+        }
     }
 
     // ---- host-facing lifecycle -------------------------------------------------
@@ -161,5 +230,6 @@ public final class EditSession {
     /** Releases the session's SDK resources; uncommitted edits are discarded (no offline). */
     void dispose() {
         recorder.uninstall();
+        viewListeners.clear();
     }
 }

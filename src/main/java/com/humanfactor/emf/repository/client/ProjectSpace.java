@@ -38,6 +38,7 @@ public final class ProjectSpace {
     private Path durabilityDir;
     private DurablePendingLog log; // null unless durability enabled
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
+    private Runnable changeListener = () -> { }; // fired after each top-level record — a Tier B view hint
 
     public ProjectSpace(String projectId, Project project) {
         this(projectId, project, null);
@@ -80,7 +81,18 @@ public final class ProjectSpace {
             if (log != null) {
                 log.append(operation);
             }
+            changeListener.run(); // one top-level record = one "model changed" hint
         }
+    }
+
+    /**
+     * Registers a callback fired after each <em>top-level</em> operation is recorded into the pending list —
+     * the "model advanced" hint a server-hosted Tier B session pushes to its view (spec §3.2). Sub-operations
+     * of an open composite fire once, when the composite closes. Tier A leaves this unset (a no-op). Setting a
+     * new listener replaces any prior one.
+     */
+    public void onChange(Runnable listener) {
+        this.changeListener = listener == null ? () -> { } : listener;
     }
 
     public void beginComposite() {

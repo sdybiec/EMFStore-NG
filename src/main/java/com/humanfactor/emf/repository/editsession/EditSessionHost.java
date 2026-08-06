@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.editsession;
 
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.event.NotificationTransport;
+import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.Merger;
@@ -41,6 +43,8 @@ public final class EditSessionHost {
     private final LongSupplier clock;
 
     private final Map<String, EditSession> sessions = new ConcurrentHashMap<>();
+    private final Set<String> subscribedProjects = ConcurrentHashMap.newKeySet();
+    private volatile NotificationTransport notifications; // null ⇒ no remote-commit hints
 
     public EditSessionHost(SecuredRepositoryService server, int maxSessions) {
         this(server, maxSessions, DEFAULT_IDLE_TIMEOUT_MILLIS, new AbortOnHardConflictPolicy(),
@@ -57,6 +61,17 @@ public final class EditSessionHost {
         this.idleTimeoutMillis = idleTimeoutMillis;
         this.mergePolicy = mergePolicy;
         this.clock = clock;
+    }
+
+    /**
+     * Wires the server→client push (spec §14.5): pass the same {@link NotificationTransport} the underlying
+     * {@code RepositoryService} publishes to, so a peer's commit reaches every session on that project as a
+     * {@link SessionEvent.Kind#REMOTE_ADVANCED} hint. Optional — absent it, sessions still emit their own
+     * {@code EDITED}/{@code COMMITTED}/{@code UPDATED} events; they just aren't told when a peer moves the head.
+     */
+    public EditSessionHost withNotifications(NotificationTransport notifications) {
+        this.notifications = notifications;
+        return this;
     }
 
     /** Opens (or reattaches) a session on the default branch. */
@@ -89,7 +104,25 @@ public final class EditSessionHost {
         EditSession session = new EditSession(key, auth, projectId, branch, server, space, recorder,
                 new Merger(), mergePolicy, clock);
         sessions.put(key, session);
+        subscribeToProject(projectId);
         return session;
+    }
+
+    /** Subscribes the host to a project's version events once (idempotent); fans them to that project's sessions. */
+    private void subscribeToProject(String projectId) {
+        NotificationTransport transport = notifications;
+        if (transport != null && subscribedProjects.add(projectId)) {
+            transport.subscribe(projectId, this::onVersionEvent);
+        }
+    }
+
+    /** A peer advanced the branch — hint every open session on that project/branch (except the committer). */
+    private void onVersionEvent(VersionEvent event) {
+        for (EditSession session : sessions.values()) {
+            if (session.projectId().equals(event.projectId()) && session.branch().equals(event.branch())) {
+                session.noteRemoteHead(event.version());
+            }
+        }
     }
 
     /** The open session for {@code key} (touching it), or {@code null} if none. */

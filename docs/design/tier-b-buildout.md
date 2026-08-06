@@ -1,9 +1,11 @@
 # Design note — Tier B build-out (server-hosted editing)
 
-**Status:** in progress — **step 1 (the headless multiplex) is built**: `editsession/{EditSession,EditSessionHost}`
-hosts N server-side sessions in one JVM (open/reattach/close/idle-evict, bounded, isolated), proven under
-concurrency by `editsession/EditSessionHostTest`. Steps 2–4 (push channel, thin view, fleet hardening) remain,
-and browser editing is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
+**Status:** in progress — **steps 1–2 are built**: `editsession/{EditSession,EditSessionHost}` hosts N
+server-side sessions in one JVM (open/reattach/close/idle-evict, bounded, isolated), and each session pushes
+hints to a view (`SessionEvent`: local `EDITED`/`COMMITTED`/`UPDATED`, plus `REMOTE_ADVANCED` when a peer moves
+the head — over the existing `event/NotificationTransport`). Proven by `editsession/{EditSessionHostTest,
+EditSessionPushTest}`, including the hint-then-pull loop headless. Steps 3–4 (thin browser view, fleet
+hardening) remain, and browser editing is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
 Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared sessions, quotas, pub/sub push,
 load-shedding, health/drain, durable audit). This note is the build-out plan — what's reused, what's genuinely
 new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;
@@ -113,8 +115,12 @@ truth.
    idle-evict, bounded per node, each session an isolated SDK instance. `EditSessionHostTest` proves isolation,
    bounding, eviction, reattach, cross-session visibility, and concurrent sessions coordinating through the
    shared repository via the optimistic commit/retry path. The risk is retired before any view work.
-2. **Add the push channel** on the existing `NotificationTransport`, so a session's state changes reach a
-   subscriber.
+2. **Add the push channel.** ✔ **Built** — each `EditSession` exposes a subscribable view stream of
+   `SessionEvent`s: local `EDITED`/`COMMITTED`/`UPDATED` transitions, and `REMOTE_ADVANCED` when a peer moves
+   the branch head (the host subscribes each project once to the shared `NotificationTransport` and fans
+   `VersionEvent`s to matching sessions, suppressing the committer's self-hint). `EditSessionPushTest` proves
+   the hint-then-pull loop end to end. A `ProjectSpace.onChange` hook (a no-op for Tier A) turns each recorded
+   edit into a hint.
 3. **Build the thin view protocol** (render + dispatch) and wire it to the session manager through the gateway.
 4. **Harden for the fleet** — session affinity/relocation under drain, per-node session caps via `LoadShedder`,
    and reconnect semantics.
