@@ -101,10 +101,11 @@ updates to the view.
 - **Reuse of the Core SDK server-side** — the change tracker, ProjectSpace, and merger are the same components,
   just hosted next to the versioning engine rather than on the client.
 
-**Why it's deferred (§1.2):** it **forgoes offline** by construction (the model isn't on the client) and adds
-stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server. The value —
-browser editing without a JVM — is real, but it is a different operational profile, so it is a later extension
-rather than v1.
+**Why it was a v1 non-goal (§1.2):** it **forgoes offline** by construction (the model isn't on the client) and
+adds stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server — a
+different operational profile. It has since been **built as an extension** (`editsession/*`,
+`transport/EditView*`, `edit-view.html`); the full build-out is documented in
+[tier-b-buildout.md](tier-b-buildout.md).
 
 ## The chooser
 

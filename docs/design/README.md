@@ -32,7 +32,7 @@ for accounts they've been shared with.
 | Tier | EMF runtime | What it can do | Offline | Built |
 |------|-------------|----------------|---------|-------|
 | **A** — full editing clients (JVM) | on the **client** | full edit + local change capture + merge | **yes** | Core SDK + CLI (RCP is the reference frontend) |
-| **B** — thin / remote-model clients | on the **server** (session per client) | full edit, browser is a view | no | v1 non-goal (§1.2) |
+| **B** — thin / remote-model clients | on the **server** (session per client) | full edit, browser is a view | no | built as an extension (was a v1 non-goal, §1.2) — see [tier-b-buildout.md](tier-b-buildout.md) |
 | **C** — read / query / admin clients | **none** | read, diff, mining, administration — not editing | no | gateway + history/diff + mining + admin console |
 
 Tier A gets true offline because the model is local; the moment the EMF runtime moves off the client (B) or

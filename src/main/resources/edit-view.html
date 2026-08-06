@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vellum — Model Editor</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5b6472; --line: #e2e6ec;
+      --accent: #2f6fed; --accent-ink: #ffffff; --ok: #1a8a4a; --warn: #b9770a; --danger: #c23a2b;
+      --chip: #eef1f6; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --panel: #1a1f27; --ink: #e7ebf1; --muted: #97a1b0; --line: #2a313c;
+        --accent: #5b8dff; --accent-ink: #0b0e13; --ok: #4cc880; --warn: #e0a53a; --danger: #ef6b5c;
+        --chip: #232a34;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    header { display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+      border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+    header .spacer { margin-left: auto; }
+    main { max-width: 900px; margin: 0 auto; padding: 18px 20px 64px; display: grid; gap: 16px; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+    .panel h2 { font-size: 13px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    label { font-size: 13px; color: var(--muted); }
+    input, select { background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+      border-radius: 7px; padding: 8px 10px; font: inherit; min-width: 0; }
+    input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button { border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+      border-radius: 7px; padding: 8px 12px; font: inherit; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    button.danger { color: var(--danger); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+      background: var(--chip); font-size: 12px; font-weight: 600; }
+    .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.dirty { color: var(--warn); }
+    .live { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .live.on { background: var(--ok); }
+    .mono { font-family: var(--mono); font-size: 13px; }
+    .muted { color: var(--muted); }
+    .hidden { display: none !important; }
+    .element { border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; margin-bottom: 10px; }
+    .element .ehead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+    .element .ehead .eid { font-family: var(--mono); font-weight: 650; }
+    .element .ehead .etype { font-size: 12px; color: var(--muted); background: var(--chip); padding: 1px 7px; border-radius: 5px; }
+    .attrs { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 6px 10px; align-items: center; }
+    .attrs .k { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+    .refs { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+    .refs .rk { font-family: var(--mono); color: var(--ink); }
+    .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .banner { background: var(--warn); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; }
+    #toast { position: fixed; right: 18px; bottom: 18px; max-width: 360px; padding: 11px 14px; border-radius: 9px;
+      background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 13px; }
+    #toast.err { border-color: var(--danger); } #toast.good { border-color: var(--ok); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Vellum · Model Editor</h1>
+    <span class="chip warn mono hidden" id="baseChip"></span>
+    <span class="chip dirty hidden" id="dirtyChip">unsaved</span>
+    <span class="spacer"></span>
+    <span class="chip" id="liveChip"><span class="live" id="liveDot"></span><span id="liveLabel">offline</span></span>
+    <span class="who muted" id="who"></span>
+    <button id="signout" class="hidden" onclick="signOut()">Sign out</button>
+  </header>
+
+  <main>
+    <section class="panel" id="loginPanel">
+      <h2>Sign in</h2>
+      <div class="row">
+        <input id="user" placeholder="user" autocomplete="username">
+        <input id="pw" type="password" placeholder="password" autocomplete="current-password">
+        <button class="primary" onclick="signIn()">Sign in</button>
+      </div>
+      <p class="note">The editor holds no model of its own — every change is dispatched to a server-hosted
+        session, which is the single source of truth; the page renders whatever the server returns.</p>
+    </section>
+
+    <section class="panel hidden" id="openPanel">
+      <h2>Open a project</h2>
+      <div class="row">
+        <input id="project" placeholder="project id (e.g. lib)">
+        <input id="viewKey" placeholder="view key (optional)">
+        <button class="primary" onclick="openView()">Open</button>
+      </div>
+    </section>
+
+    <div class="banner hidden" id="banner"></div>
+
+    <section class="panel hidden" id="editorPanel">
+      <h2>Model</h2>
+      <div class="row" style="margin-bottom:12px">
+        <input id="commitMsg" placeholder="commit message" style="flex:1; min-width:160px">
+        <button class="primary" id="commitBtn" onclick="commit()">Commit</button>
+        <button onclick="pull()">Update</button>
+      </div>
+      <div class="row" style="margin-bottom:14px">
+        <input id="newId" placeholder="new element id" style="width:130px">
+        <input id="newType" placeholder="type (EClass)" style="width:130px">
+        <button onclick="addElement()">+ Add element</button>
+      </div>
+      <div id="elements"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="hidden"></div>
+
+  <script>
+    'use strict';
+    let session = null, project = null, viewKey = null, eventsAbort = null, base = null, dirty = false;
+
+    function toast(msg, kind) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.className = kind || '';
+      clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 4000);
+    }
+    function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    function fail(r) {
+      const m = { 401: 'sign in required', 403: 'not authorized', 409: 'the head moved — updating',
+        400: 'bad request', 503: 'node busy — try again' };
+      toast((m[r.status] || ('error ' + r.status)) + (r.json && r.json.error ? ' — ' + r.json.error : ''), 'err');
+    }
+
+    async function api(path, method, body) {
+      const headers = {};
+      if (session) headers['X-Session-Id'] = session;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      let json = {}; try { json = await res.json(); } catch (e) { /* empty */ }
+      return { status: res.status, json };
+    }
+
+    async function signIn() {
+      const r = await api('/login', 'POST',
+        { username: document.getElementById('user').value, password: document.getElementById('pw').value });
+      if (r.status !== 200) { fail(r); return; }
+      session = r.json.sessionId;
+      document.getElementById('who').textContent = 'signed in as ' + r.json.username;
+      document.getElementById('signout').classList.remove('hidden');
+      document.getElementById('loginPanel').classList.add('hidden');
+      document.getElementById('openPanel').classList.remove('hidden');
+    }
+
+    function signOut() {
+      if (eventsAbort) eventsAbort.abort();
+      session = project = viewKey = base = null; setLive(false);
+      ['openPanel', 'editorPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('banner').classList.add('hidden');
+      document.getElementById('signout').classList.add('hidden');
+      document.getElementById('who').textContent = '';
+      document.getElementById('loginPanel').classList.remove('hidden');
+    }
+
+    async function openView() {
+      project = document.getElementById('project').value.trim();
+      if (!project) { toast('enter a project id', 'err'); return; }
+      viewKey = document.getElementById('viewKey').value.trim() || ('view-' + Math.random().toString(36).slice(2, 8));
+      const r = await api('/edit/open', 'POST', { viewKey, projectId: project });
+      if (r.status !== 200) { fail(r); return; }
+      document.getElementById('openPanel').classList.add('hidden');
+      document.getElementById('editorPanel').classList.remove('hidden');
+      render(r.json);
+      subscribeEvents();
+    }
+
+    // Render the authoritative snapshot — the page never keeps its own model.
+    function render(snap) {
+      base = snap.baseVersion; dirty = !!snap.hasPending;
+      const baseChip = document.getElementById('baseChip');
+      baseChip.textContent = '@ ' + (base || '—'); baseChip.classList.remove('hidden');
+      document.getElementById('dirtyChip').classList.toggle('hidden', !dirty);
+      const host = document.getElementById('elements');
+      host.innerHTML = '';
+      const elements = (snap.model && snap.model.elements) || [];
+      if (elements.length === 0) { host.innerHTML = '<p class="muted">no elements</p>'; return; }
+      for (const el of elements) host.appendChild(renderElement(el));
+    }
+
+    function renderElement(el) {
+      const div = document.createElement('div');
+      div.className = 'element';
+      const head = document.createElement('div');
+      head.className = 'ehead';
+      head.innerHTML = '<span class="eid">' + esc(el.id) + '</span><span class="etype">' + esc(el.type) + '</span>';
+      const del = document.createElement('button');
+      del.className = 'danger'; del.textContent = 'Delete'; del.style.marginLeft = 'auto';
+      del.onclick = () => deleteElement(el.id);
+      head.appendChild(del);
+      div.appendChild(head);
+
+      const attrs = document.createElement('div');
+      attrs.className = 'attrs';
+      const entries = Object.entries(el.attributes || {});
+      for (const [k, v] of entries) {
+        const key = document.createElement('span'); key.className = 'k'; key.textContent = k;
+        const input = document.createElement('input');
+        input.value = v == null ? '' : v;
+        // onchange (not oninput) so re-render from the server snapshot never interrupts typing.
+        input.onchange = () => setAttr(el.id, k, input.value);
+        attrs.appendChild(key); attrs.appendChild(input);
+      }
+      div.appendChild(attrs);
+
+      // Adding a new attribute.
+      const addRow = document.createElement('div');
+      addRow.className = 'row'; addRow.style.marginTop = '8px';
+      const fk = document.createElement('input'); fk.placeholder = 'feature'; fk.style.width = '110px';
+      const fv = document.createElement('input'); fv.placeholder = 'value'; fv.style.width = '130px';
+      const fb = document.createElement('button'); fb.textContent = '+ set';
+      fb.onclick = () => { if (fk.value.trim()) setAttr(el.id, fk.value.trim(), fv.value); };
+      addRow.append(fk, fv, fb);
+      div.appendChild(addRow);
+
+      const refs = Object.entries(el.references || {});
+      if (refs.length) {
+        const r = document.createElement('div'); r.className = 'refs';
+        r.innerHTML = refs.map(([k, ids]) => '<span class="rk">' + esc(k) + '</span> → ' + esc(ids.join(', '))).join('  ·  ');
+        div.appendChild(r);
+      }
+      return div;
+    }
+
+    async function dispatch(command) {
+      const r = await api('/edit/' + encodeURIComponent(viewKey) + '/dispatch', 'POST', { command });
+      if (r.status !== 200) { fail(r); return; }
+      render(r.json);
+    }
+    function setAttr(id, feature, value) { dispatch({ type: 'setAttribute', elementId: id, feature, value }); }
+    function deleteElement(id) { if (confirm('Delete ' + id + '?')) dispatch({ type: 'delete', elementId: id }); }
+    function addElement() {
+      const id = document.getElementById('newId').value.trim();
+      const type = document.getElementById('newType').value.trim();
+      if (!id || !type) { toast('id and type required', 'err'); return; }
+      document.getElementById('newId').value = ''; document.getElementById('newType').value = '';
+      dispatch({ type: 'create', elementId: id, eclass: type });
+    }
+
+    async function commit() {
+      const message = document.getElementById('commitMsg').value.trim();
+      const r = await api('/edit/' + encodeURIComponent(viewKey) + '/commit', 'POST', { message });
+      if (r.status === 409) { toast('the head moved — updating first', 'warn'); await pull(); return; }
+      if (r.status !== 200) { fail(r); return; }
+      document.getElementById('commitMsg').value = '';
+      render(r.json); toast('committed @ ' + r.json.baseVersion, 'good');
+    }
+
+    async function pull() {
+      const r = await api('/edit/' + encodeURIComponent(viewKey) + '/update', 'POST', {});
+      if (r.status !== 200) { fail(r); return; }
+      render(r.json);
+      if (r.json.outcome && r.json.outcome !== 'UP_TO_DATE') toast('updated (' + r.json.outcome.toLowerCase() + ')', 'good');
+    }
+
+    function setLive(on) {
+      document.getElementById('liveDot').classList.toggle('on', on);
+      document.getElementById('liveLabel').textContent = on ? 'live' : 'offline';
+    }
+
+    // SSE push: a header-authenticated fetch-stream of the session's events. On a peer commit we re-pull
+    // authoritative state; on a relocation hint we tell the user to reconnect.
+    async function subscribeEvents() {
+      if (!session || !viewKey) return;
+      eventsAbort = new AbortController();
+      try {
+        const res = await fetch('/edit/' + encodeURIComponent(viewKey) + '/events',
+          { headers: { 'X-Session-Id': session }, signal: eventsAbort.signal });
+        if (!res.ok || !res.body) throw new Error('stream unavailable');
+        setLive(true);
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+            const line = frame.split('\n').find(l => l.startsWith('data:'));
+            if (line) { try { onEvent(JSON.parse(line.slice(5).trim())); } catch (e) { /* skip */ } }
+          }
+        }
+      } catch (e) { /* dropped / aborted */ }
+      setLive(false);
+      if (session && viewKey && !(eventsAbort && eventsAbort.signal.aborted)) setTimeout(subscribeEvents, 2500);
+    }
+
+    function onEvent(ev) {
+      if (ev.kind === 'REMOTE_ADVANCED') {
+        toast('a peer committed — updating', 'good');
+        pull();
+      } else if (ev.kind === 'RELOCATING') {
+        const b = document.getElementById('banner');
+        b.textContent = 'This node is draining. Reconnect to continue — reopen the project to relocate.';
+        b.classList.remove('hidden');
+        setLive(false);
+      } else if (ev.kind === 'COMMITTED' || ev.kind === 'UPDATED') {
+        document.getElementById('baseChip').textContent = '@ ' + (ev.head || base);
+      }
+    }
+  </script>
+</body>
+</html>

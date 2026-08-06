@@ -67,6 +67,7 @@ public final class EditViewHttpServer {
     private final HttpServer http;
     private final ExecutorService pool;
     private volatile java.util.Set<String> allowedOrigins = java.util.Set.of();
+    private volatile String editorHtml; // cached editor page
 
     public EditViewHttpServer(EditViewProtocol protocol, SessionManager sessions, int port) {
         this(protocol, sessions, port, null);
@@ -143,6 +144,12 @@ public final class EditViewHttpServer {
     }
 
     private Object route(HttpExchange ex, String method, String[] p) throws IOException {
+        // The self-contained browser editor (a thin client over these routes). Unauthenticated to serve — every
+        // action it performs authenticates via /login and passes the session's own authorization on the server.
+        if (method.equals("GET") && (p.length == 0 || p[0].isEmpty() || p[0].equals("ui"))) {
+            respondHtml(ex, editorHtml());
+            return HANDLED;
+        }
         if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
             return login(body(ex));
         }
@@ -310,6 +317,35 @@ public final class EditViewHttpServer {
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);
+        }
+    }
+
+    private void respondHtml(HttpExchange ex, String html) throws IOException {
+        byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        // The editor is self-contained (inline CSS/JS); a strict CSP keeps it that way. connect-src 'self'
+        // covers the JSON calls and the SSE stream, both same-origin.
+        ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+                + "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'");
+        ex.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    /** Loads and caches the self-contained editor page from the classpath. */
+    private String editorHtml() throws IOException {
+        String cached = editorHtml;
+        if (cached != null) {
+            return cached;
+        }
+        try (java.io.InputStream in = EditViewHttpServer.class.getResourceAsStream("/edit-view.html")) {
+            if (in == null) {
+                throw new IOException("edit-view.html not found on the classpath");
+            }
+            cached = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            editorHtml = cached;
+            return cached;
         }
     }
 }

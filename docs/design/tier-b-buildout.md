@@ -6,10 +6,12 @@ EditSessionHost}` hosts N server-side sessions in one JVM (open/reattach/close/i
 (`SessionEvent`, over `event/NotificationTransport`); the thin view protocol (`EditViewProtocol` + `ViewCommand`)
 does framework-agnostic **dispatch** and **render**; a draining node refuses new sessions, relocates open views,
 and a view replays uncommitted edits onto another node; and `transport/{EditViewHttpServer,EditViewHttpClient}`
-bind it over HTTP + SSE (dispatch/render as request/response, push as Server-Sent Events). Proven by
+bind it over HTTP + SSE (dispatch/render as request/response, push as Server-Sent Events). and a self-contained **browser editor** (`src/main/resources/edit-view.html`, served at `GET /`) renders a
+`ViewSnapshot` and dispatches `ViewCommand`s, re-pulling on SSE hints. Proven by
 `editsession/{EditSessionHostTest,EditSessionPushTest,EditViewProtocolTest,EditSessionFleetTest}` and
-`transport/EditViewHttpTransportTest`. All that is left is the browser-side view code itself, which remains a v1
-non-goal (spec §1.2) — the server, protocol, and transport a browser would talk to are in place. The substrate it builds on is done: the Tier A **Client
+`transport/EditViewHttpTransportTest`. **Tier B is now built end to end** — the browser-side view (spec §1.2's
+v1 non-goal) is included as an extension, on top of the same server, protocol, and transport, so nothing about
+the tier is left to imagine. The substrate it builds on is done: the Tier A **Client
 Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared sessions, quotas, pub/sub push,
 load-shedding, health/drain, durable audit). This note is the build-out plan — what's reused, what's genuinely
 new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;

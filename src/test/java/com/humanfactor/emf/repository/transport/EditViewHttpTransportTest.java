@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -171,6 +173,26 @@ class EditViewHttpTransportTest {
         EditViewHttpClient c = client();
         c.login("alice", "pw");
         assertThrows(IllegalArgumentException.class, () -> c.render("ghost"));
+    }
+
+    @Test
+    void theEditorPageIsServedSelfContainedAndDrivesTheRealRoutes() throws Exception {
+        HttpResponse<String> r = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + http.port() + "/")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, r.statusCode());
+        assertTrue(r.headers().firstValue("Content-Type").orElse("").contains("text/html"));
+        String html = r.body();
+        assertTrue(html.contains("Model Editor"), "served the editor page");
+        // Self-contained: no external resource is loaded (a strict CSP is also set).
+        assertFalse(html.contains("<script src") || html.contains("<link ")
+                || html.contains("src=\"http") || html.contains("//cdn"), "must not load external resources");
+        assertTrue(r.headers().firstValue("Content-Security-Policy").isPresent(), "a CSP is set");
+        // Drift guard: the page must call the routes the server actually exposes.
+        for (String route : new String[] {"/login", "/edit/open", "/dispatch", "/commit", "/update",
+                "/events", "X-Session-Id"}) {
+            assertTrue(html.contains(route), "editor must reference " + route);
+        }
     }
 
     // ---- helpers ---------------------------------------------------------------
