@@ -15,4 +15,9 @@ public final class EditSessionUnavailableException extends IllegalStateException
     public EditSessionUnavailableException(int maxSessions, String reason) {
         super("edit-session host unavailable (" + reason + ", cap " + maxSessions + "); use another node");
     }
+
+    /** Reconstructs the exception from a transport (a {@code 503}) carrying the server's message. */
+    public EditSessionUnavailableException(String message) {
+        super(message);
+    }
 }

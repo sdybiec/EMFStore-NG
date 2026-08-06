@@ -1,13 +1,15 @@
 # Design note — Tier B build-out (server-hosted editing)
 
-**Status:** in progress — **steps 1–4 are built** (the headless core is complete): `editsession/{EditSession,
+**Status:** **built** — steps 1–4 (the headless core) plus the concrete transport: `editsession/{EditSession,
 EditSessionHost}` hosts N server-side sessions in one JVM (open/reattach/close/idle-evict, isolated, capped via
 `protocol/LoadShedder` with backpressure metrics, drain-aware); each session pushes hints to a view
 (`SessionEvent`, over `event/NotificationTransport`); the thin view protocol (`EditViewProtocol` + `ViewCommand`)
-does framework-agnostic **dispatch** and **render**; and a draining node refuses new sessions, relocates open
-views, and a view replays uncommitted edits onto another node. Proven by `editsession/{EditSessionHostTest,
-EditSessionPushTest,EditViewProtocolTest,EditSessionFleetTest}`. What remains is a **concrete WebSocket/HTTP
-binding** of the framework-agnostic protocol; browser editing itself is still a v1 non-goal (spec §1.2). The substrate it builds on is done: the Tier A **Client
+does framework-agnostic **dispatch** and **render**; a draining node refuses new sessions, relocates open views,
+and a view replays uncommitted edits onto another node; and `transport/{EditViewHttpServer,EditViewHttpClient}`
+bind it over HTTP + SSE (dispatch/render as request/response, push as Server-Sent Events). Proven by
+`editsession/{EditSessionHostTest,EditSessionPushTest,EditViewProtocolTest,EditSessionFleetTest}` and
+`transport/EditViewHttpTransportTest`. All that is left is the browser-side view code itself, which remains a v1
+non-goal (spec §1.2) — the server, protocol, and transport a browser would talk to are in place. The substrate it builds on is done: the Tier A **Client
 Core SDK**, the REST/JSON **gateway**, and a **fleet-hardened server** (shared sessions, quotas, pub/sub push,
 load-shedding, health/drain, durable audit). This note is the build-out plan — what's reused, what's genuinely
 new, and the order to build it. · **Scope:** bringing Tier B up *given* Tier A;
@@ -127,7 +129,11 @@ truth.
    the host: **dispatch** routes a `ViewCommand` (create/set/reference/delete/group — JSON-codec'd) into the
    session's recorder, and every call **renders** the authoritative model as a JSON projection; `subscribe`
    maps the session's `SessionEvent`s to JSON for the transport to push. The view holds no model. Proven by
-   `EditViewProtocolTest`. A concrete WebSocket/HTTP binding of this protocol remains.
+   `EditViewProtocolTest`. **The concrete binding is built too**: `transport/{EditViewHttpServer,
+   EditViewHttpClient}` serve it over HTTP + SSE — dispatch/render are request/response, the push channel is
+   Server-Sent Events (the hint-then-pull shape the admin console already uses; a WebSocket variant is a drop-in
+   where full duplex is wanted, but the view never sends on the push channel). `EditViewHttpTransportTest`
+   proves the round trip, SSE delivery, and status mapping (409 stale-commit, 503 at-capacity).
 4. **Harden for the fleet.** ✔ **Built** — per-node session caps run through the shared `protocol/LoadShedder`
    (exposing `saturation`/`admitted`/`shed`); the host is drain-aware via `NodeHealth` (`beginDrain` refuses new
    sessions so the LB reroutes, `completeDrain` hints open views to `RELOCATING`); and a view relocates to

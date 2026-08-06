@@ -50,9 +50,14 @@ public final class EditViewProtocol {
         }
     }
 
-    /** Opens (or reattaches) the view's session and returns its initial render. */
+    /** Opens (or reattaches) the view's session on the default branch and returns its initial render. */
     public ViewSnapshot open(String viewKey, SessionId auth, String projectId) {
         return render(host.open(viewKey, auth, projectId), null);
+    }
+
+    /** Opens (or reattaches) the view's session on {@code branch} and returns its initial render. */
+    public ViewSnapshot open(String viewKey, SessionId auth, String projectId, String branch) {
+        return render(host.open(viewKey, auth, projectId, branch), null);
     }
 
     /** Applies one edit gesture to the session and returns the re-rendered authoritative state. */
