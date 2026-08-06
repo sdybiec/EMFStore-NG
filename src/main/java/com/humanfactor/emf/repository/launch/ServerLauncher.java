@@ -6,8 +6,11 @@ import com.humanfactor.emf.repository.admin.HealthProbe;
 import com.humanfactor.emf.repository.admin.AuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryAdminEventBus;
 import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.JdbcAdminEventBus;
 import com.humanfactor.emf.repository.admin.JdbcAuditLog;
+import com.humanfactor.emf.repository.admin.JdbcJobStore;
+import com.humanfactor.emf.repository.admin.JobStore;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
@@ -318,9 +321,14 @@ public final class ServerLauncher {
         // The admin-action audit trail: durable + fleet-wide over the DB, else this node's memory.
         AuditLog audit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
 
+        // Campaign jobs: durable + fleet-coordinated over the DB (a job survives restart and only one node
+        // runs it), else this node's memory.
+        JobStore jobs = ds != null ? new JdbcJobStore(ds) : new InMemoryJobStore();
+
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
                 .withHealth(health)
+                .withJobs(jobs)
                 .withSnapshotPolicy(snapshots)
                 .withQuotas(secured.quotas())
                 .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)

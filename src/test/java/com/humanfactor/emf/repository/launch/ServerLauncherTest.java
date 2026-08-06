@@ -194,6 +194,33 @@ class ServerLauncherTest {
         }
     }
 
+    @Test
+    void campaignJobsAreDurableAndFleetCoordinatedAcrossLaunchedNodes() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:launcher-jobs;DB_CLOSE_DELAY=-1");
+        // A campaign subsystem creates a job in the shared store (stands in for a key-rotation/migration run).
+        new com.humanfactor.emf.repository.admin.JdbcJobStore(ds)
+                .create(com.humanfactor.emf.repository.admin.Job.pending("j1", "reencode", "acme", 100));
+        ServerLauncher.Config cfg = standalone(null); // admin/admin operator
+
+        try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds);
+             ServerLauncher.Node nodeB = ServerLauncher.launch(cfg, ds)) {
+
+            // Node A's operator port sees the shared job...
+            AdminHttpClient a = adminClient(nodeA);
+            a.login("admin", "admin");
+            assertEquals(1, a.listJobs().size());
+            assertEquals("j1", a.listJobs().get(0).id());
+
+            // ...and a cancel requested on node B's port is durable and visible fleet-wide.
+            AdminHttpClient b = adminClient(nodeB);
+            b.login("admin", "admin");
+            b.cancelJob("j1");
+            assertTrue(a.listJobs().get(0).cancelRequested(),
+                    "node A must see the cancel node B requested — the job store is durable + fleet-wide");
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {

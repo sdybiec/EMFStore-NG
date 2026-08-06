@@ -259,7 +259,11 @@ Authorization is shared fleet-wide too: with a datasource the launcher backs the
 [`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java), so a project
 shared or a role granted on one node is authoritative on every node — the same one-row-per-`(project, user)`
 model as the in-memory ACL, just durable and shared (proven by `JdbcAclStoreTest`, and end to end through the
-launcher by `ServerLauncherTest`). Sessions, quotas, snapshot overrides, the event bus, and now the ACL are all
-consistent across the fleet. A deployment whose authorization lives elsewhere (an external policy service, LDAP
-groups) can still hand `launch(config, dataSource, authorization)` its own `AuthorizationStrategy` to override
-the default.
+launcher by `ServerLauncherTest`). Over a datasource the launcher also wires the durable, fleet-coordinated
+[`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcJobStore.java) (a campaign survives a
+node restart and its atomic claim-lease means only one node runs it) and the durable, fleet-wide
+[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcAuditLog.java). So sessions, quotas,
+snapshot overrides, the event bus, the ACL, campaign jobs, and the audit trail are **all** consistent across the
+fleet — every piece of node state and every operator control. A deployment whose authorization lives elsewhere
+(an external policy service, LDAP groups) can still hand `launch(config, dataSource, authorization)` its own
+`AuthorizationStrategy` to override the default.
