@@ -270,6 +270,17 @@ class AdminHttpClientTest {
     }
 
     @Test
+    void auditTrailRoundTripsOverTheClient() {
+        client.login("op", "pw");
+        client.drainNode(); // one privileged, audited action
+
+        var recent = client.recentAudit(20);
+        assertTrue(recent.stream().anyMatch(e -> e.action().equals("node-drain") && e.actor().equals("op")),
+                "the drain must appear in the audit trail read back over the client");
+        assertEquals(1, client.recentAudit(1).size()); // bounded
+    }
+
+    @Test
     void aNonOperatorGetsAccessDenied() {
         client.login("user", "pw");
         assertThrows(AccessDeniedException.class, () -> client.drainNode());

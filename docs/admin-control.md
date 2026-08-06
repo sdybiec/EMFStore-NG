@@ -17,10 +17,21 @@ audit trail**:
 | `placeLegalHold` / `releaseLegalHold` | `TenantLifecycle` + `LegalHoldRegistry` | PROD-16 |
 | `quotaUsage` / `reconcileQuota` | `CommitQuota` (leaked-reservation recovery) | §13.2 |
 | `listAcl` / `aclRoleOf` / `grantRole` / `revokeRole` | `AclStore` (per-project role grants) | §10, §13.2 |
+| `recentAudit` | `AuditLog` (the durable admin-action trail) | §13.5 |
 
 Every call resolves the session, checks it holds the **server-operator role** (a username set, distinct from
 project ACLs), and records an `AuditEvent` — so who did what privileged action, and when, is always on the
 record. A command against a subsystem the deployment didn't wire is refused, not silently ignored.
+
+**The audit trail is durable and fleet-wide.** Those `AuditEvent`s flow into the wired
+[`AuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/AuditLog.java): the default
+`InMemoryAuditLog` is node-local and lost on restart, but a
+[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/JdbcAuditLog.java) makes the trail
+append-only in the shared database — an action recorded on any node is visible from every node and survives the
+fleet restarting. A database-generated sequence gives every event a stable total order across nodes even when
+two share a millisecond. An operator reads it back with `recentAudit(sid, limit)` (newest first, bounded);
+nothing is pruned, since retention of an audit trail is a deployment policy. `ShippingAuditLog` still composes
+on top to forward each event to an external SIEM.
 
 **Per-project snapshot interval.** The snapshot cadence (default every 5 versions, plus branch points) is a
 per-project override an operator can change at runtime — the space/time knob behind `resolve` (lower = faster
@@ -113,6 +124,10 @@ alice ADMIN
 bob WRITER
 > acl-revoke gutenberg bob
 revoked bob on gutenberg
+> audit 3
+1700000003000 alice acl-revoke gutenberg (bob)
+1700000002000 alice acl-grant gutenberg (bob=WRITER)
+1700000001000 alice tenant-suspend acme
 ```
 
 Privileged commands require an operator login first; each flows through the API's operator-auth check and
@@ -143,6 +158,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
 | `GET /admin/quotas` · `GET /admin/quotas/{q}/{subject}` · `POST /admin/quotas/{q}/{subject}/reconcile` | list quotas · read a subject's usage · reclaim a leaked reservation |
 | `GET /admin/acl/{p}` · `GET /admin/acl/{p}/{u}` · `POST /admin/acl/{p}/{u}/{grant\|revoke}` | list grants · read a user's role · grant `{"role": "WRITER"}` / revoke |
+| `GET /admin/audit?limit=N` | the durable admin-action trail, newest first (fleet-wide over a JDBC log) |
 | `GET /admin/backup` · `POST /admin/backup/verify` · `POST /admin/backup/restore?confirm=restore` | download an archive · verify an uploaded archive · restore into a fresh store |
 
 Status mapping: `401` no session, `403` not an operator, `409` legal hold / illegal transition / restore over a
@@ -171,8 +187,9 @@ confirmation), warns that it is irreversible, and surfaces the `409` if the tena
 that spells out the "no commit in flight" precondition) reclaims a leaked reservation, reporting the capacity
 released. The **project-access (ACL)** panel lists a project's grants, grants or updates a user's role from a
 picker, and revokes per row — the permission-administration surface, enforced on the next commit and (over a
-shared ACL) fleet-wide. Observability stays in Grafana (PROD-08); the console is the *control* pane, and links
-out for dashboards.
+shared ACL) fleet-wide. The **audit-trail** panel reads the recent admin-action history (newest first) and
+refreshes live as actions occur — over a durable log, the whole fleet's trail from any node. Observability
+stays in Grafana (PROD-08); the console is the *control* pane, and links out for dashboards.
 
 **Real-time push.** The console subscribes to `GET /admin/events` — an operator-gated SSE stream — via a
 header-authenticated fetch-stream (the session stays in `X-Session-Id`, not the URL). `AdminControlApi`

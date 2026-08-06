@@ -3,9 +3,11 @@ package com.humanfactor.emf.repository.launch;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.AdminEventBus;
 import com.humanfactor.emf.repository.admin.HealthProbe;
+import com.humanfactor.emf.repository.admin.AuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryAdminEventBus;
 import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.JdbcAdminEventBus;
+import com.humanfactor.emf.repository.admin.JdbcAuditLog;
 import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
@@ -313,8 +315,11 @@ public final class ServerLauncher {
             events = new InMemoryAdminEventBus();
         }
 
+        // The admin-action audit trail: durable + fleet-wide over the DB, else this node's memory.
+        AuditLog audit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
+
         // The operator control surface, wired from the SAME live pieces the commit path uses.
-        AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), new InMemoryAuditLog())
+        AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
                 .withHealth(health)
                 .withSnapshotPolicy(snapshots)
                 .withQuotas(secured.quotas())

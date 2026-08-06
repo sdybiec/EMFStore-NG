@@ -189,6 +189,22 @@ class AdminControlApiTest {
     }
 
     @Test
+    void anOperatorReadsTheAuditTrailAndItIsGated() {
+        tenants.provision("acme", keyring::withTenant);
+        api.drainNode(operator);              // records node-drain
+        api.suspendTenant(operator, "acme");  // records tenant-suspend (most recent)
+
+        // Newest first, and the trail is readable through the operator surface.
+        List<AuditEvent> recent = api.recentAudit(operator, 10);
+        assertEquals("tenant-suspend", recent.get(0).action());
+        assertTrue(recent.stream().anyMatch(e -> e.action().equals("node-drain")));
+        assertEquals(1, api.recentAudit(operator, 1).size()); // bounded to the newest
+
+        // A non-operator cannot read the audit trail.
+        assertThrows(AccessDeniedException.class, () -> api.recentAudit(regularUser, 10));
+    }
+
+    @Test
     void anUnconfiguredSubsystemIsRefused() {
         AdminControlApi bare = new AdminControlApi(sessions, Set.of("op"), audit); // no withJobs
         assertThrows(IllegalStateException.class, () -> bare.listJobs(operator));

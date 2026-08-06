@@ -114,6 +114,19 @@ components:
             properties:
               username: { type: string }
               role: { type: string, enum: [READER, WRITER, ADMIN] }
+    AuditEvents:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              actor: { type: string }
+              timestamp: { type: integer, format: int64 }
+              action: { type: string }
+              target: { type: string }
+              detail: { type: string }
 
 security:
   - sessionId: []
@@ -420,6 +433,24 @@ paths:
         "200": { description: Revoked., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/audit:
+    get:
+      summary: The most recent admin-action audit events, newest first (durable + fleet-wide)
+      description: >
+        The queryable admin-action trail (spec §13.5). Over a durable JdbcAuditLog this returns the whole
+        fleet's history from whichever node is reached; over the in-memory default it is this node's history.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum events to return (default 100, capped at 1000).
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        "200":
+          description: The recent audit events, newest first.
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditEvents' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
 
   /admin/backup:
     get:

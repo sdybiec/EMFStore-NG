@@ -208,6 +208,23 @@
         node. Revoking your own last ADMIN grant can lock you out of administering the project.</p>
     </section>
 
+    <!-- Audit trail -->
+    <section class="panel hidden" id="auditPanel">
+      <h2>Audit trail</h2>
+      <div class="row" style="margin-bottom:10px">
+        <label for="auditLimit">Show</label>
+        <input id="auditLimit" type="number" min="1" max="1000" value="50" style="width:90px">
+        <button onclick="refreshAudit()">Refresh</button>
+      </div>
+      <div class="scroll"><table id="auditTable">
+        <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="note">Every privileged action (drain, tenant lifecycle, quota reconcile, ACL grant/revoke,
+        backup/restore) is recorded here — who did what, to which target, when. Over a durable (JDBC) log the
+        trail is <strong>fleet-wide</strong> and survives restarts; it refreshes live as actions occur.</p>
+    </section>
+
     <!-- Backup & restore -->
     <section class="panel hidden" id="backupPanel">
       <h2>Backup &amp; restore</h2>
@@ -352,6 +369,7 @@
       else if (ev.kind === 'acl') {
         if (document.getElementById('aclProject').value.trim() === ev.target) listAcl();
       }
+      refreshAudit(); // every privileged action lands in the audit trail
     }
 
     async function login() {
@@ -362,8 +380,8 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); subscribeEvents();
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); refreshAudit(); subscribeEvents();
     }
 
     function logout() {
@@ -373,7 +391,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -576,6 +594,24 @@
       const r = await api('/admin/acl/' + encodeURIComponent(p) + '/' + encodeURIComponent(user) + '/revoke', 'POST');
       if (r.status !== 200) { fail(r); return; }
       toast('revoked ' + user + ' on ' + p, 'good'); listAcl();
+    }
+
+    // --- Audit trail (durable + fleet-wide over a JDBC log). Read-only; refreshes as actions occur. ---
+    async function refreshAudit() {
+      const n = parseInt(document.getElementById('auditLimit').value, 10) || 50;
+      const r = await api('/admin/audit?limit=' + n, 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const body = document.querySelector('#auditTable tbody');
+      body.innerHTML = '';
+      const events = r.json.events || [];
+      if (events.length === 0) { body.innerHTML = '<tr><td colspan="5" class="muted">no audit events</td></tr>'; return; }
+      for (const e of events) { // newest first
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td class="mono">' + new Date(e.timestamp).toISOString() + '</td>' +
+          '<td>' + esc(e.actor) + '</td><td>' + esc(e.action) + '</td>' +
+          '<td class="mono">' + esc(e.target) + '</td><td class="muted">' + esc(e.detail || '') + '</td>';
+        body.appendChild(tr);
+      }
     }
 
     // --- Backup & restore (PROD-05). These carry binary bodies, so they bypass the JSON api() helper. ---

@@ -263,6 +263,16 @@ public final class AdminControlApi {
         return require(acl, "acl").roleOf(projectId, username);
     }
 
+    /**
+     * The most recent {@code limit} audit events, newest first (operator only) — the queryable admin-action
+     * trail. Over a durable {@link JdbcAuditLog} this reads the whole fleet's history from whichever node the
+     * operator reaches; over the default {@link InMemoryAuditLog} it is this node's history only.
+     */
+    public List<AuditEvent> recentAudit(SessionId sid, int limit) {
+        requireOperator(sid);
+        return audit.recent(limit);
+    }
+
     // ---- privileged commands (each audited) ------------------------------------
 
     /** Begins draining this node for a rolling deploy. */

@@ -55,6 +55,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@code POST /admin/quotas/{quota}/{subject}/reconcile} (leaked-reservation crash recovery, spec §13.2);
  * {@code GET /admin/acl/{project}}, {@code GET /admin/acl/{project}/{user}},
  * {@code POST /admin/acl/{project}/{user}/{grant|revoke}} (grant carries {@code {"role": "WRITER"}});
+ * {@code GET /admin/audit?limit=N} (the durable admin-action trail, spec §13.5);
  * {@code GET /admin/backup} (archive download), {@code POST /admin/backup/verify},
  * {@code POST /admin/backup/restore?confirm=restore} (disaster recovery, PROD-05).
  */
@@ -286,6 +287,12 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "acl-revoke", "project", p[2], "username", p[3]);
                     }
                     break;
+                case "audit":
+                    if (method.equals("GET") && p.length == 2) {
+                        int limit = parseLimit(queryParam(ex, "limit"), 100);
+                        return renderAudit(api.recentAudit(sid, limit));
+                    }
+                    break;
                 case "backup":
                     if (method.equals("GET") && p.length == 2) {
                         return streamBackup(ex, sid);
@@ -389,6 +396,27 @@ public final class AdminHttpServer {
             rows.add(Json.obj("username", g.username(), "role", g.role().name()));
         }
         return Json.obj("project", project, "grants", rows);
+    }
+
+    private static Object renderAudit(List<com.humanfactor.emf.repository.admin.AuditEvent> events) {
+        List<Object> rows = new ArrayList<>();
+        for (com.humanfactor.emf.repository.admin.AuditEvent e : events) {
+            rows.add(Json.obj("actor", e.actor(), "timestamp", e.timestamp(), "action", e.action(),
+                    "target", e.target(), "detail", e.detail()));
+        }
+        return Json.obj("events", rows);
+    }
+
+    /** Parses a positive {@code limit} query param, clamped to a sane maximum; falls back to {@code fallback}. */
+    private static int parseLimit(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Math.max(1, Math.min(1000, Integer.parseInt(raw.trim())));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("limit must be a positive integer: " + raw);
+        }
     }
 
     /** Reads the required {@code role} field from a grant body, mapping a bad/absent value to 400. */

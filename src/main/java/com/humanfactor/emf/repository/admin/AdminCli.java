@@ -54,6 +54,7 @@ public final class AdminCli {
                 case "acl" -> acl(arg(t, 1));
                 case "acl-grant" -> aclGrant(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "acl-revoke" -> aclRevoke(arg(t, 1), arg(t, 2));
+                case "audit" -> audit(t.length > 1 ? Integer.parseInt(t[1]) : 20);
                 case "backup" -> backup(arg(t, 1));
                 case "verify" -> verify(arg(t, 1));
                 case "restore" -> restore(arg(t, 1));
@@ -103,6 +104,23 @@ public final class AdminCli {
     private String aclRevoke(String project, String user) {
         api.revokeRole(require(), project, user);
         return "revoked " + user + " on " + project;
+    }
+
+    private String audit(int limit) {
+        var events = api.recentAudit(require(), limit);
+        if (events.isEmpty()) {
+            return "(no audit events)";
+        }
+        StringBuilder b = new StringBuilder();
+        for (var e : events) { // newest first
+            b.append(e.timestamp()).append(' ').append(e.actor()).append(' ').append(e.action())
+                    .append(' ').append(e.target());
+            if (e.detail() != null && !e.detail().isEmpty()) {
+                b.append(" (").append(e.detail()).append(')');
+            }
+            b.append('\n');
+        }
+        return b.toString().stripTrailing();
     }
 
     private String backup(String file) throws IOException {
@@ -157,7 +175,7 @@ public final class AdminCli {
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
                 + "  reconcile <quota> <subject> | acl <project> | acl-grant <project> <user> <role> |\n"
-                + "  acl-revoke <project> <user> | backup <file> | verify <file> | restore <file> | help";
+                + "  acl-revoke <project> <user> | audit [n] | backup <file> | verify <file> | restore <file> | help";
     }
 
     private SessionId require() {

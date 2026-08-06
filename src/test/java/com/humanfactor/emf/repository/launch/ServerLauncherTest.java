@@ -172,6 +172,28 @@ class ServerLauncherTest {
         }
     }
 
+    @Test
+    void theAuditTrailIsDurableAndFleetWideAcrossLaunchedNodes() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:launcher-audit;DB_CLOSE_DELAY=-1");
+        ServerLauncher.Config cfg = standalone(null); // admin/admin operator
+
+        try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds);
+             ServerLauncher.Node nodeB = ServerLauncher.launch(cfg, ds)) {
+
+            // An operator action on node A's admin port is recorded in the shared, durable audit log.
+            AdminHttpClient a = adminClient(nodeA);
+            a.login("admin", "admin");
+            a.drainNode();
+
+            // ...and is visible from node B's admin port — the trail is fleet-wide, not node-local.
+            AdminHttpClient b = adminClient(nodeB);
+            b.login("admin", "admin");
+            assertTrue(b.recentAudit(20).stream().anyMatch(e -> e.action().equals("node-drain")),
+                    "node B must see the drain node A recorded — the audit log is durable + fleet-wide");
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {

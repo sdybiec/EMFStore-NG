@@ -199,6 +199,18 @@ public final class AdminHttpClient {
         post("/admin/acl/" + seg(project) + "/" + seg(username) + "/revoke", Map.of());
     }
 
+    /** The most recent {@code limit} audit events, newest first — over a durable log, the whole fleet's trail. */
+    public List<com.humanfactor.emf.repository.admin.AuditEvent> recentAudit(int limit) {
+        List<com.humanfactor.emf.repository.admin.AuditEvent> events = new ArrayList<>();
+        for (Object o : asList(get("/admin/audit?limit=" + limit).get("events"))) {
+            Map<?, ?> e = (Map<?, ?>) o;
+            events.add(new com.humanfactor.emf.repository.admin.AuditEvent(
+                    (String) e.get("actor"), longOf(e.get("timestamp")), (String) e.get("action"),
+                    (String) e.get("target"), (String) e.get("detail")));
+        }
+        return events;
+    }
+
     /** Downloads a point-in-time archive of the whole durable store (a full data export). */
     public byte[] backupStore() {
         return sendBytes(HttpRequest.newBuilder(base.resolve("/admin/backup")).GET());
