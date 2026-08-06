@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;

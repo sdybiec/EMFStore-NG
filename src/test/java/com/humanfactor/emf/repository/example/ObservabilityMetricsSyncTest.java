@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.example;
 
-import com.humanfactor.emf.repository.admin.ServerMetrics;
+import com.humanfactor.emf.repository.admin.health.ServerMetrics;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository;
 
 import com.humanfactor.emf.repository.admin.AdminService;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
-import com.humanfactor.emf.repository.admin.MaintenanceMode;
+import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.cli.Cli;

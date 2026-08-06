@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.admin.AdminEvent;
 import com.humanfactor.emf.repository.admin.AdminEventBus;
 import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
 import com.humanfactor.emf.repository.admin.Job;
-import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantStatus;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;

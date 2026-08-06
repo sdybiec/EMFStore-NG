@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.cambium;
 
-import com.humanfactor.emf.repository.admin.MaintenanceMode;
+import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.emf.EmfModelMapper;

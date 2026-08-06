@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.health;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;

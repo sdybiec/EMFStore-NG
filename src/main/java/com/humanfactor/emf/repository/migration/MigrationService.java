@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.migration;
 
-import com.humanfactor.emf.repository.admin.MaintenanceMode;
+import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.VersioningEngine;

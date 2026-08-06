@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;

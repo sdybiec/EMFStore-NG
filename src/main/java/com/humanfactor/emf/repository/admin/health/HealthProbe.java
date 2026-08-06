@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.health;
 
 /**
  * A named <b>readiness</b> check (production-readiness PROD-04): is a dependency this node needs — its

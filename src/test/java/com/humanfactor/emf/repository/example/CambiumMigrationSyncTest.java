@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.example;
 
-import com.humanfactor.emf.repository.admin.MaintenanceMode;
+import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.cambium.CambiumMigrationStrategy;
 import com.humanfactor.emf.repository.cambium.ModelUpgrader;
 import com.humanfactor.emf.repository.change.ChangePackage;

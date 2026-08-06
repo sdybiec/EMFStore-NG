@@ -8,7 +8,7 @@ import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.Job;
 import com.humanfactor.emf.repository.admin.JobStatus;
-import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.TenantLifecycle;
 import com.humanfactor.emf.repository.admin.TenantStatus;
 import com.humanfactor.emf.repository.change.LogMessage;
@@ -63,7 +63,7 @@ class AdminHttpClientTest {
         SessionManager sessions = new SessionManager(users);
         InMemoryAuditLog audit = new InMemoryAuditLog();
         health = new NodeHealth().addReadinessProbe(
-                com.humanfactor.emf.repository.admin.HealthProbe.of("db", () -> { /* ok */ }));
+                com.humanfactor.emf.repository.admin.health.HealthProbe.of("db", () -> { /* ok */ }));
         jobs = new InMemoryJobStore();
         keyring = new InMemoryTenantKeyring();
         tenants = new TenantLifecycle(keyring, null, audit);

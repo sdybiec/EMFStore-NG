@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.editsession;
 
-import com.humanfactor.emf.repository.admin.NodeHealth;
+import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.event.NotificationTransport;
