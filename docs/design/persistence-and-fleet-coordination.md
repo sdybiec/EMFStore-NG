@@ -212,6 +212,48 @@ Read left to right against the layout above (byte offsets in decimal):
 this `Version` (`readVersion` → `readChangePackage` → `readProject`). Flip any byte in 0–110 and the checksum
 no longer matches `e6 71 b7 0b`, so `FORMAT_2` rejects the blob instead of decoding a corrupted version.
 
+**The golden blob, decoded.** The checked-in format-lock fixture `version-format-2.b64` (451 bytes) is the
+`FORMAT_2` encoding of the test's *canonical* version — richer than the example above: a merge parent, all six
+operation tags, and a two-element snapshot with a reference edge. `theFormat2GoldenBlobIsStable` asserts it
+decodes to that version and re-encodes to these exact bytes. Its envelope:
+
+| Bytes | Field | Value |
+|------:|-------|-------|
+| 0–2 | header | `'V' 'C'` + FORMAT_2 |
+| 3–7 | str id | `"v3"` |
+| 8–14 | str branch | `"main"` |
+| 15–18 | i32 seq | 3 |
+| 19–23 | str previous | `"v2"` |
+| 24–28 | str mergedFrom | `"v1"` — a **merge parent** (was null in the example above) |
+| 29–67 | ChangePackage log | present · author `"alice"` · 1700 s + 500 ns · `"commit message"` |
+| 68–71 | i32 operationCount | 8 |
+
+The eight operations (bytes 72–346) exercise every tag, including the subtree-carrying create/delete and the
+recursive composite:
+
+| Bytes | Tag | Decoded operation |
+|------:|-----|-------------------|
+| 72–97 | OP_ATTR | `e1.title: "old" → "new"` (V_STRING) |
+| 98–121 | OP_ATTR | `e1.count: 1 → 2` (V_INT) |
+| 122–137 | OP_ATTR | `e1.flag: null → true` (V_NULL → V_BOOL) |
+| 138–167 | OP_SINGLE_REF | `e1.author: null → a1` (bidirectional, opposite `books`) |
+| 168–202 | OP_MULTI_REF | `e2.items: add [i1, i2] @ 0` |
+| 203–229 | OP_MOVE | `e2.items: move i1 from 0 → 1` |
+| 230–300 | OP_CREATE_DELETE | create a 2-element subtree: `c1:Book{title=T}`, `c2:Writer{name=A}` |
+| 301–346 | OP_COMPOSITE | representative `e1`, two sub-ops: `e1.x: a→b`, `e1.y: c→d` |
+
+Then the snapshot (bytes 347–446: `hasSnapshot=1`, `elementCount=2`), whose first element carries a reference
+edge — the case the small example omitted:
+
+| Bytes | Element | Decoded |
+|------:|---------|---------|
+| 352–409 | element[0] | `lib : Library` · `name="Grimm"` · ref `writers → [w1]` |
+| 410–446 | element[1] | `w1 : Writer` · `name="Jacob"` · no refs |
+
+Bytes 447–450 are the CRC32 over 0–446. The parse consumes the blob exactly — the final position, 451, equals
+the length — which is what `theFormat2GoldenBlobIsStable`'s byte-for-byte re-encode guarantee pins in place
+release to release.
+
 **Optional seal** (encryption at rest). If configured with `EncryptingVersionCodec.withCodec(...)`, those
 Java-serialized bytes are the *plaintext* and the `data` column holds ciphertext:
 
