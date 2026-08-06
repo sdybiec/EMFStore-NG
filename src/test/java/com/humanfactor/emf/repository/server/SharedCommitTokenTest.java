@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,11 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -75,6 +81,35 @@ class SharedCommitTokenTest {
 
         assertEquals(first.id(), retry.id());                       // exactly-once, no duplicate
         assertEquals(2, nodeB.getHistory("proj", Branch.DEFAULT).size()); // v0 + one commit only
+    }
+
+    @Test
+    void concurrentSameTokenCommitsBothDeduplicateToTheSameVersion() throws Exception {
+        // The hardest fleet case: two nodes fire the SAME token concurrently (a retry racing its original).
+        // The shared coordinator serializes them — one appends and records the token, the other finds it and
+        // returns that version. Both racers get the identical version, exactly one append, and neither is
+        // rejected (unlike a different-token race, where the loser fails the base check).
+        Version v0 = nodeA.share("proj", bookProject(), log);
+        CommitToken token = CommitToken.create();
+
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<VersionId> fa = pool.submit(commitTask(nodeA, v0.id(), token, barrier));
+            Future<VersionId> fb = pool.submit(commitTask(nodeB, v0.id(), token, barrier));
+            assertEquals(fa.get(), fb.get(), "both racers return the identical, deduplicated version");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(2, nodeA.getHistory("proj", Branch.DEFAULT).size(), "exactly one version was appended");
+    }
+
+    private Callable<VersionId> commitTask(RepositoryService node, VersionId base, CommitToken token,
+                                           CyclicBarrier barrier) {
+        return () -> {
+            barrier.await(); // line both commits up on the same base, under the same token
+            return node.commit("proj", Branch.DEFAULT, base, setTitle("EMF"), log, "alice", token).id();
+        };
     }
 
     @Test
