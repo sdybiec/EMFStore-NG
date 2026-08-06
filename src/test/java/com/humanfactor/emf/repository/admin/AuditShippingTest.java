@@ -1,5 +1,11 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.AuditLog;
+import com.humanfactor.emf.repository.admin.audit.AuditSink;
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.audit.JsonLinesAuditSink;
+import com.humanfactor.emf.repository.admin.audit.ShippingAuditLog;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;

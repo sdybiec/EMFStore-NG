@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;

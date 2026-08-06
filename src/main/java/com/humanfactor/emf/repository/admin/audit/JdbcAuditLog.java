@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.audit;
 
 import javax.sql.DataSource;
 import java.sql.Connection;

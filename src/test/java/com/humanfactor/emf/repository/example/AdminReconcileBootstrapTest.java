@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.example;
 
 import com.humanfactor.emf.repository.admin.AdminControlApi;
-import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

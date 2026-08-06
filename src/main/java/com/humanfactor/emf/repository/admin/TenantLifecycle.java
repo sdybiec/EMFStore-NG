@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.crypto.EscrowVault;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;

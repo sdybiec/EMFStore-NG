@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import java.util.List;
 import java.util.function.LongSupplier;
 

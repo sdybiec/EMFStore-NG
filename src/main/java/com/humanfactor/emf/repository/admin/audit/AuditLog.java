@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.audit;
 
 import java.util.ArrayList;
 import java.util.List;

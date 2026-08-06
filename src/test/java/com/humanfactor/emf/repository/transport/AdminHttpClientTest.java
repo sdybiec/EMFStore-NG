@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.transport.http.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
-import com.humanfactor.emf.repository.admin.InMemoryAuditLog;
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.InMemoryJobStore;
 import com.humanfactor.emf.repository.admin.Job;
 import com.humanfactor.emf.repository.admin.JobStatus;

@@ -202,11 +202,11 @@ public final class AdminHttpClient {
     }
 
     /** The most recent {@code limit} audit events, newest first — over a durable log, the whole fleet's trail. */
-    public List<com.humanfactor.emf.repository.admin.AuditEvent> recentAudit(int limit) {
-        List<com.humanfactor.emf.repository.admin.AuditEvent> events = new ArrayList<>();
+    public List<com.humanfactor.emf.repository.admin.audit.AuditEvent> recentAudit(int limit) {
+        List<com.humanfactor.emf.repository.admin.audit.AuditEvent> events = new ArrayList<>();
         for (Object o : asList(get("/admin/audit?limit=" + limit).get("events"))) {
             Map<?, ?> e = (Map<?, ?>) o;
-            events.add(new com.humanfactor.emf.repository.admin.AuditEvent(
+            events.add(new com.humanfactor.emf.repository.admin.audit.AuditEvent(
                     (String) e.get("actor"), longOf(e.get("timestamp")), (String) e.get("action"),
                     (String) e.get("target"), (String) e.get("detail")));
         }

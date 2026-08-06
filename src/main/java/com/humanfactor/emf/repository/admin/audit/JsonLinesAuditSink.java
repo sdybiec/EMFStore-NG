@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.admin.audit;
 
 import java.io.BufferedWriter;
 import java.io.Closeable;

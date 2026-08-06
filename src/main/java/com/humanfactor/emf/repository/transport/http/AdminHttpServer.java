@@ -400,9 +400,9 @@ public final class AdminHttpServer {
         return Json.obj("project", project, "grants", rows);
     }
 
-    private static Object renderAudit(List<com.humanfactor.emf.repository.admin.AuditEvent> events) {
+    private static Object renderAudit(List<com.humanfactor.emf.repository.admin.audit.AuditEvent> events) {
         List<Object> rows = new ArrayList<>();
-        for (com.humanfactor.emf.repository.admin.AuditEvent e : events) {
+        for (com.humanfactor.emf.repository.admin.audit.AuditEvent e : events) {
             rows.add(Json.obj("actor", e.actor(), "timestamp", e.timestamp(), "action", e.action(),
                     "target", e.target(), "detail", e.detail()));
         }

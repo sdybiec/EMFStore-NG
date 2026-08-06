@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
+import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

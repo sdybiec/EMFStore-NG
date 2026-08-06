@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.governance;
 
-import com.humanfactor.emf.repository.admin.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.AuditEvent;
 
 import org.junit.jupiter.api.Test;
 
