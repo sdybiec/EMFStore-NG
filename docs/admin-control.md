@@ -216,8 +216,11 @@ datasource instead. `ServerLauncherTest` proves the whole thing end to end: both
 admin-port drain gates the repository port through the shared health monitor, and two nodes launched on one
 datasource share persisted state as a fleet.
 
-One caveat the launcher is explicit about: the default `AclAuthorizationStrategy` keeps its ACL in node-local
-memory, so a project shared on one node is not authorized on another. Sessions, quotas, snapshot overrides, and
-the event bus are all shared through the datasource, but authorization is not — a multi-node fleet must hand
-`launch(config, dataSource, authorization)` a **shared/durable** `AuthorizationStrategy`, or each node ends up
-with its own divergent ACL.
+Authorization is shared fleet-wide too: with a datasource the launcher backs the ACL with a
+[`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java), so a project
+shared or a role granted on one node is authoritative on every node — the same one-row-per-`(project, user)`
+model as the in-memory ACL, just durable and shared (proven by `JdbcAclStoreTest`, and end to end through the
+launcher by `ServerLauncherTest`). Sessions, quotas, snapshot overrides, the event bus, and now the ACL are all
+consistent across the fleet. A deployment whose authorization lives elsewhere (an external policy service, LDAP
+groups) can still hand `launch(config, dataSource, authorization)` its own `AuthorizationStrategy` to override
+the default.

@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.admin.NodeHealth;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.JdbcAclStore;
 import com.humanfactor.emf.repository.security.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.BinaryVersionCodec;
@@ -247,18 +248,21 @@ public final class ServerLauncher {
      * Assembles and starts a node against a caller-supplied {@code dataSource} — the embedding path a real
      * deployment uses to hand in a pooled datasource (HikariCP, the app server's pool) instead of the unpooled
      * default. A non-null datasource makes the node a fleet member regardless of {@code config.jdbcUrl}; a null
-     * one runs it standalone in memory. Authorization is the default per-node in-memory ACL.
+     * one runs it standalone in memory. Authorization follows the datasource too: a fleet gets a
+     * {@link JdbcAclStore}-backed ACL (shared across nodes), a standalone node the in-memory ACL.
      */
     public static Node launch(Config config, DataSource ds) {
-        return launch(config, ds, new AclAuthorizationStrategy());
+        AuthorizationStrategy authorization = ds != null
+                ? new AclAuthorizationStrategy(new JdbcAclStore(ds)) // fleet-wide ACL over the shared DB
+                : new AclAuthorizationStrategy();                    // node-local ACL (standalone)
+        return launch(config, ds, authorization);
     }
 
     /**
-     * As {@link #launch(Config, DataSource)} but with a caller-supplied {@link AuthorizationStrategy}. The
-     * default {@link AclAuthorizationStrategy} keeps its ACL in node-local memory, so a project shared on one
-     * node is not authorized on another — a multi-node fleet that shares persistence must also share a
-     * <b>durable/shared</b> authorization strategy here, or every node ends up with its own divergent ACL.
-     * (Sessions, quotas, snapshot overrides, and the event bus are already shared through the datasource.)
+     * As {@link #launch(Config, DataSource)} but with a caller-supplied {@link AuthorizationStrategy} — for a
+     * deployment whose authorization lives in its own system (an external policy service, LDAP groups) rather
+     * than the repository database. The datasource-driven overload already shares the ACL fleet-wide via
+     * {@link JdbcAclStore}; use this only to override that with a different authorization backend.
      */
     public static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization) {
         List<Runnable> closers = new ArrayList<>();

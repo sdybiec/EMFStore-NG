@@ -1,20 +1,30 @@
 package com.humanfactor.emf.repository.security;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
 /**
  * Default authorization (spec §10): per-project ACL mapping users to {@link Role}s.
  * Sharing a project grants its owner {@code ADMIN}; an action is permitted when the
  * user's role on the project satisfies the action's required role.
+ *
+ * <p>The grants live behind an {@link AclStore} — {@link InMemoryAclStore} by default (node-local), or a
+ * {@link JdbcAclStore} to make the ACL <b>fleet-wide</b> (a grant on any node honored on every node). The
+ * rank/satisfies rules here are identical either way; only where the grants are stored differs.
  */
 public final class AclAuthorizationStrategy implements AuthorizationStrategy {
 
-    private final Map<String, Map<String, Role>> acl = new ConcurrentHashMap<>();
+    private final AclStore store;
+
+    public AclAuthorizationStrategy() {
+        this(new InMemoryAclStore());
+    }
+
+    /** Backs the ACL with {@code store} — pass a {@link JdbcAclStore} for fleet-wide authorization. */
+    public AclAuthorizationStrategy(AclStore store) {
+        this.store = store;
+    }
 
     @Override
     public void authorize(Session session, String projectId, Action action) {
-        Role role = roleOf(projectId, session.username());
+        Role role = store.roleOf(projectId, session.username());
         if (role == null || !role.satisfies(action.requiredRole())) {
             throw new AccessDeniedException(session.username(), projectId, action);
         }
@@ -27,12 +37,16 @@ public final class AclAuthorizationStrategy implements AuthorizationStrategy {
 
     @Override
     public void grant(String projectId, String username, Role role) {
-        acl.computeIfAbsent(projectId, k -> new ConcurrentHashMap<>()).put(username, role);
+        store.put(projectId, username, role);
+    }
+
+    /** Revokes a user's grant on a project (permission administration, spec §13.2); a no-op if none. */
+    public void revoke(String projectId, String username) {
+        store.remove(projectId, username);
     }
 
     /** The user's role on a project, or {@code null} if none. */
     public Role roleOf(String projectId, String username) {
-        Map<String, Role> project = acl.get(projectId);
-        return project == null ? null : project.get(username);
+        return store.roleOf(projectId, username);
     }
 }

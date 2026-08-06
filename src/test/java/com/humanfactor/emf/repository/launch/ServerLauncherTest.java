@@ -5,7 +5,6 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.transport.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.RepositoryHttpClient;
@@ -125,22 +124,20 @@ class ServerLauncherTest {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:launcher-fleet;DB_CLOSE_DELAY=-1");
         ServerLauncher.Config cfg = standalone(null); // ports 0/0, admin/admin
-        // A fleet shares persistence AND authorization; the default ACL is node-local, so hand both nodes one
-        // shared strategy (a real fleet supplies a durable/shared one).
-        AclAuthorizationStrategy acl = new AclAuthorizationStrategy();
 
-        // Two nodes over the SAME datasource — a load-balanced fleet. The supplied-datasource overload is the
-        // embedding path (a real deployment hands in a pooled datasource here).
-        try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds, acl);
-             ServerLauncher.Node nodeB = ServerLauncher.launch(cfg, ds, acl)) {
+        // Two nodes over the SAME datasource — a load-balanced fleet. The supplied-datasource overload shares
+        // persistence AND authorization (a JdbcAclStore-backed ACL), so no in-JVM state is passed between them.
+        try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds);
+             ServerLauncher.Node nodeB = ServerLauncher.launch(cfg, ds)) {
 
             RepositoryHttpClient a = repoClient(nodeA);
             a.login("admin", "admin");
-            VersionId v0 = a.share("lib", library(), LOG); // shared on node A
+            VersionId v0 = a.share("lib", library(), LOG); // shared on node A (owner grant lands in the shared ACL)
 
             RepositoryHttpClient b = repoClient(nodeB);
             b.login("admin", "admin");
-            CheckoutResult co = b.checkout("lib", Branch.DEFAULT); // visible on node B (shared persistence)
+            // Node B authorizes and serves the checkout: both the project data AND the owner grant are shared.
+            CheckoutResult co = b.checkout("lib", Branch.DEFAULT);
             assertEquals(v0, co.version());
             assertEquals("Book", co.project().element(ModelElementId.fromString("b0")).type());
         }
