@@ -79,6 +79,13 @@ The biggest fork, because it's where the EMF runtime binds in. There's no single
 The four share one `NotificationTranslator` (SET/UNSET, multi-reference ordering, cascading containment deletes);
 they differ only in *where the composite boundary falls* and *how much intra-boundary churn collapses*.
 
+![The four ChangeRecorder backends side by side — ApiChangeRecorder (explicit, EMF-free), NotificationChangeRecorder (default), CommandStackChangeRecorder, and TransactionalChangeRecorder — each an observe→boundary chain converging on the ProjectSpace pending list, with the shared NotificationTranslator feeding the three notification-based backends.](../diagrams/change-recording-backends-comparison.svg)
+
+*The four backends over the SPI (spec §5.4): each observes edits its own way and draws the composite boundary at a
+different point, all converging on the ProjectSpace pending list; the three notification-based backends share one
+`NotificationTranslator`, while the API recorder needs no observer. [Rendered
+diagram ↗](../diagrams/change-recording-backends-comparison.svg).*
+
 *Consideration:* where the composite boundary falls — per notification, per command, or per transaction. The
 command stack and transaction give it; the others need an explicit `beginComposite()` / `endComposite()` bracket.
 Serious clients wire more than one backend — hence the SPI.
