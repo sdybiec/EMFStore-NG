@@ -20,7 +20,7 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.InMemoryBranchQuota;
 import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
-import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryProjectQuota;
 import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;

@@ -1,5 +1,6 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;

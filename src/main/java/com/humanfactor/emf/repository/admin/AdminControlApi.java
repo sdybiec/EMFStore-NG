@@ -8,9 +8,9 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.codec.IntegrityVerifier;
-import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
-import com.humanfactor.emf.repository.server.StoreBackup;
+import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 
 import java.io.InputStream;
 import java.io.OutputStream;

@@ -11,7 +11,7 @@ import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
-import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;

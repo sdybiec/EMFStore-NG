@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.chaos;
 
-import com.humanfactor.emf.repository.server.PersistenceException;
-import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.PersistenceException;
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;

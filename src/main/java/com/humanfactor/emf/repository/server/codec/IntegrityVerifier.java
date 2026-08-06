@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.server.codec;
 
-import com.humanfactor.emf.repository.server.PersistenceProvider;
-import com.humanfactor.emf.repository.server.StoreBackup;
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;

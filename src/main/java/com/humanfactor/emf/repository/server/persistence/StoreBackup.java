@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.persistence;
 
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.IntegrityVerifier;

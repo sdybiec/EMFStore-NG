@@ -18,11 +18,11 @@ import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
-import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.StoreBackup;
+import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import org.h2.jdbcx.JdbcDataSource;
 
 import org.junit.jupiter.api.AfterEach;

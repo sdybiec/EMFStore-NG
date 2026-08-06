@@ -11,7 +11,7 @@ import com.humanfactor.emf.repository.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.emf.EmfProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.version.Branch;

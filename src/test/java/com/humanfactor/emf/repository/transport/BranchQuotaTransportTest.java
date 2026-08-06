@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.InMemoryBranchQuota;
-import com.humanfactor.emf.repository.server.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryProjectQuota;
 import com.humanfactor.emf.repository.server.quota.ProjectQuotaExceededException;
 import com.humanfactor.emf.repository.server.RepositoryService;

@@ -16,7 +16,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
-import com.humanfactor.emf.repository.server.JdbcPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;

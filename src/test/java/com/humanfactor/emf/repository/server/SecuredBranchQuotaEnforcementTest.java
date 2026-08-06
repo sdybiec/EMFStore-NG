@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.InMemoryBranchQuota;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;

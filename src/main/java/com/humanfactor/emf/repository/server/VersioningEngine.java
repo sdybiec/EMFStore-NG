@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
 import com.humanfactor.emf.repository.change.ChangePackage;

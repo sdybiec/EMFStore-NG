@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.server.codec;
 
-import com.humanfactor.emf.repository.server.PersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.version.Version;
 

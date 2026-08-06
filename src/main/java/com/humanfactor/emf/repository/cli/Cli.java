@@ -276,7 +276,7 @@ public final class Cli {
         var sessions = new SessionManager(auth);
         var server = new SecuredRepositoryService(
                 new com.humanfactor.emf.repository.server.RepositoryService(
-                        new com.humanfactor.emf.repository.server.InMemoryPersistenceProvider()),
+                        new com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider()),
                 sessions, new com.humanfactor.emf.repository.security.AclAuthorizationStrategy());
         Cli cli = new Cli(server, sessions);
         System.out.println("EMFStore-NG (Vellum) CLI — type 'help', or 'exit' to quit. Demo user: admin/admin");

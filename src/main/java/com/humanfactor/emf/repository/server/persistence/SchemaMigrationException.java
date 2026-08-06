@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.server.persistence;
 
 /**
  * Thrown when the database schema cannot be brought to the version this build expects

@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.SchemaMigrationException;
+import com.humanfactor.emf.repository.server.persistence.SchemaMigrator;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

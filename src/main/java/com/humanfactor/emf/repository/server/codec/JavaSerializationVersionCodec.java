@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.server.codec;
 
-import com.humanfactor.emf.repository.server.PersistenceException;
+import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.version.Version;
 
 import java.io.ByteArrayInputStream;
