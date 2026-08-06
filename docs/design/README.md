@@ -21,6 +21,7 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
 - **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* The build order
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
   genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
+  · [rendered one-page version ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
 
 The Markdown notes are the source of record; the "rendered one-page version" links are the same content as
 laid-out, interactive artifacts (diagram, chooser table, light/dark) — private by default, so they open only
