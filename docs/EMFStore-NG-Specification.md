@@ -575,6 +575,51 @@ EMF stack, which is why it is **opt-in** and the notification recorder remains t
 default. A `NotificationFilter` scopes recording to model resources and
 non-transient features.
 
+**The four backends at a glance.** Beyond the two specified above, the Client
+Core SDK ships two more over the same `ChangeRecorder` SPI — the command-stack
+recorder of §5.2 and a metamodel-agnostic `ApiChangeRecorder` for headless,
+EMF-free hosts. All four emit `CompositeOperation`s into the same ProjectSpace
+pending list and differ only in *how* edits are observed and *where* the
+composite boundary falls. The three notification-based backends share one
+`NotificationTranslator` (SET/UNSET, multi-reference ordering, cascading
+containment deletes); the API recorder mutates and records in one step.
+
+```mermaid
+flowchart TB
+    subgraph API["ApiChangeRecorder · explicit · EMF-free"]
+        direction TB
+        A1["edit via<br/>editing API"] --> A2["mutate + record<br/>in one step"] --> A3["explicit bracket:<br/>beginComposite / endComposite"]
+    end
+    subgraph NOT["NotificationChangeRecorder · default"]
+        direction TB
+        N1["live EMF<br/>model edit"] --> N2["EContentAdapter<br/>one op per notification"] --> N3["explicit bracket<br/>for composites"]
+    end
+    subgraph CMD["CommandStackChangeRecorder · §5.2"]
+        direction TB
+        C1["execute(command)"] --> C2["commandStackChanged<br/>start / end"] --> C3["one composite<br/>per command"]
+    end
+    subgraph TXN["TransactionalChangeRecorder · opt-in"]
+        direction TB
+        T1["write transaction<br/>(n edits)"] --> T2["ResourceSetListener<br/>batched net change"] --> T3["one composite<br/>per transaction"]
+    end
+
+    A3 --> PS
+    N3 --> PS
+    C3 --> PS
+    T3 --> PS
+    PS(["ProjectSpace — pending CompositeOperations → commit"])
+
+    NT["NotificationTranslator<br/>SET·UNSET · multi-ref order · cascading deletes"]
+    NT -. shared .-> N2
+    NT -. shared .-> C2
+    NT -. shared .-> T2
+```
+
+The three that observe EMF differ in the composite boundary — per notification,
+per command, per transaction — while the API recorder needs no observer at all.
+All replay to the same operations; they trade transparency, host coupling, and
+how much intra-boundary churn each collapses.
+
 ---
 
 ## 6. Repository & Versioning (Server)
