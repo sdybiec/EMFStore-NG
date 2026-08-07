@@ -13,7 +13,9 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -102,13 +104,25 @@ public final class WireCodec {
             }
             featureMaps.put(fm.getKey(), entries);
         }
+        Map<String, Object> multiAttributes = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Object>> ma : element.allMultiAttributes().entrySet()) {
+            if (ma.getValue().isEmpty()) {
+                continue;
+            }
+            List<Object> encoded = new ArrayList<>();
+            for (Object value : ma.getValue()) {
+                encoded.add(encodeValue(value));
+            }
+            multiAttributes.put(ma.getKey(), encoded);
+        }
         return Json.obj(
                 "id", element.id().value(),
                 "type", element.type(),
                 "attributes", attributes,
                 "references", references,
                 "maps", maps,
-                "featureMaps", featureMaps);
+                "featureMaps", featureMaps,
+                "multiAttributes", multiAttributes);
     }
 
     public static ModelElement decodeElement(Object json) {
@@ -132,6 +146,12 @@ public final class WireCodec {
             for (Object entry : asList(fm.getValue())) {
                 Map<String, Object> e = asMap(entry);
                 target.add(new FeatureMapEntry(str(e, "feature"), decodeMapValue(e.get("value"))));
+            }
+        }
+        for (Map.Entry<String, Object> ma : asMap(m.getOrDefault("multiAttributes", Map.of())).entrySet()) {
+            List<Object> target = element.attributeValues(ma.getKey());
+            for (Object value : asList(ma.getValue())) {
+                target.add(decodeValue(value));
             }
         }
         return element;
@@ -343,6 +363,22 @@ public final class WireCodec {
                     "isAdd", fm.isAdd(), "index", (long) fm.index(),
                     "entryFeature", fm.entry().feature(), "entryValue", encodeMapValue(fm.entry().value()));
         }
+        // MAttributeMoveOperation must precede MultiAttributeOperation (it is a subtype).
+        if (op instanceof MAttributeMoveOperation mv) {
+            return Json.obj("op", "moveAttr",
+                    "element", mv.modelElementId().value(), "feature", mv.featureName(),
+                    "value", encodeValue(mv.value()),
+                    "oldIndex", (long) mv.oldIndex(), "newIndex", (long) mv.newIndex());
+        }
+        if (op instanceof MultiAttributeOperation ma) {
+            List<Object> encoded = new ArrayList<>();
+            for (Object value : ma.values()) {
+                encoded.add(encodeValue(value));
+            }
+            return Json.obj("op", "multiAttr",
+                    "element", ma.modelElementId().value(), "feature", ma.featureName(),
+                    "isAdd", ma.isAdd(), "index", (long) ma.index(), "values", encoded);
+        }
         throw new IllegalArgumentException("cannot encode operation type " + op.getClass());
     }
 
@@ -367,6 +403,10 @@ public final class WireCodec {
             case "featureMap" -> new FeatureMapOperation(id(m, "element"), str(m, "feature"),
                     bool(m, "isAdd"), intt(m, "index"),
                     new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))));
+            case "moveAttr" -> new MAttributeMoveOperation(id(m, "element"), str(m, "feature"),
+                    decodeValue(m.get("value")), intt(m, "oldIndex"), intt(m, "newIndex"));
+            case "multiAttr" -> new MultiAttributeOperation(id(m, "element"), str(m, "feature"),
+                    bool(m, "isAdd"), intt(m, "index"), decodeValues(m.get("values")));
             default -> throw new IllegalArgumentException("unknown operation tag: " + op);
         };
     }
@@ -504,6 +544,14 @@ public final class WireCodec {
         List<ModelElementId> out = new ArrayList<>();
         for (Object id : asList(json)) {
             out.add(ModelElementId.fromString((String) id));
+        }
+        return out;
+    }
+
+    private static List<Object> decodeValues(Object json) {
+        List<Object> out = new ArrayList<>();
+        for (Object value : asList(json)) {
+            out.add(decodeValue(value));
         }
         return out;
     }

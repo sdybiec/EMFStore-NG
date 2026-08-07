@@ -15,8 +15,10 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.ReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -76,6 +78,8 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int OP_COMPOSITE = 6;
     private static final int OP_MAP = 7; // put/update/remove one entry of a map-valued feature (EMap)
     private static final int OP_FEATUREMAP = 8; // add/remove one entry of a feature-map-valued feature
+    private static final int OP_MULTI_ATTR = 9; // add/remove datatype values of a many-valued attribute
+    private static final int OP_MATTR_MOVE = 10; // move one datatype value within a many-valued attribute
 
     // Attribute-value type tags.
     private static final int V_NULL = 0;
@@ -310,6 +314,23 @@ public final class BinaryVersionCodec implements VersionCodec {
             out.writeBoolean(fm.isAdd());
             out.writeInt(fm.index());
             writeFeatureMapEntry(out, fm.entry());
+        } else if (op instanceof MAttributeMoveOperation m) {
+            out.writeByte(OP_MATTR_MOVE);
+            writeStr(out, m.modelElementId().value());
+            writeStr(out, m.featureName());
+            writeValue(out, m.value());
+            out.writeInt(m.oldIndex());
+            out.writeInt(m.newIndex());
+        } else if (op instanceof MultiAttributeOperation ma) {
+            out.writeByte(OP_MULTI_ATTR);
+            writeStr(out, ma.modelElementId().value());
+            writeStr(out, ma.featureName());
+            out.writeBoolean(ma.isAdd());
+            out.writeInt(ma.index());
+            out.writeInt(ma.values().size());
+            for (Object value : ma.values()) {
+                writeValue(out, value);
+            }
         } else {
             throw new PersistenceException("unknown operation type for binary encoding: "
                     + op.getClass().getName(), null);
@@ -390,6 +411,26 @@ public final class BinaryVersionCodec implements VersionCodec {
                 int index = in.readInt();
                 return new FeatureMapOperation(id, feature, isAdd, index, readFeatureMapEntry(in));
             }
+            case OP_MATTR_MOVE: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                Object value = readValue(in);
+                int oldIndex = in.readInt();
+                int newIndex = in.readInt();
+                return new MAttributeMoveOperation(id, feature, value, oldIndex, newIndex);
+            }
+            case OP_MULTI_ATTR: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                boolean isAdd = in.readBoolean();
+                int index = in.readInt();
+                int n = in.readInt();
+                List<Object> values = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    values.add(readValue(in));
+                }
+                return new MultiAttributeOperation(id, feature, isAdd, index, values);
+            }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
         }
@@ -456,6 +497,17 @@ public final class BinaryVersionCodec implements VersionCodec {
                 writeFeatureMapEntry(out, entry);
             }
         }
+        // Many-valued attributes: feature → ordered [ tagged value ]. Appended after the feature-map block; an
+        // element with none writes a 0 count, additive like the map / feature-map blocks.
+        Map<String, List<Object>> multiAttrs = e.allMultiAttributes();
+        out.writeInt(multiAttrs.size());
+        for (Map.Entry<String, List<Object>> maFeature : multiAttrs.entrySet()) {
+            writeStr(out, maFeature.getKey());
+            out.writeInt(maFeature.getValue().size());
+            for (Object value : maFeature.getValue()) {
+                writeValue(out, value);
+            }
+        }
     }
 
     private static ModelElement readElement(DataInputStream in) throws IOException {
@@ -491,6 +543,15 @@ public final class BinaryVersionCodec implements VersionCodec {
             List<FeatureMapEntry> list = e.featureMap(feature);
             for (int j = 0; j < n; j++) {
                 list.add(readFeatureMapEntry(in));
+            }
+        }
+        int maCount = in.readInt();
+        for (int i = 0; i < maCount; i++) {
+            String feature = readStr(in);
+            int n = in.readInt();
+            List<Object> values = e.attributeValues(feature);
+            for (int j = 0; j < n; j++) {
+                values.add(readValue(in));
             }
         }
         return e;

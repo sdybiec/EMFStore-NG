@@ -9,8 +9,10 @@ import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
@@ -122,7 +124,44 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
             return Objects.equals(ma.key(), mb.key()) && !Objects.equals(ma.newValue(), mb.newValue())
                     ? Severity.HARD : Severity.NONE;
         }
+        if (a instanceof MultiAttributeOperation && b instanceof MultiAttributeOperation) {
+            return attributeIndexSeverity((MultiAttributeOperation) a, (MultiAttributeOperation) b);
+        }
         return Severity.NONE;
+    }
+
+    /** The datatype analogue of {@link #referenceIndexSeverity}: the §8.5 index tables over attribute values. */
+    private Severity attributeIndexSeverity(MultiAttributeOperation a, MultiAttributeOperation b) {
+        Kind ka = attrKind(a);
+        Kind kb = attrKind(b);
+        Severity structural;
+        if (!java.util.Collections.disjoint(attrValues(a), attrValues(b))) { // Table 1 — same value both sides
+            if (isPair(ka, kb, Kind.ADD, Kind.REMOVE)) {
+                structural = Severity.HARD;
+            } else if (ka != Kind.REMOVE && kb != Kind.REMOVE) {
+                structural = Severity.SOFT; // add/add, add/move, move/move — an ordering conflict
+            } else {
+                structural = Severity.NONE; // remove/remove, remove/move
+            }
+        } else { // Table 2 — different values: only remove/remove is order-independent
+            structural = (ka == Kind.REMOVE && kb == Kind.REMOVE) ? Severity.NONE : Severity.SOFT;
+        }
+        // Order-relax: an unordered many-valued attribute (a set) has no ordering conflict.
+        return structural == Severity.SOFT && !policy.isOrdered(a.featureName()) ? Severity.NONE : structural;
+    }
+
+    private static Kind attrKind(MultiAttributeOperation op) {
+        if (op instanceof MAttributeMoveOperation) {
+            return Kind.MOVE;
+        }
+        return op.isAdd() ? Kind.ADD : Kind.REMOVE;
+    }
+
+    private static Set<Object> attrValues(MultiAttributeOperation op) {
+        if (op instanceof MAttributeMoveOperation mv) {
+            return java.util.Collections.singleton(mv.value());
+        }
+        return new HashSet<>(op.values());
     }
 
     @Override

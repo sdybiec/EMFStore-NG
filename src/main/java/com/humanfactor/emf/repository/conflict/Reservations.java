@@ -90,6 +90,47 @@ final class Reservations {
         }
     }
 
+    /**
+     * A many-valued attribute edit (spec §8.5) — the datatype analogue of {@link MultiReference}. Same
+     * {@code (element, feature)} and the same §8.5 index tables over datatype <em>values</em> (not element ids):
+     * add-vs-remove of the same value is hard, ordering overlaps are soft (relaxed to none for an unordered
+     * attribute), and remove/remove never conflicts. Partitioned by {@code (element, feature)} so only edits to
+     * the same attribute are ever candidates.
+     */
+    record MultiAttribute(ModelElementId element, String feature, RefKind kind,
+                          Set<Object> values, boolean ordered) implements Reservation {
+        @Override
+        public Severity conflictsWith(Reservation other) {
+            if (!(other instanceof MultiAttribute m) || !m.element.equals(element) || !m.feature.equals(feature)) {
+                return Severity.NONE;
+            }
+            Severity structural;
+            if (!Collections.disjoint(values, m.values)) { // Table 1 — same value on both sides
+                if (isPair(kind, m.kind, RefKind.ADD, RefKind.REMOVE)) {
+                    structural = Severity.HARD;
+                } else if (kind != RefKind.REMOVE && m.kind != RefKind.REMOVE) {
+                    structural = Severity.SOFT;
+                } else {
+                    structural = Severity.NONE;
+                }
+            } else { // Table 2 — different values: only remove/remove is order-independent
+                structural = (kind == RefKind.REMOVE && m.kind == RefKind.REMOVE) ? Severity.NONE : Severity.SOFT;
+            }
+            return structural == Severity.SOFT && !ordered ? Severity.NONE : structural; // order-relax
+        }
+
+        @Override
+        public List<Object> keys() {
+            return List.of(new AttrPartition(element, feature));
+        }
+
+        private record AttrPartition(ModelElementId element, String feature) {}
+
+        private static boolean isPair(RefKind a, RefKind b, RefKind x, RefKind y) {
+            return (a == x && b == y) || (a == y && b == x);
+        }
+    }
+
     /** Keyed uniqueness (spec §8.5): two different elements added under the same key into a keyed feature → hard. */
     record KeyUniqueness(String feature, Object key, ModelElementId element) implements Reservation {
         @Override

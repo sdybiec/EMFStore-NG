@@ -84,7 +84,7 @@
   .fmtbar b { color: var(--accent-ink); font-weight: 600; }
 </style>
 <div class="page">
-  <div class="fmtbar"><b>formatting check</b> · faithful render of persistence-and-fleet-coordination.md · mermaid ×2, byte-layout blocks (EMap + FeatureMap sections), tables</div>
+  <div class="fmtbar"><b>formatting check</b> · faithful render of persistence-and-fleet-coordination.md · mermaid ×2, byte-layout blocks (EMap + FeatureMap + multi-attr sections), tables</div>
   <div class="doc">
 <h1>Design note — Persistence: the commit write path, fleet coordination, and the checkout read path</h1>
 <p><strong>Status:</strong> as-built (traces the shipped code) · <strong>Scope:</strong> exactly what bytes a commit writes to the
@@ -163,11 +163,12 @@ element  : [ id ][ type ]
            [ refCount ]    then per reference:  [ feature ][ targetCount ][ target id … ]
            [ mapCount ]    then per map feature: [ feature ][ entryCount ][ key value · cell … ]
            [ fmCount ]     then per feature-map: [ feature ][ entryCount ][ member · cell … ]
+           [ maCount ]     then per multi-attr:  [ feature ][ valueCount ][ tagged value … ]
 value    : [ type-tag ][ payload ]              V_STRING | V_INT | V_LONG | V_BOOL | … | V_REF | V_JAVA
 cell     : [ present? ][ isRef? ]  then  ref → [ id ]  |  datatype → [ tagged value ]
 </code></pre>
 <p>The trailing <code>mapCount</code> block holds the element&#39;s map-valued features (EMF <code>EMap</code>s): each entry is a <strong>key</strong>
-— a tagged value that is a datatype or, for an EObject key, an element id under the <code>V_REF</code> tag — and a <strong>value cell</strong> that is either a reference id or a tagged datatype value. The <code>fmCount</code> block that follows holds the element&#39;s feature-map features (EMF <code>FeatureMap</code>s): an ordered list of entries, each a <strong>member</strong> (the group member feature&#39;s name) and a <strong>cell</strong> (a reference id, or a datatype value). Both are additive — a mapless / feature-mapless element writes a <code>0</code> count (four zero bytes) — and both were folded into the <code>FORMAT_2</code> element body in place (there is no <code>FORMAT_3</code>).</p>
+— a tagged value that is a datatype or, for an EObject key, an element id under the <code>V_REF</code> tag — and a <strong>value cell</strong> that is either a reference id or a tagged datatype value. The <code>fmCount</code> block that follows holds the element&#39;s feature-map features (EMF <code>FeatureMap</code>s): an ordered list of entries, each a <strong>member</strong> (the group member feature&#39;s name) and a <strong>cell</strong> (a reference id, or a datatype value). The <code>maCount</code> block holds the element&#39;s many-valued attributes: an ordered list of tagged datatype values per feature. All three are additive — an element without them writes a <code>0</code> count (four zero bytes) — and all were folded into the <code>FORMAT_2</code> element body in place (there is no <code>FORMAT_3</code>).</p>
 <p>Attribute values carry a <strong>type tag</strong> (<code>writeValue:448</code>): JDK-stable types (<code>String</code>, the boxed primitives)
 are written explicitly, and only an exotic value escapes to <code>V_JAVA</code> — a single <code>ObjectOutputStream</code> blob for
 that one value, not the model. So a snapshot is stored as its <em>shape</em> — element ids, types, typed attributes,
@@ -193,6 +194,8 @@ sealed.</p>
 │           OP_ATTR = str elementId · str feature · val old · val new
 │           OP_MAP  = str elementId · str feature · val key · cell old · cell new
 │           OP_FEATUREMAP = str elementId · str feature · u8 isAdd · i32 index · str member · cell
+│           OP_MULTI_ATTR = str elementId · str feature · u8 isAdd · i32 index · i32 n · val ×n
+│           OP_MATTR_MOVE = str elementId · str feature · val value · i32 oldIndex · i32 newIndex
 │           (OP_SINGLE_REF / OP_MULTI_REF / OP_MOVE / OP_CREATE_DELETE /
 │            OP_COMPOSITE each have their own field layout)
 │ u8     hasSnapshot?
@@ -203,6 +206,7 @@ sealed.</p>
 │           i32 refCount  · [ str feature · i32 n · str id ×n ] ×refCount
 │           i32 mapCount  · [ str feature · i32 m · [ val key · cell ] ×m ] ×mapCount
 │           i32 fmCount   · [ str feature · i32 k · [ str member · cell ] ×k ] ×fmCount
+│           i32 maCount   · [ str feature · i32 v · [ val ] ×v ] ×maCount
 ├─ TRAILER · 4 bytes ────────────────────────────────────────────────
 │ u32    CRC32 over header + body
 └────────────────────────────────────────────────────────────────────
@@ -219,13 +223,16 @@ primitives (big-endian):  u8 = 1B · i32 = 4B · i64 = 8B
 <p>The <code>op ×N</code> tag list gains <code>OP_MAP = 7</code> (a map put/update/remove): element id, feature, the key (a datatype
 value, or an EObject key as a <code>V_REF</code> element id), and the old/new value cells. It also gains
 <code>OP_FEATUREMAP = 8</code> (an add/remove of one feature-map entry): element id, feature, an add/remove flag, the
-entry index, and the entry itself — its member-feature name and value cell.</p>
+entry index, and the entry itself — its member-feature name and value cell. Finally <code>OP_MULTI_ATTR = 9</code> (an
+add/remove of datatype values on a many-valued attribute) carries an add/remove flag, an index, and the tagged
+values; and <code>OP_MATTR_MOVE = 10</code> moves one value from an old to a new index — the datatype analogues of
+<code>OP_MULTI_REF</code> and <code>OP_MOVE</code>.</p>
 <p>Everything above the trailer is what <code>EncryptingVersionCodec</code> sees as plaintext; the CRC32 is over the
 <code>FORMAT_2</code> header and body, so it also covers the format byte itself.</p>
-<p><strong>A worked decode.</strong> The 123-byte blob below is a <em>real</em> <code>FORMAT_2</code> encoding — produced by the codec, not
+<p><strong>A worked decode.</strong> The 127-byte blob below is a <em>real</em> <code>FORMAT_2</code> encoding — produced by the codec, not
 hand-written — of a small version: <code>id=v1</code>, <code>branch=main</code>, <code>seq=1</code>, <code>previous=v0</code>, no merge parent; a change
 package logged <code>(&quot;al&quot;, epoch 1 700 000 000 s, &quot;init&quot;)</code> whose one operation sets element <code>e</code>&#39;s <code>name</code> from
-<code>null</code> to <code>&quot;Zed&quot;</code>; and a snapshot holding that one element (<code>e : Node</code>, <code>name=&quot;Zed&quot;</code>, no references, no maps, no feature maps).</p>
+<code>null</code> to <code>&quot;Zed&quot;</code>; and a snapshot holding that one element (<code>e : Node</code>, <code>name=&quot;Zed&quot;</code>, no references, no maps, no feature maps, no multi-attributes).</p>
 <pre><code>0000  56 43 02 01 00 02 76 31 01 00 04 6d 61 69 6e 00
 0016  00 00 01 01 00 02 76 30 00 01 01 00 02 61 6c 01
 0032  00 00 00 00 65 53 f1 00 00 00 00 00 01 00 04 69
@@ -233,7 +240,7 @@ package logged <code>(&quot;al&quot;, epoch 1 700 000 000 s, &quot;init&quot;)</
 0064  61 6d 65 00 01 00 03 5a 65 64 01 00 00 00 01 01
 0080  00 01 65 01 00 04 4e 6f 64 65 00 00 00 01 01 00
 0096  04 6e 61 6d 65 01 00 03 5a 65 64 00 00 00 00 00
-0112  00 00 00 00 00 00 00 ba 70 5e 0a
+0112  00 00 00 00 00 00 00 00 00 00 00 2c 50 1f a6
 </code></pre>
 <p>Read left to right against the layout above (byte offsets in decimal):</p>
 <table>
@@ -403,20 +410,26 @@ package logged <code>(&quot;al&quot;, epoch 1 700 000 000 s, &quot;init&quot;)</
 </tr>
 <tr>
 <td align="right">119–122</td>
-<td><code>ba 70 5e 0a</code></td>
+<td><code>00000000</code></td>
+<td>i32 maCount</td>
+<td>0 — no many-valued attributes</td>
+</tr>
+<tr>
+<td align="right">123–126</td>
+<td><code>2c 50 1f a6</code></td>
 <td>u32 CRC32</td>
-<td>checksum of bytes 0–118</td>
+<td>checksum of bytes 0–122</td>
 </tr>
 </tbody></table>
-<p><code>decode</code> first checks the trailing CRC32 against bytes 0–118, then reads the body left to right into exactly
-this <code>Version</code> (<code>readVersion</code> → <code>readChangePackage</code> → <code>readProject</code>). Flip any byte in 0–118 and the checksum
-no longer matches <code>ba 70 5e 0a</code>, so <code>FORMAT_2</code> rejects the blob instead of decoding a corrupted version. (The
-two trailing <code>00000000</code> counts are the EMap and FeatureMap extensions — every element body now ends with both,
-so a map- and feature-map-less element like this one grows by eight bytes over the pre-EMap encoding.)</p>
-<p><strong>The golden blob, decoded.</strong> The checked-in format-lock fixture <code>version-format-2.b64</code> (483 bytes) is the
+<p><code>decode</code> first checks the trailing CRC32 against bytes 0–122, then reads the body left to right into exactly
+this <code>Version</code> (<code>readVersion</code> → <code>readChangePackage</code> → <code>readProject</code>). Flip any byte in 0–122 and the checksum
+no longer matches <code>2c 50 1f a6</code>, so <code>FORMAT_2</code> rejects the blob instead of decoding a corrupted version. (The
+three trailing <code>00000000</code> counts are the EMap, FeatureMap, and multi-attribute extensions — every element body now ends with all three,
+so an element without them grows by twelve bytes over the pre-EMap encoding.)</p>
+<p><strong>The golden blob, decoded.</strong> The checked-in format-lock fixture <code>version-format-2.b64</code> (499 bytes) is the
 <code>FORMAT_2</code> encoding of the test&#39;s <em>canonical</em> version — richer than the example above: a merge parent, all six
-operation tags, and a two-element snapshot with a reference edge (its four elements each carry a trailing
-<code>mapCount = 0</code> and <code>fmCount = 0</code>, +32 bytes over the pre-EMap 451). <code>theFormat2GoldenBlobIsStable</code> asserts it decodes to that
+operation tags, and a two-element snapshot with a reference edge (its four elements each carry trailing
+<code>mapCount = 0</code>, <code>fmCount = 0</code>, and <code>maCount = 0</code>, +48 bytes over the pre-EMap 451). <code>theFormat2GoldenBlobIsStable</code> asserts it decodes to that
 version and re-encodes to these exact bytes. Its envelope:</p>
 <table>
 <thead>
@@ -540,11 +553,11 @@ edge — the case the small example omitted:</p>
 </tr>
 </tbody></table>
 <blockquote>
-<p><strong>Offsets are the pre-EMap layout.</strong> The byte ranges in these two tables predate the EMap and FeatureMap
-extensions. With them, <strong>each of the four elements</strong> — the two in the <code>OP_CREATE_DELETE</code> subtree and the two in the snapshot — now ends
-with a trailing <code>mapCount = 0</code> and <code>fmCount = 0</code> (eight bytes), so every range from <code>OP_CREATE_DELETE</code> onward shifts, <code>+8</code> per
-preceding element. The cumulative growth is <code>+32</code>, so the CRC32 (over the whole body) lands at <strong>bytes 479–482</strong>
-and the blob is <strong>483 bytes</strong> — which is what <code>theFormat2GoldenBlobIsStable</code>&#39;s byte-for-byte re-encode guarantee
+<p><strong>Offsets are the pre-EMap layout.</strong> The byte ranges in these two tables predate the EMap, FeatureMap, and
+multi-attribute extensions. With them, <strong>each of the four elements</strong> — the two in the <code>OP_CREATE_DELETE</code> subtree and the two in the snapshot — now ends
+with a trailing <code>mapCount = 0</code>, <code>fmCount = 0</code>, and <code>maCount = 0</code> (twelve bytes), so every range from <code>OP_CREATE_DELETE</code> onward shifts, <code>+12</code> per
+preceding element. The cumulative growth is <code>+48</code>, so the CRC32 (over the whole body) lands at <strong>bytes 495–498</strong>
+and the blob is <strong>499 bytes</strong> — which is what <code>theFormat2GoldenBlobIsStable</code>&#39;s byte-for-byte re-encode guarantee
 now pins in place release to release.</p>
 </blockquote>
 <p><strong>The legacy Java-serialized golden, decoded.</strong> The third fixture, <code>version-legacy.b64</code>, is the <em>same</em>
@@ -625,7 +638,7 @@ layout Vellum chose:</p>
 <td>field <code>String branch</code></td>
 </tr>
 </tbody></table>
-<p>…and it continues like that for <strong>3423 bytes — 7.1× the 483-byte FORMAT_2 blob for the identical version</strong> —
+<p>…and it continues like that for <strong>3423 bytes — 6.9× the 499-byte FORMAT_2 blob for the identical version</strong> —
 because the stream inlines the fully-qualified class name, serialVersionUID, and field descriptors of <em>every</em>
 type in the object graph. Reading down it, the class names appear one after another:</p>
 <pre><code>Version · ChangePackage · VersionId · Snapshot · List · LogMessage · Instant ·

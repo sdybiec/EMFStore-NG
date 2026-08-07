@@ -142,6 +142,14 @@ public final class EmfModelMapper {
                             }
                         }
                     }
+                    // Many-valued attributes carry the same order policy: an unordered attribute (a set) relaxes
+                    // its ordering conflicts, exactly as an unordered reference does.
+                    for (EAttribute attribute : eClass.getEAllAttributes()) {
+                        if (attribute.isMany() && !EmfFeatureMaps.isFeatureMapFeature(attribute)
+                                && !EmfFeatureMaps.isFeatureMapMember(attribute)) {
+                            unorderedByName.merge(attribute.getName(), !attribute.isOrdered(), (x, y) -> x && y);
+                        }
+                    }
                 }
             }
         }
@@ -294,7 +302,13 @@ public final class EmfModelMapper {
                 element.featureMap(attribute.getName()).addAll(EmfFeatureMaps.read(eo, attribute, idFn));
                 continue;
             }
-            if (eo.eIsSet(attribute) && !attribute.isMany()) {
+            if (attribute.isMany()) {
+                for (Object value : (List<?>) eo.eGet(attribute)) {
+                    element.attributeValues(attribute.getName()).add(EmfEnums.toStorable(attribute, value));
+                }
+                continue;
+            }
+            if (eo.eIsSet(attribute)) {
                 element.setAttribute(attribute.getName(), EmfEnums.toStorable(attribute, eo.eGet(attribute)));
             }
         }
@@ -340,6 +354,19 @@ public final class EmfModelMapper {
                 EStructuralFeature feature = eClass.getEStructuralFeature(attr.getKey());
                 if (feature instanceof EAttribute && !feature.isMany()) {
                     eo.eSet(feature, EmfEnums.toEmf(feature, attr.getValue()));
+                }
+            }
+            // Many-valued attributes: append each datatype value to the feature's list, in order.
+            for (Map.Entry<String, List<Object>> ma : element.allMultiAttributes().entrySet()) {
+                EStructuralFeature feature = eClass.getEStructuralFeature(ma.getKey());
+                if (!(feature instanceof EAttribute) || !feature.isMany()
+                        || EmfFeatureMaps.isFeatureMapFeature(feature)) {
+                    continue;
+                }
+                @SuppressWarnings("unchecked")
+                List<Object> list = (List<Object>) eo.eGet(feature);
+                for (Object value : ma.getValue()) {
+                    list.add(EmfEnums.toEmf(feature, value));
                 }
             }
         }

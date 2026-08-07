@@ -24,6 +24,7 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     // then repaired in readObject, rather than resurrecting with no map / feature-map storage.
     private Map<String, Map<Object, MapValue>> maps = new LinkedHashMap<>();
     private Map<String, List<FeatureMapEntry>> featureMaps = new LinkedHashMap<>();
+    private Map<String, List<Object>> multiAttributes = new LinkedHashMap<>();
 
     public InMemoryModelElement(ModelElementId id, String type) {
         this.id = Objects.requireNonNull(id, "id");
@@ -70,6 +71,11 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public List<Object> attributeValues(String feature) {
+        return multiAttributes.computeIfAbsent(feature, k -> new ArrayList<>());
+    }
+
+    @Override
     public Map<String, Object> attributes() {
         return attributes;
     }
@@ -90,6 +96,11 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public Map<String, List<Object>> allMultiAttributes() {
+        return multiAttributes;
+    }
+
+    @Override
     public InMemoryModelElement deepCopy() {
         InMemoryModelElement copy = new InMemoryModelElement(id, type);
         copy.attributes.putAll(attributes);
@@ -101,6 +112,9 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         }
         for (Map.Entry<String, List<FeatureMapEntry>> e : featureMaps.entrySet()) {
             copy.featureMaps.put(e.getKey(), new ArrayList<>(e.getValue())); // FeatureMapEntry is immutable
+        }
+        for (Map.Entry<String, List<Object>> e : multiAttributes.entrySet()) {
+            copy.multiAttributes.put(e.getKey(), new ArrayList<>(e.getValue())); // datatype values are immutable
         }
         return copy;
     }
@@ -138,6 +152,17 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         return out;
     }
 
+    /** Empty multi-attributes are equivalent to absent many-valued attributes (for equality). */
+    static Map<String, List<Object>> nonEmptyMultiAttributes(ModelElement element) {
+        Map<String, List<Object>> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Object>> e : element.allMultiAttributes().entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof ModelElement m
@@ -146,23 +171,25 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
                 && attributes.equals(m.attributes())
                 && nonEmptyReferences(this).equals(nonEmptyReferences(m))
                 && nonEmptyMaps(this).equals(nonEmptyMaps(m))
-                && nonEmptyFeatureMaps(this).equals(nonEmptyFeatureMaps(m));
+                && nonEmptyFeatureMaps(this).equals(nonEmptyFeatureMaps(m))
+                && nonEmptyMultiAttributes(this).equals(nonEmptyMultiAttributes(m));
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(id, type, attributes, nonEmptyReferences(this),
-                nonEmptyMaps(this), nonEmptyFeatureMaps(this));
+                nonEmptyMaps(this), nonEmptyFeatureMaps(this), nonEmptyMultiAttributes(this));
     }
 
     @Override
     public String toString() {
         return "ModelElement(" + id + ", type=" + type + ", attrs=" + attributes
                 + ", refs=" + references + (maps.isEmpty() ? "" : ", maps=" + maps)
-                + (featureMaps.isEmpty() ? "" : ", featureMaps=" + featureMaps) + ")";
+                + (featureMaps.isEmpty() ? "" : ", featureMaps=" + featureMaps)
+                + (multiAttributes.isEmpty() ? "" : ", multiAttrs=" + multiAttributes) + ")";
     }
 
-    /** Repairs {@code maps}/{@code featureMaps} fields absent from a stream written before their support existed. */
+    /** Repairs {@code maps}/{@code featureMaps}/{@code multiAttributes} fields absent from an older stream. */
     private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
         in.defaultReadObject();
         if (maps == null) {
@@ -170,6 +197,9 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         }
         if (featureMaps == null) {
             featureMaps = new LinkedHashMap<>();
+        }
+        if (multiAttributes == null) {
+            multiAttributes = new LinkedHashMap<>();
         }
     }
 }

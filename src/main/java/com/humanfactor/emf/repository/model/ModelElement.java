@@ -24,6 +24,17 @@ public interface ModelElement {
     /** Sets (or, with {@code null}, clears) an attribute value. */
     void setAttribute(String feature, Object value);
 
+    /**
+     * The mutable, write-through, ordered list of datatype values for a many-valued attribute (spec §4.1) —
+     * the datatype analogue of {@link #references}. Values are storable datatype scalars (strings, boxed
+     * primitives, enum names, custom-datatype factory strings). Returns an empty list for an attribute with no
+     * values; a default implementation is provided so metamodel-agnostic elements without multi-attribute
+     * support need not override it.
+     */
+    default List<Object> attributeValues(String feature) {
+        return new java.util.ArrayList<>();
+    }
+
     /** The mutable, ordered reference list for a feature (write-through). */
     List<ModelElementId> references(String feature);
 
@@ -63,6 +74,11 @@ public interface ModelElement {
 
     /** A read view of the feature-map-valued features by feature name (may be empty). */
     default Map<String, List<FeatureMapEntry>> allFeatureMaps() {
+        return new java.util.LinkedHashMap<>();
+    }
+
+    /** A read view of the many-valued attributes by feature name (may be empty). */
+    default Map<String, List<Object>> allMultiAttributes() {
         return new java.util.LinkedHashMap<>();
     }
 

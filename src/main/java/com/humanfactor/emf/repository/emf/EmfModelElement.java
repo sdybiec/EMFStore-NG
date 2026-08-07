@@ -94,6 +94,16 @@ public final class EmfModelElement implements ModelElement {
     }
 
     @Override
+    public List<Object> attributeValues(String feature) {
+        EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
+        if (!(f instanceof EAttribute a) || !a.isMany()
+                || EmfFeatureMaps.isFeatureMapFeature(a) || EmfFeatureMaps.isFeatureMapMember(a)) {
+            return new java.util.ArrayList<>(); // unknown / single / feature-map attribute → no-op view
+        }
+        return new ManyAttributeList(eo, a);
+    }
+
+    @Override
     public Map<String, Object> attributes() {
         Map<String, Object> out = new LinkedHashMap<>();
         for (EAttribute a : eo.eClass().getEAllAttributes()) {
@@ -142,6 +152,20 @@ public final class EmfModelElement implements ModelElement {
         for (EAttribute a : eo.eClass().getEAllAttributes()) {
             if (EmfFeatureMaps.isFeatureMapFeature(a)) {
                 List<FeatureMapEntry> view = featureMap(a.getName());
+                if (!view.isEmpty()) {
+                    out.put(a.getName(), new java.util.ArrayList<>(view));
+                }
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public Map<String, List<Object>> allMultiAttributes() {
+        Map<String, List<Object>> out = new LinkedHashMap<>();
+        for (EAttribute a : eo.eClass().getEAllAttributes()) {
+            if (a.isMany() && !EmfFeatureMaps.isFeatureMapFeature(a) && !EmfFeatureMaps.isFeatureMapMember(a)) {
+                List<Object> view = attributeValues(a.getName());
                 if (!view.isEmpty()) {
                     out.put(a.getName(), new java.util.ArrayList<>(view));
                 }
@@ -296,6 +320,49 @@ public final class EmfModelElement implements ModelElement {
             EmfFeatureMaps.removeAt(eo, fmFeature, index);
             modCount++;
             return previous;
+        }
+    }
+
+    /**
+     * A live {@code List<Object>} over a many-valued {@link EAttribute}'s {@code EList}, translating each
+     * datatype value storable ⇄ EMF ({@link EmfEnums}) — so a
+     * {@link com.humanfactor.emf.repository.operation.MultiAttributeOperation} applied to a live element edits
+     * the EMF model in place.
+     */
+    private static final class ManyAttributeList extends AbstractList<Object> {
+        private final EAttribute attribute;
+        private final EList<Object> list;
+
+        @SuppressWarnings("unchecked")
+        ManyAttributeList(EObject eo, EAttribute attribute) {
+            this.attribute = attribute;
+            this.list = (EList<Object>) eo.eGet(attribute);
+        }
+
+        @Override
+        public Object get(int index) {
+            return EmfEnums.toStorable(attribute, list.get(index));
+        }
+
+        @Override
+        public int size() {
+            return list.size();
+        }
+
+        @Override
+        public void add(int index, Object element) {
+            list.add(index, EmfEnums.toEmf(attribute, element));
+            modCount++;
+        }
+
+        @Override
+        public Object remove(int index) {
+            return EmfEnums.toStorable(attribute, list.remove(index));
+        }
+
+        @Override
+        public Object set(int index, Object element) {
+            return EmfEnums.toStorable(attribute, list.set(index, EmfEnums.toEmf(attribute, element)));
         }
     }
 

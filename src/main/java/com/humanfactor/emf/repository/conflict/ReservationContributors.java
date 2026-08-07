@@ -8,8 +8,10 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
@@ -31,9 +33,35 @@ final class ReservationContributors {
     private ReservationContributors() {
     }
 
-    /** The default vocabulary: existence, single slots, multi-references, keyed uniqueness, and map entries. */
+    /** The default vocabulary: existence, single slots, multi-references/attributes, keyed uniqueness, map entries. */
     static List<ReservationContributor> standard(FeatureConflictPolicy policy) {
-        return List.of(existence(), slots(), multiReferences(policy), keyedUniqueness(policy), mapKeys());
+        return List.of(existence(), slots(), multiReferences(policy), keyedUniqueness(policy), mapKeys(),
+                multiAttributes(policy));
+    }
+
+    /** Many-valued attribute edits (spec §8.5): the datatype analogue of {@link #multiReferences}. */
+    static ReservationContributor multiAttributes(FeatureConflictPolicy policy) {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (p instanceof MultiAttributeOperation m) {
+                    sink.add(new Reservations.MultiAttribute(m.modelElementId(), m.featureName(),
+                            attrKind(m), attrValues(m), policy.isOrdered(m.featureName())));
+                }
+            }
+        };
+    }
+
+    private static Reservations.RefKind attrKind(MultiAttributeOperation m) {
+        if (m instanceof MAttributeMoveOperation) {
+            return Reservations.RefKind.MOVE;
+        }
+        return m.isAdd() ? Reservations.RefKind.ADD : Reservations.RefKind.REMOVE;
+    }
+
+    private static Set<Object> attrValues(MultiAttributeOperation m) {
+        return m instanceof MAttributeMoveOperation mv
+                ? java.util.Collections.singleton(mv.value())
+                : new HashSet<>(m.values());
     }
 
     /** Map-entry slots (spec §8.4, EMap): a put/remove reserves its {@code (element, feature, key)}. */

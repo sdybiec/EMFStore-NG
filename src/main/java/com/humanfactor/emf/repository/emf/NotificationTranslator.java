@@ -7,8 +7,10 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
@@ -195,7 +197,8 @@ final class NotificationTranslator {
     private void translateAttribute(EObject owner, EAttribute attribute, Notification n,
                                     Consumer<AbstractOperation> sink) {
         if (attribute.isMany()) {
-            return; // multi-valued attributes are out of scope for this increment
+            translateManyAttribute(owner, attribute, n, sink);
+            return;
         }
         switch (n.getEventType()) {
             case Notification.SET, Notification.UNSET -> sink.accept(new AttributeOperation(
@@ -203,6 +206,33 @@ final class NotificationTranslator {
                     EmfEnums.toStorable(attribute, n.getOldValue()), EmfEnums.toStorable(attribute, n.getNewValue())));
             default -> { /* ignore */ }
         }
+    }
+
+    /** An add/remove/move on a many-valued attribute — the datatype analogue of a multi-reference edit. */
+    private void translateManyAttribute(EObject owner, EAttribute attribute, Notification n,
+                                        Consumer<AbstractOperation> sink) {
+        String feature = attribute.getName();
+        switch (n.getEventType()) {
+            case Notification.ADD -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
+                    true, position(n), java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getNewValue()))));
+            case Notification.ADD_MANY -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
+                    true, position(n), storableList(attribute, n.getNewValue())));
+            case Notification.REMOVE -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
+                    false, position(n), java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getOldValue()))));
+            case Notification.REMOVE_MANY -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
+                    false, position(n), storableList(attribute, n.getOldValue())));
+            case Notification.MOVE -> sink.accept(new MAttributeMoveOperation(ids.of(owner), feature,
+                    EmfEnums.toStorable(attribute, n.getNewValue()), (Integer) n.getOldValue(), position(n)));
+            default -> { /* SET/UNSET of a whole list: out of scope */ }
+        }
+    }
+
+    private static List<Object> storableList(EAttribute attribute, Object rawList) {
+        List<Object> out = new java.util.ArrayList<>();
+        for (Object value : (List<?>) rawList) {
+            out.add(EmfEnums.toStorable(attribute, value));
+        }
+        return out;
     }
 
     private void translateReference(EObject owner, EReference reference, Notification n,
