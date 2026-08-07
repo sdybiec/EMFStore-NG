@@ -106,13 +106,15 @@ The offline client adds one layer — the **Workspace layer** — above the exis
 and a **managed store** beneath it. Nothing in the Core SDK, sync, or server changes.
 
 ```mermaid
-graph TB
+graph LR
     subgraph Surfaces["Surfaces"]
+      direction TB
       CLI["Extended Cli (§12)"]
       SDKUSER["Programmatic callers / IDE frontend"]
     end
 
     subgraph WL["Workspace Layer — NEW"]
+      direction TB
       WS["Workspace<br/>(aggregate root)"]
       LOC["WorkspaceLocator<br/>(init / open / persist / recover)"]
       SI["ServerInfo registry"]
@@ -122,6 +124,7 @@ graph TB
     end
 
     subgraph Core["Client Core SDK — reused"]
+      direction TB
       PS["ProjectSpace"]
       SYNC["SynchronizationController"]
       REC["ChangeRecorder / ApiChangeRecorder"]
@@ -130,6 +133,7 @@ graph TB
     end
 
     subgraph Store["Managed Store — NEW (opaque, on disk)"]
+      direction TB
       REG["workspace registry"]
       PSTATE["per-ProjectSpace state<br/>(pending log, header, materialized snapshot)"]
       SECRETS["secrets (keychain / encrypted file)"]
