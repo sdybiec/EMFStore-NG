@@ -84,6 +84,7 @@ what both notes turn on.
   version-event delivery.
 - **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
   a project.
+  · [rendered one-page version ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
