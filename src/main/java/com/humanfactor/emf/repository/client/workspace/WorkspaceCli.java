@@ -1,9 +1,11 @@
 package com.humanfactor.emf.repository.client.workspace;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryCollisionException;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
@@ -46,9 +48,10 @@ public final class WorkspaceCli {
                 case "mv"       -> mv(a);
                 case "rm"       -> rm(a);
                 case "find"     -> find(a);
-                case "commit"   -> { CommitResult r = sdk.commit(a[1], rest(line, 2)); yield "commit " + a[1] + ": " + r.status(); }
-                case "update"   -> { UpdateResult r = sdk.update(a[1], new AbortOnHardConflictPolicy()); yield "update " + a[1] + ": " + r.status(); }
-                case "sync"     -> { SyncResult r = sdk.sync(a[1], rest(line, 2)); yield "sync " + a[1] + ": " + r.status(); }
+                case "commit"    -> { CommitResult r = sdk.commit(a[1], rest(line, 2)); yield "commit " + a[1] + ": " + r.status(); }
+                case "update"    -> update(a);
+                case "conflicts" -> conflicts(a[1]);
+                case "sync"      -> { SyncResult r = sdk.sync(a[1], rest(line, 2)); yield "sync " + a[1] + ": " + r.status(); }
                 case "help"     -> help();
                 default         -> "unknown command: " + a[0];
             };
@@ -135,12 +138,35 @@ public final class WorkspaceCli {
         return trimmed(sb);
     }
 
+    private String update(String[] a) {
+        if (has(a, "--preview")) {
+            MergePreview p = sdk.previewUpdate(a[1], new AbortOnHardConflictPolicy());
+            return "preview " + a[1] + ": " + p.decisions().size() + " conflict(s), would " + p.status() + " (no changes made)";
+        }
+        UpdateResult r = sdk.update(a[1], new AbortOnHardConflictPolicy());
+        return "update " + a[1] + ": " + r.status();
+    }
+
+    private String conflicts(String localName) {
+        ProjectSpace ps = sdk.use(localName);
+        ConflictSurface surface = new ConflictSurface();
+        ConflictInbox box = sdk.conflicts(localName);
+        StringBuilder sb = new StringBuilder();
+        line(sb, box.decisions().size() + " conflict(s), " + box.softWarnings().size() + " warning(s)");
+        for (Decision d : box.decisions()) {
+            int blast = surface.localBlastRadius(d, ps.pendingOperations()).size();
+            line(sb, "  HARD: " + surface.render(d, ps.project()) + " [drops " + blast + " local op(s) if incoming taken]");
+        }
+        for (String w : box.softWarnings()) line(sb, "  SOFT: " + w);
+        return trimmed(sb);
+    }
+
     private String help() {
         return String.join("\n",
                 "remote add <id> <host> <port> [repo] [--hessian] | remote list",
                 "share <server> <projectId> <name> | checkout <server> <projectId> <name> | projects | use <name>",
                 "ls [path] | tree [path] | mkdir <path> | newmodel <path> | mv <src> <dest> [--on-conflict X] | rm <path> [-r] | find <q> [--in p] [--kind k]",
-                "commit <name> <msg> | update <name> | sync <name> <msg>");
+                "commit <name> <msg> | update <name> [--preview] | conflicts <name> | sync <name> <msg>");
     }
 
     // --- helpers ---

@@ -12,10 +12,12 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
@@ -38,6 +40,8 @@ public final class WorkspaceSdk {
     private final ConnectionProvider connections;
     private final String clientId;
     private final Clock clock;
+
+    private static final String BRANCH = Branch.DEFAULT;
 
     private final Map<String, ProjectSpace> openSpaces = new HashMap<>();
     private final Map<String, SynchronizationController> controllers = new HashMap<>();
@@ -146,6 +150,26 @@ public final class WorkspaceSdk {
         return result;
     }
 
+    /** The unified conflict inbox for a project space against the server head (spec §8.2). */
+    public ConflictInbox conflicts(String localName) {
+        ProjectSpace ps = use(localName);
+        return new ConflictSurface().inbox(ps.project(), ps.pendingOperations(), fetchIncoming(localName, ps));
+    }
+
+    /** A speculative merge preview — mutates nothing (spec §8.5). */
+    public MergePreview previewUpdate(String localName, HeadlessMergePolicy policy) {
+        ProjectSpace ps = use(localName);
+        return new ConflictSurface().preview(ps.project(), ps.pendingOperations(), fetchIncoming(localName, ps), policy);
+    }
+
+    private List<AbstractOperation> fetchIncoming(String localName, ProjectSpace ps) {
+        ProjectSpaceHandle handle = workspace.handle(localName).orElseThrow();
+        RepositoryEndpoint endpoint = connect(handle.origin().serverId()).endpoint();
+        VersionId head = endpoint.headOf(handle.projectId(), BRANCH);
+        if (ps.baseVersion() == null || ps.baseVersion().equals(head)) return List.of();
+        return endpoint.getChanges(handle.projectId(), ps.baseVersion(), head);
+    }
+
     // --- internals ---
 
     private ProjectSpace register(String serverId, String projectId, String localName,
@@ -200,8 +224,7 @@ public final class WorkspaceSdk {
     public void logout(String serverId) { throw new UnsupportedOperationException("stub: logout — spec §13.8"); }
     public void forget(String localName, boolean purge) { throw new UnsupportedOperationException("stub: forget — spec §11"); }
     public ApiChangeRecorder edit(String localName) { throw new UnsupportedOperationException("stub: edit — spec §7.3"); }
-    public ConflictInbox conflicts(String localName) { throw new UnsupportedOperationException("stub: conflicts — spec §8.2"); }
-    public MergeResult resolve(String localName, HeadlessMergePolicy policy) { throw new UnsupportedOperationException("stub: resolve — spec §8.6"); }
+    public MergeResult resolve(String localName, HeadlessMergePolicy policy) { throw new UnsupportedOperationException("stub: resolve — spec §8.6 (resolution is update(localName, policy))"); }
     public DirectoryFacade dir(String localName) { return new DirectoryFacade(use(localName)); }
     public ProjectSpace checkoutVersion(String localName, VersionId version) { throw new UnsupportedOperationException("stub: checkoutVersion — spec §8.1"); }
     public WorkspaceExport export(Path target) {
