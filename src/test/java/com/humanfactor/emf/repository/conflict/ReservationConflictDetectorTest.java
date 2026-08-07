@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The reservation-based detector is a drop-in for the pairwise strategy: for any inputs it produces the same
@@ -95,6 +96,36 @@ class ReservationConflictDetectorTest {
 
         assertEquals(Set.copyOf(pairwise.conflicts()), Set.copyOf(footprint.conflicts()),
                 "the reservation detector is a drop-in — identical conflicts");
+    }
+
+    @Test
+    void invertedIndexMatchesBruteForceAndSkipsDisjointOps() {
+        FeatureConflictPolicy policy = FeatureConflictPolicy.builder().keyedBy("books", "isbn").build();
+        ModelElementId far = ModelElementId.fromString("unrelated");
+        // A mix of colliding and wholly disjoint ops on both sides.
+        List<AbstractOperation> local = List.of(
+                attr(owner, "name", "local"),                    // collides with the incoming name edit + delete
+                multi(K.ADD, x),                                 // collides with incoming remove of x
+                addBook("b1", "978-X"),                          // keyed collision with incoming b2
+                attr(far, "note", "n1"));                        // disjoint — touches nothing incoming
+        List<AbstractOperation> incoming = List.of(
+                attr(owner, "name", "incoming"),
+                delete(owner),
+                multi(K.REMOVE, x),
+                addBook("b2", "978-X"),
+                attr(ModelElementId.fromString("elsewhere"), "note", "n2")); // disjoint
+
+        ConflictResult indexed = new ReservationConflictDetector(policy).detect(incoming, local);
+        ConflictResult brute = new ReservationConflictDetector(policy).detectBruteForce(incoming, local);
+        ConflictResult pairwise = new ConflictDetector(new FineGrainedConflictStrategy(policy)).detect(incoming, local);
+
+        // Identical list (not merely an equal set) — candidates are visited in incoming order.
+        assertEquals(brute.conflicts(), indexed.conflicts(), "inverted index must equal brute force exactly");
+        assertEquals(Set.copyOf(pairwise.conflicts()), Set.copyOf(indexed.conflicts()),
+                "and equal the pairwise detector");
+        // The disjoint local op never appears in a conflict.
+        assertTrue(indexed.conflicts().stream().noneMatch(c -> c.local().equals(attr(far, "note", "n1"))),
+                "a footprint-disjoint op is never a candidate");
     }
 
     // ---- the two rules, expressed as reservation granularity ----

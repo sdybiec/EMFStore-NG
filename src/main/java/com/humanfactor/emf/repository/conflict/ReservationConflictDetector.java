@@ -10,11 +10,15 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.ADD;
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.MOVE;
@@ -52,8 +56,51 @@ public final class ReservationConflictDetector {
         this.policy = policy;
     }
 
-    /** All conflicts between the incoming and local operation sets — same shape as {@link ConflictDetector#detect}. */
+    /**
+     * All conflicts between the incoming and local operation sets — same shape and result as
+     * {@link ConflictDetector#detect}, but found through an <b>inverted index</b> over reservation keys instead
+     * of the O(local × incoming) double loop. Each incoming op is indexed by the keys its footprint claims
+     * (the elements it deletes/uses, and any keyed-partition it fills); each local op then resolves only against
+     * the incoming ops that share at least one key — its <em>candidates</em>. Non-candidate pairs have disjoint
+     * footprints and are provably {@link Severity#NONE} (see {@link #keys}), so skipping them yields the same
+     * conflicts: only the number of {@link #severity} calls drops, from every pair to the overlapping ones.
+     * Candidates are visited in incoming order, so the resulting list is identical to the brute-force one, not
+     * just an equal set.
+     */
     public ConflictResult detect(List<AbstractOperation> incoming, List<AbstractOperation> local) {
+        Map<Object, List<AbstractOperation>> index = new HashMap<>();
+        Map<AbstractOperation, Integer> position = new IdentityHashMap<>();
+        for (int idx = 0; idx < incoming.size(); idx++) {
+            AbstractOperation i = incoming.get(idx);
+            position.put(i, idx);
+            for (Object key : keys(i)) {
+                index.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
+            }
+        }
+
+        List<Conflict> conflicts = new ArrayList<>();
+        for (AbstractOperation l : local) {
+            Set<AbstractOperation> candidates = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Object key : keys(l)) {
+                List<AbstractOperation> bucket = index.get(key);
+                if (bucket != null) {
+                    candidates.addAll(bucket);
+                }
+            }
+            List<AbstractOperation> ordered = new ArrayList<>(candidates);
+            ordered.sort(Comparator.comparingInt(position::get)); // restore incoming order for an identical list
+            for (AbstractOperation i : ordered) {
+                Severity s = severity(l, i);
+                if (s.isConflict()) {
+                    conflicts.add(new Conflict(l, i, s));
+                }
+            }
+        }
+        return new ConflictResult(conflicts);
+    }
+
+    /** The reference brute-force path (every pair) — the oracle the inverted index is verified against. */
+    ConflictResult detectBruteForce(List<AbstractOperation> incoming, List<AbstractOperation> local) {
         List<Conflict> conflicts = new ArrayList<>();
         for (AbstractOperation l : local) {
             for (AbstractOperation i : incoming) {
@@ -65,6 +112,32 @@ public final class ReservationConflictDetector {
         }
         return new ConflictResult(conflicts);
     }
+
+    /**
+     * The keys an operation's footprint claims — the sound over-approximation the index turns on. Every conflict
+     * source implies a shared key, so two ops with disjoint key sets cannot conflict: a delete-vs-use shares the
+     * element id; a single-slot or multi-valued collision shares the owner element id (both list it in
+     * {@code uses}); a shared-target multi collision shares the target id; and a keyed-uniqueness collision
+     * shares the {@code (feature, key)} partition. Coarser than necessary (it may make non-conflicting
+     * candidates), which only costs an extra {@link #severity} call — never a missed conflict.
+     */
+    private Set<Object> keys(AbstractOperation op) {
+        Set<Object> keys = new HashSet<>();
+        for (AbstractOperation primitive : flatten(op)) {
+            ReservationSet r = ReservationSet.of(primitive, policy);
+            if (r.deletes != null) {
+                keys.add(r.deletes);
+            }
+            keys.addAll(r.uses);
+        }
+        for (KeyedAdd keyed : keyedAdditions(op)) {
+            keys.add(new KeyPartition(keyed.feature(), keyed.key()));
+        }
+        return keys;
+    }
+
+    /** A keyed-uniqueness index key: two ops filling the same key partition are candidates. */
+    private record KeyPartition(String feature, Object key) {}
 
     /** The severity at which two operations conflict, by footprint intersection. */
     public Severity severity(AbstractOperation local, AbstractOperation incoming) {
