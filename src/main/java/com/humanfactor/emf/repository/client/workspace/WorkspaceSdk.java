@@ -200,7 +200,7 @@ public final class WorkspaceSdk {
     public ApiChangeRecorder edit(String localName) { throw new UnsupportedOperationException("stub: edit — spec §7.3"); }
     public ConflictInbox conflicts(String localName) { throw new UnsupportedOperationException("stub: conflicts — spec §8.2"); }
     public MergeResult resolve(String localName, HeadlessMergePolicy policy) { throw new UnsupportedOperationException("stub: resolve — spec §8.6"); }
-    public DirectoryFacade dir(String localName) { throw new UnsupportedOperationException("stub: dir — spec §6"); }
+    public DirectoryFacade dir(String localName) { return new DirectoryFacade(use(localName)); }
     public ProjectSpace checkoutVersion(String localName, VersionId version) { throw new UnsupportedOperationException("stub: checkoutVersion — spec §8.1"); }
     public WorkspaceExport export(Path target) { throw new UnsupportedOperationException("stub: export — spec §9"); }
     public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest) { throw new UnsupportedOperationException("stub: importBundle — spec §9.6"); }

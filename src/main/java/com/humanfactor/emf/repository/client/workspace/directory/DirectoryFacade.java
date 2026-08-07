@@ -1,45 +1,298 @@
 package com.humanfactor.emf.repository.client.workspace.directory;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.InMemoryModelElement;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Client-side surface over the reserved structure metamodel (spec §6):
- * browse / resolve / create / rename / move / delete / search. All edits are ordinary
- * versioned operations, so they are offline-recordable, diffable, and mergeable.
+ * Client-side surface over the reserved structure metamodel (spec §6): browse / resolve / create /
+ * rename / move / delete / search. Structure nodes are ordinary {@link ModelElement}s — a
+ * {@code Folder}/{@code Model} with a {@code name} attribute and a single-valued {@code container}
+ * reference — so every edit is an ordinary versioned operation, offline-recordable and mergeable.
+ * EMF-free: no {@code org.eclipse.emf} dependency.
  */
 public final class DirectoryFacade {
+
+    private static final String FOLDER = "Folder";
+    private static final String MODEL = "Model";
+    private static final String PROJECT_STRUCTURE = "ProjectStructure";
 
     private final ProjectSpace projectSpace;
 
     public DirectoryFacade(ProjectSpace projectSpace) { this.projectSpace = projectSpace; }
 
-    public DirNode tree(String path) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.tree — spec §6.1");
-    }
+    // ---------------- addressing (spec §6.2) ----------------
+
     public ModelElementId resolve(String path) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.resolve — spec §6.2");
+        ModelElementId node = rootId();
+        for (String segment : segments(path)) {
+            node = childNamed(node, segment).orElseThrow(
+                    () -> new IllegalArgumentException("no such path: " + path));
+        }
+        return node;
     }
+
     public String pathOf(ModelElementId id) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.pathOf — spec §6.2");
+        Deque<String> parts = new ArrayDeque<>();
+        for (ModelElementId cur = id; cur != null && !cur.equals(Structure.STRUCTURE_ROOT); cur = containerOf(cur)) {
+            parts.addFirst(nameOf(cur));
+        }
+        return String.join("/", parts);
     }
+
+    // ---------------- create (spec §6.3) ----------------
+
     public ModelElementId createFolder(String parentPath, String name) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.createFolder — spec §6.3");
+        ModelElementId parent = resolve(parentPath);
+        requireFree(parent, name, parentPath);
+        ModelElementId id = ModelElementId.create();       // final id, offline (spec §6.5)
+        InMemoryModelElement folder = new InMemoryModelElement(id, FOLDER);
+        folder.setAttribute(Structure.NAME, name);
+        applyRecord(new CreateDeleteOperation(folder, false));
+        applyRecord(new SingleReferenceOperation(id, Structure.CONTAINER, null, parent));
+        return id;
     }
+
     public ModelElementId createModel(String folderPath, String name, ModelElementId domainRoot) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.createModel — spec §6.3");
+        ModelElementId folder = resolve(folderPath);
+        requireFree(folder, name, folderPath);
+        ModelElementId id = ModelElementId.create();
+        InMemoryModelElement model = new InMemoryModelElement(id, MODEL);
+        model.setAttribute(Structure.NAME, name);
+        applyRecord(new CreateDeleteOperation(model, false));
+        applyRecord(new SingleReferenceOperation(id, Structure.CONTAINER, null, folder));
+        if (domainRoot != null) {
+            applyRecord(new SingleReferenceOperation(id, Structure.ROOT, null, domainRoot));
+        }
+        return id;
     }
+
+    // ---------------- rename / move (spec §6.3, §6.5) ----------------
+
+    public void rename(ModelElementId id, String newName) { rename(id, newName, OnConflict.FAIL); }
+
     public void rename(ModelElementId id, String newName, OnConflict onConflict) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.rename — spec §6.3");
+        ModelElementId folder = containerOf(id);
+        Optional<ModelElementId> clash = folder == null ? Optional.empty()
+                : childNamed(folder, newName).filter(c -> !c.equals(id));
+        if (clash.isEmpty()) { renameRaw(id, newName); return; }
+        Resolution r = decide(id, clash.get(), onConflict, null);
+        if (r == null) {
+            throw new DirectoryCollisionException(join(pathOf(folder), newName), clash.get(),
+                    AutoRename.autoName(newName, id));
+        }
+        switch (r.kind()) {
+            case SKIP -> { }
+            case RENAME -> renameRaw(id, r.newName() != null ? r.newName() : AutoRename.autoName(newName, id));
+            case REPLACE -> { requireSameKind(id, clash.get()); renameRaw(clash.get(), AutoRename.autoName(newName, clash.get())); renameRaw(id, newName); }
+            case MERGE -> throw new IllegalArgumentException("merge resolves folder moves, not renames");
+        }
     }
+
+    public void move(ModelElementId id, String destFolderPath) { move(id, destFolderPath, OnConflict.FAIL, null); }
+
     public void move(ModelElementId id, String destFolderPath, OnConflict onConflict, DirectoryConflictResolver resolver) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.move — spec §6.3");
+        ModelElementId dest = resolve(destFolderPath);
+        requireNoCycle(id, dest);
+        String name = nameOf(id);
+        Optional<ModelElementId> clash = childNamed(dest, name).filter(c -> !c.equals(id));
+        if (clash.isEmpty()) { doMove(id, dest); return; }
+        Resolution r = decide(id, clash.get(), onConflict, resolver);
+        if (r == null) {
+            throw new DirectoryCollisionException(join(destFolderPath, name), clash.get(),
+                    AutoRename.autoName(name, id));
+        }
+        switch (r.kind()) {
+            case SKIP -> { }
+            case RENAME -> { renameRaw(id, r.newName() != null ? r.newName() : AutoRename.autoName(name, id)); doMove(id, dest); }
+            case REPLACE -> { requireSameKind(id, clash.get()); renameRaw(clash.get(), AutoRename.autoName(name, clash.get())); doMove(id, dest); }
+            case MERGE -> { requireBothFolders(id, clash.get()); mergeFolders(id, clash.get(), resolver); }
+        }
     }
+
+    // ---------------- delete (spec §6.3) ----------------
+
     public void delete(ModelElementId id, FolderDeletePolicy policy) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.delete — spec §6.3");
+        if (kindOf(id) == NodeKind.FOLDER) {
+            List<ModelElementId> children = childrenOf(id);
+            if (!children.isEmpty()) {
+                if (policy != FolderDeletePolicy.CASCADE) {
+                    throw new IllegalStateException("folder not empty: " + pathOf(id));
+                }
+                for (ModelElementId child : List.copyOf(children)) delete(child, FolderDeletePolicy.CASCADE);
+            }
+        }
+        applyRecord(new CreateDeleteOperation(project().element(id), true));
     }
+
+    // ---------------- browse / search (spec §6.1, §6.4) ----------------
+
+    public DirNode tree(String path) { return dirNode(resolve(path)); }
+
+    public List<DirNode> list(String path) {
+        List<DirNode> out = new ArrayList<>();
+        for (ModelElementId child : childrenOf(resolve(path))) out.add(dirNode(child));
+        return out;
+    }
+
     public List<SearchResult> search(SearchQuery query) {
-        throw new UnsupportedOperationException("stub: DirectoryFacade.search — spec §6.4");
+        ModelElementId scope = query.scopePath() == null || query.scopePath().isBlank()
+                ? Structure.STRUCTURE_ROOT : resolve(query.scopePath());
+        String text = query.text() == null ? "" : query.text().toLowerCase();
+        List<SearchResult> hits = new ArrayList<>();
+        for (ModelElementId id : structureNodes()) {
+            if (id.equals(Structure.STRUCTURE_ROOT)) continue;
+            if (query.kind() != null && kindOf(id) != query.kind()) continue;
+            if (!text.isEmpty() && !nameOf(id).toLowerCase().contains(text)) continue;
+            if (!isUnder(id, scope)) continue;
+            hits.add(new SearchResult(id, pathOf(id), kindOf(id)));
+        }
+        return hits;
+    }
+
+    // ---------------- internals ----------------
+
+    private Project project() { return projectSpace.project(); }
+
+    private ModelElementId rootId() {
+        if (!project().contains(Structure.STRUCTURE_ROOT)) {
+            InMemoryModelElement root = new InMemoryModelElement(Structure.STRUCTURE_ROOT, PROJECT_STRUCTURE);
+            root.setAttribute(Structure.NAME, "");
+            applyRecord(new CreateDeleteOperation(root, false));
+        }
+        return Structure.STRUCTURE_ROOT;
+    }
+
+    private Resolution decide(ModelElementId moving, ModelElementId clash, OnConflict onConflict, DirectoryConflictResolver resolver) {
+        if (resolver != null) return resolver.resolve(new Collision(dirNode(clash), dirNode(moving)));
+        return switch (onConflict == null ? OnConflict.FAIL : onConflict) {
+            case FAIL -> null;
+            case SKIP -> Resolution.skip();
+            case RENAME -> Resolution.rename(null); // caller suffixes the right base (target vs current name)
+            case REPLACE -> Resolution.replace();
+            case MERGE -> Resolution.merge();
+        };
+    }
+
+    private void mergeFolders(ModelElementId src, ModelElementId dst, DirectoryConflictResolver resolver) {
+        for (ModelElementId child : List.copyOf(childrenOf(src))) {
+            move(child, pathOf(dst), OnConflict.RENAME, resolver);
+        }
+        delete(src, FolderDeletePolicy.REQUIRE_EMPTY);
+    }
+
+    private void doMove(ModelElementId id, ModelElementId dest) {
+        applyRecord(new SingleReferenceOperation(id, Structure.CONTAINER, containerOf(id), dest));
+    }
+
+    private void renameRaw(ModelElementId id, String newName) {
+        applyRecord(new AttributeOperation(id, Structure.NAME, nameOf(id), newName));
+    }
+
+    private void requireFree(ModelElementId parent, String name, String path) {
+        Optional<ModelElementId> existing = childNamed(parent, name);
+        if (existing.isPresent()) {
+            throw new DirectoryCollisionException(join(path, name), existing.get(),
+                    AutoRename.autoName(name, ModelElementId.create()));
+        }
+    }
+
+    private void requireNoCycle(ModelElementId moving, ModelElementId dest) {
+        for (ModelElementId cur = dest; cur != null; cur = containerOf(cur)) {
+            if (cur.equals(moving)) {
+                throw new IllegalArgumentException("cannot move '" + nameOf(moving) + "' into its own subtree");
+            }
+        }
+    }
+
+    private void requireSameKind(ModelElementId a, ModelElementId b) {
+        if (kindOf(a) != kindOf(b)) {
+            throw new IllegalArgumentException("type-mismatch: cannot replace a " + kindOf(b) + " with a " + kindOf(a));
+        }
+    }
+
+    private void requireBothFolders(ModelElementId a, ModelElementId b) {
+        if (kindOf(a) != NodeKind.FOLDER || kindOf(b) != NodeKind.FOLDER) {
+            throw new IllegalArgumentException("merge applies to two folders only");
+        }
+    }
+
+    private void applyRecord(AbstractOperation op) {
+        op.apply(project());
+        projectSpace.record(op);
+    }
+
+    private ModelElement el(ModelElementId id) { return project().element(id); }
+
+    private String nameOf(ModelElementId id) {
+        Object name = el(id).getAttribute(Structure.NAME);
+        return name == null ? "" : name.toString();
+    }
+
+    private ModelElementId containerOf(ModelElementId id) {
+        List<ModelElementId> ref = el(id).references(Structure.CONTAINER);
+        return ref.isEmpty() ? null : ref.get(0);
+    }
+
+    private NodeKind kindOf(ModelElementId id) {
+        return MODEL.equals(el(id).type()) ? NodeKind.MODEL : NodeKind.FOLDER;
+    }
+
+    private boolean isStructureNode(ModelElementId id) {
+        String type = el(id).type();
+        return FOLDER.equals(type) || MODEL.equals(type) || PROJECT_STRUCTURE.equals(type);
+    }
+
+    private List<ModelElementId> structureNodes() {
+        List<ModelElementId> nodes = new ArrayList<>();
+        for (ModelElementId id : project().elementIds()) if (isStructureNode(id)) nodes.add(id);
+        return nodes;
+    }
+
+    private List<ModelElementId> childrenOf(ModelElementId folderId) {
+        List<ModelElementId> children = new ArrayList<>();
+        for (ModelElementId id : structureNodes()) {
+            if (!id.equals(folderId) && folderId.equals(containerOf(id))) children.add(id);
+        }
+        return children;
+    }
+
+    private Optional<ModelElementId> childNamed(ModelElementId folderId, String name) {
+        return childrenOf(folderId).stream().filter(c -> nameOf(c).equals(name)).findFirst();
+    }
+
+    private boolean isUnder(ModelElementId id, ModelElementId scope) {
+        if (scope.equals(Structure.STRUCTURE_ROOT)) return true;
+        for (ModelElementId cur = containerOf(id); cur != null; cur = containerOf(cur)) {
+            if (cur.equals(scope)) return true;
+        }
+        return false;
+    }
+
+    private DirNode dirNode(ModelElementId id) {
+        return new DirNode(id, nameOf(id), kindOf(id), pathOf(id));
+    }
+
+    private static List<String> segments(String path) {
+        List<String> out = new ArrayList<>();
+        if (path == null) return out;
+        for (String s : path.split("/")) if (!s.isBlank()) out.add(s);
+        return out;
+    }
+
+    private static String join(String path, String name) {
+        return path == null || path.isBlank() ? name : path + "/" + name;
     }
 }
