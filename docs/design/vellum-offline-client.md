@@ -156,6 +156,8 @@ graph TB
     DIR --> PS
 ```
 
+*Figure: [vellum-offline-client-architecture.svg](../diagrams/vellum-offline-client-architecture.svg) — a pre-rendered version of the diagram above.*
+
 **Reading the diagram.** The `Workspace` owns the registries and the locator; it delegates
 all model work to `ProjectSpace`/`SynchronizationController`. The `WorkspaceLocator` is the
 only component that touches the managed store. The `RepositoryEndpoint` is the sole path to

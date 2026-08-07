@@ -39,3 +39,4 @@ separately below.
 | Diagram | Source note |
 |---------|-------------|
 | [reserved-structure-metamodel.svg](reserved-structure-metamodel.svg) | [reserved-structure-metamodel](../design/reserved-structure-metamodel.md) — the reserved structure metamodel (`ProjectStructure` / `Folder` / `Model`) |
+| [vellum-offline-client-architecture.svg](vellum-offline-client-architecture.svg) | [vellum-offline-client](../design/vellum-offline-client.md) §3 — the offline-client Workspace layer over the Core SDK |
