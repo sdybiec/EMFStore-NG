@@ -71,7 +71,7 @@
   section:first-child { margin-top: 0; }
   h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
   h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
-  h2.def::before { background: var(--caution); }
+  h2.def::before { background: var(--accent); }
   .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
   p { margin: 0 0 1rem; }
   p:last-child { margin-bottom: 0; }
@@ -109,13 +109,13 @@
   .notes li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
   .notes li b { color: var(--ink); font-weight: 620; }
 
-  /* deferred block (Tier B) */
-  .deferred { border: 1.5px dashed var(--caution-line); border-radius: 8px; padding: 1.2rem 1.3rem; margin-top: 1.3rem; background: color-mix(in srgb, var(--caution-tint) 55%, transparent); }
-  .tier-tag { display: inline-flex; align-items: center; gap: .4rem; font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--caution); background: var(--caution-tint); border: 1px solid var(--caution-line); padding: .2em .6em; border-radius: 999px; }
+  /* Tier B block — built as an extension (dashed edge = add-on, not core) */
+  .deferred { border: 1.5px dashed color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 8px; padding: 1.2rem 1.3rem; margin-top: 1.3rem; background: color-mix(in srgb, var(--accent-tint) 55%, transparent); }
+  .tier-tag { display: inline-flex; align-items: center; gap: .4rem; font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-tint); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); padding: .2em .6em; border-radius: 999px; }
   .deferred h3 { margin: .7rem 0 .5rem; font-size: 1.06rem; font-weight: 650; }
-  .deferred .sub { font-family: var(--mono); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--caution); margin: 1rem 0 .5rem; }
+  .deferred .sub { font-family: var(--mono); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent-ink); margin: 1rem 0 .5rem; }
   .deferred p { font-size: .95rem; color: var(--muted); }
-  .deferred .notes li::before { background: var(--caution); }
+  .deferred .notes li::before { background: var(--accent); }
 
   /* schematic */
   figure { margin: 1.4rem 0 0; }
@@ -132,7 +132,7 @@
   tbody tr:last-child td { border-bottom: 0; }
   tbody th { padding: .8rem .9rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 620; color: var(--ink); white-space: nowrap; }
   tbody tr:last-child th { border-bottom: 0; }
-  tr.tb-row th, tr.tb-row td { background: color-mix(in srgb, var(--caution-tint) 45%, transparent); }
+  tr.tb-row th, tr.tb-row td { background: color-mix(in srgb, var(--accent-tint) 45%, transparent); }
   td .m { font-family: var(--mono); font-size: .82rem; color: var(--ink); }
   .no { font-family: var(--mono); font-size: .8rem; color: var(--caution); font-weight: 600; }
   .sub2 { display: block; font-size: .78rem; color: var(--faint); margin-top: .15rem; }
@@ -160,9 +160,9 @@
     <h1>Building Tier&nbsp;B/C clients</h1>
     <p class="dek">The connectivity-dependent client tiers behind the gateway — the counterpart to the Tier&nbsp;A note.</p>
     <div class="meta">
-      <span><b>Scope</b> Gateway · read/query/admin · deferred editing</span>
+      <span><b>Scope</b> Gateway · read/query/admin · server-hosted editing</span>
       <span><b>Refs</b> spec §1.2, §3.2, §6.3, §11, §13.1, §16</span>
-      <span><b>Status</b> Tier C built · Tier B deferred</span>
+      <span><b>Status</b> Tier C built · Tier B built (extension)</span>
     </div>
   </header>
 
@@ -179,10 +179,10 @@
 
       <figure>
         <div class="diagram-wrap">
-          <svg class="diagram" viewBox="0 0 700 300" role="img" aria-label="Two lanes through the REST/JSON gateway. Tier C: browser console, REST client, and mobile viewer read history, diff, mining, and admin — built. Tier B (deferred, dashed): a browser view drives a server-hosted EMF session. Neither is offline.">
+          <svg class="diagram" viewBox="0 0 700 300" role="img" aria-label="Two lanes through the REST/JSON gateway. Tier C: browser console, REST client, and mobile viewer read history, diff, mining, and admin — built. Tier B (built as an extension, dashed): a browser view drives a server-hosted EMF session. Neither is offline.">
             <defs>
               <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
-              <marker id="arwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--caution)"/></marker>
+              <marker id="arwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
             </defs>
 
             <!-- TIER C lane (built, solid) -->
@@ -207,26 +207,26 @@
             <!-- divider -->
             <line x1="12" y1="150" x2="688" y2="150" stroke="var(--line)" stroke-dasharray="2 4"/>
 
-            <!-- TIER B lane (deferred, dashed) -->
-            <text x="12" y="180" font-size="11" fill="var(--caution)">TIER B · server-hosted editing · deferred (v1 non-goal §1.2)</text>
+            <!-- TIER B lane (built as an extension, dashed) -->
+            <text x="12" y="180" font-size="11" fill="var(--accent-ink)">TIER B · server-hosted editing · built as an extension (was a v1 non-goal §1.2)</text>
             <rect x="14" y="196" width="118" height="30" rx="5" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
             <text x="73" y="215" font-size="11" fill="var(--muted)" text-anchor="middle">browser view</text>
-            <line x1="132" y1="211" x2="168" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <line x1="132" y1="211" x2="168" y2="211" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
             <rect x="170" y="188" width="96" height="46" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
             <text x="218" y="208" font-size="11" fill="var(--muted)" text-anchor="middle">gateway</text>
             <text x="218" y="223" font-size="11" fill="var(--muted)" text-anchor="middle">+ push</text>
-            <line x1="266" y1="211" x2="300" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <line x1="266" y1="211" x2="300" y2="211" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
             <rect x="302" y="184" width="220" height="54" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
             <text x="412" y="207" font-size="11" fill="var(--muted)" text-anchor="middle">server-hosted EMF session</text>
             <text x="412" y="224" font-size="10" fill="var(--faint)" text-anchor="middle">stateful · one per client</text>
-            <line x1="522" y1="211" x2="556" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <line x1="522" y1="211" x2="556" y2="211" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
             <rect x="558" y="188" width="128" height="46" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
             <text x="622" y="215" font-size="11" fill="var(--muted)" text-anchor="middle">versioning engine</text>
 
             <text x="12" y="264" font-size="10.5" fill="var(--faint)">no offline in either tier — the EMF runtime isn't on the client</text>
           </svg>
         </div>
-        <figcaption>Fig. 1 — One gateway, two consumers. Tier C reads a JSON model (built); Tier B relocates the EMF runtime to the server (deferred).</figcaption>
+        <figcaption>Fig. 1 — One gateway, two consumers. Tier C reads a JSON model (built); Tier B relocates the EMF runtime to the server (built as an extension).</figcaption>
       </figure>
     </section>
 
@@ -245,7 +245,7 @@
         <div class="col here">
           <p class="t">Tier B</p>
           <p class="runtime">on the <span class="loc">server</span></p>
-          <p class="say">Full edit; the browser is a view. Deferred.</p>
+          <p class="say">Full edit; the browser is a view. Built as an extension.</p>
           <span class="badge no">offline: no</span>
         </div>
         <div class="col here">
@@ -286,21 +286,21 @@
     </section>
 
     <section>
-      <p class="kicker">Tier B — deferred</p>
-      <h2 class="def">Server-hosted editing, and why it waits</h2>
+      <p class="kicker">Tier B — built as an extension</p>
+      <h2 class="def">Server-hosted editing, once a non-goal</h2>
       <div class="deferred">
-        <span class="tier-tag">● v1 non-goal · §1.2</span>
-        <p style="margin-top:.7rem">Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: editing and change-tracking run in a server-hosted EMF session, one per client, and the browser is a pure view (the GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model updates down.</p>
+        <span class="tier-tag">● built as an extension · was a v1 non-goal §1.2</span>
+        <p style="margin-top:.7rem">Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: editing and change-tracking run in a server-hosted EMF session, one per client, and the browser is a pure view (the GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model updates down. Originally a v1 non-goal, it has since been <strong>built as an extension</strong> (<code>editsession/*</code>, <code>transport/EditView*</code>, <code>edit-view.html</code>); see the <a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">Tier&nbsp;B build-out</a> note.</p>
 
-        <p class="sub">What it would require</p>
+        <p class="sub">What it required</p>
         <ul class="notes">
           <li><b>A stateful edit session per client, server-side</b> — the resource set, its change recorder, and the pending list all live on the server. The opposite of the stateless read gateway, and the operative cost: session lifecycle, sticky routing, memory pressure, idle eviction.</li>
           <li><b>A push channel</b> — the view is downstream of a model it doesn't hold, so edits and remote updates stream to it (the hint-then-pull shape the admin console already uses).</li>
           <li><b>Server-side reuse of the Core SDK</b> — the change tracker, ProjectSpace, and merger are the same components, hosted next to the versioning engine rather than on the client.</li>
         </ul>
 
-        <p class="sub">Why it's deferred</p>
-        <p>It <strong>forgoes offline</strong> by construction, and adds stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server. The value — browser editing without a JVM — is real, but it's a different operational profile, so it's a later extension rather than v1.</p>
+        <p class="sub">Why it was a v1 non-goal</p>
+        <p>It <strong>forgoes offline</strong> by construction, and adds stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server. The value — browser editing without a JVM — is real, but it's a different operational profile, so it landed as a later extension rather than v1.</p>
       </div>
     </section>
 
@@ -360,7 +360,7 @@
     <section>
       <div class="bottom">
         <p class="kicker">Bottom line</p>
-        <p>Tier&nbsp;C is a <strong>thin read/query/admin skin over the gateway</strong> — already built, and simple precisely because it owns no model, no identity, no merge. Tier&nbsp;B is the one place the picture changes: it buys browser editing by relocating the EMF runtime to the server and accepting stateful sessions and no offline — a deliberate v1 non-goal, sketched here so the extension is a known shape, not a surprise. Across all three tiers the invariant holds: <strong>where the EMF runtime lives decides what the client can do.</strong></p>
+        <p>Tier&nbsp;C is a <strong>thin read/query/admin skin over the gateway</strong> — already built, and simple precisely because it owns no model, no identity, no merge. Tier&nbsp;B is the one place the picture changes: it buys browser editing by relocating the EMF runtime to the server and accepting stateful sessions and no offline — originally a deliberate v1 non-goal, since built as an extension. Across all three tiers the invariant holds: <strong>where the EMF runtime lives decides what the client can do.</strong></p>
       </div>
     </section>
 
