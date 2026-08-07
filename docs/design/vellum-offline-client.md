@@ -35,6 +35,7 @@ protocols (spec §7).
 14. [Non-Functional Requirements](#14-non-functional-requirements)
 15. [Extension Points (SPIs)](#15-extension-points-spis)
 16. [Implementation Plan](#16-implementation-plan)
+- [Appendix A — Code Structure](#appendix-a--code-structure)
 
 ---
 
@@ -1514,6 +1515,142 @@ engine with commit remaining the durable checkpoint:
   ops, reconciled to the authoritative `getChanges` on the origin's commit and dropped on
   abandon. *Tests:* shadow never enters the pending log; commit replaces the shadow; crash
   mid-preview loses only the preview.
+
+---
+
+## Appendix A — Code Structure
+
+How the offline client lands in the repo: package layout, dependency boundaries, and the path to
+a future module split. All new code is **additive** — nothing in the Core SDK, server, or tests
+moves.
+
+### A.1 Module strategy — single module now, split-*ready* boundaries
+
+The repo is one Maven module, one artifact (`repository.jar`).
+
+| Option | What | Verdict |
+|---|---|---|
+| **A. Additive packages, one module** | New packages under the base package; still one jar | zero churn, tests keep passing |
+| **B. Multi-module reactor** | Split `core`/`client`/`server`/`transport`/`emf`/`cli` | real value (a client app shouldn't pull `server/`), but a large refactor — defer |
+| **C. A now, boundaries drawn for B** | Do A, keep dependencies clean so B is later mechanical | **Recommended** |
+
+A and C differ only in **discipline**: if the offline-client code never reaches into `server/`
+internals (only `RepositoryEndpoint`), the future `repository-client` module falls out for free.
+The work now is dependency hygiene, not module descriptors.
+
+### A.2 Package layout (additive, under `com.humanfactor.emf.repository`)
+
+The existing `client/` package *is* the Tier-A Core SDK (flat). The offline client is the layer
+**above** it — nest it under a `client.workspace` umbrella, mirroring how `server.*` / `transport.*`
+/ `admin.*` are already split:
+
+```
+client/                         # existing Core SDK — leave flat, unchanged
+  workspace/                    # NEW umbrella — the aggregation layer
+    Workspace, ProjectSpaceHandle,
+    WorkspaceLocator, WorkspaceStore (SPI) + FilesystemWorkspaceStore
+    ServerInfo, UserSession                 # small — keep in the umbrella root
+    credential/                             # own sub-pkg: SPI + bindings + deps
+      CredentialStore, InMemoryCredentialStore, EncryptedFileCredentialStore
+      keychain/  KeychainCredentialStore    # optional/provided dep (A.4)
+    directory/                              # folder-overlay surface
+      DirectoryFacade, DirectoryConflictResolver, FolderDeletePolicy,
+      Structure (STRUCTURE_ROOT + feature-name constants)
+    exchange/                               # import / export
+      WorkspaceExport, ProjectEntry, BundleCodec
+    WorkspaceSdk                            # the façade
+```
+
+- **Umbrella, not fragments.** One `client.workspace` unit keeps the offline client discoverable
+  and leaves the Core SDK untouched. `ServerInfo`/`UserSession` sit in the root; only `credential/`
+  and `directory/` earn sub-packages because each carries an SPI plus multiple bindings.
+- **No moving existing types.** `ProjectSpace` et al. stay put; relocating them would break imports
+  across the test tree for no benefit.
+
+### A.3 Cross-cutting placement — one feature, three packages
+
+The directory's sibling-uniqueness rule does **not** live entirely in `client.workspace.directory`;
+it follows the repo's by-concern homes:
+
+| Piece | Package | Why |
+|---|---|---|
+| `DirectoryFacade`, resolver, delete policy | `client.workspace.directory` | client-side surface |
+| `SiblingUniquenessConstraint` (soft) | existing `integrity/` | it's an `IntegrityConstraint`, beside `ReferentialIntegrityConstraint` |
+| hard sibling / acyclic check | existing `validation/` | it extends `CommitValidator` |
+
+### A.4 Dependency boundaries
+
+```mermaid
+graph LR
+    subgraph client_workspace["client.workspace.* — NEW"]
+      direction TB
+      SDK["WorkspaceSdk"]
+      DIRP["directory / credential / exchange"]
+    end
+    subgraph coresdk["client.* — Core SDK (reused)"]
+      direction TB
+      PS["ProjectSpace / SynchronizationController"]
+    end
+    subgraph corealg["core — model / operation / change / version / conflict / merge"]
+      direction TB
+      ALG["operation algebra"]
+    end
+    EP["RepositoryEndpoint<br/>(transport client stubs)"]
+    SRV["server.* (internals)"]
+    EMF["emf.* (provided)"]
+    KC["keychain lib (provided, optional)"]
+
+    client_workspace --> coresdk --> corealg
+    client_workspace --> EP
+    client_workspace -.->|credential.keychain only| KC
+    client_workspace -.->|NEVER| SRV
+    EMF -.->|provided binding| coresdk
+```
+
+*Figure: [vellum-offline-client-code-structure.svg](../diagrams/vellum-offline-client-code-structure.svg) — a pre-rendered version of the diagram above.*
+
+Three hard rules:
+
+- **EMF-free core stays EMF-free.** The Workspace layer is metamodel-agnostic (over
+  `ApiChangeRecorder` and the metamodel-agnostic `Project`). The directory overlay is *ordinary
+  operations* on reserved-structure elements, so `DirectoryFacade` is EMF-free; only the
+  resource-per-model materialization (`StructuredEmfRepository`, `ResourcePerModelMapper`) stays in
+  `emf/` as a `provided` binding. No `org.eclipse.emf` import in `client.workspace.*`.
+- **Optional deps use `provided` scope**, like EMF/Hessian. OS-keychain access lives behind a
+  `provided` optional dependency in `credential/keychain/`, so the JDK-only default (encrypted-file)
+  adds **no** new hard dependency to the core jar.
+- **Client → endpoint, not server.** `client.workspace.*` depends on `RepositoryEndpoint` + client
+  stubs + value types (`security` session records, `change`, `version`) — **never** on `server/`
+  internals. The one exception, the CLI's in-process demo REPL wiring a `SecuredRepositoryService`,
+  stays in `cli/`, keeping the SDK server-free (and the future module split clean).
+
+### A.5 SPI pattern
+
+New SPIs (`CredentialStore`, `WorkspaceStore`, `DirectoryConflictResolver`, `PresenceService`,
+`FolderDeletePolicy`) follow the repo's established form: **interface + default binding co-located,
+production binding separate, wired by constructor/factory** (the repo injects strategies via
+constructors, not `ServiceLoader`) — consistent with `AuthenticationStrategy` / `InMemory…` /
+`Ldap…` and the §15 table.
+
+### A.6 CLI structuring
+
+`cli/Cli` is one class with a big `execute(line)` switch. Two options as the workspace commands land:
+
+- **Thin route-through (recommended now):** `Cli` stays the parser; each command calls
+  `WorkspaceSdk`. Logic lives in the SDK; lowest risk.
+- **Command objects (`cli/command/*`):** refactor the switch into a registry — cleaner past ~25
+  commands, but a refactor of a tested class. Revisit only if `Cli` gets unwieldy.
+
+### A.7 Test tree & the future module cut
+
+- **Mirror packages** in `src/test/java` (repo convention), plus one end-to-end integration test in
+  the spirit of `LdapH2IntegrationTest`: open → offline edit → crash/recover → reconnect → sync,
+  exercising keychain vs encrypted-file and the authenticated≠authorized path.
+- **When B happens**, the clean cut is `repository-core` (model/operation/change/version/conflict/
+  merge) · `repository-client` (`client/` + `client.workspace`, on core + transport-client) ·
+  `repository-server` · `repository-transport-*` · `repository-emf` (provided) · `repository-cli`.
+  The boundaries above are drawn so no would-be module has a cyclic dependency on another — the
+  whole point of choosing C over plain A.
 
 ---
 

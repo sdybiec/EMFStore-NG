@@ -65,3 +65,4 @@ Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vel
 | [vellum-offline-client-secret-residency.svg](vellum-offline-client-secret-residency.svg) | §13.2 — where each secret lives | 1199 × 396 |
 | [vellum-offline-client-offline-auth.svg](vellum-offline-client-offline-auth.svg) | §13.4 — auth across the offline gap | 1017 × 912 |
 | [vellum-offline-client-implementation-plan.svg](vellum-offline-client-implementation-plan.svg) | §16 — phased implementation plan | 1755 × 142 |
+| [vellum-offline-client-code-structure.svg](vellum-offline-client-code-structure.svg) | Appendix A — package & dependency boundaries | 1604 × 529 |
