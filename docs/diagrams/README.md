@@ -49,7 +49,7 @@ Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vel
 | [vellum-offline-client-architecture.svg](vellum-offline-client-architecture.svg) | §3 — Workspace layer over the Core SDK | 3329 × 604 |
 | [vellum-offline-client-domain-model.svg](vellum-offline-client-domain-model.svg) | §4 — core concepts (class diagram) | 1454 × 932 |
 | [vellum-offline-client-store-layout.svg](vellum-offline-client-store-layout.svg) | §5.1 — managed-store on-disk layout | 1206 × 454 |
-| [vellum-offline-client-open-recover.svg](vellum-offline-client-open-recover.svg) | §5.3 — open / offline-recover flow | 687 × 1478 |
+| [vellum-offline-client-open-recover.svg](vellum-offline-client-open-recover.svg) | §5.3 — open / offline-recover flow | 2669 × 298 |
 | [vellum-offline-client-directory-tree.svg](vellum-offline-client-directory-tree.svg) | §6.1 — folder overlay (`ProjectStructure`/`Folder`/`Model`) | 716 × 478 |
 | [vellum-offline-client-collision-surfaces.svg](vellum-offline-client-collision-surfaces.svg) | §6.5.2 — three collision surfaces | 1004 × 798 |
 | [vellum-offline-client-projectspace-lifecycle.svg](vellum-offline-client-projectspace-lifecycle.svg) | §7.1 — project-space lifecycle | 1048 × 664 |
@@ -57,7 +57,7 @@ Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vel
 | [vellum-offline-client-conflict-inbox.svg](vellum-offline-client-conflict-inbox.svg) | §8.2 — unified conflict inbox | 1478 × 294 |
 | [vellum-offline-client-merge-preview.svg](vellum-offline-client-merge-preview.svg) | §8.5 — speculative merge preview | 1009 × 547 |
 | [vellum-offline-client-bundle-layout.svg](vellum-offline-client-bundle-layout.svg) | §9.2 — export-bundle container | 1187 × 454 |
-| [vellum-offline-client-import-trust-boundary.svg](vellum-offline-client-import-trust-boundary.svg) | §9.6 — import as a trust boundary | 790 × 1874 |
+| [vellum-offline-client-import-trust-boundary.svg](vellum-offline-client-import-trust-boundary.svg) | §9.6 — import as a trust boundary | 2584 × 517 |
 | [vellum-offline-client-live-layer.svg](vellum-offline-client-live-layer.svg) | §10.1 — live layer over the durable core | 1782 × 298 |
 | [vellum-offline-client-event-pull.svg](vellum-offline-client-event-pull.svg) | §10.3 — L1 event-driven pull | 1441 × 737 |
 | [vellum-offline-client-speculative-shadow.svg](vellum-offline-client-speculative-shadow.svg) | §10.6 — L3 speculative shadow layer | 639 × 430 |

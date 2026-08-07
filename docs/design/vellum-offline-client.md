@@ -352,7 +352,7 @@ persistProjectSpace(handle, ps):
 ### 5.3 Open / recover flow
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["locate(root)"] --> B{"workspace.json<br/>exists?"}
     B -- no --> C["init empty Workspace<br/>persist()"]
     B -- yes --> D["load registries<br/>(handles, servers, sessions)"]
@@ -914,7 +914,7 @@ A bundle can arrive from anywhere, so import validates before anything becomes l
 neutral decode and the server's `CommitValidator` checks rather than trusting the payload:
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["import(bundle, expectedDigest?)"] --> B{"decode (WireCodec, neutral)"}
     B --> C{"seal ok?<br/>verify / isIntact"}
     C -- no --> X["reject (IntegrityException)<br/>nothing written"]
