@@ -443,7 +443,7 @@ into a problem with **three surfaces** and a distinction the online design never
 | | Same element (same `ModelElementId`) | Different elements |
 |---|---|---|
 | **Same feature edited** (`name`/`container`) | **element-conflict** → operation-level **HARD**; `Merger` + policy (§8) | n/a |
-| **Same resulting name** in one folder | rename onto own old name = no-op | **name-collision** → integrity **SOFT** (§8.5); suffix/prompt |
+| **Same resulting name** in one folder | rename onto own old name = no-op | **name-collision** → integrity **SOFT** (spec §8.5); suffix/prompt |
 
 `ConflictDetector` sees only *element-conflicts* — two edits to `(id,"name")`. It **cannot** see
 a *name-collision*: two creates/renames on different ids touch different features, so they merge
@@ -658,8 +658,8 @@ The engine is reused verbatim (spec §8/§9); this section specifies how the off
 ### 8.2 One inbox, three conflict sources
 
 An `update`/`sync` can surface conflicts from three engines. The offline client unifies them into
-**one conflict inbox** per sync, tagged by source and severity — so the developer sees a single
-list, not three:
+**one conflict inbox** (a `ConflictInbox` — blocking `Decision`s plus non-blocking soft warnings)
+per sync, tagged by source and severity — so the developer sees a single list, not three:
 
 ```mermaid
 graph TB
@@ -677,7 +677,7 @@ graph TB
 
 - **HARD** (operation-level element-conflicts) → `Decision`s that **block** the merge until
   resolved.
-- **SOFT** (operation-level per §8.5 index tables, plus integrity/referential and directory
+- **SOFT** (operation-level per spec §8.5 index tables, plus integrity/referential and directory
   name-collisions) → **auto-merged, then reported** as warnings the developer may fix or ignore.
 
 ### 8.3 The Decision — the unit of interaction
@@ -1129,7 +1129,9 @@ class WorkspaceSdk:                              // NEW — Tier A, headless
     // --- editing & sync (delegate to Core SDK) ---
     edit(localName) -> ApiChangeRecorder                 // records to durable pending log
     commit(localName, message) -> CommitResult
-    update(localName, policy=abort) -> UpdateResult
+    update(localName, policy=abort, preview=false) -> UpdateResult   // preview = §8.5
+    conflicts(localName) -> ConflictInbox                // Decisions + soft warnings (§8.2)
+    resolve(localName, policy | resolver) -> MergeResult // §8.6
     sync(localName, message) -> SyncResult
 
     // --- directory (over reserved structure) ---
