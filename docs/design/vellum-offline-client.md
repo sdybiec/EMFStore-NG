@@ -970,13 +970,15 @@ checkpoint.** Live sync is a *faster propagation of committed work* (and, at the
 source of durable truth.
 
 ```mermaid
-graph TB
+graph LR
     subgraph Live["Live layer — ephemeral (NEW, phased)"]
+      direction TB
       EV["event-driven pull<br/>(VersionEvent → update)"]
       PR["presence<br/>(who edits what — soft state)"]
       SP["speculative op stream<br/>(pre-commit preview — frontier)"]
     end
     subgraph Core["Durable core — reused, unchanged"]
+      direction TB
       SC["SynchronizationController.update"]
       MG["Merger + conflict engine (§8)"]
       PS["ProjectSpace pending + commit"]
