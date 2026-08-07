@@ -106,6 +106,8 @@ public final class WorkspaceSdk {
 
     public List<ProjectSpaceHandle> list() { return workspace.projectSpaces(); }
 
+    public List<ServerInfo> servers() { return workspace.servers(); }
+
     /** Materialize a project space (lazily, offline) and wire its controller (spec §11, §5.3). */
     public ProjectSpace use(String localName) {
         ProjectSpace cached = openSpaces.get(localName);
