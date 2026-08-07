@@ -59,6 +59,10 @@ what both notes turn on.
   domain rules via a `FeatureConflictPolicy`: a *relaxed* order-insensitivity rule and a *stricter*
   keyed-uniqueness rule, the latter enforced in two venues (the client merge-time pair rule and the server-side
   `KeyedUniquenessConstraint` over materialized state), the metamodel-derived policy, and the unified sync wiring.
+- **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — an alternative detection *engine*
+  (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise
+  comparison, with the two domain rules expressed as reservation granularity, an O(n) inverted-index candidate
+  finder, and an exhaustive oracle proving it bit-identical to the pairwise strategy.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path.
 - **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
