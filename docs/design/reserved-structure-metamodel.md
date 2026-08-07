@@ -231,7 +231,10 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
   JSON/HTTPS wire** (verified: a workspace shares and checks back out split by model over HTTPS, cross-model
   href included).
 - **Incremental checkout — implemented** as `StructuredEmfRepository.incrementalCheckout(service, projectId,
-  into, structurePkg, baseUri, from, currentLayout)`. Re-checking out the head over a workspace already at
+  into, structurePkg, baseUri, from, currentLayout)`. It layers on the *server-side* resolve (nearest-snapshot
+  + forward replay of the unified `Project`, whose read cost is bounded by the snapshot cadence — see
+  [persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md) §3, *The checkout / resolve
+  read path*); this is the partition-aware layer above it. Re-checking out the head over a workspace already at
   version `from` classifies each instance resource against the diff, returning
   `IncrementalCheckout(version, branch, layout, rewritten, reused, removed)`:
   - the changed element ids from `getChanges(from, to)` (composites flattened via `subOperationsStar`) are

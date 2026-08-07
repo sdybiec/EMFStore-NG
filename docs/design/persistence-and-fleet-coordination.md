@@ -411,6 +411,13 @@ engine.resolve`; reconstruction in `VersioningEngine.resolve` (`server/Versionin
 to nearest snapshot ≤ `snapshotInterval`) version rows, so a head with 10,000 versions still costs ~5 reads
 + ~5 replays. The snapshot spacing chosen on *write* (§1) is what makes the *read* cheap.
 
+This section is the *server-side* resolve — it reconstructs the one unified `Project`. The
+**client-side, partition-aware** layer sits directly on top: `StructuredEmfRepository` materializes that
+resolved `Project` back into split resources, and its incremental checkout re-checks a head into a workspace
+already at an older version, rewriting only the model files a diff actually touched instead of the whole tree
+(and, over the sync endpoint, replaying only the delta so the project never crosses the wire). See
+[reserved-structure-metamodel.md](reserved-structure-metamodel.md) — *Incremental checkout*.
+
 **The read path takes no locks** — no latch, no `FOR UPDATE`, each SELECT on its own autocommit connection —
 and is still consistent, because of append-only immutability:
 
