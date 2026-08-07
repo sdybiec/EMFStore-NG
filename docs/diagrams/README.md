@@ -44,24 +44,24 @@ separately below.
 
 Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vellum-offline-client.md).
 
-| Diagram | Section |
-|---------|---------|
-| [vellum-offline-client-architecture.svg](vellum-offline-client-architecture.svg) | §3 — Workspace layer over the Core SDK |
-| [vellum-offline-client-domain-model.svg](vellum-offline-client-domain-model.svg) | §4 — core concepts (class diagram) |
-| [vellum-offline-client-store-layout.svg](vellum-offline-client-store-layout.svg) | §5.1 — managed-store on-disk layout |
-| [vellum-offline-client-open-recover.svg](vellum-offline-client-open-recover.svg) | §5.3 — open / offline-recover flow |
-| [vellum-offline-client-directory-tree.svg](vellum-offline-client-directory-tree.svg) | §6.1 — folder overlay (`ProjectStructure`/`Folder`/`Model`) |
-| [vellum-offline-client-collision-surfaces.svg](vellum-offline-client-collision-surfaces.svg) | §6.5.2 — three collision surfaces |
-| [vellum-offline-client-projectspace-lifecycle.svg](vellum-offline-client-projectspace-lifecycle.svg) | §7.1 — project-space lifecycle |
-| [vellum-offline-client-sync-sequence.svg](vellum-offline-client-sync-sequence.svg) | §7.2 — commit / update / sync sequence |
-| [vellum-offline-client-conflict-inbox.svg](vellum-offline-client-conflict-inbox.svg) | §8.2 — unified conflict inbox |
-| [vellum-offline-client-merge-preview.svg](vellum-offline-client-merge-preview.svg) | §8.5 — speculative merge preview |
-| [vellum-offline-client-bundle-layout.svg](vellum-offline-client-bundle-layout.svg) | §9.2 — export-bundle container |
-| [vellum-offline-client-import-trust-boundary.svg](vellum-offline-client-import-trust-boundary.svg) | §9.6 — import as a trust boundary |
-| [vellum-offline-client-live-layer.svg](vellum-offline-client-live-layer.svg) | §10.1 — live layer over the durable core |
-| [vellum-offline-client-event-pull.svg](vellum-offline-client-event-pull.svg) | §10.3 — L1 event-driven pull |
-| [vellum-offline-client-speculative-shadow.svg](vellum-offline-client-speculative-shadow.svg) | §10.6 — L3 speculative shadow layer |
-| [vellum-offline-client-offline-live-transitions.svg](vellum-offline-client-offline-live-transitions.svg) | §10.7 — offline / live transitions |
-| [vellum-offline-client-secret-residency.svg](vellum-offline-client-secret-residency.svg) | §13.2 — where each secret lives |
-| [vellum-offline-client-offline-auth.svg](vellum-offline-client-offline-auth.svg) | §13.4 — auth across the offline gap |
-| [vellum-offline-client-implementation-plan.svg](vellum-offline-client-implementation-plan.svg) | §16 — phased implementation plan |
+| Diagram | Section | Size (px) |
+|---------|---------|-----------|
+| [vellum-offline-client-architecture.svg](vellum-offline-client-architecture.svg) | §3 — Workspace layer over the Core SDK | 3329 × 604 |
+| [vellum-offline-client-domain-model.svg](vellum-offline-client-domain-model.svg) | §4 — core concepts (class diagram) | 1454 × 932 |
+| [vellum-offline-client-store-layout.svg](vellum-offline-client-store-layout.svg) | §5.1 — managed-store on-disk layout | 1206 × 454 |
+| [vellum-offline-client-open-recover.svg](vellum-offline-client-open-recover.svg) | §5.3 — open / offline-recover flow | 687 × 1478 |
+| [vellum-offline-client-directory-tree.svg](vellum-offline-client-directory-tree.svg) | §6.1 — folder overlay (`ProjectStructure`/`Folder`/`Model`) | 716 × 478 |
+| [vellum-offline-client-collision-surfaces.svg](vellum-offline-client-collision-surfaces.svg) | §6.5.2 — three collision surfaces | 1004 × 798 |
+| [vellum-offline-client-projectspace-lifecycle.svg](vellum-offline-client-projectspace-lifecycle.svg) | §7.1 — project-space lifecycle | 1048 × 664 |
+| [vellum-offline-client-sync-sequence.svg](vellum-offline-client-sync-sequence.svg) | §7.2 — commit / update / sync sequence | 1752 × 964 |
+| [vellum-offline-client-conflict-inbox.svg](vellum-offline-client-conflict-inbox.svg) | §8.2 — unified conflict inbox | 1478 × 294 |
+| [vellum-offline-client-merge-preview.svg](vellum-offline-client-merge-preview.svg) | §8.5 — speculative merge preview | 1009 × 547 |
+| [vellum-offline-client-bundle-layout.svg](vellum-offline-client-bundle-layout.svg) | §9.2 — export-bundle container | 1187 × 454 |
+| [vellum-offline-client-import-trust-boundary.svg](vellum-offline-client-import-trust-boundary.svg) | §9.6 — import as a trust boundary | 790 × 1874 |
+| [vellum-offline-client-live-layer.svg](vellum-offline-client-live-layer.svg) | §10.1 — live layer over the durable core | 1782 × 298 |
+| [vellum-offline-client-event-pull.svg](vellum-offline-client-event-pull.svg) | §10.3 — L1 event-driven pull | 1441 × 737 |
+| [vellum-offline-client-speculative-shadow.svg](vellum-offline-client-speculative-shadow.svg) | §10.6 — L3 speculative shadow layer | 639 × 430 |
+| [vellum-offline-client-offline-live-transitions.svg](vellum-offline-client-offline-live-transitions.svg) | §10.7 — offline / live transitions | 576 × 640 |
+| [vellum-offline-client-secret-residency.svg](vellum-offline-client-secret-residency.svg) | §13.2 — where each secret lives | 1199 × 396 |
+| [vellum-offline-client-offline-auth.svg](vellum-offline-client-offline-auth.svg) | §13.4 — auth across the offline gap | 1017 × 912 |
+| [vellum-offline-client-implementation-plan.svg](vellum-offline-client-implementation-plan.svg) | §16 — phased implementation plan | 1755 × 142 |
