@@ -65,9 +65,14 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return this;
     }
 
-    /** Attaches the performance-metrics collector so commits record outcomes (spec §13.3). */
+    /**
+     * Attaches the performance-metrics collector so commits and {@code sync} locks record outcomes
+     * (spec §13.3). The same collector is propagated to the {@link LockManager}, so lock hold time,
+     * grants, rejections, and stale-lock breaks are captured through this service's lock calls.
+     */
     public RepositoryService withMetrics(com.humanfactor.emf.repository.observability.PerformanceMetrics metrics) {
         this.metrics = metrics;
+        locks.withMetrics(metrics); // sync-lock hold/grant/reject/stale-break (spec §7.3, §14.8)
         return this;
     }
 
@@ -93,6 +98,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public RepositoryService withLockManager(LockManager lockManager) {
         this.locks = lockManager;
+        if (metrics != null) locks.withMetrics(metrics); // keep lock metrics wired if already set
         return this;
     }
 
