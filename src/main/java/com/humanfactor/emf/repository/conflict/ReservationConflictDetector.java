@@ -1,11 +1,6 @@
 package com.humanfactor.emf.repository.conflict;
 
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
-import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
-import com.humanfactor.emf.repository.operation.ReferenceOperation;
-import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -121,7 +116,7 @@ public final class ReservationConflictDetector {
             }
         }
         worst = Severity.max(worst, keyedConflict(fl.keyedAdds(), fi.keyedAdds()));
-        return Severity.max(worst, oppositeConflict(fl.opposites(), fi.opposites()));
+        return Severity.max(worst, OppositeReservations.conflict(fl.opposites(), fi.opposites()));
     }
 
     /** The compiled footprint of an operation, built once and cached (see {@link #footprints}). */
@@ -136,14 +131,15 @@ public final class ReservationConflictDetector {
             reservations.add(ReservationSet.of(primitive, policy));
         }
         Footprint compiled = new Footprint(
-                reservations, ReservationIndex.keyedAdditions(op, policy), oppositeClaims(primitives));
+                reservations, ReservationIndex.keyedAdditions(op, policy),
+                OppositeReservations.claims(primitives, singleValuedOpposites));
         footprints.put(op, compiled);
         return compiled;
     }
 
     /** An operation's derived footprint: primitive reservations, keyed additions, and opposite-endpoint claims. */
     private record Footprint(List<ReservationSet> primitives, List<ReservationIndex.KeyedAdd> keyedAdds,
-                             List<OppositeClaim> opposites) {}
+                             List<OppositeReservations.Claim> opposites) {}
 
     /** Intersect two primitive footprints: the worst of the delete-vs-use, single-slot, and index collisions. */
     private Severity primitiveConflict(ReservationSet a, ReservationSet b) {
@@ -209,64 +205,6 @@ public final class ReservationConflictDetector {
             }
         }
         return Severity.NONE;
-    }
-
-    // ---- opposite reservations (opt-in) ----------------------------------------
-
-    /** What a bidirectional reference op implies for a single-valued opposite endpoint {@code (target, feature)}. */
-    private record OppositeClaim(ModelElementId target, String feature, ModelElementId owner) {}
-
-    /**
-     * A hard conflict when two ops force the same single-valued opposite endpoint to different owners — e.g.
-     * {@code A.ref = B} (so {@code B.opp = A}) versus {@code C.ref = B} (so {@code B.opp = C}). A {@code null}
-     * owner is a detach (a remove/unset); attach-vs-detach on the same endpoint contradicts too.
-     */
-    private static Severity oppositeConflict(List<OppositeClaim> local, List<OppositeClaim> incoming) {
-        if (local.isEmpty() || incoming.isEmpty()) {
-            return Severity.NONE;
-        }
-        for (OppositeClaim l : local) {
-            for (OppositeClaim i : incoming) {
-                if (l.target().equals(i.target()) && l.feature().equals(i.feature())
-                        && !Objects.equals(l.owner(), i.owner())) {
-                    return Severity.HARD;
-                }
-            }
-        }
-        return Severity.NONE;
-    }
-
-    /** The opposite-endpoint claims of an op's primitives — empty unless the opposite dimension is enabled. */
-    private List<OppositeClaim> oppositeClaims(List<AbstractOperation> primitives) {
-        if (singleValuedOpposites.isEmpty()) {
-            return List.of();
-        }
-        List<OppositeClaim> claims = new ArrayList<>();
-        for (AbstractOperation p : primitives) {
-            if (!(p instanceof ReferenceOperation ref) || !ref.bidirectional()
-                    || p instanceof MReferenceMoveOperation) { // a move leaves the opposite endpoint unchanged
-                continue;
-            }
-            String opposite = ref.oppositeFeature();
-            if (opposite == null || !singleValuedOpposites.contains(opposite)) {
-                continue;
-            }
-            ModelElementId owner = ref.modelElementId();
-            if (p instanceof SingleReferenceOperation s) {
-                if (s.newValue() != null) {
-                    claims.add(new OppositeClaim(s.newValue(), opposite, owner));   // new.opp = owner
-                }
-                if (s.oldValue() != null) {
-                    claims.add(new OppositeClaim(s.oldValue(), opposite, null));     // old.opp detached
-                }
-            } else if (p instanceof MultiReferenceOperation m) {
-                ModelElementId claimed = m.isAdd() ? owner : null; // add attaches to owner; remove detaches
-                for (ModelElementId value : m.values()) {
-                    claims.add(new OppositeClaim(value, opposite, claimed));
-                }
-            }
-        }
-        return claims;
     }
 
     private static boolean isPair(ReservationSet.RefKind a, ReservationSet.RefKind b,

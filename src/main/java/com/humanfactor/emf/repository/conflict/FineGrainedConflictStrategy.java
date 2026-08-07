@@ -47,20 +47,35 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
     private enum Kind { ADD, REMOVE, MOVE }
 
     private final FeatureConflictPolicy policy;
+    private final Set<String> singleValuedOpposites; // opposite features to treat as 1:1; empty ⇒ overlay off
 
     public FineGrainedConflictStrategy() {
-        this(FeatureConflictPolicy.defaults());
+        this(FeatureConflictPolicy.defaults(), Set.of());
     }
 
     public FineGrainedConflictStrategy(FeatureConflictPolicy policy) {
+        this(policy, Set.of());
+    }
+
+    /**
+     * Additionally raises the bidirectional opposite-endpoint conflict (spec §8.5) for the reference features
+     * named single-valued in {@code singleValuedOpposites}: {@code A.ref = B} versus {@code C.ref = B} both force
+     * {@code B}'s single-valued opposite, a hard conflict neither operation names. Opt-in (an empty set is inert),
+     * so the shipped strategy is unchanged; supplying the set (from
+     * {@code EmfModelMapper.singleValuedReferenceFeatures}) surfaces opposite conflicts everywhere this strategy
+     * grades — including the sync gate and the {@code Merger}.
+     */
+    public FineGrainedConflictStrategy(FeatureConflictPolicy policy, Set<String> singleValuedOpposites) {
         this.policy = policy;
+        this.singleValuedOpposites = singleValuedOpposites;
     }
 
     @Override
     public Severity conflicts(AbstractOperation a, AbstractOperation b) {
-        // The structural verdict, then the keyed-uniqueness overlay folded in by max: the overlay can only
-        // raise severity, so it never violates the conservative-approximation contract (spec §8.2).
-        return Severity.max(baseConflicts(a, b), keyedUniquenessSeverity(a, b));
+        // The structural verdict, then the keyed-uniqueness and opposite overlays folded in by max: an overlay
+        // can only raise severity, so it never violates the conservative-approximation contract (spec §8.2).
+        Severity worst = Severity.max(baseConflicts(a, b), keyedUniquenessSeverity(a, b));
+        return Severity.max(worst, OppositeReservations.conflict(a, b, singleValuedOpposites));
     }
 
     /** The structural (metamodel-agnostic) verdict of §8.4, with per-feature order-relaxation in §8.5. */

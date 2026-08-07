@@ -49,7 +49,21 @@ public final class ConflictDetector {
      * the reservation engine (spec §8.3).
      */
     public static ConflictDetector reservationBacked(FeatureConflictPolicy policy) {
-        return new ConflictDetector(new ConflictDetectionConfig(new FineGrainedConflictStrategy(policy)), policy);
+        return reservationBacked(policy, java.util.Set.of());
+    }
+
+    /**
+     * As {@link #reservationBacked(FeatureConflictPolicy)}, additionally surfacing the bidirectional
+     * opposite-endpoint conflict (spec §8.5) for the reference features named single-valued in
+     * {@code singleValuedOpposites} — the grading strategy carries the opposite overlay, and the reservation
+     * index already makes the candidate (opposite operations share the target element). So the sync gate and the
+     * {@code Merger} surface opposite conflicts too. Source the set from
+     * {@code EmfModelMapper.singleValuedReferenceFeatures}.
+     */
+    public static ConflictDetector reservationBacked(FeatureConflictPolicy policy,
+                                                     java.util.Set<String> singleValuedOpposites) {
+        return new ConflictDetector(
+                new ConflictDetectionConfig(new FineGrainedConflictStrategy(policy, singleValuedOpposites)), policy);
     }
 
     public ConflictDetectionConfig config() {
