@@ -201,6 +201,15 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
 
 ## Serialization & partitioning (the edge — option C)
 
+> **"Partition" here = Tessera fragmentation.** Throughout this note a *partition* is a **Tessera
+> `Partition`** — a fragment of the project graph (one model or subtree) that can be stored and
+> stream-checked-out on its own (spec §14.4). It is a distinct concept from the same word elsewhere in the
+> design notes: the `(feature, key)` **key partition** in
+> [reservation-conflict-detection.md](reservation-conflict-detection.md) (a set-partition in conflict
+> detection), a **network partition** (a fault in the production-readiness harness), and **per-tenant
+> partitioning** of the audit projection ([history-audit-projection.md](history-audit-projection.md), a
+> data-at-rest isolation sense). Same word, four unrelated concerns.
+
 - **Resource-per-model — implemented** as `emf.ResourcePerModelMapper` (companion to the
   `1 Project ⇄ 1 XMIResource` `EmfModelMapper`). `write(project, rs, structurePkg, baseUri)`
   materializes every EObject in one `ResourceSet`, then anchors the `ProjectStructure` root into a
