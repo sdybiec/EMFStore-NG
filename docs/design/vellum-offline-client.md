@@ -643,22 +643,144 @@ never blocks on session state.
 
 ## 8. Versioning, History & Conflict/Merge
 
-All reused; the workspace surfaces them.
+The engine is reused verbatim (spec §8/§9); this section specifies how the offline client
+**surfaces** it — turning `ConflictResult` / `MergeResult` into something a developer can act on.
+
+### 8.1 Time-travel & history
 
 - **Time-travel.** `VersioningEngine.resolve(projectId, VersionId)` materializes any stored
-  version (nearest snapshot + replay). The workspace exposes `checkoutVersion(id, version)`
-  into a detached read-only project space for inspection or diff.
+  version (nearest snapshot + replay); the workspace exposes `checkoutVersion(id, version)` into
+  a detached read-only project space for inspection or diff.
 - **History & diff.** `HistoryBrowser` gives per-version `VersionInfo` (author/time/message +
-  `ChangeSummary`) and operation-level `Diff` between any two versions — surfaced as
-  `history` / `diff` facade calls and CLI commands.
-- **Conflict/merge.** `FineGrainedConflictDetection` gates `update`; on a hard conflict the
-  workspace drives `Merger` under a `HeadlessMergePolicy` (`abort` default, `prefer-local`,
-  `prefer-incoming`, or an interactive resolver frontend). Structural edits (rename/move a
-  model) conflict on their single feature exactly like any model edit (§6.3), so the folder
-  overlay merges with no special machinery.
+  `ChangeSummary`) and operation-level `Diff` (`OperationStats`) between any two versions —
+  surfaced as `history` / `diff` facade calls and CLI commands.
 
-Structure and domain edits share **one per-project history**, so a cross-model refactor
-(create a folder, move models, re-point a reference) commits, merges, and reverts atomically.
+### 8.2 One inbox, three conflict sources
+
+An `update`/`sync` can surface conflicts from three engines. The offline client unifies them into
+**one conflict inbox** per sync, tagged by source and severity — so the developer sees a single
+list, not three:
+
+```mermaid
+graph TB
+    subgraph Sources
+      OP["operation conflicts<br/>ConflictDetector.detect<br/>(HARD | SOFT)"]
+      IN["integrity soft-conflicts<br/>SoftConflictService<br/>(referential)"]
+      DIR["directory name-collisions<br/>SiblingUniquenessConstraint (§6.5)<br/>(SOFT)"]
+    end
+    OP --> BOX["Conflict inbox (per sync)"]
+    IN --> BOX
+    DIR --> BOX
+    BOX --> HARD["blocking: HARD → Decisions<br/>(must resolve before MERGED)"]
+    BOX --> SOFT["non-blocking: SOFT → warnings<br/>(auto-merged, reported)"]
+```
+
+- **HARD** (operation-level element-conflicts) → `Decision`s that **block** the merge until
+  resolved.
+- **SOFT** (operation-level per §8.5 index tables, plus integrity/referential and directory
+  name-collisions) → **auto-merged, then reported** as warnings the developer may fix or ignore.
+
+### 8.3 The Decision — the unit of interaction
+
+A `Decision(localOperations, incomingOperations)` is a connected component of mutually
+hard-conflicting operations — the atom the developer resolves. The surface renders it
+**semantically**, not as raw `AbstractOperation`s:
+
+| Raw | Surfaced (structure-aware) |
+|---|---|
+| `AttributeOperation(id,"name","Grimm","A")` vs `(…,"Grimm","B")` | "**Grimm** (Fiction/): you renamed → *A*, incoming → *B*" |
+| `SingleReferenceOperation(id,"container",…,F1,F2)` vs `(…,F1,F3)` | "**Atlas**: you moved to *Reference/*, incoming to *Archive/*" |
+| `AttributeOperation(bookId,"title",…)` (both) | "**Book #42** title: yours *X*, incoming *Y*" |
+
+Rendering resolves ids → names/paths against the checked-out project (reusing the §6.5 `view`),
+so a Decision reads as "which of these two edits to *this thing* wins."
+
+### 8.4 The `requires`-cascade disclosure
+
+Resolving a Decision **rejects one side** — and rejection is not local:
+`Merger.closeRejectionUnderRequires` drops any pending op that `requires` a rejected op (spec
+§8.4). The surface **discloses that blast radius before the choice is committed**:
+
+```
+previewRejection(decision, choice):
+    rejected = (choice == ACCEPT_INCOMING) ? decision.localOperations : decision.incomingOperations
+    return requiresClosure(rejected, allPending)     // the ops that will ALSO be dropped
+```
+
+Example: *"Taking the incoming rename also drops your 2 dependent edits: add-Chapter,
+set-summary."* Hiding this is how a merge quietly loses work — so it is shown, per Decision,
+before apply.
+
+### 8.5 Merge preview & the two-phase outcome
+
+Merge is two-phase (decide → rewind-apply-reapply → new pending). The client runs it
+**speculatively on copies** to preview the outcome before committing to it:
+
+```mermaid
+sequenceDiagram
+    actor Dev
+    participant WS as Workspace
+    participant MG as Merger
+    Dev->>WS: update --preview  (tentative policy)
+    WS->>MG: merge(copy, local, incoming, policy)
+    MG-->>WS: MergeResult{ decisions, mergedPending }
+    WS-->>Dev: per-Decision choice + resulting pending + project diff
+    alt accept
+        Dev->>WS: apply → new pending, advance base (MERGED)
+    else redo / abort
+        Dev->>WS: change choices, or abort (workspace untouched)
+    end
+```
+
+`MergeResult.mergedPending()` is the exact pending list the workspace will hold post-merge; a
+`Diff` against pre-merge state shows the net effect — both shown before the developer commits. An
+**aborted** merge (`MergeAbortedException`) leaves the workspace byte-for-byte unchanged, and the
+surface says so.
+
+### 8.6 Resolution — headless vs interactive, one pass
+
+Both modes drive the same engine through one seam, and one pass settles **hard and soft
+together** (element-conflicts via `MergeChoice`, name-collisions via the §6.5
+`DirectoryConflictResolver`):
+
+| Mode | Seam | Behavior |
+|---|---|---|
+| Headless (default) | `AbortOnHardConflictPolicy` | any hard conflict → `CONFLICT`, nothing applied |
+| Headless (bulk) | `PreferLocalPolicy` / `PreferIncomingPolicy` | pick a side for every Decision |
+| Interactive | `InteractiveMergePolicy` | prompt per Decision (accept-local / accept-incoming / view); soft collisions inline |
+
+The interactive prompt reuses the §6.5 flow (per-item, `view` sub-view, apply-to-all); every
+choice is journaled (below).
+
+### 8.7 Provenance — what the merge discarded
+
+A merge **silently drops one side of every hard conflict** — so the discard is recorded, never
+lost. Each resolution appends a `MergeAuditEvent` to the `MergeAuditLog`: outcome, base from→to,
+each hard conflict with element ids and **the side kept**
+(`ACCEPT_LOCAL`/`ACCEPT_INCOMING`/`ABORT`), and which models were rewritten. Surfaced as:
+
+> *"Merged v7→v9: kept your rename of **Grimm**; took incoming move of **Andersen**; discarded
+> incoming rename of Grimm."*
+
+The trail is queryable (`history --merges`), exportable and integrity-sealed (`MergeAuditExport`),
+so "which side did we drop, and who chose?" always has an answer.
+
+### 8.8 Surfacing through SDK / CLI
+
+| Surface | Returns / shows |
+|---|---|
+| `update(localName, policy)` | `UpdateResult{ UP_TO_DATE \| UPDATED \| MERGED \| CONFLICT, decisions, softWarnings }` |
+| **`conflicts <localName>`** | pending `Decision`s (semantic) + soft warnings + blast-radius per Decision |
+| **`resolve <localName> [--local\|--incoming\|--interactive]`** | drives `Merger`, returns `MergeResult` |
+| **`update --preview`** | the §8.5 preview (no state change) |
+| `history --merges` | the `MergeAuditLog` trail |
+| `status` | count of unresolved Decisions + soft warnings |
+
+`CONFLICT` never leaves the workspace half-merged: it stays `Dirty` (§7.1), and the developer
+resolves via `resolve` or re-runs `update` with a policy.
+
+Structure and domain edits share **one per-project history**, so a cross-model refactor (create a
+folder, move models, re-point a reference) surfaces, merges, and reverts as **one** unit.
 
 ---
 
@@ -927,8 +1049,9 @@ update/sync/branch/history`) with workspace, server, and directory commands. New
 | **`rm <path> [-r]`** | delete (require-empty / cascade) | `dir().delete` |
 | **`find <query> [--in <path>] [--kind …]`** | search models | `dir().search` |
 | `set <id> <feature> <value>` | edit a domain element | `edit()` |
-| `commit <msg>` / `update [--prefer-…]` / `sync <msg>` | synchronize | Core SDK |
-| `history` / **`diff <v1> <v2>`** | inspect versions | `HistoryBrowser` |
+| `commit <msg>` / `update [--prefer-… \| --preview]` / `sync <msg>` | synchronize | Core SDK |
+| **`conflicts`** / **`resolve [--local\|--incoming\|--interactive]`** | inspect & resolve the conflict inbox (§8.2–8.7) | `Merger` / resolvers |
+| `history [--merges]` / **`diff <v1> <v2>`** | inspect versions & merge provenance | `HistoryBrowser` / `MergeAuditLog` |
 | **`export <file>` / `import <file>`** | portability | `export`/`import` |
 
 The CLI stays **headless and scriptable** (`execute(line) -> String`), and uses a
@@ -1038,8 +1161,12 @@ reject; offline create gets a final id; two clients' same-name creates auto-rena
 soft; commit-time rejection → update → re-commit loop.
 
 **P5 — SDK & CLI.** `WorkspaceSdk` façade; extend `cli/Cli` with `remote/projects/ls/tree/
-mkdir/newmodel/mv/rm/find/diff` and route existing verbs through the SDK (gaining durability).
-*Tests:* scripted `execute(line)` end-to-end; durable across a simulated restart.
+mkdir/newmodel/mv/rm/find/diff` plus the conflict surface (`conflicts`, `resolve`,
+`update --preview`, `history --merges`) over §8.2–8.7, and route existing verbs through the SDK
+(gaining durability). *Tests:* scripted `execute(line)` end-to-end; the conflict inbox unifies
+operation + integrity + directory sources; a Decision renders semantically with its
+requires-blast-radius; `--preview` mutates nothing; merge provenance is journaled; durable across
+a simulated restart.
 
 **P6 — Import/Export.** Whole-workspace + per-project bundles, secret-scrubbed, format-versioned
 with forward migration. *Tests:* export→import round-trip; secrets absent; older-format import
