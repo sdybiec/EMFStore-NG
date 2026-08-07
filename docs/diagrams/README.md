@@ -59,7 +59,7 @@ Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vel
 | [vellum-offline-client-bundle-layout.svg](vellum-offline-client-bundle-layout.svg) | §9.2 — export-bundle container | 1187 × 454 |
 | [vellum-offline-client-import-trust-boundary.svg](vellum-offline-client-import-trust-boundary.svg) | §9.6 — import as a trust boundary | 2584 × 517 |
 | [vellum-offline-client-live-layer.svg](vellum-offline-client-live-layer.svg) | §10.1 — live layer over the durable core | 1782 × 298 |
-| [vellum-offline-client-event-pull.svg](vellum-offline-client-event-pull.svg) | §10.3 — L1 event-driven pull | 1441 × 737 |
+| [vellum-offline-client-event-pull.svg](vellum-offline-client-event-pull.svg) | §10.3 — L1 event-driven pull | 1440 × 737 |
 | [vellum-offline-client-speculative-shadow.svg](vellum-offline-client-speculative-shadow.svg) | §10.6 — L3 speculative shadow layer | 639 × 430 |
 | [vellum-offline-client-offline-live-transitions.svg](vellum-offline-client-offline-live-transitions.svg) | §10.7 — offline / live transitions | 576 × 640 |
 | [vellum-offline-client-secret-residency.svg](vellum-offline-client-secret-residency.svg) | §13.2 — where each secret lives | 1199 × 396 |
