@@ -1,6 +1,11 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.hessian.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import java.net.URI;
+import java.security.NoSuchAlgorithmException;
+import javax.net.ssl.SSLContext;
 
 /**
  * Immutable connection descriptor for a remote Vellum server (spec §4.3).
@@ -10,8 +15,32 @@ public record ServerInfo(String id, String host, int port, Protocol protocol, St
 
     public ServerRef ref() { return new ServerRef(id); }
 
-    /** Build the transport client for this server (spec §4.3). */
+    /** The base URI {@code https://host:port[/repo]} the transport client is built on (spec §4.3). */
+    public URI uri() {
+        String path = (repository == null || repository.isBlank()) ? "" : "/" + repository;
+        return URI.create("https://" + host + ":" + port + path);
+    }
+
+    /** Build the transport client for this server using the default (cert-validating) TLS (spec §4.3, §13.6). */
     public RepositoryEndpoint endpoint() {
-        throw new UnsupportedOperationException("stub: ServerInfo.endpoint — spec §4.3");
+        return endpoint(defaultTls());
+    }
+
+    /** Build the transport client with an explicit {@link SSLContext} (spec §4.3). */
+    public RepositoryEndpoint endpoint(SSLContext tls) {
+        return switch (protocol) {
+            case HTTPS -> RepositoryHttpClient.https(uri(), tls);
+            case HESSIAN -> RemoteRepositoryService.of(uri());
+            case IN_PROCESS -> throw new UnsupportedOperationException(
+                "IN_PROCESS endpoint is supplied directly, not built from ServerInfo");
+        };
+    }
+
+    private static SSLContext defaultTls() {
+        try {
+            return SSLContext.getDefault();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("no default TLS context", e);
+        }
     }
 }

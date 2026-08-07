@@ -1,16 +1,27 @@
 package com.humanfactor.emf.repository.client.workspace.credential;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Test/embedded default: process-only, never written to disk (spec §13.3). */
 public final class InMemoryCredentialStore implements CredentialStore {
+
+    private final Map<String, Secret> secrets = new ConcurrentHashMap<>();
+
+    static String key(String serverId, String username) {
+        return serverId + " " + username;
+    }
+
     @Override public void store(String serverId, String username, Secret secret) {
-        throw new UnsupportedOperationException("stub: InMemoryCredentialStore.store — spec §13.3");
+        secrets.put(key(serverId, username), secret);   // overwrite = rotation (spec §13.8)
     }
+
     @Override public Optional<Secret> load(String serverId, String username) {
-        throw new UnsupportedOperationException("stub: InMemoryCredentialStore.load — spec §13.3");
+        return Optional.ofNullable(secrets.get(key(serverId, username)));
     }
+
     @Override public void delete(String serverId, String username) {
-        throw new UnsupportedOperationException("stub: InMemoryCredentialStore.delete — spec §13.3");
+        secrets.remove(key(serverId, username));
     }
 }
