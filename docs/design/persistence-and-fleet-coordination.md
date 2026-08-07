@@ -110,8 +110,15 @@ project  : [ elementCount ]                     then, per element:
 element  : [ id ][ type ]
            [ attrCount ]   then per attribute:  [ name ][ tagged value ]
            [ refCount ]    then per reference:  [ feature ][ targetCount ][ target id … ]
+           [ mapCount ]    then per map feature: [ feature ][ entryCount ][ key value · cell … ]
 value    : [ type-tag ][ payload ]              V_STRING | V_INT | V_LONG | V_BOOL | V_DOUBLE | … | V_JAVA
+cell     : [ present? ][ isRef? ]  then  ref → [ id ]  |  datatype → [ tagged value ]
 ```
+
+The trailing `mapCount` block holds the element's map-valued features (EMF `EMap`s): each entry is a datatype
+key and a **value cell** that is either a reference id or a tagged datatype value. A mapless element writes
+`mapCount = 0` — four zero bytes — so the block is additive; it was folded into the `FORMAT_2` element body
+in place (there is no `FORMAT_3`).
 
 Attribute values carry a **type tag** (`writeValue:448`): JDK-stable types (`String`, the boxed primitives)
 are written explicitly, and only an exotic value escapes to `V_JAVA` — a single `ObjectOutputStream` blob for
@@ -139,6 +146,7 @@ sealed.
 │   i32     operationCount
 │   op ×N   u8 tag + tag-specific fields
 │           OP_ATTR = str elementId · str feature · val old · val new
+│           OP_MAP  = str elementId · str feature · val key · cell old · cell new
 │           (OP_SINGLE_REF / OP_MULTI_REF / OP_MOVE / OP_CREATE_DELETE /
 │            OP_COMPOSITE each have their own field layout)
 │ u8     hasSnapshot?
@@ -147,6 +155,7 @@ sealed.
 │   elem ×M str id · str type
 │           i32 attrCount · [ str name · val value ] ×attrCount
 │           i32 refCount  · [ str feature · i32 n · str id ×n ] ×refCount
+│           i32 mapCount  · [ str feature · i32 m · [ val key · cell ] ×m ] ×mapCount
 ├─ TRAILER · 4 bytes ────────────────────────────────────────────────
 │ u32    CRC32 over header + body
 └────────────────────────────────────────────────────────────────────
@@ -157,15 +166,19 @@ primitives (big-endian):  u8 = 1B · i32 = 4B · i64 = 8B
   val   u8 type-tag, then payload:  V_NULL → –   V_STRING → u16+UTF-8         (writeValue)
         V_BOOL → u8   V_INT → i32   V_LONG/V_DOUBLE → 8B   V_FLOAT/V_SHORT/V_BYTE/V_CHAR → 2–4B
         V_JAVA → i32 length + ObjectOutputStream blob  (escape for exotic values only)
+  cell  u8 present-flag, then if present  u8 isRef-flag  then  ref → str id  |  datatype → val  (writeMapValue)
 ```
+
+The `op ×N` tag list gains `OP_MAP = 7` (a map put/update/remove): element id, feature, the datatype key, and
+the old/new value cells.
 
 Everything above the trailer is what `EncryptingVersionCodec` sees as plaintext; the CRC32 is over the
 `FORMAT_2` header and body, so it also covers the format byte itself.
 
-**A worked decode.** The 115-byte blob below is a *real* `FORMAT_2` encoding — produced by the codec, not
+**A worked decode.** The 119-byte blob below is a *real* `FORMAT_2` encoding — produced by the codec, not
 hand-written — of a small version: `id=v1`, `branch=main`, `seq=1`, `previous=v0`, no merge parent; a change
 package logged `("al", epoch 1 700 000 000 s, "init")` whose one operation sets element `e`'s `name` from
-`null` to `"Zed"`; and a snapshot holding that one element (`e : Node`, `name="Zed"`, no references).
+`null` to `"Zed"`; and a snapshot holding that one element (`e : Node`, `name="Zed"`, no references, no maps).
 
 ```
 0000  56 43 02 01 00 02 76 31 01 00 04 6d 61 69 6e 00
@@ -174,8 +187,8 @@ package logged `("al", epoch 1 700 000 000 s, "init")` whose one operation sets 
 0048  6e 69 74 00 00 00 01 01 01 00 01 65 01 00 04 6e
 0064  61 6d 65 00 01 00 03 5a 65 64 01 00 00 00 01 01
 0080  00 01 65 01 00 04 4e 6f 64 65 00 00 00 01 01 00
-0096  04 6e 61 6d 65 01 00 03 5a 65 64 00 00 00 00 e6
-0112  71 b7 0b
+0096  04 6e 61 6d 65 01 00 03 5a 65 64 00 00 00 00 00
+0112  00 00 00 49 19 bf 72
 ```
 
 Read left to right against the layout above (byte offsets in decimal):
@@ -206,16 +219,20 @@ Read left to right against the layout above (byte offsets in decimal):
 | 94–100 | `01 0004 6e616d65` | str attr name | `"name"` |
 | 101–106 | `01 0003 5a6564` | val attr value | V_STRING `"Zed"` |
 | 107–110 | `00000000` | i32 refCount | 0 |
-| 111–114 | `e6 71 b7 0b` | u32 CRC32 | checksum of bytes 0–110 |
+| 111–114 | `00000000` | i32 mapCount | 0 — no map-valued features |
+| 115–118 | `49 19 bf 72` | u32 CRC32 | checksum of bytes 0–114 |
 
-`decode` first checks the trailing CRC32 against bytes 0–110, then reads the body left to right into exactly
-this `Version` (`readVersion` → `readChangePackage` → `readProject`). Flip any byte in 0–110 and the checksum
-no longer matches `e6 71 b7 0b`, so `FORMAT_2` rejects the blob instead of decoding a corrupted version.
+`decode` first checks the trailing CRC32 against bytes 0–114, then reads the body left to right into exactly
+this `Version` (`readVersion` → `readChangePackage` → `readProject`). Flip any byte in 0–114 and the checksum
+no longer matches `49 19 bf 72`, so `FORMAT_2` rejects the blob instead of decoding a corrupted version. (The
+trailing `00000000` map-count is the EMap extension — every element body now ends with it, so a mapless element
+like this one grows by four bytes over the pre-EMap encoding.)
 
-**The golden blob, decoded.** The checked-in format-lock fixture `version-format-2.b64` (451 bytes) is the
+**The golden blob, decoded.** The checked-in format-lock fixture `version-format-2.b64` (467 bytes) is the
 `FORMAT_2` encoding of the test's *canonical* version — richer than the example above: a merge parent, all six
-operation tags, and a two-element snapshot with a reference edge. `theFormat2GoldenBlobIsStable` asserts it
-decodes to that version and re-encodes to these exact bytes. Its envelope:
+operation tags, and a two-element snapshot with a reference edge (its four elements each carry a trailing
+`mapCount = 0`, +16 bytes over the pre-EMap 451). `theFormat2GoldenBlobIsStable` asserts it decodes to that
+version and re-encodes to these exact bytes. Its envelope:
 
 | Bytes | Field | Value |
 |------:|-------|-------|
@@ -242,17 +259,20 @@ recursive composite:
 | 230–300 | OP_CREATE_DELETE | create a 2-element subtree: `c1:Book{title=T}`, `c2:Writer{name=A}` |
 | 301–346 | OP_COMPOSITE | representative `e1`, two sub-ops: `e1.x: a→b`, `e1.y: c→d` |
 
-Then the snapshot (bytes 347–446: `hasSnapshot=1`, `elementCount=2`), whose first element carries a reference
+Then the snapshot (`hasSnapshot=1`, `elementCount=2`), whose first element carries a reference
 edge — the case the small example omitted:
 
 | Bytes | Element | Decoded |
 |------:|---------|---------|
-| 352–409 | element[0] | `lib : Library` · `name="Grimm"` · ref `writers → [w1]` |
-| 410–446 | element[1] | `w1 : Writer` · `name="Jacob"` · no refs |
+| — | element[0] | `lib : Library` · `name="Grimm"` · ref `writers → [w1]` |
+| — | element[1] | `w1 : Writer` · `name="Jacob"` · no refs |
 
-Bytes 447–450 are the CRC32 over 0–446. The parse consumes the blob exactly — the final position, 451, equals
-the length — which is what `theFormat2GoldenBlobIsStable`'s byte-for-byte re-encode guarantee pins in place
-release to release.
+> **Offsets are the pre-EMap layout.** The byte ranges in these two tables predate the EMap extension. With it,
+> **each of the four elements** — the two in the `OP_CREATE_DELETE` subtree and the two in the snapshot — now ends
+> with a trailing `mapCount = 0` (four bytes), so every range from `OP_CREATE_DELETE` onward shifts, `+4` per
+> preceding element. The cumulative growth is `+16`, so the CRC32 (over the whole body) lands at **bytes 463–466**
+> and the blob is **467 bytes** — which is what `theFormat2GoldenBlobIsStable`'s byte-for-byte re-encode guarantee
+> now pins in place release to release.
 
 **The legacy Java-serialized golden, decoded.** The third fixture, `version-legacy.b64`, is the *same*
 canonical version written by the old default codec — but it is **not a Vellum format at all**. It is a raw JDK
