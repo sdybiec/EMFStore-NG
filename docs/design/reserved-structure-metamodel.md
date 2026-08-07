@@ -227,6 +227,7 @@ one `CompositeOperation` — committed atomically, merged as a unit, undone as a
 - **Partition boundaries.** Make `Model.root` (and/or `Folder.contents`) *fragmenting* in the Tessera
   `FragmentationPolicy`, so each model becomes a `Partition`. A client can then **stream-checkout a
   single model or subtree** via `SnapshotStreamServlet` instead of the whole project.
+  (Diagram: [large-model-partitioning.svg](../diagrams/large-model-partitioning.svg) — spec §14.4.)
 - **History stays per-project** (unchanged): one linear history/branch set covers all models, so a
   commit can atomically span several — the property that makes cross-model refactors clean.
 - **Wired into share/checkout** as `emf.StructuredEmfRepository`: `share(service, projectId, workspace,
