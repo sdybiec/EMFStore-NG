@@ -1652,6 +1652,90 @@ constructors, not `ServiceLoader`) — consistent with `AuthenticationStrategy` 
   The boundaries above are drawn so no would-be module has a cyclic dependency on another — the
   whole point of choosing C over plain A.
 
+### A.8 Class inventory per package
+
+Implementation-ready sketch. **NEW** unless marked *reused*. `SPI` = pluggable interface;
+`rec` = record; `enum`. Responsibilities are one line; signatures are in the body sections cited.
+
+**`client.workspace`** — the aggregation layer's root.
+
+| Class | Kind | Responsibility |
+|---|---|---|
+| `Workspace` | NEW | aggregate root; owns handle/server/session registries; lazy `open(handle)` (§4.1) |
+| `ProjectSpaceHandle` | rec | durable descriptor: `projectId`, `localName`, `origin`, `baseVersion`, `stateDir` (§4.1) |
+| `WorkspaceLocator` | NEW | `locate` / `persist` / `recover` — the only toucher of the store (§4.5, §5.3) |
+| `WorkspaceStore` | SPI | persistence backend behind the locator (§15) |
+| `FilesystemWorkspaceStore` | NEW | default managed-store impl (§5.1) |
+| `ServerInfo` | rec | host/port/protocol/repo + `endpoint()` factory (§4.3) |
+| `ServerRef` | rec | lightweight id handle to a `ServerInfo` (used by handles/sessions) |
+| `Protocol` | enum | `HTTPS` / `HESSIAN` / `IN_PROCESS` |
+| `UserSession` | NEW | client session: `ServerRef` + username + `SessionId` + `expiresAt`; `login` / `isActive` (§4.4) |
+| `WorkspaceSdk` | NEW | the façade over everything (§11) |
+| `ConflictInbox` | rec | `Decision`s + soft warnings, returned by `conflicts()` (§8.2) |
+
+**`client.workspace.credential`** — secret storage (own sub-pkg: carries deps).
+
+| Class | Kind | Responsibility |
+|---|---|---|
+| `CredentialStore` | SPI | `store` / `load` / `delete`, keyed per `(serverId, username)` (§13.3) |
+| `InMemoryCredentialStore` | NEW | test/embedded default |
+| `EncryptedFileCredentialStore` | NEW | AES-GCM via reused `PayloadCipher`; passphrase- & machine-key variants |
+| `Secret` | rec | zeroable secret wrapper (avoid `String` interning of passwords) |
+| `keychain.KeychainCredentialStore` | NEW | OS keychain binding — **provided** optional dep (§13.3, A.4) |
+| `keychain.NativeKeychain` | SPI | thin seam over the platform lib (Keychain / Cred Mgr / libsecret) |
+
+**`client.workspace.directory`** — the folder-overlay surface (EMF-free).
+
+| Class | Kind | Responsibility |
+|---|---|---|
+| `DirectoryFacade` | NEW | `tree` / `resolve` / `pathOf` / `create*` / `rename` / `move` / `delete` / `search` (§6) |
+| `Structure` | NEW | reserved-structure constants: `STRUCTURE_ROOT` id, feature/type names (EMF-free) (§6.1) |
+| `DirNode` | rec | node view: `id`, `name`, `kind`, `path` |
+| `NodeKind` | enum | `FOLDER` / `MODEL` |
+| `OnConflict` | enum | `FAIL` / `SKIP` / `RENAME` / `REPLACE` / `MERGE` (§6.5.4) |
+| `Collision` | rec | existing vs incoming node + kind (§6.5) |
+| `DirectoryConflictResolver` | SPI | `resolve(Collision) → Resolution` (§6.5.6) |
+| `Resolution` | rec | `SKIP` / `RENAME(name)` / `REPLACE(disposition)` / `MERGE` |
+| `FolderDeletePolicy` | SPI | require-empty (default) vs cascade (§15) |
+| `AutoRename` | NEW | deterministic id-hash suffixing (§6.5.5) |
+| `SearchQuery` / `SearchResult` | rec | faceted query + `(id, path, kind)` hits (§6.4) |
+
+**`client.workspace.exchange`** — import/export (§9).
+
+| Class | Kind | Responsibility |
+|---|---|---|
+| `WorkspaceExport` | rec | sealed bundle: `formatVersion`, servers, projects, blobs, `canonical`, `digest`; `verify`/`isIntact` (§9.1) |
+| `ProjectEntry` | rec | per-project `state` + `pending` + `commitToken` + optional `mergeAudit` (§9.1) |
+| `BlobRef` | rec | content-addressed blob hash (§9.5) |
+| `BundleCodec` | NEW | deterministic encode/decode over reused `WireCodec` + digest seal (§9.3) |
+| `WorkspaceExporter` | NEW | drives `export` / `exportProject`, secret-scrubbed (§9.4) |
+| `WorkspaceImporter` | NEW | the trust boundary: decode → verify → format gate → validate → reconstitute (§9.6) |
+
+**`client.workspace.realtime`** *(later phase, §10)* — extends the reused `RealtimeSynchronizer`.
+
+| Class | Kind | Responsibility |
+|---|---|---|
+| `DeferWhileDirtyGuard` | NEW | `UpdateGuard` policy: apply only when pending empty & no composite open (§10.4) |
+| `IdleOnlyGuard` | NEW | `UpdateGuard` policy: apply after editor idle ≥ N (§10.4) |
+| `PresenceService` | SPI | ephemeral, READ-scoped presence keyed by structure ids (§10.5) |
+| `Presence` | rec | `(user, structureNodeId, since)` — never persisted |
+| `SpeculativeShadow` | NEW | L3 discardable preview overlay, reconciled on commit (§10.6, frontier) |
+
+**Cross-cutting — companions in existing packages** (per A.3, not under `client.workspace`).
+
+| Class | Package | Kind | Responsibility |
+|---|---|---|---|
+| `SiblingUniquenessConstraint` | `integrity/` | NEW | per-folder name uniqueness as an `IntegrityConstraint` (soft) (§6.4) |
+| structure checks | `validation/` | NEW | sibling-unique + acyclic hard checks in `CommitValidator` (§6.5.7) |
+| workspace commands | `cli/` | NEW | `remote`/`login`/`ls`/`tree`/`mv`/`conflicts`/`resolve`/`export`… routed through `WorkspaceSdk` (§12) |
+
+Reused throughout and **not** re-listed: `ProjectSpace`, `SynchronizationController`,
+`ApiChangeRecorder`, `Merger`/`HeadlessMergePolicy`/`InteractiveMergePolicy`, `MergeAuditLog`,
+`ConflictDetector`, `RepositoryEndpoint` (+HTTP/Hessian stubs), `SessionId`/`Credentials`,
+`CommitToken`, `ChangePackage`, `Snapshot`, `WireCodec`, `VersionId`/`ModelElementId`,
+`HistoryBrowser`, `RealtimeSynchronizer`/`UpdateGuard`, `NotificationTransport`/`VersionEvent`,
+`PayloadCipher`, `BlobStore`, `MigrationService`.
+
 ---
 
 *End of specification.*
