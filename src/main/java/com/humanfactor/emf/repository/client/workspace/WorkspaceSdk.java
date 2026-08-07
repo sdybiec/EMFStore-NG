@@ -204,6 +204,14 @@ public final class WorkspaceSdk {
     public MergeResult resolve(String localName, HeadlessMergePolicy policy) { throw new UnsupportedOperationException("stub: resolve — spec §8.6"); }
     public DirectoryFacade dir(String localName) { return new DirectoryFacade(use(localName)); }
     public ProjectSpace checkoutVersion(String localName, VersionId version) { throw new UnsupportedOperationException("stub: checkoutVersion — spec §8.1"); }
-    public WorkspaceExport export(Path target) { throw new UnsupportedOperationException("stub: export — spec §9"); }
+    public WorkspaceExport export(Path target) {
+        WorkspaceExport export = new com.humanfactor.emf.repository.client.workspace.exchange.WorkspaceExporter().export(workspace);
+        try {
+            java.nio.file.Files.write(target, new com.humanfactor.emf.repository.client.workspace.exchange.BundleCodec().encode(export));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("cannot write export bundle", e);
+        }
+        return export;
+    }
     public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest) { throw new UnsupportedOperationException("stub: importBundle — spec §9.6"); }
 }
