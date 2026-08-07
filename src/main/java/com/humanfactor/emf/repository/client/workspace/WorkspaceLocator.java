@@ -1,7 +1,10 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Initializes, retrieves, and persists the workspace on the local file system (spec §4.5).
@@ -29,9 +32,31 @@ public final class WorkspaceLocator {
     /** Materialize a handle offline: base snapshot + replayed pending (spec §5.3). */
     public ProjectSpace open(ProjectSpaceHandle handle) { return store.open(handle); }
 
-    /** Checkpoint a project space's base state so it can reopen offline (spec §5.2). */
+    /** The per-project state directory under the managed store (spec §5.1). */
+    public Path projectDir(String projectId) { return store.projectDir(projectId); }
+
+    /** First-time checkpoint at checkout: enable durability (header + pending.log), then snapshot the base. */
     public void checkpoint(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
-        projectSpace.enableDurability(handle.stateDir());          // header + pending.log
-        store.writeSnapshot(handle.stateDir(), projectSpace.project()); // state.snap = base (pending empty)
+        projectSpace.enableDurability(handle.stateDir());
+        snapshot(handle, projectSpace);
+    }
+
+    /** Refresh the base-state snapshot (spec §5.2); the header/pending.log are maintained by ProjectSpace. */
+    public void snapshot(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
+        store.writeSnapshot(handle.stateDir(), baseStateOf(projectSpace));
+    }
+
+    /**
+     * Reconstructs the committed base state (at {@code baseVersion}) by unwinding the pending
+     * operations from the current local state — correct whether pending is empty or was rebased by
+     * a merge. state.snap must hold the base, never base+pending, so recovery replays exactly once.
+     */
+    private static Project baseStateOf(ProjectSpace projectSpace) {
+        Project base = projectSpace.project().copy();
+        List<AbstractOperation> pending = projectSpace.pendingOperations();
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            pending.get(i).reverse().apply(base);
+        }
+        return base;
     }
 }

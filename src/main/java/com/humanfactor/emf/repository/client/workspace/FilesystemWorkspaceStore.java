@@ -115,6 +115,10 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         }
     }
 
+    @Override public Path projectDir(String projectId) {
+        return root.resolve("projects").resolve(projectId);
+    }
+
     @Override public ProjectSpace open(ProjectSpaceHandle handle) {
         Project base = readSnapshot(handle.stateDir()).orElseThrow(() -> new IllegalStateException(
                 "no state.snap for " + handle.localName() + "; an offline open requires a materialized "

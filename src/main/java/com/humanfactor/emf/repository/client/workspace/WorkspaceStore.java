@@ -26,4 +26,7 @@ public interface WorkspaceStore {
 
     /** Materialize a handle offline: base snapshot + replayed pending log (spec §5.3). */
     ProjectSpace open(ProjectSpaceHandle handle);
+
+    /** The per-project state directory under the managed store (spec §5.1). */
+    Path projectDir(String projectId);
 }

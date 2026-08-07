@@ -30,7 +30,12 @@ public final class Workspace {
     // --- registry mutators ---
     public void addServer(ServerInfo server) { servers.add(server); }
     public void addSession(UserSession session) { sessions.add(session); }
-    public void addHandle(ProjectSpaceHandle handle) { handles.add(handle); }
+
+    /** Register a handle, replacing any existing one with the same local name (upsert). */
+    public void addHandle(ProjectSpaceHandle handle) {
+        handles.removeIf(h -> h.localName().equals(handle.localName()));
+        handles.add(handle);
+    }
 
     // --- registry accessors (immutable views) ---
     public List<ProjectSpaceHandle> projectSpaces() { return List.copyOf(handles); }
