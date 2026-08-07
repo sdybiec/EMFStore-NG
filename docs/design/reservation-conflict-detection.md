@@ -212,6 +212,15 @@ dimension and the pairwise strategy see nothing. This is the answer to "does Vel
 reservation range?": the fixed dimensions cover the common cases, and the open `Reservation` SPI covers the rest —
 including rules EMFStore never enumerated — because the vocabulary is a contribution point, not a closed struct.
 
+**The one EMFStore reservation not built: `MapKeyReservation`.** It is deliberately absent, not overlooked —
+Vellum's model and operation algebra don't represent EMF `EMap`s at all (no map feature, so no map-key to
+reserve), so a map-key claim would have nothing to key on. Building it would first mean adding `EMap` support to
+the model and operations, which is a metamodel-mapping change, not a conflict-detection one. When map features do
+exist, a map-key rule slots in exactly like the `StatusEdit` example above — a `Reservation` keyed by
+`(feature, key)` plus a `ReservationContributor`, registered with `withContributor`, no core change. That is the
+honest shape of "and anything else": the SPI is the mechanism, and `MapKeyReservation` is a concrete instance of
+it waiting on a model feature rather than on the conflict engine.
+
 ## Bottom line
 
 Footprint intersection is a more ergonomic engine — declare an operation's claim, and conflicts (and the two

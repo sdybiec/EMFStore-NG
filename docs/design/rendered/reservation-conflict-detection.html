@@ -327,6 +327,10 @@
 });</pre>
       </div>
       <p>The built-in <span class="mono">Slot</span> rule calls two identical <span class="mono">status := published</span> edits <em>no conflict</em>; the custom rule makes them <strong>hard</strong> — and it flows through <span class="mono">detect(...)</span> because the reservation's key makes the pair a candidate. This is the answer to "does Vellum cover EMFStore's full reservation range?": the fixed dimensions cover the common cases, and the open SPI covers the rest — including rules EMFStore never enumerated.</p>
+      <div class="optin-band" style="margin-top:1.2rem">
+        <p class="lab">The one EMFStore reservation not built — <span class="mono">MapKeyReservation</span></p>
+        <p>Deliberately absent, not overlooked: Vellum's model and operation algebra don't represent EMF <span class="mono">EMap</span>s at all, so a map-key claim would have nothing to key on. Building it means first adding <span class="mono">EMap</span> support to the model and operations — a metamodel-mapping change, not a conflict-detection one. Once map features exist, a map-key rule slots in exactly like <span class="mono">StatusEdit</span> above (a <span class="mono">Reservation</span> keyed by <span class="mono">(feature, key)</span> plus a contributor, via <span class="mono">withContributor</span>, no core change). That is the honest shape of "and anything else" — the SPI is the mechanism; <span class="mono">MapKeyReservation</span> waits on a model feature, not on the conflict engine.</p>
+      </div>
     </section>
 
     <section>
