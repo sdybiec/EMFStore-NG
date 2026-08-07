@@ -1,0 +1,21 @@
+# Rendered design notes
+
+Self-contained, one-page HTML renderings of the [design notes](../) — the same
+pages published as interactive artifacts on claude.ai, committed here so they
+live with the repo. Each file is standalone: all CSS is inlined, Mermaid
+diagrams are pre-rendered to inline SVG (so they display offline, no JavaScript),
+and the pages are theme-aware (they follow the viewer's light/dark preference).
+Open any file directly in a browser.
+
+The Markdown notes in [`../`](../) remain the source of record; these renderings
+are generated from them and refreshed when a note changes.
+
+| Rendered page | Source note | Live artifact |
+|---|---|---|
+| [tier-a-client.html](tier-a-client.html) | [tier-a-client.md](../tier-a-client.md) | [↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66) |
+| [tier-bc-client.html](tier-bc-client.html) | [tier-bc-client.md](../tier-bc-client.md) | [↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc) |
+| [tier-b-buildout.html](tier-b-buildout.html) | [tier-b-buildout.md](../tier-b-buildout.md) | [↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d) |
+| [customizing-conflict-detection.html](customizing-conflict-detection.html) | [customizing-conflict-detection.md](../customizing-conflict-detection.md) | [↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f) |
+| [reservation-conflict-detection.html](reservation-conflict-detection.html) | [reservation-conflict-detection.md](../reservation-conflict-detection.md) | [↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359) |
+| [persistence-and-fleet-coordination.html](persistence-and-fleet-coordination.html) | [persistence-and-fleet-coordination.md](../persistence-and-fleet-coordination.md) | [↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519) |
+| [reserved-structure-metamodel.html](reserved-structure-metamodel.html) | [reserved-structure-metamodel.md](../reserved-structure-metamodel.md) | [↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83) |

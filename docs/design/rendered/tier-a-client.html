@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Design note — Building a Tier A client</title>
+<style>
+  :root {
+    --ground: #f6f8f8;
+    --ground-2: #eef2f2;
+    --surface: #ffffff;
+    --ink: #14212a;
+    --muted: #566772;
+    --faint: #8494a0;
+    --line: #e0e6e9;
+    --accent: #0d6e78;
+    --accent-tint: #e7f2f2;
+    --accent-ink: #0a565e;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --good: #2f6f4f;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0d1319;
+      --ground-2: #121a21;
+      --surface: #131c23;
+      --ink: #e8eef2;
+      --muted: #90a1ad;
+      --faint: #6c7d89;
+      --line: #24303a;
+      --accent: #2fb3bd;
+      --accent-tint: #10343a;
+      --accent-ink: #7fd6dc;
+      --caution: #d5a24a;
+      --caution-tint: #2c2413;
+      --good: #6fbf95;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  /* ---- masthead ---- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 1rem;
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 680;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+    font-size: clamp(2rem, 5.4vw, 3rem);
+    line-height: 1.04;
+    margin: 0 0 .7rem;
+  }
+  .dek {
+    font-size: 1.12rem;
+    color: var(--muted);
+    max-width: 40rem;
+    margin: 0 0 1.4rem;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: .5rem .9rem;
+    font-family: var(--mono); font-size: .74rem; color: var(--faint);
+    padding-top: 1.1rem; border-top: 1px solid var(--line);
+  }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  /* ---- thesis ---- */
+  .thesis {
+    font-family: var(--serif);
+    font-size: clamp(1.3rem, 3.2vw, 1.72rem);
+    line-height: 1.34;
+    letter-spacing: -.01em;
+    color: var(--ink);
+    margin: clamp(2.2rem, 6vw, 3.4rem) 0;
+    text-wrap: pretty;
+  }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  /* ---- spine + sections ---- */
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 {
+    position: relative;
+    font-size: 1.28rem;
+    font-weight: 660;
+    letter-spacing: -.01em;
+    margin: 0 0 .3rem;
+    text-wrap: balance;
+  }
+  h2::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px);
+    top: .5em;
+    width: 7px; height: 7px;
+    transform: translateX(-50%);
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); margin: 0 0 1.1rem;
+  }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* ---- responsibilities ---- */
+  .resp { display: grid; gap: .9rem; margin-top: 1.4rem; }
+  .item {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1.05rem 1.15rem;
+  }
+  .item > .name {
+    display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap;
+    margin-bottom: .55rem;
+  }
+  .item .name h3 { font-size: 1.02rem; font-weight: 640; margin: 0; letter-spacing: -.005em; }
+  .item .name .cls {
+    font-family: var(--mono); font-size: .76rem;
+    color: var(--accent-ink); background: var(--accent-tint);
+    padding: .14em .5em; border-radius: 4px;
+  }
+  .item p { font-size: .95rem; color: var(--muted); margin: 0; }
+  .item p + p { margin-top: .5rem; }
+  .fork { display: grid; gap: .4rem; margin: .7rem 0 .2rem; }
+  .opt {
+    display: grid; grid-template-columns: minmax(8.5rem, auto) 1fr; gap: .1rem .9rem;
+    font-size: .9rem; padding: .35rem 0; border-top: 1px dashed var(--line);
+  }
+  .opt:first-child { border-top: 0; }
+  .opt .k { font-family: var(--mono); font-size: .8rem; color: var(--ink); }
+  .opt.lead-opt .k { color: var(--accent-ink); }
+  .opt .v { color: var(--muted); }
+  .opt .v em { color: var(--accent-ink); font-style: normal; font-weight: 600; }
+  .shared {
+    font-size: .88rem; color: var(--muted); margin: .7rem 0 0;
+    padding: .55rem .75rem; background: var(--ground-2); border-radius: 5px;
+  }
+  .shared .mono { color: var(--accent-ink); }
+  .flag {
+    display: inline-flex; align-items: center; gap: .4rem;
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .04em;
+    padding: .5rem .7rem; border-radius: 5px; margin-top: .7rem;
+  }
+  .flag.req { color: var(--accent-ink); background: var(--accent-tint); }
+  .flag.caution { color: var(--caution); background: var(--caution-tint); }
+  .flag .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+  /* ---- schematic ---- */
+  figure { margin: 1.4rem 0 0; }
+  .diagram-wrap {
+    border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+    padding: 1rem; overflow-x: auto;
+  }
+  .diagram { display: block; width: 100%; min-width: 560px; height: auto; color: var(--muted); }
+  .diagram text { font-family: var(--mono); fill: var(--ink); }
+  figcaption { font-family: var(--mono); font-size: .74rem; color: var(--faint); margin-top: .7rem; }
+
+  /* ---- decision matrix ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .9rem; }
+  caption { text-align: left; }
+  thead th {
+    font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; text-align: left;
+    padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td { padding: .8rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th {
+    padding: .8rem .9rem; border-bottom: 1px solid var(--line);
+    text-align: left; font-weight: 620; color: var(--ink); white-space: nowrap;
+  }
+  tbody tr:last-child th { border-bottom: 0; }
+  tbody tr.spot th, tbody tr.spot td { background: var(--accent-tint); }
+  td .m { font-family: var(--mono); font-size: .82rem; color: var(--ink); }
+  .yes { font-family: var(--mono); font-size: .8rem; color: var(--good); font-weight: 600; }
+  .sub { display: block; font-size: .78rem; color: var(--faint); margin-top: .15rem; }
+
+  /* ---- bottom line ---- */
+  .bottom {
+    background: var(--accent-tint); border-radius: 8px;
+    padding: 1.4rem 1.5rem; margin-top: 1.4rem;
+  }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer {
+    margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: .72rem; color: var(--faint);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  }
+
+  @media (max-width: 34rem) {
+    .opt { grid-template-columns: 1fr; gap: .05rem; }
+    .opt .k { color: var(--accent-ink); }
+  }
+</style>
+<style>
+  figure.mmdfig { margin: 1.4rem 0; padding: 1rem; background:#fff; border:1px solid var(--line,#e0e6e9); border-radius:8px; overflow-x:auto; text-align:center; }
+  figure.mmdfig svg { max-width:100%; height:auto; }
+</style>
+</head>
+<body>
+
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Client architecture · Design note</p>
+    <h1>Building a Tier&nbsp;A client</h1>
+    <p class="dek">What the offline, EMF-native client tier actually requires — and the handful of choices that configure each new one.</p>
+    <div class="meta">
+      <span><b>Scope</b> Client Core SDK &amp; frontends</span>
+      <span><b>Refs</b> spec §3.1–3.2, §5, §7.4, §9</span>
+      <span><b>Status</b> reference</span>
+    </div>
+  </header>
+
+  <p class="thesis">
+    <span class="lead">Tier&nbsp;A is defined by one requirement</span> — an EMF runtime on the client — <span class="lead">and one payoff:</span> true offline capability. Everything else follows.
+  </p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The gate</p>
+      <h2>The EMF runtime is the whole cost</h2>
+      <p>Because the model lives and is mutated <em>locally</em>, the client can capture edits as operations, hold a pending list, and merge with no server round-trip. Browsers and non-JVM clients can't — no local EMF, no local change capture — which is exactly why they fall to Tier&nbsp;B/C behind the gateway. So the first decision is a gate, not a dial: <strong>accepting a JVM&nbsp;+&nbsp;EMF client footprint is the price of Tier&nbsp;A</strong>. If you can't pay it, you're building a different tier.</p>
+    </section>
+
+    <section>
+      <p class="kicker">The one structural choice</p>
+      <h2>The SDK <em>is</em> the build-out; the frontend is thin</h2>
+      <p>Every hard problem lives in the reusable, headless, Eclipse-free <span class="mono">Client&nbsp;Core&nbsp;SDK</span>. RCP, CLI, other JVM IDEs, and CI bots are thin drivers over it — the core-vs-frontend split (§3.2). Building out a Tier&nbsp;A client is building (or reusing) the SDK, then wiring a frontend to it.</p>
+      <figure>
+        <div class="diagram-wrap">
+          <svg class="diagram" viewBox="0 0 680 300" role="img" aria-label="Tier A architecture: thin frontends over the Client Core SDK on the client side of the offline boundary, talking to the server.">
+            <defs>
+              <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/>
+              </marker>
+            </defs>
+
+            <!-- client container -->
+            <rect x="8" y="26" width="452" height="256" rx="10" fill="var(--ground-2)" stroke="var(--line)"/>
+            <text x="24" y="18" font-size="11" fill="var(--muted)">CLIENT · JVM + EMF runtime · offline-capable</text>
+
+            <!-- frontend chips -->
+            <g font-size="11.5" text-anchor="middle">
+              <rect x="22" y="42" width="102" height="28" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="73" y="60" fill="var(--ink)">RCP UI</text>
+              <rect x="134" y="42" width="102" height="28" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="185" y="60" fill="var(--ink)">CLI</text>
+              <rect x="246" y="42" width="102" height="28" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="297" y="60" fill="var(--ink)">JVM IDE</text>
+              <rect x="358" y="42" width="90" height="28" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="403" y="60" fill="var(--ink)">bot / CI</text>
+            </g>
+
+            <!-- arrow frontends -> sdk -->
+            <line x1="234" y1="72" x2="234" y2="98" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arw)"/>
+
+            <!-- SDK box -->
+            <rect x="22" y="100" width="426" height="168" rx="8" fill="var(--accent-tint)" stroke="var(--accent)"/>
+            <text x="34" y="120" font-size="11" fill="var(--accent-ink)">Client Core SDK · headless · Eclipse-free</text>
+            <g font-size="11" text-anchor="middle">
+              <rect x="34" y="132" width="126" height="30" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="97" y="151" fill="var(--ink)">Change Tracker</text>
+              <rect x="170" y="132" width="126" height="30" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="233" y="151" fill="var(--ink)">ProjectSpace</text>
+              <rect x="306" y="132" width="126" height="30" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="369" y="151" fill="var(--ink)">Sync Controller</text>
+              <rect x="34" y="172" width="126" height="30" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="97" y="191" fill="var(--ink)">Merger</text>
+              <rect x="306" y="172" width="126" height="30" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="369" y="191" fill="var(--ink)">Server Access</text>
+            </g>
+            <text x="34" y="238" font-size="10.5" fill="var(--muted)">operations · pending list · base version</text>
+            <text x="34" y="254" font-size="10.5" fill="var(--muted)">durable across crash / restart (§7.4)</text>
+
+            <!-- offline boundary -->
+            <line x1="490" y1="20" x2="490" y2="286" stroke="var(--faint)" stroke-width="1.3" stroke-dasharray="4 4"/>
+            <text x="490" y="14" font-size="10" fill="var(--faint)" text-anchor="middle">offline boundary</text>
+
+            <!-- server -->
+            <rect x="524" y="118" width="148" height="72" rx="8" fill="var(--ground-2)" stroke="var(--line)"/>
+            <text x="598" y="150" font-size="12" fill="var(--ink)" text-anchor="middle">Server / fleet</text>
+            <text x="598" y="168" font-size="10" fill="var(--muted)" text-anchor="middle">connectivity required</text>
+
+            <!-- server access -> server -->
+            <path d="M432,187 L524,158" fill="none" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arw)"/>
+            <text x="470" y="176" font-size="9.5" fill="var(--muted)" text-anchor="middle">commit · update · checkout</text>
+          </svg>
+        </div>
+        <figcaption>Fig. 1 — The reusable asset is the SDK; frontends differ only in how edits arrive and how conflicts resolve.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <p class="kicker">The SDK feature checklist</p>
+      <h2>Six responsibilities, and the forks inside them</h2>
+      <p>These are responsibilities, not a sequence — each is labeled by the type that carries it. Where the codebase already picked an answer, it's noted.</p>
+
+      <div class="resp">
+        <div class="item">
+          <div class="name"><h3>Change tracking</h3><span class="cls">ChangeRecorder (SPI)</span></div>
+          <p>The biggest fork, because it's where the EMF runtime binds in. There's no single right backend, so it's an SPI — four today, differing only in <em>where the composite boundary falls</em> and <em>how much intra-boundary churn collapses</em>:</p>
+          <div class="fork">
+            <div class="opt"><span class="k">API / explicit</span><span class="v">Edits go through an editing API that mutates <em>and</em> records in one step. Deterministic, EMF-free, ideal for CLI/bots and headless tests. Not transparent — the caller must route edits.</span></div>
+            <div class="opt"><span class="k">Notification</span><span class="v">An <span class="mono">EContentAdapter</span> turns EMF notifications into operations. Transparent — what an editor wants. The translation (SET vs UNSET vs default, multi-ref move order, cascading deletes) is the subtle part.</span></div>
+            <div class="opt"><span class="k">Command-stack</span><span class="v">Groups edits per command — composite boundaries and undo/redo for free. Only catches command-routed edits, and pulls in the editing domain, so it must stay separable to keep the SDK Eclipse-free.</span></div>
+            <div class="opt lead-opt"><span class="k">Transactional</span><span class="v">The <em>net</em> change of a committed EMF Transaction as one composite — however many edits it fires become one pending append → one durable write. Elements created in the batch are captured with their final state, so redundant intra-transaction edits drop (a value set five times, a child added then removed, costs only what survives). The high-volume / programmatic boundary; opt-in <span class="mono">coalescing()</span> also merges repeated edits to <em>pre-existing</em> elements. Pure over EMF core — the binding is a four-line post-commit <span class="mono">ResourceSetListener</span>, so <span class="mono">org.eclipse.emf.transaction</span> stays out of the SDK.</span></div>
+          </div>
+          <p class="shared">All four share one <span class="mono">NotificationTranslator</span> (SET/UNSET, multi-reference ordering, cascading containment deletes); the backend only chooses the boundary.</p>
+          <p>Consideration: <em>where the composite boundary falls</em> — per notification, per command, or per transaction. The command stack and transaction give it; the others need an explicit <span class="mono">beginComposite()</span>/<span class="mono">endComposite()</span> bracket. Serious clients wire more than one backend — hence the SPI.</p>
+        </div>
+
+        <div class="item">
+          <div class="name"><h3>The EMF binding boundary</h3><span class="cls">EmfModelMapper</span></div>
+          <p>Keep the core EMF-agnostic — operate on the SDK's <span class="mono">Project</span>/<span class="mono">ModelElement</span> abstraction with a thin adapter mapping EClass/EObject to it. That keeps the operation algebra, merge, and canonization unit-testable without EMF, and keeps "Eclipse-free" reachable. The cost is a mapping layer and one hard invariant: <strong>stable element identity across the offline boundary</strong> (intrinsic <span class="mono">xmi:id</span> vs synthetic). Operating on raw <span class="mono">EObject</span>s throughout saves the mapping but couples the whole SDK to EMF and forfeits headless testing.</p>
+        </div>
+
+        <div class="item">
+          <div class="name"><h3>The offline workspace</h3><span class="cls">ProjectSpace · DurablePendingLog</span></div>
+          <p>Offline is the defining property, so this feature is non-negotiable, not a fork: the pending-operation list and base version must survive a client crash or restart. An append-only, length-prefixed, crash-consistent sidecar does it.</p>
+          <div class="flag req"><span class="dot"></span>REQUIRED · in-memory-only pending is not a Tier&nbsp;A workspace</div>
+          <p>Considerations: append-then-fsync ordering, torn-record recovery, and recovery <em>normalization</em> — empty pending must drop any stale commit token.</p>
+        </div>
+
+        <div class="item">
+          <div class="name"><h3>Sync — commit / update / sync</h3><span class="cls">SynchronizationController</span></div>
+          <p>The considerations here are Tier-A-specific precisely because these clients retry over flaky and offline links:</p>
+          <div class="fork">
+            <div class="opt"><span class="k">idempotent commit</span><span class="v">A durable, client-generated token so a retry after a lost response returns the <em>already-committed</em> version, not a duplicate.</span></div>
+            <div class="opt"><span class="k">conflict grain</span><span class="v">Coarse (cheap, more false conflicts) vs fine-grained per-feature — pluggable <span class="mono">ConflictDetection</span>.</span></div>
+            <div class="opt"><span class="k">canonize first</span><span class="v">Reduce the pending sequence before sending so a churny offline session doesn't ship redundant operations.</span></div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="name"><h3>Merge &amp; rerecording</h3><span class="cls">Merger · HeadlessMergePolicy</span></div>
+          <p>The interactive decision UI is a <em>frontend</em> concern, so the SDK must be drivable with no UI — a <span class="mono">HeadlessMergePolicy</span> SPI: abort-on-hard-conflict (safest for bots), prefer-local, prefer-incoming, or a supplied resolver; interactive for RCP. The <em>rerecording</em> half is where operation-based versioning earns its keep — local pending ops are re-expressed against the new base rather than re-diffed from state. For automation, keep a durable, integrity-checked merge audit of what the policy decided.</p>
+        </div>
+
+        <div class="item">
+          <div class="name"><h3>Server access</h3><span class="cls">transport stub</span></div>
+          <p>A transport-pluggable client stub (HTTP/JSON, Hessian, hybrid-streaming) behind a seam. Tier&nbsp;A considerations: retry&nbsp;+&nbsp;idempotency for the flaky link, streaming checkout for large models, and a session that survives reconnecting to a <em>different</em> fleet node.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The chooser</p>
+      <h2>Configuring a new Tier&nbsp;A client</h2>
+      <p>Given the SDK, a new client is two decisions: which change-recorder backend fits how its edits arrive, and which merge policy fits its autonomy. Offline is always yes — that's what Tier&nbsp;A means.</p>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Recorder backend, edit routing, and merge policy per Tier A frontend</caption>
+          <thead>
+            <tr>
+              <th scope="col">Client</th>
+              <th scope="col">Change recorder</th>
+              <th scope="col">Edits arrive via</th>
+              <th scope="col">Merge policy</th>
+              <th scope="col">Offline</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">RCP editor <span class="sub">reference frontend</span></th>
+              <td><span class="m">Notification</span><span class="sub">+ command-stack grouping</span></td>
+              <td>command stack</td>
+              <td><span class="m">Interactive</span><span class="sub">merge decision UI</span></td>
+              <td><span class="yes">yes</span></td>
+            </tr>
+            <tr>
+              <th scope="row">CLI <span class="sub">scriptable</span></th>
+              <td><span class="m">ApiChangeRecorder</span><span class="sub">explicit, EMF-free</span></td>
+              <td>editing API</td>
+              <td><span class="m">Headless</span><span class="sub">abort-on-hard-conflict</span></td>
+              <td><span class="yes">yes</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Other JVM IDE</th>
+              <td><span class="m">Notification</span><span class="sub">/ command-stack</span></td>
+              <td>command stack</td>
+              <td><span class="m">Interactive</span></td>
+              <td><span class="yes">yes</span></td>
+            </tr>
+            <tr>
+              <th scope="row">CI · bot · migration runner</th>
+              <td><span class="m">ApiChangeRecorder</span><span class="sub">generate-and-commit</span></td>
+              <td>editing API</td>
+              <td><span class="m">Headless</span><span class="sub">prefer-local / -incoming / resolver</span></td>
+              <td><span class="yes">yes</span></td>
+            </tr>
+            <tr class="spot">
+              <th scope="row">High-volume / transactional editor</th>
+              <td><span class="m">Transactional</span><span class="sub">net change · coalescing() optional</span></td>
+              <td>EMF Transaction commit</td>
+              <td><span class="m">Interactive</span> or <span class="m">Headless</span></td>
+              <td><span class="yes">yes</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>You don't rebuild the features — you <strong>reuse the SDK and configure two things</strong>: the recorder backend and the merge policy. The genuinely hard, once-only engineering — faithful operation capture, durable pending, idempotent sync, operation-based merge and rerecording — lives in the SDK. The recurring choices for each new Tier&nbsp;A client are small by design. That's the whole point of the core-vs-frontend split.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum — EMFStore-NG · Client Core SDK</span>
+    <span>Design note · Tier A</span>
+  </footer>
+</div>
+
+</body>
+</html>

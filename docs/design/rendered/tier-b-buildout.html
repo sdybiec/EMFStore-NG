@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Design note — Tier B build-out (server-hosted editing)</title>
+<style>
+  :root {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --caution-line: #e6d3a8; --good: #2f6f4f;
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+      --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+      --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+      --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --caution-line: #e6d3a8; --good: #2f6f4f;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.62; -webkit-font-smoothing: antialiased; }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-family: var(--sans); font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 40rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; } p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+  strong { font-weight: 680; } em { font-style: italic; }
+
+  /* reuse / net-new ledger — the signature */
+  .ledger { display: grid; grid-template-columns: 1.15fr .85fr; gap: .9rem; margin-top: 1.3rem; }
+  .panel { border-radius: 8px; padding: 1rem 1.1rem; }
+  .panel.reuse { background: var(--accent-tint); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+  .panel.newp { background: color-mix(in srgb, var(--caution-tint) 55%, transparent); border: 1.5px dashed var(--caution-line); }
+  .panel .lab { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-family: var(--mono); font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 .7rem; }
+  .panel.reuse .lab { color: var(--accent-ink); }
+  .panel.newp .lab { color: var(--caution); }
+  .panel .count { font-weight: 700; font-size: .78rem; }
+  .panel ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
+  .panel li { font-size: .9rem; color: var(--muted); display: flex; gap: .5rem; align-items: baseline; }
+  .panel li .g { font-family: var(--mono); font-size: .82rem; color: var(--ink); }
+  .panel li .tag { font-family: var(--mono); font-size: .66rem; letter-spacing: .04em; text-transform: uppercase; padding: .08em .4em; border-radius: 3px; flex: none; }
+  .panel.reuse li .tag { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  .panel.newp li .tag { color: var(--caution); background: var(--caution-tint); }
+  .ledger-note { font-family: var(--mono); font-size: .74rem; color: var(--faint); margin-top: .8rem; }
+
+  /* preconditions checklist */
+  .check { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .6rem; }
+  .check li { position: relative; padding-left: 1.7rem; font-size: .94rem; color: var(--muted); }
+  .check li::before { content: "✓"; position: absolute; left: 0; top: -.05em; width: 1.15rem; height: 1.15rem; display: grid; place-items: center; font-size: .74rem; font-weight: 700; color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); border-radius: 4px; }
+  .check li b { color: var(--ink); font-weight: 620; }
+
+  /* inherited infra chips */
+  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.1rem; }
+  .chip { font-family: var(--mono); font-size: .78rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: .3em .8em; }
+  .chip .via { color: var(--faint); }
+
+  /* net-new component cards */
+  .resp { display: grid; gap: .85rem; margin-top: 1.3rem; }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.1rem; }
+  .item .name { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .45rem; }
+  .item .name h3 { font-size: 1rem; font-weight: 640; margin: 0; letter-spacing: -.005em; }
+  .item .name .cls { font-family: var(--mono); font-size: .74rem; color: var(--accent-ink); background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; }
+  .item p { font-size: .93rem; color: var(--muted); margin: 0; }
+
+  /* build-order stepper — a genuine sequence */
+  .steps { margin-top: 1.3rem; display: grid; gap: 0; }
+  .step { position: relative; display: grid; grid-template-columns: 2.2rem 1fr; gap: .9rem; padding: 0 0 1.3rem; }
+  .step:last-child { padding-bottom: 0; }
+  .step .n { grid-row: 1 / 99; width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-weight: 700; font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); z-index: 1; }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 1.1rem; top: 2.2rem; bottom: 0; width: 1px; background: var(--line); }
+  .step h3 { font-size: 1rem; font-weight: 630; margin: .25rem 0 .25rem; letter-spacing: -.005em; }
+  .step p { font-size: .92rem; color: var(--muted); margin: 0; }
+  .step .reuse-tag { font-family: var(--mono); font-size: .68rem; color: var(--accent-ink); background: var(--accent-tint); padding: .1em .5em; border-radius: 4px; margin-left: .5rem; }
+  .step .new-tag { font-family: var(--mono); font-size: .68rem; color: var(--caution); background: var(--caution-tint); padding: .1em .5em; border-radius: 4px; margin-left: .5rem; }
+  .step .built-tag { font-family: var(--mono); font-size: .68rem; color: var(--good); background: color-mix(in srgb, var(--good) 16%, transparent); padding: .1em .5em; border-radius: 4px; margin-left: .5rem; }
+  .step.done .n { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); border-color: color-mix(in srgb, var(--good) 38%, transparent); }
+
+  /* schematic */
+  figure { margin: 1.4rem 0 0; }
+  .diagram-wrap { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 1rem; overflow-x: auto; }
+  .diagram { display: block; width: 100%; min-width: 580px; height: auto; }
+  .diagram text { font-family: var(--mono); fill: var(--ink); }
+  figcaption { font-family: var(--mono); font-size: .74rem; color: var(--faint); margin-top: .7rem; }
+
+  /* deferred callout */
+  .deferred { border: 1.5px dashed var(--caution-line); border-radius: 8px; padding: 1.15rem 1.3rem; margin-top: 1.3rem; background: color-mix(in srgb, var(--caution-tint) 55%, transparent); }
+  .tier-tag { display: inline-flex; align-items: center; gap: .4rem; font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--caution); background: var(--caution-tint); border: 1px solid var(--caution-line); padding: .2em .6em; border-radius: 999px; }
+  .deferred p { font-size: .95rem; color: var(--muted); margin-top: .8rem; }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  .set { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: .6rem; }
+  .set a { font-family: var(--mono); font-size: .74rem; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem; }
+  .set a.cur { color: var(--accent-ink); background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+  footer { margin-top: 2rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+
+  @media (max-width: 40rem) { .ledger { grid-template-columns: 1fr; } }
+</style>
+<style>
+  figure.mmdfig { margin: 1.4rem 0; padding: 1rem; background:#fff; border:1px solid var(--line,#e0e6e9); border-radius:8px; overflow-x:auto; text-align:center; }
+  figure.mmdfig svg { max-width:100%; height:auto; }
+</style>
+</head>
+<body>
+
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Client architecture · Build-out plan</p>
+    <h1>Tier&nbsp;B build-out</h1>
+    <p class="dek">How server-hosted editing came up as an extension over Tier&nbsp;A and the fleet server — the multiplex, push channel, and thin view, now built end to end.</p>
+    <div class="meta">
+      <span><b>Scope</b> Session multiplex · push · thin view</span>
+      <span><b>Refs</b> spec §1.2, §3.2, §7</span>
+      <span><b>Status</b> built end to end · steps 1–4 + browser editor</span>
+    </div>
+  </header>
+
+  <p class="thesis">
+    <span class="lead">Tier&nbsp;B is Tier&nbsp;A's SDK, relocated to the server and multiplied for concurrent clients.</span> The shared features already live in the Core&nbsp;SDK — the only net-new engineering is the multiplex&nbsp;+&nbsp;view layer.
+  </p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The premise</p>
+      <h2>Build the substrate once; host and multiply it</h2>
+      <p>Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: change-tracking, the pending list, and merge run in a server-hosted EMF session — one per client — and the browser is a pure view. Those are the <em>same</em> Core&nbsp;SDK components Tier&nbsp;A runs on the client, so the build-out is a re-hosting, not a reimplementation.</p>
+      <div class="ledger">
+        <div class="panel reuse">
+          <p class="lab"><span>Reused — already built</span><span class="count">4</span></p>
+          <ul>
+            <li><span class="tag">reuse</span><span><span class="g">ChangeRecorder</span> — same, server-side <span class="mono">(Notification, or Transactional per batch)</span></span></li>
+            <li><span class="tag">reuse</span><span><span class="g">Merger</span> + policy — driven from the view</span></li>
+            <li><span class="tag">reuse</span><span><span class="g">SecuredRepositoryService</span> — in-process call</span></li>
+            <li><span class="tag">drop</span><span>durable pending — no offline in B</span></li>
+          </ul>
+        </div>
+        <div class="panel newp">
+          <p class="lab"><span>Net-new for B · built</span><span class="count">3</span></p>
+          <ul>
+            <li><span class="tag">new</span><span><span class="g">ProjectSpace</span> × N — session multiplex</span></li>
+            <li><span class="tag">new</span><span>push channel to the view</span></li>
+            <li><span class="tag">new</span><span>thin browser-view protocol</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="ledger-note">Everything on the left is built and validated behind the CLI. Tier&nbsp;B spent its whole budget on the right — all three, now built.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Preconditions</p>
+      <h2>Already met by Tier&nbsp;A's design</h2>
+      <p>Whether Tier&nbsp;B is additive or a rewrite was decided when Tier&nbsp;A was built. These re-hostability constraints had to be baked into the SDK up front, even though they only pay off at B — and the SDK honors all of them:</p>
+      <ul class="check">
+        <li><b>Headless, Eclipse-free</b> — depends on EMF core, not the workbench, so it runs next to the versioning engine.</li>
+        <li><b>No static / global state</b> — N SDK instances coexist in one JVM without colliding.</li>
+        <li><b>ProjectSpace is an explicitly owned object</b>, and recorders install <em>into</em> one — so "one session per client" is just "N ProjectSpaces."</li>
+        <li><b>Recorder backend and merge policy are SPIs</b> — B wires the same seams differently: because the view dispatches discrete command batches, a session can install the <span class="mono">TransactionalChangeRecorder</span> (one composite per batch → one durable write) instead of the client's <span class="mono">NotificationChangeRecorder</span>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <p class="kicker">Inherited</p>
+      <h2>Most of the non-editing infrastructure already exists</h2>
+      <p>A multi-client edit host needs far more than editing — and nearly all of it came out of the fleet-hardening work, so Tier&nbsp;B inherits it rather than building it:</p>
+      <div class="chips">
+        <span class="chip">shared sessions <span class="via">· SessionManager / JdbcSessionStore</span></span>
+        <span class="chip">backpressure <span class="via">· LoadShedder / RateLimiter</span></span>
+        <span class="chip">push transport <span class="via">· NotificationTransport / VersionEvent</span></span>
+        <span class="chip">rolling deploys <span class="via">· NodeHealth drain</span></span>
+        <span class="chip">audit + quotas <span class="via">· fleet-wide</span></span>
+      </div>
+      <p style="margin-top:1rem">So Tier&nbsp;B's <em>true</em> remaining scope narrows to the stateful edit-session multiplex and the view.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Net-new components</p>
+      <h2>The three things B actually builds</h2>
+      <figure>
+        <div class="diagram-wrap">
+          <svg class="diagram" viewBox="0 0 660 250" role="img" aria-label="A browser view exchanges push events and commands with an Edit Session Host that holds N bounded, isolated sessions of ProjectSpace plus recorder plus Merger, which call the reused SecuredRepositoryService and versioning engine in-process.">
+            <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>
+            <!-- browser view (new, dashed accent) -->
+            <rect x="10" y="86" width="120" height="60" rx="7" fill="var(--accent-tint)" stroke="var(--accent)" stroke-dasharray="5 3"/>
+            <text x="70" y="112" font-size="11" fill="var(--accent-ink)" text-anchor="middle">browser</text>
+            <text x="70" y="128" font-size="11" fill="var(--accent-ink)" text-anchor="middle">view</text>
+            <!-- push + commands -->
+            <line x1="130" y1="104" x2="196" y2="104" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#a)"/>
+            <line x1="196" y1="128" x2="130" y2="128" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#a)"/>
+            <text x="163" y="98" font-size="9" fill="var(--muted)" text-anchor="middle">commands</text>
+            <text x="163" y="142" font-size="9" fill="var(--muted)" text-anchor="middle">push</text>
+            <!-- edit session host (new) -->
+            <rect x="198" y="30" width="270" height="190" rx="8" fill="var(--surface)" stroke="var(--accent)"/>
+            <text x="212" y="50" font-size="11" fill="var(--accent-ink)">Edit Session Host · per node</text>
+            <g font-size="10.5" text-anchor="middle">
+              <rect x="214" y="60" width="238" height="34" rx="6" fill="var(--accent-tint)" stroke="color-mix(in srgb, var(--accent) 30%, transparent)"/>
+              <text x="333" y="81" fill="var(--ink)">session — ProjectSpace + recorder + Merger</text>
+              <rect x="222" y="100" width="238" height="34" rx="6" fill="var(--accent-tint)" stroke="color-mix(in srgb, var(--accent) 25%, transparent)" opacity="0.75"/>
+              <text x="341" y="121" fill="var(--ink)">session …</text>
+              <rect x="230" y="140" width="238" height="34" rx="6" fill="var(--accent-tint)" stroke="color-mix(in srgb, var(--accent) 20%, transparent)" opacity="0.5"/>
+              <text x="349" y="161" fill="var(--ink)">session … × N</text>
+            </g>
+            <text x="212" y="197" font-size="10" fill="var(--muted)">bounded · isolated · evictable</text>
+            <!-- to reused server (in-process) -->
+            <line x1="468" y1="125" x2="512" y2="125" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#a)"/>
+            <text x="490" y="118" font-size="9" fill="var(--muted)" text-anchor="middle">in-proc</text>
+            <rect x="514" y="92" width="134" height="66" rx="7" fill="var(--ground-2)" stroke="var(--line)"/>
+            <text x="581" y="118" font-size="11" fill="var(--ink)" text-anchor="middle">SecuredService</text>
+            <text x="581" y="135" font-size="10" fill="var(--muted)" text-anchor="middle">→ engine · reused</text>
+          </svg>
+        </div>
+        <figcaption>Fig. 1 — Accent = net-new; the neutral box on the right is reused verbatim. The host is the whole build.</figcaption>
+      </figure>
+
+      <div class="resp">
+        <div class="item">
+          <div class="name"><h3>Edit-session manager &amp; lifecycle</h3><span class="cls">new</span></div>
+          <p>Create / attach / detach / evict a server-hosted <span class="mono">ProjectSpace</span> + recorder + merger per client. Idle-timeout and explicit close; reattach on reconnect. Crash semantics: a lost session drops <em>uncommitted</em> edits — there's no offline pending list by design — so the client is told to re-open and re-apply.</p>
+        </div>
+        <div class="item">
+          <div class="name"><h3>Concurrency &amp; isolation</h3><span class="cls">new</span></div>
+          <p>N sessions in one JVM. <strong>Memory bounding</strong> is the dominant cost (large model × many sessions) — cap sessions per node via the existing <span class="mono">LoadShedder</span>. Isolation is already guaranteed (no shared mutable SDK state); <strong>affinity or relocation</strong> lets a client return to its session, or rebuild it elsewhere from the committed base + a replayed edit stream (which composes with drain).</p>
+        </div>
+        <div class="item">
+          <div class="name"><h3>Push channel + thin view protocol</h3><span class="cls">new</span></div>
+          <p>The view is downstream of a model it doesn't hold, so its own applied edits and remote commits stream to it — reuse <span class="mono">NotificationTransport</span>/<span class="mono">VersionEvent</span> and the hint-then-pull shape. The view is render + dispatch (GLSP/EMF.cloud); keep it a <em>view</em>, never a second model. The server session is the single source of truth.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Build order · all four shipped</p>
+      <h2>The multiplex was proven before a pixel was drawn</h2>
+      <div class="steps">
+        <div class="step done">
+          <span class="n">1</span>
+          <div>
+            <h3>Prove the multiplex headless <span class="reuse-tag">reuses infra</span><span class="built-tag">✓ built</span></h3>
+            <p><span class="mono">editsession/{EditSession, EditSessionHost}</span> run many server-hosted <span class="mono">ProjectSpace</span>s in one JVM — open / reattach / close / idle-evict, bounded, isolated. <span class="mono">EditSessionHostTest</span> proves isolation, bounding, eviction, reattach, cross-session visibility, and concurrent sessions coordinating through the shared repository over the optimistic commit/retry path. The risk was retired before any view work.</p>
+          </div>
+        </div>
+        <div class="step done">
+          <span class="n">2</span>
+          <div>
+            <h3>Add the push channel <span class="reuse-tag">reuses infra</span><span class="built-tag">✓ built</span></h3>
+            <p>Each <span class="mono">EditSession</span> exposes a subscribable stream of <span class="mono">SessionEvent</span>s — local <span class="mono">EDITED</span>/<span class="mono">COMMITTED</span>/<span class="mono">UPDATED</span>, plus <span class="mono">REMOTE_ADVANCED</span> when a peer moves the head — the host fanning shared <span class="mono">NotificationTransport</span> events to matching sessions. <span class="mono">EditSessionPushTest</span> proves the hint-then-pull loop end to end.</p>
+          </div>
+        </div>
+        <div class="step done">
+          <span class="n">3</span>
+          <div>
+            <h3>Build the thin view protocol <span class="new-tag">new surface</span><span class="built-tag">✓ built</span></h3>
+            <p><span class="mono">EditViewProtocol</span> + <span class="mono">ViewCommand</span> do framework-agnostic dispatch and render; the view holds no model. The concrete binding ships too — <span class="mono">transport/{EditViewHttpServer, EditViewHttpClient}</span> over HTTP + SSE, with a self-contained browser editor served at <span class="mono">GET /</span>. <span class="mono">EditViewProtocolTest</span> and <span class="mono">EditViewHttpTransportTest</span> prove the round trip, SSE delivery, and status mapping (409 stale-commit, 503 at-capacity).</p>
+          </div>
+        </div>
+        <div class="step done">
+          <span class="n">4</span>
+          <div>
+            <h3>Harden for the fleet <span class="reuse-tag">reuses infra</span><span class="built-tag">✓ built</span></h3>
+            <p>Per-node session caps run through the shared <span class="mono">LoadShedder</span> (exposing saturation/admitted/shed); the host is drain-aware via <span class="mono">NodeHealth</span> (refuse new sessions, relocate open views); a view relocates to another node by replaying its uncommitted edits onto a fresh session at the committed head. <span class="mono">EditSessionFleetTest</span> proves capping, drain refusal + reattach, relocation, and cross-node replay.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Why it was deferred from v1</p>
+      <h2>Weaker capability, heavier operational profile</h2>
+      <div class="deferred">
+        <span class="tier-tag">● shipped as an extension · was a §1.2 v1 non-goal</span>
+        <p>Two costs kept Tier&nbsp;B out of the v1 core. It <strong>forgoes offline</strong> by construction — the model isn't on the client — so it is a strictly weaker capability than Tier&nbsp;A for the same editing power. And it introduces <strong>stateful, memory-bound server sessions</strong> into an otherwise stateless, horizontally-scalable server: a different operational profile (affinity, eviction, per-session memory). The value — browser editing without a JVM — is real and additive, so it shipped as an opt-in extension on top of the same server, protocol, and transport, rather than as part of v1.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>Don't build any Tier&nbsp;B feature that already exists in the SDK or the fleet server — that's most of it. Spend the entire budget on three things: <strong>multiplexing the SDK into bounded per-client sessions, pushing state to a thin view, and the view protocol itself.</strong> Prove the multiplex headless first. The invariant still governs: <strong>where the EMF runtime lives decides what the client can do</strong> — Tier&nbsp;B moves it to the server, buys browser editing, and pays for it in sessions and offline.</p>
+      </div>
+    </section>
+
+    <nav class="set" aria-label="Client-tier design notes">
+      <a href="https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66">Tier A client ↗</a>
+      <a href="https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc">Tier B/C clients ↗</a>
+      <a class="cur" aria-current="page">Tier B build-out — you are here</a>
+    </nav>
+
+  </div>
+
+  <footer>
+    <span>Vellum — EMFStore-NG · Server-hosted editing</span>
+    <span>Build-out plan · Tier B</span>
+  </footer>
+</div>
+
+</body>
+</html>

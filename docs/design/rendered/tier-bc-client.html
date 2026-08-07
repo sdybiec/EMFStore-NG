@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Design note — Building Tier B/C clients</title>
+<style>
+  :root {
+    --ground: #f6f8f8;
+    --ground-2: #eef2f2;
+    --surface: #ffffff;
+    --ink: #14212a;
+    --muted: #566772;
+    --faint: #8494a0;
+    --line: #e0e6e9;
+    --accent: #0d6e78;
+    --accent-tint: #e7f2f2;
+    --accent-ink: #0a565e;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --caution-line: #e6d3a8;
+    --good: #2f6f4f;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+      --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+      --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+      --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --caution-line: #e6d3a8; --good: #2f6f4f;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 16px; line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-family: var(--sans); font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 40rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  h2.def::before { background: var(--caution); }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+  em { color: inherit; font-style: italic; }
+  strong { font-weight: 680; }
+
+  /* axis triptych — the EMF-runtime location across the three tiers */
+  .axis { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin-top: 1.3rem; }
+  .col { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: .95rem 1rem; }
+  .col.here { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .col.other { background: var(--ground-2); }
+  .col .t { font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .5rem; }
+  .col .runtime { font-weight: 660; font-size: 1rem; margin: 0 0 .35rem; letter-spacing: -.01em; }
+  .col .runtime .loc { color: var(--accent); }
+  .col.other .runtime .loc { color: var(--muted); }
+  .col .say { font-size: .84rem; color: var(--muted); margin: 0 0 .6rem; }
+  .badge { display: inline-flex; align-items: center; gap: .35rem; font-family: var(--mono); font-size: .68rem; letter-spacing: .04em; padding: .18em .5em; border-radius: 4px; }
+  .badge.no { color: var(--caution); background: var(--caution-tint); }
+  .badge.yes { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+  .col .see { display: block; margin-top: .55rem; font-family: var(--mono); font-size: .72rem; }
+
+  /* cards (Tier C consumers) */
+  .resp { display: grid; gap: .9rem; margin-top: 1.3rem; }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.05rem 1.15rem; }
+  .item > .name { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .item .name h3 { font-size: 1.02rem; font-weight: 640; margin: 0; letter-spacing: -.005em; }
+  .item .name .cls { font-family: var(--mono); font-size: .76rem; color: var(--accent-ink); background: var(--accent-tint); padding: .14em .5em; border-radius: 4px; }
+  .item p { font-size: .95rem; color: var(--muted); margin: 0; }
+
+  .notes { margin: 1.1rem 0 0; padding: 0; list-style: none; display: grid; gap: .55rem; }
+  .notes li { position: relative; padding-left: 1.1rem; font-size: .94rem; color: var(--muted); }
+  .notes li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
+  .notes li b { color: var(--ink); font-weight: 620; }
+
+  /* deferred block (Tier B) */
+  .deferred { border: 1.5px dashed var(--caution-line); border-radius: 8px; padding: 1.2rem 1.3rem; margin-top: 1.3rem; background: color-mix(in srgb, var(--caution-tint) 55%, transparent); }
+  .tier-tag { display: inline-flex; align-items: center; gap: .4rem; font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--caution); background: var(--caution-tint); border: 1px solid var(--caution-line); padding: .2em .6em; border-radius: 999px; }
+  .deferred h3 { margin: .7rem 0 .5rem; font-size: 1.06rem; font-weight: 650; }
+  .deferred .sub { font-family: var(--mono); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--caution); margin: 1rem 0 .5rem; }
+  .deferred p { font-size: .95rem; color: var(--muted); }
+  .deferred .notes li::before { background: var(--caution); }
+
+  /* schematic */
+  figure { margin: 1.4rem 0 0; }
+  .diagram-wrap { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 1rem; overflow-x: auto; }
+  .diagram { display: block; width: 100%; min-width: 600px; height: auto; }
+  .diagram text { font-family: var(--mono); fill: var(--ink); }
+  figcaption { font-family: var(--mono); font-size: .74rem; color: var(--faint); margin-top: .7rem; }
+
+  /* chooser */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .9rem; }
+  thead th { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .8rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th { padding: .8rem .9rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 620; color: var(--ink); white-space: nowrap; }
+  tbody tr:last-child th { border-bottom: 0; }
+  tr.tb-row th, tr.tb-row td { background: color-mix(in srgb, var(--caution-tint) 45%, transparent); }
+  td .m { font-family: var(--mono); font-size: .82rem; color: var(--ink); }
+  .no { font-family: var(--mono); font-size: .8rem; color: var(--caution); font-weight: 600; }
+  .sub2 { display: block; font-size: .78rem; color: var(--faint); margin-top: .15rem; }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+
+  @media (max-width: 40rem) { .axis { grid-template-columns: 1fr; } }
+</style>
+<style>
+  figure.mmdfig { margin: 1.4rem 0; padding: 1rem; background:#fff; border:1px solid var(--line,#e0e6e9); border-radius:8px; overflow-x:auto; text-align:center; }
+  figure.mmdfig svg { max-width:100%; height:auto; }
+</style>
+</head>
+<body>
+
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Client architecture · Design note</p>
+    <h1>Building Tier&nbsp;B/C clients</h1>
+    <p class="dek">The connectivity-dependent client tiers behind the gateway — the counterpart to the Tier&nbsp;A note.</p>
+    <div class="meta">
+      <span><b>Scope</b> Gateway · read/query/admin · deferred editing</span>
+      <span><b>Refs</b> spec §1.2, §3.2, §6.3, §11, §13.1, §16</span>
+      <span><b>Status</b> Tier C built · Tier B deferred</span>
+    </div>
+  </header>
+
+  <p class="thesis">
+    <span class="lead">Tiers B and C trade the EMF runtime for reach.</span> With no model runtime on the client they gain any language and the browser — and give up local change capture and offline. <span class="lead">They are connectivity-dependent by construction.</span>
+  </p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The shared gate</p>
+      <h2>No client EMF, so no offline</h2>
+      <p>Tier&nbsp;A's defining asset — an EMF runtime on the client — is exactly what B and C don't have. Without it there's no local change capture, no pending list, no local merge: <strong>there is no offline mode to build</strong> (§3.2). What these tiers do have is one enabling piece — the framework-agnostic <span class="mono">RepositoryGateway</span>, a REST/JSON facade over the secured §3 service interface (the transport extension point, §16). A concrete HTTP server adapts a <span class="mono">GatewayRequest</span> and serializes a <span class="mono">GatewayResponse</span> to JSON; every call still carries a <span class="mono">SessionId</span> through the same auth guard. Everything in these tiers is a consumer of that gateway.</p>
+
+      <figure>
+        <div class="diagram-wrap">
+          <svg class="diagram" viewBox="0 0 700 300" role="img" aria-label="Two lanes through the REST/JSON gateway. Tier C: browser console, REST client, and mobile viewer read history, diff, mining, and admin — built. Tier B (deferred, dashed): a browser view drives a server-hosted EMF session. Neither is offline.">
+            <defs>
+              <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+              <marker id="arwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--caution)"/></marker>
+            </defs>
+
+            <!-- TIER C lane (built, solid) -->
+            <text x="12" y="30" font-size="11" fill="var(--accent)">TIER C · read / query / admin · built</text>
+            <g font-size="11" text-anchor="middle">
+              <rect x="14" y="40" width="118" height="26" rx="5" fill="var(--surface)" stroke="var(--line)"/><text x="73" y="57" fill="var(--ink)">browser console</text>
+              <rect x="14" y="72" width="118" height="26" rx="5" fill="var(--surface)" stroke="var(--line)"/><text x="73" y="89" fill="var(--ink)">REST · any lang</text>
+              <rect x="14" y="104" width="118" height="26" rx="5" fill="var(--surface)" stroke="var(--line)"/><text x="73" y="121" fill="var(--ink)">mobile viewer</text>
+            </g>
+            <line x1="132" y1="85" x2="168" y2="85" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arw)"/>
+            <rect x="170" y="62" width="96" height="46" rx="7" fill="var(--accent-tint)" stroke="var(--accent)"/>
+            <text x="218" y="82" font-size="11" fill="var(--accent-ink)" text-anchor="middle">REST/JSON</text>
+            <text x="218" y="97" font-size="11" fill="var(--accent-ink)" text-anchor="middle">gateway</text>
+            <line x1="266" y1="85" x2="300" y2="85" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arw)"/>
+            <rect x="302" y="52" width="220" height="66" rx="7" fill="var(--surface)" stroke="var(--line)"/>
+            <text x="412" y="76" font-size="11" fill="var(--ink)" text-anchor="middle">read model — history · diff</text>
+            <text x="412" y="94" font-size="11" fill="var(--ink)" text-anchor="middle">mining (§11) · admin (§13.1)</text>
+            <line x1="522" y1="85" x2="556" y2="85" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arw)"/>
+            <rect x="558" y="62" width="128" height="46" rx="7" fill="var(--ground-2)" stroke="var(--line)"/>
+            <text x="622" y="89" font-size="11" fill="var(--ink)" text-anchor="middle">secured service</text>
+
+            <!-- divider -->
+            <line x1="12" y1="150" x2="688" y2="150" stroke="var(--line)" stroke-dasharray="2 4"/>
+
+            <!-- TIER B lane (deferred, dashed) -->
+            <text x="12" y="180" font-size="11" fill="var(--caution)">TIER B · server-hosted editing · deferred (v1 non-goal §1.2)</text>
+            <rect x="14" y="196" width="118" height="30" rx="5" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
+            <text x="73" y="215" font-size="11" fill="var(--muted)" text-anchor="middle">browser view</text>
+            <line x1="132" y1="211" x2="168" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <rect x="170" y="188" width="96" height="46" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
+            <text x="218" y="208" font-size="11" fill="var(--muted)" text-anchor="middle">gateway</text>
+            <text x="218" y="223" font-size="11" fill="var(--muted)" text-anchor="middle">+ push</text>
+            <line x1="266" y1="211" x2="300" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <rect x="302" y="184" width="220" height="54" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
+            <text x="412" y="207" font-size="11" fill="var(--muted)" text-anchor="middle">server-hosted EMF session</text>
+            <text x="412" y="224" font-size="10" fill="var(--faint)" text-anchor="middle">stateful · one per client</text>
+            <line x1="522" y1="211" x2="556" y2="211" stroke="var(--caution)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arwd)"/>
+            <rect x="558" y="188" width="128" height="46" rx="7" fill="none" stroke="var(--caution-line)" stroke-dasharray="4 3"/>
+            <text x="622" y="215" font-size="11" fill="var(--muted)" text-anchor="middle">versioning engine</text>
+
+            <text x="12" y="264" font-size="10.5" fill="var(--faint)">no offline in either tier — the EMF runtime isn't on the client</text>
+          </svg>
+        </div>
+        <figcaption>Fig. 1 — One gateway, two consumers. Tier C reads a JSON model (built); Tier B relocates the EMF runtime to the server (deferred).</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <p class="kicker">The through-line</p>
+      <h2>Where the EMF runtime lives is the axis</h2>
+      <p>One structural fact sorts every client. It's the same invariant the Tier&nbsp;A note turns on, seen from the other side.</p>
+      <div class="axis">
+        <div class="col other">
+          <p class="t">Tier A</p>
+          <p class="runtime">on the <span class="loc">client</span></p>
+          <p class="say">Full edit, local change capture, merge.</p>
+          <span class="badge yes">offline: yes</span>
+          <span class="see"><a href="https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66">↳ see the Tier A note</a></span>
+        </div>
+        <div class="col here">
+          <p class="t">Tier B</p>
+          <p class="runtime">on the <span class="loc">server</span></p>
+          <p class="say">Full edit; the browser is a view. Deferred.</p>
+          <span class="badge no">offline: no</span>
+        </div>
+        <div class="col here">
+          <p class="t">Tier C</p>
+          <p class="runtime"><span class="loc">nowhere</span></p>
+          <p class="say">Read, diff, mining, admin — not editing.</p>
+          <span class="badge no">offline: no</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Tier C — built</p>
+      <h2>A thin read / query / admin skin over the gateway</h2>
+      <p>Non-JVM clients can't track model changes locally, so Tier&nbsp;C is scoped to reading, querying, mining, and administration — never editing. Three consumers, one gateway:</p>
+
+      <div class="resp">
+        <div class="item">
+          <div class="name"><h3>Web console — history/diff + admin</h3><span class="cls">RepositoryGateway · admin-ui.html</span></div>
+          <p>Read-only over the query API (§6.3) and the admin service (§13.1). History/diff data is served today by <span class="mono">GET /projects/{id}/{branches,history,head}</span>; the admin half is the shipped operator console over <span class="mono">AdminControlApi</span> — drain, jobs, tenant lifecycle, quota reconcile, ACL, the durable audit trail. <em>The admin console is itself a Tier&nbsp;C client.</em></p>
+        </div>
+        <div class="item">
+          <div class="name"><h3>REST clients / language bindings</h3><span class="cls">GatewayRequest → GatewayResponse</span></div>
+          <p>Any language, over the gateway's JSON — scoped to history, diff, mining (§11), and administration. This is why the gateway is framework-agnostic: it takes a plain request and returns a plain response, so any HTTP stack can host it.</p>
+        </div>
+        <div class="item">
+          <div class="name"><h3>Mobile / read-only viewers</h3><span class="cls">review</span></div>
+          <p>Browse history, review diffs, approve — the lightest consumer, same gateway and read model.</p>
+        </div>
+      </div>
+
+      <ul class="notes">
+        <li><b>Session over stateless HTTP</b> — login returns a <span class="mono">SessionId</span> on every request; over a fleet the shared session store keeps a viewer working across nodes (§14.7).</li>
+        <li><b>Read-model shaping</b> — responses are JSON projections (version rows, diff summaries, mining reports), not serialized EMF; <span class="mono">OperationStats</span>/<span class="mono">ChangeSummary</span> collapse a history into language-neutral numbers.</li>
+        <li><b>Pagination / streaming</b> — a browser can't hold a whole history; the query surface pages, and large mining scans belong to the batch path, not a synchronous request.</li>
+        <li><b>No local identity or merge</b> — a Tier&nbsp;C client never assigns element ids or resolves conflicts. Keeping that out is what makes the tier simple.</li>
+      </ul>
+    </section>
+
+    <section>
+      <p class="kicker">Tier B — deferred</p>
+      <h2 class="def">Server-hosted editing, and why it waits</h2>
+      <div class="deferred">
+        <span class="tier-tag">● v1 non-goal · §1.2</span>
+        <p style="margin-top:.7rem">Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: editing and change-tracking run in a server-hosted EMF session, one per client, and the browser is a pure view (the GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model updates down.</p>
+
+        <p class="sub">What it would require</p>
+        <ul class="notes">
+          <li><b>A stateful edit session per client, server-side</b> — the resource set, its change recorder, and the pending list all live on the server. The opposite of the stateless read gateway, and the operative cost: session lifecycle, sticky routing, memory pressure, idle eviction.</li>
+          <li><b>A push channel</b> — the view is downstream of a model it doesn't hold, so edits and remote updates stream to it (the hint-then-pull shape the admin console already uses).</li>
+          <li><b>Server-side reuse of the Core SDK</b> — the change tracker, ProjectSpace, and merger are the same components, hosted next to the versioning engine rather than on the client.</li>
+        </ul>
+
+        <p class="sub">Why it's deferred</p>
+        <p>It <strong>forgoes offline</strong> by construction, and adds stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server. The value — browser editing without a JVM — is real, but it's a different operational profile, so it's a later extension rather than v1.</p>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The chooser</p>
+      <h2>The Tier B/C clients at a glance</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Client</th>
+              <th scope="col">Tier</th>
+              <th scope="col">Capability</th>
+              <th scope="col">Model runtime</th>
+              <th scope="col">Offline</th>
+              <th scope="col">Consumes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="tb-row">
+              <th scope="row">Web editing client</th>
+              <td><span class="m">B</span></td>
+              <td>full edit, browser is a view</td>
+              <td><span class="m">server-hosted EMF</span><span class="sub2">session per client</span></td>
+              <td><span class="no">no</span></td>
+              <td>gateway + push</td>
+            </tr>
+            <tr>
+              <th scope="row">Web console</th>
+              <td><span class="m">C</span></td>
+              <td>read + admin</td>
+              <td>none <span class="sub2">read model</span></td>
+              <td><span class="no">no</span></td>
+              <td>query API §6.3 · admin §13.1</td>
+            </tr>
+            <tr>
+              <th scope="row">REST clients / bindings</th>
+              <td><span class="m">C</span></td>
+              <td>read / query / mining / admin</td>
+              <td>none</td>
+              <td><span class="no">no</span></td>
+              <td>gateway JSON</td>
+            </tr>
+            <tr>
+              <th scope="row">Mobile / read-only viewers</th>
+              <td><span class="m">C</span></td>
+              <td>review — browse, diff, approve</td>
+              <td>none</td>
+              <td><span class="no">no</span></td>
+              <td>gateway JSON</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>Tier&nbsp;C is a <strong>thin read/query/admin skin over the gateway</strong> — already built, and simple precisely because it owns no model, no identity, no merge. Tier&nbsp;B is the one place the picture changes: it buys browser editing by relocating the EMF runtime to the server and accepting stateful sessions and no offline — a deliberate v1 non-goal, sketched here so the extension is a known shape, not a surprise. Across all three tiers the invariant holds: <strong>where the EMF runtime lives decides what the client can do.</strong></p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum — EMFStore-NG · Gateway &amp; client tiers</span>
+    <span>Design note · Tier B/C</span>
+  </footer>
+</div>
+
+</body>
+</html>

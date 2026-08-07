@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Design note — Reservation-based conflict detection</title>
+<style>
+  :root {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --caution-line: #e6d3a8; --good: #2f6f4f;
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+      --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+      --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+      --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --caution-line: #e6d3a8; --good: #2f6f4f;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --caution-line: #4a3c1c; --good: #6fbf95;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.62; -webkit-font-smoothing: antialiased; }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-family: var(--sans); font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 40rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  h2.optin::before { background: var(--caution); }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; } p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code, .rtable code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+  strong { font-weight: 680; } em { font-style: italic; }
+
+  /* pairwise vs footprint compare */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: 1.3rem; }
+  .col { border-radius: 8px; padding: 1.05rem 1.15rem; border: 1px solid var(--line); background: var(--surface); }
+  .col.now { border-left: 3px solid var(--accent); }
+  .col .lab { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 0 0 .5rem; }
+  .col h3 { font-size: 1rem; font-weight: 640; margin: 0 0 .5rem; }
+  .col .big { font-family: var(--mono); font-weight: 700; font-size: 1.6rem; letter-spacing: -.02em; margin: 0 0 .45rem; }
+  .col.old .big { color: var(--caution); }
+  .col.now .big { color: var(--accent-ink); }
+  .col p { font-size: .9rem; color: var(--muted); margin: 0; }
+
+  /* code block */
+  .codeblock { overflow-x: auto; margin: 1.1rem 0; border-radius: 8px; }
+  pre.code { font-family: var(--mono); font-size: .82rem; line-height: 1.55; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 1rem 1.15rem; margin: 0; min-width: max-content; }
+  pre.code .cm { color: var(--faint); }
+  pre.code .kw { color: var(--accent-ink); font-weight: 600; }
+  pre.code .ty { color: var(--accent); }
+
+  /* the reservation vocabulary table — centerpiece */
+  .rtable-wrap { overflow-x: auto; margin-top: 1.3rem; border: 1px solid var(--line); border-radius: 8px; }
+  table.rtable { border-collapse: collapse; width: 100%; min-width: 40rem; font-size: .88rem; background: var(--surface); }
+  table.rtable th { text-align: left; font-family: var(--mono); font-size: .68rem; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); font-weight: 600; padding: .7rem .9rem; border-bottom: 1px solid var(--line); background: var(--ground-2); }
+  table.rtable td { padding: .7rem .9rem; border-bottom: 1px solid var(--line); color: var(--muted); vertical-align: top; }
+  table.rtable tr:last-child td { border-bottom: 0; }
+  table.rtable td.name { white-space: nowrap; }
+  table.rtable td.name b { font-family: var(--mono); font-size: .82rem; color: var(--accent-ink); font-weight: 600; }
+  table.rtable tr.optin td.name b { color: var(--caution); }
+  .sev { font-family: var(--mono); font-weight: 700; font-size: .74rem; }
+  .sev.hard { color: var(--caution); }
+  .pill { display: inline-block; font-family: var(--mono); font-size: .6rem; letter-spacing: .05em; text-transform: uppercase; padding: .1em .45em; border-radius: 999px; margin-left: .4rem; vertical-align: .1em; }
+  .pill.builtin { color: var(--accent-ink); background: var(--accent-tint); }
+  .pill.optin { color: var(--caution); background: var(--caution-tint); }
+  .rtable-note { font-size: .82rem; color: var(--faint); margin-top: .7rem; }
+
+  /* two rules cases */
+  .cases { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: 1.3rem; }
+  .case { border-radius: 8px; padding: 1rem 1.1rem; border: 1px solid var(--line); background: var(--surface); }
+  .case .tag { display: inline-block; font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; padding: .12em .5em; border-radius: 999px; margin-bottom: .5rem; }
+  .case.strict .tag { color: var(--accent-ink); background: var(--accent-tint); }
+  .case.relax .tag { color: var(--caution); background: var(--caution-tint); }
+  .case h3 { font-size: 1rem; font-weight: 640; margin: 0 0 .3rem; }
+  .case p { font-size: .92rem; color: var(--muted); margin: 0; }
+
+  /* verified strip */
+  .verified { display: flex; gap: .8rem; align-items: flex-start; margin-top: 1.2rem; background: color-mix(in srgb, var(--good) 10%, transparent); border: 1px solid color-mix(in srgb, var(--good) 32%, transparent); border-radius: 8px; padding: .95rem 1.1rem; }
+  .verified .mark { color: var(--good); font-weight: 700; font-family: var(--mono); font-size: .95rem; line-height: 1.5; }
+  .verified p { font-size: .9rem; color: var(--muted); margin: 0; }
+  .verified b { color: var(--ink); }
+
+  /* soundness list */
+  .sources { list-style: none; margin: 1.2rem 0 0; padding: 0; display: grid; gap: .55rem; }
+  .sources li { position: relative; padding-left: 1.5rem; font-size: .93rem; color: var(--muted); }
+  .sources li::before { content: ""; position: absolute; left: .1rem; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .sources li b { color: var(--ink); font-weight: 620; }
+
+  /* opposite / opt-in callout tint */
+  .optin-band { background: var(--caution-tint); border: 1px solid var(--caution-line); border-radius: 8px; padding: 1.1rem 1.2rem; margin-top: 1.2rem; }
+  .optin-band .lab { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--caution); margin: 0 0 .4rem; }
+  .optin-band p { font-size: .92rem; color: var(--muted); margin: 0; }
+  .optin-band p b { color: var(--ink); }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  .set { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: .6rem; }
+  .set a, .set span { font-family: var(--mono); font-size: .74rem; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem; }
+  .set span.cur { color: var(--accent-ink); background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+  footer { margin-top: 2rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+
+  @media (max-width: 40rem) {
+    .cases, .compare { grid-template-columns: 1fr; }
+  }
+</style>
+<style>
+  figure.mmdfig { margin: 1.4rem 0; padding: 1rem; background:#fff; border:1px solid var(--line,#e0e6e9); border-radius:8px; overflow-x:auto; text-align:center; }
+  figure.mmdfig svg { max-width:100%; height:auto; }
+</style>
+</head>
+<body>
+
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Collaboration · Design note</p>
+    <h1>Reservation-based conflict detection</h1>
+    <p class="dek">A second conflict-detection engine: stop comparing operation <em>pairs</em>, and ask each operation what state it claims. Conflicts fall out of footprint intersection — an O(n) index, not an O(n²) matrix — and the vocabulary of claims is open.</p>
+    <div class="meta">
+      <span><b>Scope</b> ReservationConflictDetector · reservationBacked</span>
+      <span><b>Refs</b> spec §8.2, §8.4–§8.5</span>
+      <span><b>Status</b> built · wired in · open</span>
+    </div>
+  </header>
+
+  <p class="thesis">
+    <span class="lead">Stop asking "does A conflict with B?" pairwise; ask each operation "what state do you claim?"</span> Conflicts emerge from footprint intersection, the two domain rules become a question of <em>what gets reserved</em>, and a whole new rule is a claim that grades itself — not a branch in a central switch.
+  </p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">Why a second engine</p>
+      <h2>Pairwise dispatch versus footprint intersection</h2>
+      <p>The shipped detector is pairwise — <span class="mono">conflicts(a, b) → Severity</span>, run as a double loop — so a new rule means reasoning about operation <em>pairs</em>, and the <span class="mono">FeatureConflictPolicy</span> overlay rides on top of that. EMFStore's reservation-map approach is the ergonomic alternative EMF developers reach for: each operation declares the state it lays claim to — its <strong>footprint</strong> — and two change-sets conflict where their footprints <strong>intersect</strong>.</p>
+      <div class="compare">
+        <div class="col old">
+          <p class="lab">Shipped · pairwise</p>
+          <p class="big">O(n²)</p>
+          <h3>conflicts(a, b)</h3>
+          <p>Semantics live in a central dispatch; every local × incoming pair is compared. A new rule is a new comparison branch.</p>
+        </div>
+        <div class="col now">
+          <p class="lab">This engine · footprint</p>
+          <p class="big">O(n)</p>
+          <h3>reservations(op)</h3>
+          <p>Semantics live <em>with the operation</em>. Set-intersection composes them; an inverted index skips pairs that share no key.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The vocabulary</p>
+      <h2>The footprint is an open <span class="mono">Reservation</span> list</h2>
+      <p>The footprint is <strong>not a fixed struct</strong>. It is a list of <span class="mono">Reservation</span> claims, and a <span class="mono">Reservation</span> is an open interface — each claim carries <em>its own</em> conflict rule and <em>its own</em> candidacy keys:</p>
+      <div class="codeblock">
+<pre class="code"><span class="kw">public interface</span> <span class="ty">Reservation</span> {
+    <span class="ty">Severity</span> conflictsWith(<span class="ty">Reservation</span> other);  <span class="cm">// contradict? and how hard?</span>
+    <span class="ty">List</span>&lt;<span class="ty">Object</span>&gt; keys();                     <span class="cm">// shared-key gate for comparison</span>
+}</pre>
+      </div>
+      <p>Because severity rides on the reservation, not on a central switch, adding a kind of conflict is adding a <span class="mono">Reservation</span> type — no edit to any resolver. Operations don't implement it; a <span class="mono">ReservationContributor</span> maps flattened primitives to claims. <span class="mono">ReservationContributors.standard(policy)</span> is the built-in vocabulary that reproduces the pairwise strategy exactly:</p>
+      <div class="rtable-wrap">
+        <table class="rtable">
+          <thead>
+            <tr><th>Reservation</th><th>Contributed for</th><th>Conflicts when</th><th>Keys</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="name"><b>Existence</b><span class="pill builtin">std</span></td>
+              <td>delete + every op's <em>refers-to</em> set</td>
+              <td>a delete and a use name the same element → <span class="sev hard">HARD</span></td>
+              <td><code>element id</code></td>
+            </tr>
+            <tr>
+              <td class="name"><b>Slot</b><span class="pill builtin">std</span></td>
+              <td><span class="mono">Attribute</span>, <span class="mono">SingleReference</span></td>
+              <td>same <code>(element, feature, opType)</code>, different value → <span class="sev hard">HARD</span></td>
+              <td><code>owner id</code></td>
+            </tr>
+            <tr>
+              <td class="name"><b>MultiReference</b><span class="pill builtin">std</span></td>
+              <td><span class="mono">MultiReference</span>, move</td>
+              <td>targets overlap — graded via the reference-index tables; <em>soft dropped to none</em> for an unordered feature</td>
+              <td><code>owner</code> + each <code>target id</code></td>
+            </tr>
+            <tr>
+              <td class="name"><b>KeyUniqueness</b><span class="pill builtin">std</span></td>
+              <td>keyed adds (<span class="mono">uniqueKey</span>)</td>
+              <td>same <code>(feature, key)</code>, different element → <span class="sev hard">HARD</span></td>
+              <td><code>(feature, key)</code></td>
+            </tr>
+            <tr class="optin">
+              <td class="name"><b>Opposite</b><span class="pill optin">opt-in</span></td>
+              <td>bidirectional reference ops</td>
+              <td>two ops force the same single-valued opposite endpoint to different owners → <span class="sev hard">HARD</span></td>
+              <td><code>target id</code></td>
+            </tr>
+            <tr class="optin">
+              <td class="name"><b>Container</b><span class="pill optin">opt-in</span></td>
+              <td>adds into a containment feature</td>
+              <td>same child reparented under two containers → <span class="sev hard">HARD</span></td>
+              <td><code>child id</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="rtable-note">The four <span class="mono">std</span> claims are the default set. <span class="mono">Opposite</span> and <span class="mono">Container</span> are <strong>opt-in</strong> — each catches <em>strictly more</em> than the pairwise strategy, so they are off unless asked for (<span class="mono">withOpposites</span> / <span class="mono">withContainers</span>).</p>
+    </section>
+
+    <section>
+      <p class="kicker">The two domain rules</p>
+      <h2>They are reservation <em>granularity</em>, not new code</h2>
+      <p>The domain rules from the <a href="#">customization note</a> need no special comparison code here — they change <em>what a footprint reserves</em>:</p>
+      <div class="cases">
+        <div class="case relax">
+          <span class="tag">Order-relax</span>
+          <h3>drop the soft claim</h3>
+          <p>A <span class="mono">MultiReference</span> claim records whether its feature is ordered. For an unordered feature the ordering (soft) collisions are dropped, so edits differing only in resulting order no longer intersect — only presence survives.</p>
+        </div>
+        <div class="case strict">
+          <span class="tag">Keyed uniqueness</span>
+          <h3>a set-level partition</h3>
+          <p>An add of a keyed element reserves <span class="mono">(feature, keyValue)</span>. Two sides adding <em>different</em> elements under the same key intersect on that partition → <strong>hard</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Correctness</p>
+      <h2>Severity comes from the collision's kind — identically</h2>
+      <p>Intersection tells you two footprints overlap; the <strong>kind</strong> of overlap gives the severity, re-expressing §8.4–§8.5 over footprints. Because those resolvers reproduce the reference-index tables exactly, the verdicts are <strong>identical</strong> to the pairwise strategy — the safety property that makes it a drop-in.</p>
+      <div class="verified">
+        <span class="mark">✓</span>
+        <p><b>Verified by an exhaustive oracle.</b> <span class="mono">ReservationConflictDetectorTest</span> asserts the footprint verdict equals <span class="mono">FineGrainedConflictStrategy.conflicts</span> — both directions — for the entire <span class="mono">{add, remove, move}² × {same, different target} × {ordered, unordered}</span> matrix, plus attributes, references, deletes, composites, and keyed adds. <span class="mono">detect(...)</span> yields a <span class="mono">ConflictResult</span> identical to <span class="mono">ConflictDetector.detect</span>.</p>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Where O(n) shows up</p>
+      <h2>An inverted index over reservation keys</h2>
+      <p><span class="mono">detect</span> builds an inverted index <span class="mono">key → incoming ops</span>, then resolves each local op only against the incoming ops that share a key — its <strong>candidates</strong>. The keys are a <strong>sound over-approximation</strong> (§8.2): every conflict source implies a shared key —</p>
+      <ul class="sources">
+        <li>delete-vs-use → the <b>element id</b> (both <span class="mono">Existence</span> claims key it)</li>
+        <li>single / multi collision → the <b>owner element id</b></li>
+        <li>shared-target multi → the <b>target id</b> (each <span class="mono">MultiReference</span> keys every target)</li>
+        <li>keyed uniqueness → the <b>(feature, key)</b> partition</li>
+      </ul>
+      <p style="margin-top:1rem">So two ops with disjoint key sets <em>cannot</em> conflict, and skipping them can't drop a conflict — the keying may over-include, never under-include. Candidates are visited in incoming order, so the result is the identical <em>list</em>, proven against a brute-force reference. Each op's footprint — the <span class="mono">List&lt;Reservation&gt;</span> its contributors produce — is compiled <strong>once</strong> and cached by identity.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Adoption</p>
+      <h2>Wired in as the candidate finder</h2>
+      <p>Adoption is <strong>hybrid</strong>, matching EMFStore, and now the shipped shape: the reservation index is the fast candidate finder, and the existing severity resolution grades candidates — so nothing about the hard/soft model or the decision graph changes. Because it <em>is</em> a <span class="mono">ConflictDetector</span>, it drops into every sync seam unchanged — the update gate, the <span class="mono">Merger</span>, and the unified controller:</p>
+      <div class="codeblock">
+<pre class="code"><span class="ty">ConflictDetector</span> detector = <span class="ty">ConflictDetector</span>.reservationBacked(mapper.conflictPolicy(library));
+<span class="kw">var</span> controller = <span class="kw">new</span> <span class="ty">SynchronizationController</span>(server, projectSpace, branch, detector, clientId);</pre>
+      </div>
+      <p>Candidacy and grading now draw from the <strong>same</strong> <span class="mono">ReservationContributors.standard</span> vocabulary, so the sound over-approximation and the resolver have a single source of truth — the closed <span class="mono">ReservationSet</span> struct is gone.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Opt-in contributor</p>
+      <h2 class="optin">Opposite reservations — both ends of a bidirectional edit</h2>
+      <p>EMFStore's <span class="mono">OppositeReservationMap</span> reserves <em>both</em> ends: <span class="mono">A.ref = B</span> makes <span class="mono">B.oppositeRef</span> point at <span class="mono">A</span>. When that opposite is single-valued, two ops forcing the <strong>same</strong> <span class="mono">B.oppositeRef</span> to <strong>different</strong> owners contradict — <span class="mono">A.books += book</span> and <span class="mono">C.books += book</span> both claim <span class="mono">book.author</span>, and a book has one author. Neither op <em>names</em> the other's element, so the pairwise strategy structurally misses it.</p>
+      <div class="optin-band">
+        <p class="lab">● Opt-in, and it surfaces in the real sync path</p>
+        <p><span class="mono">withOpposites(...)</span> reserves the opposite endpoint per bidirectional op — attach claims the owner, detach claims none — reading the opposite feature stamped by the notification translator and the single-valued names derived <b>conservatively</b> from the metamodel. Its logic lives in one place (<span class="mono">OppositeReservations</span>), shared with an opt-in overlay on the pairwise strategy — so <span class="mono">reservationBacked(policy, opposites)</span> surfaces the conflict through the gate and <span class="mono">Merger</span> with <b>no change to either</b>, and the two paths cannot diverge.</p>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The extension point</p>
+      <h2>New rules without touching the core</h2>
+      <p>The opt-in claims aren't privileged — they use the exact mechanism a developer has. A new rule is a <span class="mono">Reservation</span> plus a <span class="mono">ReservationContributor</span>, registered with <span class="mono">withContributor</span>. <span class="mono">example/GeneralizedReservationTest</span> writes exactly this from <strong>outside</strong> the package, on the public API — <em>any two concurrent edits to a document's status conflict, even to the same value</em>:</p>
+      <div class="codeblock">
+<pre class="code"><span class="kw">record</span> <span class="ty">StatusEdit</span>(<span class="ty">ModelElementId</span> document) <span class="kw">implements</span> <span class="ty">Reservation</span> {
+    <span class="kw">public</span> <span class="ty">Severity</span> conflictsWith(<span class="ty">Reservation</span> other) {
+        <span class="kw">return</span> other <span class="kw">instanceof</span> <span class="ty">StatusEdit</span> s &amp;&amp; s.document().equals(document)
+             ? <span class="ty">Severity</span>.HARD : <span class="ty">Severity</span>.NONE;
+    }
+    <span class="kw">public</span> <span class="ty">List</span>&lt;<span class="ty">Object</span>&gt; keys() { <span class="kw">return</span> <span class="ty">List</span>.of(document); }
+}
+
+<span class="kw">var</span> detector = <span class="kw">new</span> <span class="ty">ReservationConflictDetector</span>().withContributor((primitives, sink) -&gt; {
+    <span class="kw">for</span> (<span class="ty">AbstractOperation</span> p : primitives)
+        <span class="kw">if</span> (p <span class="kw">instanceof</span> <span class="ty">AttributeOperation</span> a &amp;&amp; a.featureName().equals(<span class="cm">"status"</span>))
+            sink.add(<span class="kw">new</span> <span class="ty">StatusEdit</span>(a.modelElementId()));
+});</pre>
+      </div>
+      <p>The built-in <span class="mono">Slot</span> rule calls two identical <span class="mono">status := published</span> edits <em>no conflict</em>; the custom rule makes them <strong>hard</strong> — and it flows through <span class="mono">detect(...)</span> because the reservation's key makes the pair a candidate. This is the answer to "does Vellum cover EMFStore's full reservation range?": the fixed dimensions cover the common cases, and the open SPI covers the rest — including rules EMFStore never enumerated.</p>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>Declare an operation's claim, and conflicts — and the two domain rules — emerge from set overlap rather than pairwise branches, O(n) via an inverted index. It reproduces the pairwise strategy's verdicts exactly (an exhaustive oracle proves it) and is wired in through <strong>reservationBacked</strong> as the candidate finder in front of the existing grading — a transparent drop-in for the sync gate and the <span class="mono">Merger</span>. And because a claim is an <strong>open Reservation</strong>, the vocabulary <em>extends</em> rather than being edited: the opt-in opposite and container claims catch what the pairwise strategy structurally cannot, and a developer's own rule is one record plus a lambda, from outside the package, with no core change.</p>
+      </div>
+    </section>
+
+    <nav class="set" aria-label="Related design notes">
+      <a href="https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66">Tier A client ↗</a>
+      <a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">Tier B build-out ↗</a>
+      <span>Customizing conflict detection — the policy &amp; two rules</span>
+      <span class="cur">Reservation-based detection — you are here</span>
+    </nav>
+
+  </div>
+
+  <footer>
+    <span>Vellum — EMFStore-NG · Conflict detection</span>
+    <span>Design note · spec §8</span>
+  </footer>
+</div>
+
+</body>
+</html>
