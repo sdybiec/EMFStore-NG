@@ -8,9 +8,9 @@ it's more ergonomic, how it stays a bit-identical drop-in, and how the two domai
 *granularity*. · **Related:** [customizing-conflict-detection.md](customizing-conflict-detection.md) (the
 `FeatureConflictPolicy` and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the
 relations and the reference-index tables). **Grounded in**
-`conflict/{ReservationSet,ReservationIndex,ReservationConflictDetector,ConflictDetector,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
+`conflict/{ReservationSet,ReservationIndex,ReservationConflictDetector,ConflictDetector,OppositeReservations,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
 `client/FineGrainedConflictDetection.java`, `merge/Merger.java`, `emf/{EmfModelMapper,NotificationTranslator}.java`,
-tests `conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest,OppositeReservationTest}.java`,
+tests `conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest,OppositeReservationTest,OppositeSyncPathTest}.java`,
 `emf/OppositeMetadataTest.java`.
 
 ---
@@ -134,12 +134,20 @@ the notification translator from `EReference.getEOpposite()`) and the set of sin
 a name, so a many-valued opposite (which accumulates, not contradicts) is never mistaken for a 1:1 endpoint.
 
 **Why it is opt-in.** This dimension catches *strictly more* than the pairwise strategy, so turning it on breaks
-the bit-identical equivalence on purpose — it is a deliberate, stronger check. It is **off by default**, so the
-exhaustive oracle and the `reservationBacked` sync path stay bit-identical to the pairwise strategy. It also lives
-in the footprint detector (`ReservationConflictDetector`), not `reservationBacked` — the latter grades candidates
-with the *strategy*, which has no opposite rule, so surfacing opposite conflicts in the sync path would mean
-routing it through the footprint detector or teaching the strategy the rule. That is a deliberate choice, not a
-reflex, and is left open.
+the bit-identical equivalence on purpose — it is a deliberate, stronger check. It is **off by default** (an empty
+single-valued set is inert), so the exhaustive oracle and the default `reservationBacked` sync path stay
+bit-identical to the pairwise strategy.
+
+**Surfacing it in the sync path.** The opposite claim/conflict logic lives in one place (`OppositeReservations`),
+shared by the footprint detector's `withOpposites` dimension and an opt-in overlay on the pairwise
+`FineGrainedConflictStrategy(policy, singleValuedOpposites)` — so the two grading paths cannot diverge.
+Surfacing it in the sync path was the choice between routing through the footprint detector or teaching the
+strategy the rule; **teaching the strategy is the cleaner answer**, because the whole sync path already grades
+through it. `ConflictDetector.reservationBacked(policy, singleValuedOpposites)` carries the overlay, and the
+reservation index already makes the candidate — the two adds share the target element `book` in `uses` — so the
+update gate and the `Merger` surface the opposite conflict with **no change to either**. Reservation-backed with
+opposites and the pairwise strategy with opposites then produce identical results (index vs double loop over the
+same shared logic), extending the equivalence into the opposite-aware mode.
 
 ## Bottom line
 
@@ -150,4 +158,5 @@ is now wired in through `ConflictDetector.reservationBacked` as the candidate fi
 severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either. And because the
 footprint is declarative, it extends by adding a dimension: the opt-in opposite reservation catches the
 bidirectional-endpoint contradiction the pairwise strategy structurally cannot — the same declare-what-you-claim
-move, one dimension further.
+move, one dimension further — and, sharing its logic with a strategy overlay, it surfaces in the real sync path
+(gate + `Merger`) via `reservationBacked(policy, singleValuedOpposites)`, no change to either.
