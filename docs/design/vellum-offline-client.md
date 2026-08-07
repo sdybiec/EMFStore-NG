@@ -236,6 +236,8 @@ classDiagram
     DirectoryFacade "1" --> "1" ProjectSpace : reads/edits structure of
 ```
 
+*Figure: [vellum-offline-client-domain-model.svg](../diagrams/vellum-offline-client-domain-model.svg) — a pre-rendered version of the diagram above.*
+
 ### 4.1 Workspace *(NEW)*
 
 The aggregate root. Holds:
@@ -316,6 +318,8 @@ graph TB
     P1 --> META["meta.json  (localName, origin serverId)"]
 ```
 
+*Figure: [vellum-offline-client-store-layout.svg](../diagrams/vellum-offline-client-store-layout.svg) — a pre-rendered version of the diagram above.*
+
 - `workspace.json` — the registry. Contains `ProjectSpaceHandle`s, `ServerInfo`s, and
   `UserSession`s **with secrets stripped** (only username + non-secret session metadata).
 - `projects/<id>/header` + `pending.log` — **reused** `Header` + `DurablePendingLog`.
@@ -359,6 +363,8 @@ flowchart TD
     K --> L["live ProjectSpace"]
 ```
 
+*Figure: [vellum-offline-client-open-recover.svg](../diagrams/vellum-offline-client-open-recover.svg) — a pre-rendered version of the diagram above.*
+
 **Torn-write safety** is inherited: `DurablePendingLog.readAll()` drops a torn trailing
 record; `Header` is a small atomic sidecar; `state.snap` is written to a temp file then
 atomically renamed. A crash never yields a half-open workspace.
@@ -384,6 +390,8 @@ graph TB
     C1 --> M2["Model 'Andersen'<br/>root → domainRootId"]
     F2 --> M3["Model 'Atlas'<br/>root → domainRootId"]
 ```
+
+*Figure: [vellum-offline-client-directory-tree.svg](../diagrams/vellum-offline-client-directory-tree.svg) — a pre-rendered version of the diagram above.*
 
 - `ProjectStructure` — the single root folder, at the **derivable** id
   `ModelElementId.fromString("structure:root")`, so any client finds it with no lookup.
@@ -472,6 +480,8 @@ sequenceDiagram
     IC-->>F: SOFT conflict (duplicate name)
     F->>F: auto-suffix or prompt
 ```
+
+*Figure: [vellum-offline-client-collision-surfaces.svg](../diagrams/vellum-offline-client-collision-surfaces.svg) — a pre-rendered version of the diagram above.*
 
 1. **Local (facade-time).** The facade holds the whole checked-out structure and pre-checks
    siblings *before* recording. Default is **no-clobber**: refuse, return the conflicting id + a
@@ -595,6 +605,8 @@ stateDiagram-v2
     Local --> [*]: close (persist)
 ```
 
+*Figure: [vellum-offline-client-projectspace-lifecycle.svg](../diagrams/vellum-offline-client-projectspace-lifecycle.svg) — a pre-rendered version of the diagram above.*
+
 ### 7.2 Commit / update / sync sequence
 
 ```mermaid
@@ -623,6 +635,8 @@ sequenceDiagram
     SC-->>WS: SyncResult(SYNCED, newBase)
     WS->>PS: clear pending, advance base, rewrite state.snap
 ```
+
+*Figure: [vellum-offline-client-sync-sequence.svg](../diagrams/vellum-offline-client-sync-sequence.svg) — a pre-rendered version of the diagram above.*
 
 ### 7.3 Change tracking
 
@@ -676,6 +690,8 @@ graph TB
     BOX --> HARD["blocking: HARD → Decisions<br/>(must resolve before MERGED)"]
     BOX --> SOFT["non-blocking: SOFT → warnings<br/>(auto-merged, reported)"]
 ```
+
+*Figure: [vellum-offline-client-conflict-inbox.svg](../diagrams/vellum-offline-client-conflict-inbox.svg) — a pre-rendered version of the diagram above.*
 
 - **HARD** (operation-level element-conflicts) → `Decision`s that **block** the merge until
   resolved.
@@ -733,6 +749,8 @@ sequenceDiagram
         Dev->>WS: change choices, or abort (workspace untouched)
     end
 ```
+
+*Figure: [vellum-offline-client-merge-preview.svg](../diagrams/vellum-offline-client-merge-preview.svg) — a pre-rendered version of the diagram above.*
 
 `MergeResult.mergedPending()` is the exact pending list the workspace will hold post-merge; a
 `Diff` against pre-merge state shows the net effect — both shown before the developer commits. An
@@ -840,6 +858,8 @@ graph TB
     B --> BL["blobs/  (content-addressed by hash, deduped)"]
 ```
 
+*Figure: [vellum-offline-client-bundle-layout.svg](../diagrams/vellum-offline-client-bundle-layout.svg) — a pre-rendered version of the diagram above.*
+
 `exportProject(localName, target)` emits a single-`ProjectEntry` bundle; `export(target)` emits
 the whole set. The container is exactly the store artifacts plus a manifest — no new per-artifact
 format to maintain.
@@ -903,6 +923,8 @@ flowchart TD
     G -- pass --> H["reconstitute handles + registries;<br/>replay pending on state; repopulate blobs"]
 ```
 
+*Figure: [vellum-offline-client-import-trust-boundary.svg](../diagrams/vellum-offline-client-import-trust-boundary.svg) — a pre-rendered version of the diagram above.*
+
 Key properties: **neutral decode** means no deserialization-gadget can execute from a hostile
 bundle (the same guarantee the Hessian allowlist gives on the wire); **seal verification** catches
 tampering; **structural validation** rejects a malformed project before it reaches a
@@ -962,6 +984,8 @@ graph TB
     PR -. advisory only .-> Core
 ```
 
+*Figure: [vellum-offline-client-live-layer.svg](../diagrams/vellum-offline-client-live-layer.svg) — a pre-rendered version of the diagram above.*
+
 **Reading it.** Only the core writes durable state. The live layer *triggers* the core faster
 (event pull), *annotates* it (presence), or *previews* it (speculation) — and speculation is
 always reconciled back to the authoritative `getChanges` when the origin actually commits.
@@ -993,7 +1017,7 @@ sequenceDiagram
     NT-->>RT: VersionEvent(projectId, newVersionId)
     RT->>UG: safe to apply now?
     alt guard defers (mid-edit / dirty)
-        UG-->>RT: DEFER  (queue; retry on idle)
+        UG-->>RT: DEFER (queue, retry on idle)
     else clear
         UG-->>RT: PROCEED
         RT->>SC: update(headlessPolicy)
@@ -1005,6 +1029,8 @@ sequenceDiagram
         end
     end
 ```
+
+*Figure: [vellum-offline-client-event-pull.svg](../diagrams/vellum-offline-client-event-pull.svg) — a pre-rendered version of the diagram above.*
 
 - **Best-effort + pull-authoritative.** A `VersionEvent` only *hints* "head moved"; the client
   pulls `getChanges(base, head)` for the real delta. Losing an event costs latency, never
@@ -1068,6 +1094,8 @@ stateDiagram-v2
     Shadowed --> Clean: origin abandons → drop shadow (no trace)
 ```
 
+*Figure: [vellum-offline-client-speculative-shadow.svg](../diagrams/vellum-offline-client-speculative-shadow.svg) — a pre-rendered version of the diagram above.*
+
 Because the shadow never touches durable state, a crash mid-preview loses only the preview;
 recovery (§5.3) rebuilds base + real pending as always. L3 is opt-in and may ship never — L1+L2
 are the near-real-time deliverable.
@@ -1087,6 +1115,8 @@ stateDiagram-v2
     Live --> Offline: disconnect / live disabled (keep editing locally)
     CatchingUp --> Offline: connection lost mid-catch-up (retry later)
 ```
+
+*Figure: [vellum-offline-client-offline-live-transitions.svg](../diagrams/vellum-offline-client-offline-live-transitions.svg) — a pre-rendered version of the diagram above.*
 
 Dropping to `Offline` is never an error — it is the client's ground state (§7.4). Editing
 continues locally; reconnect re-enters `CatchingUp`.
@@ -1229,6 +1259,8 @@ graph LR
     LS -.->|NEVER persisted| REG
 ```
 
+*Figure: [vellum-offline-client-secret-residency.svg](../diagrams/vellum-offline-client-secret-residency.svg) — a pre-rendered version of the diagram above.*
+
 - **The credential** (password or refresh secret) — persisted **only** in the `CredentialStore`,
   and **only** if the user passed `--remember`. Otherwise it lives for one login and is discarded.
 - **The live `SessionId`** — a bearer token; kept **in memory only**, never written to disk. On a
@@ -1300,6 +1332,8 @@ sequenceDiagram
         SRV-->>WS: 403 — local work preserved, surfaced
     end
 ```
+
+*Figure: [vellum-offline-client-offline-auth.svg](../diagrams/vellum-offline-client-offline-auth.svg) — a pre-rendered version of the diagram above.*
 
 - **Lazy (re)auth.** An expired/absent session never blocks local work; it is re-established at the
   first server call — silently if remembered, else by prompt.
@@ -1410,6 +1444,8 @@ graph LR
     P5 --> P6["P6<br/>Import/Export +<br/>format versioning"]
     P6 --> P7["P7 (later)<br/>L1 event pull +<br/>L2 presence +<br/>L3 speculative"]
 ```
+
+*Figure: [vellum-offline-client-implementation-plan.svg](../diagrams/vellum-offline-client-implementation-plan.svg) — a pre-rendered version of the diagram above.*
 
 **P1 — Connections & identity (§13).** `ServerInfo` (+`endpoint()` factory over the existing
 clients), client-side `UserSession` (login/refresh/expiry over `RepositoryHttpClient.login`),
