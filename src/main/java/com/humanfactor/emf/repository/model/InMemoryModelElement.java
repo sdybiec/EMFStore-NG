@@ -20,6 +20,9 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     private final String type;
     private final Map<String, Object> attributes = new LinkedHashMap<>();
     private final Map<String, List<ModelElementId>> references = new LinkedHashMap<>();
+    // Non-final so a stream predating this field (an old Java-serialized blob) deserializes to null and is
+    // then repaired in readObject, rather than resurrecting with no map storage.
+    private Map<String, Map<Object, MapValue>> maps = new LinkedHashMap<>();
 
     public InMemoryModelElement(ModelElementId id, String type) {
         this.id = Objects.requireNonNull(id, "id");
@@ -56,6 +59,11 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public Map<Object, MapValue> mapValues(String feature) {
+        return maps.computeIfAbsent(feature, k -> new LinkedHashMap<>());
+    }
+
+    @Override
     public Map<String, Object> attributes() {
         return attributes;
     }
@@ -66,11 +74,19 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public Map<String, Map<Object, MapValue>> allMaps() {
+        return maps;
+    }
+
+    @Override
     public InMemoryModelElement deepCopy() {
         InMemoryModelElement copy = new InMemoryModelElement(id, type);
         copy.attributes.putAll(attributes);
         for (Map.Entry<String, List<ModelElementId>> e : references.entrySet()) {
             copy.references.put(e.getKey(), new ArrayList<>(e.getValue()));
+        }
+        for (Map.Entry<String, Map<Object, MapValue>> e : maps.entrySet()) {
+            copy.maps.put(e.getKey(), new LinkedHashMap<>(e.getValue())); // MapValue is immutable
         }
         return copy;
     }
@@ -86,23 +102,43 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         return out;
     }
 
+    /** Empty maps are equivalent to absent map features (for equality). */
+    static Map<String, Map<Object, MapValue>> nonEmptyMaps(ModelElement element) {
+        Map<String, Map<Object, MapValue>> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<Object, MapValue>> e : element.allMaps().entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof ModelElement m
                 && id.equals(m.id())
                 && Objects.equals(type, m.type())
                 && attributes.equals(m.attributes())
-                && nonEmptyReferences(this).equals(nonEmptyReferences(m));
+                && nonEmptyReferences(this).equals(nonEmptyReferences(m))
+                && nonEmptyMaps(this).equals(nonEmptyMaps(m));
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, type, attributes, nonEmptyReferences(this));
+        return Objects.hash(id, type, attributes, nonEmptyReferences(this), nonEmptyMaps(this));
     }
 
     @Override
     public String toString() {
         return "ModelElement(" + id + ", type=" + type + ", attrs=" + attributes
-                + ", refs=" + references + ")";
+                + ", refs=" + references + (maps.isEmpty() ? "" : ", maps=" + maps) + ")";
+    }
+
+    /** Repairs a {@code maps} field absent from a stream written before map support existed. */
+    private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        if (maps == null) {
+            maps = new LinkedHashMap<>();
+        }
     }
 }

@@ -27,11 +27,27 @@ public interface ModelElement {
     /** The mutable, ordered reference list for a feature (write-through). */
     List<ModelElementId> references(String feature);
 
+    /**
+     * The mutable, write-through map (key → value) for a map-valued feature — an EMF
+     * {@code EMap} (spec §4.1). Keys are datatype values; values are {@link MapValue} cells
+     * (datatype or reference). Iteration order is insertion order. Returns an empty map for a
+     * feature with no entries; a default implementation is provided so metamodel-agnostic
+     * elements without map support need not override it.
+     */
+    default Map<Object, MapValue> mapValues(String feature) {
+        return new java.util.LinkedHashMap<>();
+    }
+
     /** A read view of the set attributes. */
     Map<String, Object> attributes();
 
     /** A read view of the references by feature. */
     Map<String, List<ModelElementId>> allReferences();
+
+    /** A read view of the map-valued features by feature name (may be empty). */
+    default Map<String, Map<Object, MapValue>> allMaps() {
+        return new java.util.LinkedHashMap<>();
+    }
 
     /** A deep, independent, serializable copy (embedded elements must not alias live state). */
     ModelElement deepCopy();

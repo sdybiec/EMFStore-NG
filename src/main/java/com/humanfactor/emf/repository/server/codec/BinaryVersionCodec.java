@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -12,6 +13,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.ReferenceOperation;
@@ -70,6 +72,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int OP_MOVE = 4;
     private static final int OP_CREATE_DELETE = 5;
     private static final int OP_COMPOSITE = 6;
+    private static final int OP_MAP = 7; // put/update/remove one entry of a map-valued feature (EMap)
 
     // Attribute-value type tags.
     private static final int V_NULL = 0;
@@ -289,6 +292,13 @@ public final class BinaryVersionCodec implements VersionCodec {
             for (AbstractOperation sub : c.subOperations()) {
                 writeOperation(out, sub);
             }
+        } else if (op instanceof MapOperation mp) {
+            out.writeByte(OP_MAP);
+            writeStr(out, mp.modelElementId().value());
+            writeStr(out, mp.featureName());
+            writeValue(out, mp.key());
+            writeMapValue(out, mp.oldValue());
+            writeMapValue(out, mp.newValue());
         } else {
             throw new PersistenceException("unknown operation type for binary encoding: "
                     + op.getClass().getName(), null);
@@ -354,6 +364,14 @@ public final class BinaryVersionCodec implements VersionCodec {
                 }
                 return new CompositeOperation(subs, representative);
             }
+            case OP_MAP: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                Object key = readValue(in);
+                MapValue oldV = readMapValue(in);
+                MapValue newV = readMapValue(in);
+                return new MapOperation(id, feature, key, oldV, newV);
+            }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
         }
@@ -397,6 +415,18 @@ public final class BinaryVersionCodec implements VersionCodec {
                 writeStr(out, target.value());
             }
         }
+        // Map-valued features (EMap): feature → (datatype key → value cell). Appended after the references
+        // block; a mapless element writes a 0 count.
+        Map<String, Map<Object, MapValue>> maps = e.allMaps();
+        out.writeInt(maps.size());
+        for (Map.Entry<String, Map<Object, MapValue>> mapFeature : maps.entrySet()) {
+            writeStr(out, mapFeature.getKey());
+            out.writeInt(mapFeature.getValue().size());
+            for (Map.Entry<Object, MapValue> entry : mapFeature.getValue().entrySet()) {
+                writeValue(out, entry.getKey());
+                writeMapValue(out, entry.getValue());
+            }
+        }
     }
 
     private static ModelElement readElement(DataInputStream in) throws IOException {
@@ -415,7 +445,38 @@ public final class BinaryVersionCodec implements VersionCodec {
                 targets.add(id(readStr(in)));
             }
         }
+        int mapCount = in.readInt();
+        for (int i = 0; i < mapCount; i++) {
+            String feature = readStr(in);
+            int n = in.readInt();
+            Map<Object, MapValue> map = e.mapValues(feature);
+            for (int j = 0; j < n; j++) {
+                Object key = readValue(in);
+                map.put(key, readMapValue(in));
+            }
+        }
         return e;
+    }
+
+    /** A map-entry value cell: a present-flag, then a reference id or a tagged datatype value. */
+    private static void writeMapValue(DataOutputStream out, MapValue v) throws IOException {
+        out.writeBoolean(v != null); // present-flag: null cell ⇒ key absent (an operation's old/new)
+        if (v == null) {
+            return;
+        }
+        out.writeBoolean(v.isReference());
+        if (v.isReference()) {
+            writeStr(out, v.reference().value());
+        } else {
+            writeValue(out, v.datatype());
+        }
+    }
+
+    private static MapValue readMapValue(DataInputStream in) throws IOException {
+        if (!in.readBoolean()) {
+            return null;
+        }
+        return in.readBoolean() ? MapValue.ref(id(readStr(in))) : MapValue.datatype(readValue(in));
     }
 
     // ---- primitives ----------------------------------------------------------

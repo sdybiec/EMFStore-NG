@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -10,6 +11,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -76,11 +78,23 @@ public final class WireCodec {
                 references.put(r.getKey(), encodeIds(r.getValue()));
             }
         }
+        Map<String, Object> maps = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<Object, MapValue>> mf : element.allMaps().entrySet()) {
+            if (mf.getValue().isEmpty()) {
+                continue;
+            }
+            List<Object> entries = new ArrayList<>();
+            for (Map.Entry<Object, MapValue> e : mf.getValue().entrySet()) {
+                entries.add(Json.obj("key", encodeValue(e.getKey()), "value", encodeMapValue(e.getValue())));
+            }
+            maps.put(mf.getKey(), entries);
+        }
         return Json.obj(
                 "id", element.id().value(),
                 "type", element.type(),
                 "attributes", attributes,
-                "references", references);
+                "references", references,
+                "maps", maps);
     }
 
     public static ModelElement decodeElement(Object json) {
@@ -92,7 +106,34 @@ public final class WireCodec {
         for (Map.Entry<String, Object> r : asMap(m.getOrDefault("references", Map.of())).entrySet()) {
             element.references(r.getKey()).addAll(decodeIds(r.getValue()));
         }
+        for (Map.Entry<String, Object> mf : asMap(m.getOrDefault("maps", Map.of())).entrySet()) {
+            Map<Object, MapValue> target = element.mapValues(mf.getKey());
+            for (Object entry : asList(mf.getValue())) {
+                Map<String, Object> e = asMap(entry);
+                target.put(decodeValue(e.get("key")), decodeMapValue(e.get("value")));
+            }
+        }
         return element;
+    }
+
+    /** A map-entry value cell as a neutral structure: a reference id, or a tagged datatype value. */
+    static Object encodeMapValue(MapValue v) {
+        if (v == null) {
+            return null;
+        }
+        return v.isReference()
+                ? Json.obj("ref", v.reference().value())
+                : Json.obj("dat", encodeValue(v.datatype()));
+    }
+
+    static MapValue decodeMapValue(Object json) {
+        if (json == null) {
+            return null;
+        }
+        Map<String, Object> m = asMap(json);
+        return m.containsKey("ref")
+                ? MapValue.ref(ModelElementId.fromString((String) m.get("ref")))
+                : MapValue.datatype(decodeValue(m.get("dat")));
     }
 
     // ---- typed attribute value -------------------------------------------------
@@ -265,6 +306,12 @@ public final class WireCodec {
                     "representative", c.modelElementId() == null ? null : c.modelElementId().value(),
                     "subOperations", encodeOps(c.subOperations()));
         }
+        if (op instanceof MapOperation mp) {
+            return Json.obj("op", "map",
+                    "element", mp.modelElementId().value(), "feature", mp.featureName(),
+                    "key", encodeValue(mp.key()),
+                    "oldValue", encodeMapValue(mp.oldValue()), "newValue", encodeMapValue(mp.newValue()));
+        }
         throw new IllegalArgumentException("cannot encode operation type " + op.getClass());
     }
 
@@ -284,6 +331,8 @@ public final class WireCodec {
                     optId(m.get("oldValue")), optId(m.get("newValue")));
             case "createDelete" -> new CreateDeleteOperation(decodeElements(m.get("elements")), bool(m, "isDelete"));
             case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
+            case "map" -> new MapOperation(id(m, "element"), str(m, "feature"), decodeValue(m.get("key")),
+                    decodeMapValue(m.get("oldValue")), decodeMapValue(m.get("newValue")));
             default -> throw new IllegalArgumentException("unknown operation tag: " + op);
         };
     }
