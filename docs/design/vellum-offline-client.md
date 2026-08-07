@@ -1188,26 +1188,171 @@ The CLI stays **headless and scriptable** (`execute(line) -> String`), and uses 
 
 ## 13. Security & Credentials
 
-- **Session model (reused).** Server-issued `SessionId` on every guarded call; the workspace's
-  `UserSession` caches it with an `expiresAt` and refreshes/re-logins as needed.
-- **Credential store (NEW SPI).** `CredentialStore` with the repo's SPI-everywhere style:
+The server-side model is reused wholesale (`SessionManager`, `AuthenticationStrategy`,
+`AuthorizationStrategy`/ACL, `SecuredRepositoryService`, TLS). This section specifies the
+**client-side** additions offline introduces — secret storage on the laptop, and authentication
+across a disconnected gap.
+
+### 13.1 Threat model
+
+| Threat | Mitigation |
+|---|---|
+| **Laptop theft / offline disk attacker** | Secrets in OS keychain (or encrypted-file, §13.3); model data optionally encrypted at rest (§13.5). |
+| **Casual disk inspection / a leaked bundle** | No secret ever in `workspace.json`, export bundles, logs, or presence (§13.9). |
+| **Network MITM** | TLS with server-cert validation; `SessionId` only ever sent over TLS (§13.6). |
+| **Bearer-token theft** | Live `SessionId` is not persisted; short server TTL; re-login lazily (§13.2, §13.4). |
+| **Unauthorized commit** (offline edit to a project the user may not write) | Server re-authorizes every call; rejected at sync, local work preserved (§13.4, §13.7). |
+| **Tampered import bundle** | Neutral decode + digest seal + structural validation (§9.6). |
+
+### 13.2 Two secrets — and where each lives
+
+Offline handles two distinct secrets. Conflating them is the classic mistake:
+
+```mermaid
+graph LR
+    subgraph Persisted["Persisted on disk"]
+      CS["CredentialStore<br/>(keychain / encrypted-file)"]
+    end
+    subgraph Memory["Process memory only"]
+      LS["live SessionId<br/>(bearer token)"]
+    end
+    REG["workspace.json / bundles / logs"]
+    CRED["password / refresh secret"] -->|only if --remember| CS
+    CRED -->|login| SRV["server"]
+    SRV -->|issues| LS
+    LS -->|X-Session-Id over TLS| SRV
+    CS -.->|NEVER| REG
+    LS -.->|NEVER persisted| REG
+```
+
+- **The credential** (password or refresh secret) — persisted **only** in the `CredentialStore`,
+  and **only** if the user passed `--remember`. Otherwise it lives for one login and is discarded.
+- **The live `SessionId`** — a bearer token; kept **in memory only**, never written to disk. On a
+  new process it is re-obtained by login (from a stored credential, or a prompt). This means a
+  stolen disk yields no usable session, only (at most) an encrypted credential.
+
+`workspace.json` persists a `UserSession` **stripped to non-secret metadata** (server ref,
+username, `expiresAt`) — never the token, never the password.
+
+### 13.3 CredentialStore — SPI, bindings, and honest limits
 
 ```
 interface CredentialStore:                       // NEW
-    store(serverId, username, secret)
+    store(serverId, username, secret)            // keyed per (serverId, username)
     load(serverId, username) -> secret?
     delete(serverId, username)
 ```
 
-  - Default binding: **OS keychain** (macOS Keychain / Windows Credential Manager / libsecret).
-  - Fallback binding: **encrypted file** under `secrets/`, sealed with a local key (reuse the
-    crypto `PayloadCipher` — AES-GCM) when no keychain is available.
-  - Test/embedded binding: in-memory.
-- **Never persisted in the clear.** `workspace.json` and export bundles contain **no secrets**;
-  only the credential store (keychain or encrypted file) holds them, and only with `--remember`.
-- **Authorization is server-side (reused).** The workspace holds no permissions; every call is
-  authorized by `SecuredRepositoryService` under the session (a checked-out project the caller
-  loses READ on simply fails to update — authenticated ≠ authorized).
+| Binding | Protection | Notes |
+|---|---|---|
+| **OS keychain** (default) | OS-enforced, unlocked with the OS login | macOS Keychain / Windows Credential Manager / libsecret. Preferred. |
+| **encrypted-file** (fallback) | AES-GCM via `PayloadCipher` under a local key | Where no keychain exists (headless servers, minimal containers). |
+| **in-memory** (test/embedded) | none (process only) | Never written to disk. |
+
+**Honest residual risk on the encrypted-file binding.** An encrypted file needs a key, and that
+key has to come from somewhere the client can reach unattended:
+
+- With a **user passphrase** (prompted, argon2/PBKDF2-derived key): strong against an offline
+  attacker, at a usability cost — recommended for shared/high-risk machines.
+- With a **machine/user-derived key** (no passphrase): protects against *casual* disk inspection
+  and against a secret copied out of the file, but **not** against an attacker who has both the
+  file and the derivation inputs on the same machine — it is obfuscation-grade in that case.
+
+The spec states this plainly rather than implying the fallback equals the keychain. Default policy:
+**prefer keychain; offer passphrase-derived encrypted-file; document the residual risk** where the
+no-passphrase variant is used.
+
+Scoping: entries are keyed per `(serverId, username)`, so multi-server / multi-identity workspaces
+keep credentials isolated.
+
+### 13.4 Authentication across the offline gap
+
+Local editing is **entirely local** — it records operations to the pending log and needs **no
+session at all**. Authentication is required only when the client actually talks to the server
+(share / checkout / commit / update / sync).
+
+```mermaid
+sequenceDiagram
+    actor Dev
+    participant WS as Workspace
+    participant CS as CredentialStore
+    participant SRV as Server (SecuredRepositoryService)
+    Dev->>WS: edit offline (no session needed)
+    Dev->>WS: sync (reconnect)
+    WS->>WS: session present & unexpired?
+    alt expired / absent
+        WS->>CS: load(serverId, user)
+        alt remembered
+            CS-->>WS: credential
+            WS->>SRV: login → new SessionId
+        else not remembered
+            WS-->>Dev: prompt for credentials
+        end
+    end
+    WS->>SRV: commit(SessionId, …) — authorized fresh
+    alt authorized
+        SRV-->>WS: committed
+    else AccessDeniedException
+        SRV-->>WS: 403 — local work preserved, surfaced
+    end
+```
+
+- **Lazy (re)auth.** An expired/absent session never blocks local work; it is re-established at the
+  first server call — silently if remembered, else by prompt.
+- **Authenticated ≠ authorized.** Being logged in says nothing about permissions. An offline edit
+  to a project the user has since lost WRITE on is **created locally but rejected at commit**
+  (`AccessDeniedException`). The rejection is surfaced clearly and the **local pending work is
+  preserved** (not discarded) — the user can export it (§9), seek a re-grant, or discard it. The
+  client never pretends an offline edit is committed.
+- **No offline authorization cache.** The client stores **no** permissions and makes **no** local
+  allow/deny decision — every server call is authorized fresh (§13.7), so a stale local view can
+  never grant access.
+
+### 13.5 Data at rest
+
+Two tiers, because model data and secrets have different exposure:
+
+- **Secrets** — always protected (keychain or encrypted-file, §13.3). Non-negotiable.
+- **Model data** (`state.snap`, `pending.log`) — plaintext `WireCodec`/`Serializable` **by
+  default**, for speed and inspectability. For sensitive projects, **opt-in at-rest encryption**
+  seals the managed store's per-project artifacts with the same `PayloadCipher` used for export
+  (§9.5), keyed via the `CredentialStore`/keychain. Default is documented as plaintext so the
+  choice is explicit, not assumed.
+
+### 13.6 Transport security
+
+- **TLS everywhere.** The HTTPS binding (`RepositoryHttpClient.https(uri, SSLContext)`) validates
+  the server certificate against a trust store; a client that cannot verify the server **fails at
+  the handshake** rather than downgrading. The Hessian binding runs over the same TLS.
+- **Token on TLS only.** The `X-Session-Id` header is transmitted exclusively over a verified TLS
+  channel; there is no plaintext transport for authenticated calls.
+- **Protocol negotiation** (`ProtocolNegotiator`) and server-side `RateLimiter`/`LoadShedder` are
+  reused; the client backs off on `RateLimitedException` and drains on `NodeDrainingException`.
+
+### 13.7 Authorization stays server-side
+
+The workspace holds **no ACL, no roles, no cached decision**. `SecuredRepositoryService` resolves
+the `SessionId` to a `Session` and authorizes the `Action` (READ / WRITE / ADMINISTER) on **every**
+call; `share` grants the owner ADMIN. The offline client's only job is to carry the session and
+surface the outcome — which is what makes "authenticated ≠ authorized" safe rather than a footgun.
+
+### 13.8 Logout, rotation & deletion
+
+- **`logout(serverId)`** — invalidates the live session server-side (`SessionManager.logout`),
+  drops the in-memory token, and (with `--forget`) deletes the stored credential.
+- **`removeServer(id)`** — purges the server's stored credentials for all identities.
+- **Credential rotation.** If the server password changes, the stored credential goes stale; the
+  next sync fails auth, prompts, and — on success — **updates** the stored credential. No silent
+  retry loop against a rotated password (which could trip lockouts).
+
+### 13.9 Audit & non-leakage
+
+- **Server-side audit (reused).** Every call that reaches the server is audited (`AuditLog`,
+  `SecurityEventShipper` → SIEM). Failed logins and access-denied at sync are recorded there.
+- **Client-side provenance.** Merge decisions — which side of a conflict was discarded — are
+  journaled locally (`MergeAuditLog`, §8.7); that is the client's security-relevant trail.
+- **Non-leakage invariant.** Secrets appear in **exactly one** place: the `CredentialStore`. Never
+  in `workspace.json`, export bundles (§9.4), presence (§10.5), logs, or error messages.
 
 ---
 
@@ -1222,7 +1367,7 @@ interface CredentialStore:                       // NEW
 | **Metamodel independence** | Core path is EMF-free; the EMF binding (`StructuredEmfRepository`, resource-per-model) is opt-in `provided`. |
 | **Scalability** | Large models stream-checkout per partition (Tessera fragmentation on `Model.root`), not whole-project. |
 | **Determinism** | Export bundles and canonized change packages are deterministic (diffable, checksummable). |
-| **Security** | Secrets only in the credential store; TLS for HTTPS transport; sessions expire and refresh. |
+| **Security** | Secrets only in the `CredentialStore`; live token in memory only; TLS with cert validation; sessions expire and re-auth lazily; server-side authorization on every call; optional at-rest model encryption (§13). |
 
 ---
 
@@ -1262,10 +1407,13 @@ graph LR
     P6 --> P7["P7 (later)<br/>L1 event pull +<br/>L2 presence +<br/>L3 speculative"]
 ```
 
-**P1 — Connections & identity.** `ServerInfo` (+`endpoint()` factory over the existing
+**P1 — Connections & identity (§13).** `ServerInfo` (+`endpoint()` factory over the existing
 clients), client-side `UserSession` (login/refresh/expiry over `RepositoryHttpClient.login`),
-`CredentialStore` SPI with in-memory + encrypted-file + keychain bindings. *Tests:* endpoint
-selection per protocol; session expiry & lazy re-login; secret never in plaintext registry.
+`CredentialStore` SPI with in-memory + encrypted-file (passphrase- and machine-key variants) +
+keychain bindings. *Tests:* endpoint selection per protocol; session expiry & lazy re-login;
+live `SessionId` never written to disk; secret never in `workspace.json`; credential keyed per
+`(serverId, username)`; authenticated≠authorized (offline edit → `AccessDeniedException` at
+commit, pending work preserved); credential rotation updates the store without a retry loop.
 
 **P2 — Managed store & recovery.** Filesystem store layout; `WorkspaceLocator.locate/persist/
 recover`; add `state.snap` materialized persistence and offline `recover` (base = snap + replay
