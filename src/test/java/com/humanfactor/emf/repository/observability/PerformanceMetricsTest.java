@@ -31,6 +31,22 @@ class PerformanceMetricsTest {
 
     @Test void ratioIsZeroWithNoActivity() {
         assertEquals(0.0, new PerformanceMetrics().staleBaseRejectionRatio());
+        assertEquals(0.0, new PerformanceMetrics().lockContentionRatio());
+    }
+
+    @Test void lockContentionRatioIsRejectionsOverAcquireAttempts() {
+        PerformanceMetrics m = new PerformanceMetrics();
+        m.recordLockGranted();
+        m.recordLockGranted();
+        m.recordLockGranted();
+        m.recordLockRejected();
+        m.recordLockStaleBreak();
+        m.recordLockHoldMillis(2000);
+        assertEquals(3, m.lockAcquiresGranted());
+        assertEquals(1, m.lockAcquiresRejected());
+        assertEquals(1, m.lockStaleBreaks());
+        assertEquals(0.25, m.lockContentionRatio()); // 1 of 4 attempts
+        assertEquals(2.0, m.lockHoldSeconds().sum());
     }
 
     @Test void exportsPrometheusFamilies() {
@@ -38,6 +54,10 @@ class PerformanceMetricsTest {
         m.recordResolveReplayDepth(2);
         m.recordCommit();
         m.recordStaleBaseRejection();
+        m.recordLockGranted();
+        m.recordLockRejected();
+        m.recordLockStaleBreak();
+        m.recordLockHoldMillis(1500);
         PrometheusExporter exporter = new PrometheusExporter();
         m.export(exporter);
         String text = exporter.expose();
@@ -47,5 +67,10 @@ class PerformanceMetricsTest {
         assertTrue(text.contains("vellum_resolve_replay_depth_peak 2"), text);
         assertTrue(text.contains("vellum_commits_total 1"), text);
         assertTrue(text.contains("vellum_commit_stale_base_rejections_total 1"), text);
+        assertTrue(text.contains("# TYPE vellum_lock_hold_seconds histogram"), text);
+        assertTrue(text.contains("vellum_lock_hold_seconds_bucket"), text);
+        assertTrue(text.contains("vellum_lock_acquires_granted_total 1"), text);
+        assertTrue(text.contains("vellum_lock_acquires_rejected_total 1"), text);
+        assertTrue(text.contains("vellum_lock_stale_breaks_total 1"), text);
     }
 }

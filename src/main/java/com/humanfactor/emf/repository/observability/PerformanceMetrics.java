@@ -14,6 +14,12 @@ import java.util.concurrent.atomic.LongAdder;
  *   <li><b>Optimistic-commit contention</b> — {@code commits} vs {@code staleBaseRejections}: a high
  *       rejection ratio means clients keep colliding on the branch head and should move to locked
  *       sync or finer branching.</li>
+ *   <li><b>Sync-lock behavior</b> (spec §7.3, §14.8) — {@code lockHoldSeconds} plus the granted /
+ *       rejected / stale-break counters: how long {@code sync} locks are held, how often an acquire is
+ *       refused (the contention signal — in this non-blocking lease model a refused client backs off
+ *       and retries, so rejections are the "wait" driver), and how often a dead holder's stale lease had
+ *       to be broken. Long holds or many stale breaks point at clients that lock too coarsely or crash
+ *       mid-sync; a high reject ratio says the lease is a bottleneck.</li>
  * </ul>
  *
  * <p>Thread-safe and cheap ({@link LongAdder}/{@link LongAccumulator}/{@link Histogram}); rendered onto
@@ -29,6 +35,11 @@ public final class PerformanceMetrics {
     private final LongAdder commits = new LongAdder();
     private final LongAdder staleBaseRejections = new LongAdder();
 
+    private final Histogram lockHoldSeconds = new Histogram(); // default Prometheus seconds buckets
+    private final LongAdder lockAcquiresGranted = new LongAdder();
+    private final LongAdder lockAcquiresRejected = new LongAdder();
+    private final LongAdder lockStaleBreaks = new LongAdder();
+
     // ---- recording (called from the instrumented engine/service) ----
 
     public void recordResolveReplayDepth(int depth) {
@@ -39,6 +50,15 @@ public final class PerformanceMetrics {
     public void recordCommit() { commits.increment(); }
 
     public void recordStaleBaseRejection() { staleBaseRejections.increment(); }
+
+    /** A {@code sync} lock was released after being held for {@code millis} — the hold-time signal. */
+    public void recordLockHoldMillis(long millis) { lockHoldSeconds.observe(millis / 1000.0); }
+
+    public void recordLockGranted() { lockAcquiresGranted.increment(); }
+
+    public void recordLockRejected() { lockAcquiresRejected.increment(); }
+
+    public void recordLockStaleBreak() { lockStaleBreaks.increment(); }
 
     // ---- reads ----
 
@@ -56,6 +76,20 @@ public final class PerformanceMetrics {
         return attempts == 0 ? 0.0 : (double) staleBaseRejections() / attempts;
     }
 
+    public Histogram lockHoldSeconds() { return lockHoldSeconds; }
+
+    public long lockAcquiresGranted() { return lockAcquiresGranted.sum(); }
+
+    public long lockAcquiresRejected() { return lockAcquiresRejected.sum(); }
+
+    public long lockStaleBreaks() { return lockStaleBreaks.sum(); }
+
+    /** Fraction of {@code sync}-lock acquire attempts refused — the lock-contention signal (0 if none). */
+    public double lockContentionRatio() {
+        long attempts = lockAcquiresGranted() + lockAcquiresRejected();
+        return attempts == 0 ? 0.0 : (double) lockAcquiresRejected() / attempts;
+    }
+
     // ---- export ----
 
     /** Renders this slice onto the shared exporter (spec §13.3). */
@@ -67,5 +101,14 @@ public final class PerformanceMetrics {
         exporter.counter("vellum_commits_total", "Successful optimistic commits", commits());
         exporter.counter("vellum_commit_stale_base_rejections_total",
                 "Commits rejected because the base was stale (optimistic contention)", staleBaseRejections());
+        exporter.histogram("vellum_lock_hold_seconds",
+                "How long a sync lock was held before release (lock-scope tuning)", lockHoldSeconds);
+        exporter.counter("vellum_lock_acquires_granted_total", "Sync-lock acquisitions granted",
+                lockAcquiresGranted());
+        exporter.counter("vellum_lock_acquires_rejected_total",
+                "Sync-lock acquisitions refused because a live lease was held (lock contention)",
+                lockAcquiresRejected());
+        exporter.counter("vellum_lock_stale_breaks_total",
+                "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
     }
 }
