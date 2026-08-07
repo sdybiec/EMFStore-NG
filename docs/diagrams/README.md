@@ -26,6 +26,7 @@ separately below.
 | [repository-mining.svg](repository-mining.svg) | §11 Repository Mining / Update Event |
 | [persistence-providers.svg](persistence-providers.svg) | §12 Persistence Providers |
 | [administration-architecture.svg](administration-architecture.svg) | §13.1 Administration Architecture |
+| [performance-tuning-metrics.svg](performance-tuning-metrics.svg) | §13.3.1 Performance-Tuning Metrics |
 | [metamodel-migration-cambium.svg](metamodel-migration-cambium.svg) | §13.4 Metamodel Evolution (Cambium) |
 | [operation-history-migration.svg](operation-history-migration.svg) | §13.5 Operation-History Migration (commute check) |
 | [trust-boundary.svg](trust-boundary.svg) | §14.1 Server-side Operation Validation |
