@@ -227,6 +227,12 @@
               <td>same <code>(feature, key)</code>, different element → <span class="sev hard">HARD</span></td>
               <td><code>(feature, key)</code></td>
             </tr>
+            <tr>
+              <td class="name"><b>MapKey</b><span class="pill builtin">std</span></td>
+              <td><span class="mono">MapOperation</span> (an EMap put/remove)</td>
+              <td>same <code>(element, feature, key)</code>, different resulting value → <span class="sev hard">HARD</span></td>
+              <td><code>(element, feature, key)</code></td>
+            </tr>
             <tr class="optin">
               <td class="name"><b>Opposite</b><span class="pill optin">opt-in</span></td>
               <td>bidirectional reference ops</td>
@@ -242,7 +248,7 @@
           </tbody>
         </table>
       </div>
-      <p class="rtable-note">The four <span class="mono">std</span> claims are the default set. <span class="mono">Opposite</span> and <span class="mono">Container</span> are <strong>opt-in</strong> — each catches <em>strictly more</em> than the pairwise strategy, so they are off unless asked for (<span class="mono">withOpposites</span> / <span class="mono">withContainers</span>).</p>
+      <p class="rtable-note">The five <span class="mono">std</span> claims are the default set. <span class="mono">Opposite</span> and <span class="mono">Container</span> are <strong>opt-in</strong> — each catches <em>strictly more</em> than the pairwise strategy, so they are off unless asked for (<span class="mono">withOpposites</span> / <span class="mono">withContainers</span>).</p>
     </section>
 
     <section>
@@ -327,9 +333,9 @@
 });</pre>
       </div>
       <p>The built-in <span class="mono">Slot</span> rule calls two identical <span class="mono">status := published</span> edits <em>no conflict</em>; the custom rule makes them <strong>hard</strong> — and it flows through <span class="mono">detect(...)</span> because the reservation's key makes the pair a candidate. This is the answer to "does Vellum cover EMFStore's full reservation range?": the fixed dimensions cover the common cases, and the open SPI covers the rest — including rules EMFStore never enumerated.</p>
-      <div class="optin-band" style="margin-top:1.2rem">
-        <p class="lab">The one EMFStore reservation not built — <span class="mono">MapKeyReservation</span></p>
-        <p>Deliberately absent, not overlooked: Vellum's model and operation algebra don't represent EMF <span class="mono">EMap</span>s at all, so a map-key claim would have nothing to key on. Building it means first adding <span class="mono">EMap</span> support to the model and operations — a metamodel-mapping change, not a conflict-detection one. Once map features exist, a map-key rule slots in exactly like <span class="mono">StatusEdit</span> above (a <span class="mono">Reservation</span> keyed by <span class="mono">(feature, key)</span> plus a contributor, via <span class="mono">withContributor</span>, no core change). That is the honest shape of "and anything else" — the SPI is the mechanism; <span class="mono">MapKeyReservation</span> waits on a model feature, not on the conflict engine.</p>
+      <div class="optin-band" style="margin-top:1.2rem; background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 30%, transparent);">
+        <p class="lab" style="color: var(--accent-ink)"><span class="mono">MapKey</span> — EMFStore's <span class="mono">MapKeyReservation</span>, now built</p>
+        <p>This was the one EMFStore reservation Vellum lacked — the model and operation algebra had no EMF <span class="mono">EMap</span> at all, so nothing for a map-key claim to key on. EMap support has since been added (a first-class map cell on the element, a <span class="mono">MapOperation</span>, codec and EMF-mapping coverage — the metamodel-mapping change the gap needed), and <span class="mono">MapKey</span> now joins the built-in <span class="mono">std</span> vocabulary above: a <span class="mono">MapOperation</span> reserves its <span class="mono">(element, feature, key)</span>, and two ops setting the same entry to different values conflict — a keyed analogue of <span class="mono">Slot</span>, graded identically by the pairwise strategy so the drop-in equivalence extends to maps. Exactly the shape <span class="mono">StatusEdit</span> predicted, shipping built-in rather than as an add-on because it is a common EMF feature. That closes the last gap with EMFStore's enumerated set; the open SPI remains the answer for anything beyond it.</p>
       </div>
     </section>
 
