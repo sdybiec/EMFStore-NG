@@ -422,19 +422,147 @@ rename / move / delete are offline-recordable, diffable, and mergeable for free:
 | `delete(id)` | require-empty `CompositeOperation`, or cascade over requires-closure | — |
 | `search(query, …)` | read-only walk from `STRUCTURE_ROOT` | — |
 
-### 6.4 Uniqueness, collisions & search
+### 6.4 Uniqueness & search
 
-- **Uniqueness is per-folder**, not global (global uniqueness is hostile to merges). Enforced
-  as an `IntegrityConstraint` (soft) and hard-checked in `CommitValidator`.
-- **Collisions** on `move`/`rename` reuse the online design's no-clobber default: the facade
-  refuses a name already taken among siblings and returns the conflicting id + a suggested
-  auto-suffixed name. `on_conflict = {fail | skip | rename | replace}` mirrors the CLI `mv`
-  contract; `replace` is reference-safe because `root` is a cross-reference by id.
-- **Search** is a read-only walk of the structure elements already in the checked-out
-  `Project` (no server round-trip): fuzzy name match + filters (folder scope, metamodel,
-  kind), returning `(id, path, kind)` with the full path for "where does this live".
+- **Uniqueness is per-folder**, by `name` across all `StructureNode`s (folders and models share
+  one sibling namespace). Global uniqueness is deliberately avoided — it is hostile to merges.
+  Enforced by a **NEW `SiblingUniquenessConstraint`** (`IntegrityConstraint`, soft) and
+  hard-checked in `CommitValidator`.
+- **Search** — a read-only walk of the structure elements already in the checked-out `Project`
+  (no server round-trip): fuzzy name match + filters (folder scope, metamodel, kind), returning
+  `(id, path, kind)` with the full path answering "where does this live".
 
-### 6.5 Offline identity
+### 6.5 Collision UX
+
+A collision is a **duplicate `name` among siblings**. Offline turns this from one interaction
+into a problem with **three surfaces** and a distinction the online design never needed:
+*name-collision* (different ids, same name) vs *element-conflict* (same id, same feature).
+
+#### 6.5.1 Two axes — never conflate them
+
+| | Same element (same `ModelElementId`) | Different elements |
+|---|---|---|
+| **Same feature edited** (`name`/`container`) | **element-conflict** → operation-level **HARD**; `Merger` + policy (§8) | n/a |
+| **Same resulting name** in one folder | rename onto own old name = no-op | **name-collision** → integrity **SOFT** (§8.5); suffix/prompt |
+
+`ConflictDetector` sees only *element-conflicts* — two edits to `(id,"name")`. It **cannot** see
+a *name-collision*: two creates/renames on different ids touch different features, so they merge
+cleanly and only *then* violate sibling-uniqueness. That violation is caught by the integrity
+layer as a **soft** conflict — which is exactly why name-collisions are mergeable and
+element-conflicts are not.
+
+#### 6.5.2 Three surfaces where a collision appears
+
+```mermaid
+sequenceDiagram
+    participant F as Facade (local)
+    participant CV as CommitValidator (server)
+    participant IC as Integrity (post-merge)
+    Note over F: 1 · LOCAL — same checked-out project
+    F->>F: pre-check siblings before recording
+    F-->>F: no-clobber default → resolved offline
+    Note over CV: 2 · COMMIT — head gained a sibling since base
+    F->>CV: commit(changePackage)
+    CV-->>F: REJECT (sibling-uniqueness / stale base)
+    F->>F: update → sibling now local → resolve → re-commit
+    Note over IC: 3 · MERGE — concurrent same name, different ids
+    F->>IC: update integrates both (no op-conflict)
+    IC-->>F: SOFT conflict (duplicate name)
+    F->>F: auto-suffix or prompt
+```
+
+1. **Local (facade-time).** The facade holds the whole checked-out structure and pre-checks
+   siblings *before* recording. Default is **no-clobber**: refuse, return the conflicting id + a
+   deterministic suggested name. Fully resolvable with no network.
+2. **Commit-time.** Local was clean but head gained a colliding sibling since base. Optimistic
+   `commit` is rejected (`CommitValidator` sibling-uniqueness, or plain stale-base). Recovery:
+   `update` pulls the sibling → the collision becomes *local* → resolve → re-commit.
+3. **Merge/update-time.** Two clients concurrently create/rename to one name on **different ids**
+   under one folder. `Merger` integrates both (no operation conflict); the integrity layer then
+   raises a **soft** conflict, resolved by auto-suffix or the interactive resolver.
+
+#### 6.5.3 Taxonomy by node kind
+
+| Incoming vs existing | Default | Resolvable by |
+|---|---|---|
+| Model vs Model (diff id, same name) | refuse / soft conflict | rename · skip · replace |
+| Folder vs Folder | refuse / soft conflict | rename · skip · **merge** (union children, recurse) |
+| Model vs Folder (type-mismatch) | **hard, structural** | rename · skip only — never replace/merge |
+| Move a folder into its own subtree (cycle) | **hard reject** | never — acyclicity invariant |
+
+Type-mismatch and cycles are structural: no `on_conflict` strategy overrides them, at the facade
+*or* in `CommitValidator`.
+
+#### 6.5.4 Resolution strategies
+
+`on_conflict = {fail | skip | rename | replace | merge}`, mirroring the `mv` contract, with
+structure-specific semantics:
+
+- **rename** — auto-suffix the incoming node's `name` (deterministic, §6.5.5). Touches only
+  `(id,"name")`; never needs force.
+- **replace** — the incoming node takes the name; the **displaced** node is handled explicitly.
+  Because `Model.root` is a **cross-reference by id**, replace can never dangle a domain
+  reference — the only question is the displaced `Model`'s domain tree:
+  - `replace --keep-orphan` (default): displaced `Model` is auto-renamed, its domain root
+    untouched.
+  - `replace --cascade`: a `CompositeOperation` deletes the displaced `Model` **and** its domain
+    subtree (requires-closure), reversible.
+- **merge** — folders only: re-parent each child of the incoming folder into the existing one
+  (`SingleReferenceOperation(child,"container",…)` per child), recursing the policy on each
+  child; a cycle check runs before any move.
+- **skip / fail** — leave both in place / abort with a report.
+
+**Reference safety.** No strategy dangles a domain reference: `name`/`container` are the only
+mutated features and `root` is by immutable id. Only `replace --cascade` deletes domain content,
+and only on explicit request.
+
+#### 6.5.5 Deterministic offline auto-rename
+
+A counter suffix is wrong offline: two disconnected clients would both mint `Grimm-2`, which
+re-collides on merge. Auto-rename therefore suffixes with a **short digest of the node's own
+`ModelElementId`** — stable, and distinct across independently-created nodes:
+
+```
+autoName(node):
+    return node.name + "-" + shortHash(node.id.value())    // e.g. "Grimm-a1b2"
+```
+
+Two clients' auto-renames differ (different ids) and never re-collide; re-running resolution is
+idempotent (a node already carrying its own-id suffix is left alone).
+
+#### 6.5.6 Interactive resolution
+
+The facade drives the same interactive flow specified for `mv` — per-collision prompt
+(`skip / rename / replace / view`), an "apply to all remaining" shortcut, and a `view` sub-view
+rendering **structure-aware** diffs (folder → child-set compare; model → name + metamodel +
+domain-root identity, with a "same content / copied-from" signal). It is a resolver seam a
+frontend can implement:
+
+```
+interface DirectoryConflictResolver:                    // NEW
+    resolve(Collision) -> Resolution{ SKIP | RENAME(name) | REPLACE(disposition) | MERGE }
+```
+
+For **merge-time** soft collisions the resolver is invoked during `update`/`sync`, layered on the
+existing `InteractiveMergePolicy` seam — one pass settles element-conflicts (hard) and
+name-collisions (soft) together, each logged to `MergeAuditLog`. A headless caller supplies a
+fixed policy instead (e.g. always auto-rename incoming) — the directory analog of
+`HeadlessMergePolicy`.
+
+#### 6.5.7 Where enforced
+
+| Check | Facade (local) | `SiblingUniquenessConstraint` (soft) | `CommitValidator` (hard) |
+|---|---|---|---|
+| sibling-unique name | pre-check, no-clobber | warn / soft conflict post-merge | reject at commit |
+| tree acyclic (move) | pre-check | — | reject |
+| type-mismatch name | pre-check | — | reject |
+| `Model.root` resolves to a live domain root | — | warn | reject |
+
+The facade catches the common case early and offline; the constraint surfaces merge-time
+duplicates as soft conflicts; `CommitValidator` is the backstop that never lets a malformed
+structure reach a version.
+
+### 6.6 Offline identity
 
 New folders/models get a `ModelElementId.create()` (UUID) **at creation, offline**. Ids are
 final immediately, so an offline-created model reconciles at sync with no rewrite — the same
@@ -545,7 +673,7 @@ Whole-workspace and per-project portability for backup and transfer.
 - **Import.** `import(bundle)` reconstitutes the workspace (or merges a project into an
   existing workspace), validating the store format version and running forward-migration if
   the bundle predates the current format. On id/name collision with an existing workspace,
-  the same `on_conflict` policy as §6.4 applies at the project-handle level.
+  the same `on_conflict` policy as §6.5 applies at the project-handle level.
 - **Format versioning.** The bundle carries a `formatVersion`; import refuses a newer major
   and migrates an older one. Export is deterministic so bundles are diffable/checksummable.
 
@@ -612,6 +740,7 @@ class WorkspaceSdk:                              // NEW — Tier A, headless
 
     // --- directory (over reserved structure) ---
     dir(localName) -> DirectoryFacade                    // tree / resolve / create / rename / move / delete / search
+    // move/rename/delete take on_conflict={fail|skip|rename|replace|merge} + optional DirectoryConflictResolver (§6.5)
 
     // --- history ---
     history(localName) -> List<VersionInfo>
@@ -714,6 +843,8 @@ Reusing the codebase's strategy-everywhere style. **Bold** = introduced by this 
 | Conflict detection | `ConflictDetection` | `FineGrainedConflictDetection` | custom |
 | Headless merge | `HeadlessMergePolicy` | `AbortOnHardConflictPolicy` | prefer-local / prefer-incoming / interactive |
 | Directory delete policy | `FolderDeletePolicy` (**NEW**, over reserved structure) | require-empty | cascade |
+| **Directory collision resolution** (§6.5) | **`DirectoryConflictResolver`** | **fixed policy** (auto-rename incoming) | interactive frontend resolver |
+| **Sibling-name integrity** (§6.5) | **`SiblingUniquenessConstraint`** (an `IntegrityConstraint`) | **per-folder, name-based** | custom (e.g. case-insensitive/normalized) |
 | Realtime trigger (§10) | `UpdateGuard` / `NotificationTransport` | polling `RealtimeSynchronizer` | server `VersionEvent` push (WebSocket/SSE) |
 
 ---
@@ -748,10 +879,15 @@ atomic snap rename.
 every mutation. *Tests:* two project spaces from two servers in one workspace; commit/update/
 sync routed correctly; reopen restores handles.
 
-**P4 — Directory facade.** `DirectoryFacade` over the reserved structure (`resolve`/`pathOf`,
-create/rename/move/delete emitting the structure operations, sibling-uniqueness + collision
-policy, search). *Tests:* path↔id round-trip; move-collision no-clobber; offline create gets
-final id; rename/move merge as single-feature conflicts.
+**P4 — Directory facade & collisions.** `DirectoryFacade` over the reserved structure
+(`resolve`/`pathOf`, create/rename/move/delete emitting the structure operations, search); the
+`SiblingUniquenessConstraint`; and the three-surface collision UX (§6.5) — facade no-clobber
+pre-check, `on_conflict` strategies with deterministic id-hash auto-rename, and the
+`DirectoryConflictResolver` seam wired into `update`/`sync` for merge-time soft collisions.
+*Tests:* path↔id round-trip; local move no-clobber + each strategy; type-mismatch/cycle hard
+reject; offline create gets a final id; two clients' same-name creates auto-rename distinctly
+(no re-collision); element-conflict (same id) stays a hard merge while name-collision resolves
+soft; commit-time rejection → update → re-commit loop.
 
 **P5 — SDK & CLI.** `WorkspaceSdk` façade; extend `cli/Cli` with `remote/projects/ls/tree/
 mkdir/newmodel/mv/rm/find/diff` and route existing verbs through the SDK (gaining durability).
