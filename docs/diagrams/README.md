@@ -2,7 +2,9 @@
 
 Pre-rendered SVGs of the Mermaid diagrams in
 [`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md). Regenerate
-from the spec's Mermaid blocks if the diagrams change.
+from the spec's Mermaid blocks if the diagrams change. A few diagrams are sourced
+from the [design notes](../design/) instead of the spec — those are listed
+separately below.
 
 | Diagram | Spec section |
 |---------|--------------|
@@ -31,3 +33,9 @@ from the spec's Mermaid blocks if the diagrams change.
 | [update-notifications.svg](update-notifications.svg) | §14.5 Live Update Notifications |
 | [example-metamodel-evolution.svg](example-metamodel-evolution.svg) | Appendix B.1 Worked Example — metamodel evolution |
 | [example-commute-check.svg](example-commute-check.svg) | Appendix B.5 Worked Example — commute check |
+
+## From the design notes
+
+| Diagram | Source note |
+|---------|-------------|
+| [reserved-structure-metamodel.svg](reserved-structure-metamodel.svg) | [reserved-structure-metamodel](../design/reserved-structure-metamodel.md) — the reserved structure metamodel (`ProjectStructure` / `Folder` / `Model`) |
