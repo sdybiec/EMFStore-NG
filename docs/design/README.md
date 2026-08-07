@@ -15,19 +15,21 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   the four `ChangeRecorder` backends (API, notification, command-stack, and the transaction-boundary
   `TransactionalChangeRecorder` — one net composite per committed transaction), and a chooser mapping every
   frontend to its recorder backend and merge policy.
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
+  · [rendered one-page version](rendered/tier-a-client.html) · [live ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
 - **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
   gateway, and **Tier B** (server-hosted browser editing) — what it would require and why it is a v1 non-goal.
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
+  · [rendered one-page version](rendered/tier-bc-client.html) · [live ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
 - **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* The build order
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
   genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
+  · [rendered one-page version](rendered/tier-b-buildout.html) · [live ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
 
-The Markdown notes are the source of record; the "rendered one-page version" links are the same content as
-laid-out, interactive artifacts (diagram, chooser table, light/dark) — private by default, so they open only
-for accounts they've been shared with.
+The Markdown notes are the source of record; the "rendered one-page version" links point at the self-contained
+HTML pages committed under [`rendered/`](rendered/) (open them in a browser — laid-out, diagrams, light/dark).
+Each also has a "live ↗" link to the same page as an interactive artifact on claude.ai (private by default, so
+it opens only for accounts it's been shared with). See [`rendered/README.md`](rendered/README.md) for the full
+map of pages to notes and artifacts.
 
 **The through-line — the EMF runtime is the axis:**
 
@@ -59,13 +61,14 @@ what both notes turn on.
   domain rules via a `FeatureConflictPolicy`: a *relaxed* order-insensitivity rule and a *stricter*
   keyed-uniqueness rule, the latter enforced in two venues (the client merge-time pair rule and the server-side
   `KeyedUniquenessConstraint` over materialized state), the metamodel-derived policy, and the unified sync wiring.
+  · [rendered one-page version](rendered/customizing-conflict-detection.html) · [live ↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f)
 - **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — an alternative detection *engine*
   (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise
   comparison, with the two domain rules expressed as reservation granularity, an O(n) inverted-index candidate
   finder, and an exhaustive oracle proving it bit-identical to the pairwise strategy — now wired into the sync
   path (gate + `Merger`) via `ConflictDetector.reservationBacked`, and generalized to an open `Reservation` +
   `ReservationContributor` vocabulary so new conflict rules are added from outside the core.
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359)
+  · [rendered one-page version](rendered/reservation-conflict-detection.html) · [live ↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359)
   · *"Reservation" here* = a **conflict-detection footprint** (what state an operation claims); distinct from the
   **quota reservations** below (the fleet server's two-phase reserve→confirm/cancel accounting) — same word, two
   unrelated subsystems (`conflict` vs `quota`).
@@ -73,7 +76,7 @@ what both notes turn on.
   fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
   the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the
   conflict-detection reservations above.)
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519)
+  · [rendered one-page version](rendered/persistence-and-fleet-coordination.html) · [live ↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519)
 - **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
@@ -84,7 +87,7 @@ what both notes turn on.
   version-event delivery.
 - **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
   a project.
-  · [rendered one-page version ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
+  · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
