@@ -66,8 +66,13 @@ what both notes turn on.
   path (gate + `Merger`) via `ConflictDetector.reservationBacked`, and generalized to an open `Reservation` +
   `ReservationContributor` vocabulary so new conflict rules are added from outside the core.
   · [rendered one-page version ↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359)
+  · *"Reservation" here* = a **conflict-detection footprint** (what state an operation claims); distinct from the
+  **quota reservations** below (the fleet server's two-phase reserve→confirm/cancel accounting) — same word, two
+  unrelated subsystems (`conflict` vs `quota`).
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
-  fleet coordination, and the checkout read path.
+  fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
+  the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the
+  conflict-detection reservations above.)
 - **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
