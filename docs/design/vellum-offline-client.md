@@ -682,8 +682,9 @@ An `update`/`sync` can surface conflicts from three engines. The offline client 
 per sync, tagged by source and severity — so the developer sees a single list, not three:
 
 ```mermaid
-graph TB
+graph LR
     subgraph Sources
+      direction TB
       OP["operation conflicts<br/>ConflictDetector.detect<br/>(HARD | SOFT)"]
       IN["integrity soft-conflicts<br/>SoftConflictService<br/>(referential)"]
       DIR["directory name-collisions<br/>SiblingUniquenessConstraint (§6.5)<br/>(SOFT)"]
