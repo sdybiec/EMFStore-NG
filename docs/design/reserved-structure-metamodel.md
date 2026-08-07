@@ -56,6 +56,9 @@ classDiagram
     }
 ```
 
+*Figure: [reserved-structure-metamodel.svg](../diagrams/reserved-structure-metamodel.svg) — a pre-rendered
+version of the diagram above.*
+
 Sketch (Ecore-ish — as in `structure.ecore`):
 
 ```
