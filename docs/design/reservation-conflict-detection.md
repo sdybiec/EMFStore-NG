@@ -1,17 +1,19 @@
 # Design note — Reservation-based conflict detection
 
-**Status:** built and **wired in** — `ConflictDetector.reservationBacked(policy)` is a drop-in that drives the
-real sync seams (the update gate and the `Merger`) through the reservation index; verified equivalent to the
-pairwise strategy. · **Scope:** an alternative conflict-detection *engine* that finds conflicts by intersecting
-operation footprints (EMFStore's reservation-map idea) instead of the pairwise `conflicts(a, b)` dispatch — why
-it's more ergonomic, how it stays a bit-identical drop-in, and how the two domain rules become reservation
-*granularity*. · **Related:** [customizing-conflict-detection.md](customizing-conflict-detection.md) (the
-`FeatureConflictPolicy` and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the
-relations and the reference-index tables). **Grounded in**
-`conflict/{ReservationSet,ReservationIndex,ReservationConflictDetector,ConflictDetector,OppositeReservations,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
+**Status:** built, **wired in**, and **open** — `ConflictDetector.reservationBacked(policy)` drives the real sync
+seams (the update gate and the `Merger`) through the reservation index, verified equivalent to the pairwise
+strategy; the reservation vocabulary is an open `Reservation` + `ReservationContributor` SPI, not a fixed struct,
+so developers add whole new conflict rules without touching the core. · **Scope:** an alternative
+conflict-detection *engine* that finds conflicts by intersecting operation footprints (EMFStore's reservation-map
+idea) instead of the pairwise `conflicts(a, b)` dispatch — why it's more ergonomic, how it stays a bit-identical
+drop-in, how the two domain rules become reservation *granularity*, and how the vocabulary is extended. ·
+**Related:** [customizing-conflict-detection.md](customizing-conflict-detection.md) (the `FeatureConflictPolicy`
+and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the relations and the
+reference-index tables). **Grounded in**
+`conflict/{Reservation,Reservations,ReservationContributor,ReservationContributors,ReservationIndex,ReservationConflictDetector,ConflictDetector,OppositeReservations,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
 `client/FineGrainedConflictDetection.java`, `merge/Merger.java`, `emf/{EmfModelMapper,NotificationTranslator}.java`,
 tests `conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest,OppositeReservationTest,OppositeSyncPathTest}.java`,
-`emf/OppositeMetadataTest.java`.
+`emf/OppositeMetadataTest.java`, `example/GeneralizedReservationTest.java`.
 
 ---
 
@@ -29,21 +31,46 @@ state it lays claim to — its **footprint** — and two change-sets conflict wh
 The conflict semantics live *with the operation* ("here is what I touch"), set-intersection composes them
 automatically, and it is O(n) build + overlap, not O(n²).
 
-## The footprint — `ReservationSet`
+## The footprint — an open `Reservation` vocabulary
 
-`ReservationSet.of(op, policy)` maps one primitive operation to what it claims, in four dimensions that mirror
-the operation taxonomy:
+The footprint is **not a fixed struct**. It is a list of `Reservation` claims, and a `Reservation` is an open
+interface — each claim carries *its own* conflict rule and *its own* candidacy keys:
 
-| Dimension | Held by | Claim |
-|---|---|---|
-| `deletes` | `CreateDeleteOperation` (delete) | the element's existence |
-| `uses` | any op | the elements it touches or names (its *refers-to* set) |
-| `single` | `AttributeOperation`, `SingleReferenceOperation` | one attribute/reference slot `(element, feature)` + value |
-| `multi` | `MultiReferenceOperation`, move | targets touched + kind (add/remove/move) + **orderedness** |
+```java
+public interface Reservation {
+    Severity conflictsWith(Reservation other);   // does this claim contradict that one, and how hard?
+    List<Object> keys();                          // the index keys two claims must share to be compared
+}
+```
 
-A composite has no direct claim; the detector flattens it to primitives. That's the core vocabulary — every
-conflict is two footprints overlapping in one of these dimensions. A fifth, opt-in dimension reserves the
-opposite endpoint of a bidirectional reference edit (see [Opposite reservations](#opposite-reservations--the-opt-in-fifth-dimension) below).
+Because the severity of a collision rides on the reservation rather than on a central `conflicts(a, b)` switch,
+adding a whole new kind of conflict is adding a new `Reservation` type — no edit to any resolver. Operations do
+not implement `Reservation` themselves; a `ReservationContributor` maps flattened primitives to claims:
+
+```java
+@FunctionalInterface
+public interface ReservationContributor {
+    void contribute(List<AbstractOperation> primitives, List<Reservation> sink);
+}
+```
+
+`ReservationContributors.standard(policy)` is the built-in vocabulary — the claims that reproduce the pairwise
+strategy exactly:
+
+| Reservation | Contributed for | Conflicts when | Candidacy keys |
+|---|---|---|---|
+| `Existence` | `CreateDeleteOperation` + every op's *refers-to* set | a delete and a use name the same element | element id |
+| `Slot` | `AttributeOperation`, `SingleReferenceOperation` | same `(element, feature, opType)`, different value → hard | owner element id |
+| `MultiReference` | `MultiReferenceOperation`, move | targets overlap — graded through the reference-index tables (shared target → Table 1, different → Table 2), **soft dropped to none for an unordered feature** | owner + each target id |
+| `KeyUniqueness` | keyed adds (`FeatureConflictPolicy.uniqueKey`) | same `(feature, key)`, different element → hard | `(feature, key)` partition |
+
+A composite has no direct claim; every contributor is handed the flattened primitives. Two more built-in
+contributors are **opt-in** — off unless you ask for them — because each catches *strictly more* than the pairwise
+strategy: `Opposite` (the bidirectional-endpoint contradiction, [below](#opposite-reservations)) and `Container`
+(concurrent reparent — a child has one container, so adding the same child under two containment owners is hard).
+And the vocabulary is genuinely open: a developer supplies their own `Reservation` + `ReservationContributor` and
+registers it with `withContributor` — the [extension point](#extending-the-vocabulary) — with no change to the
+core at all.
 
 ## The two rules are reservation *granularity*
 
@@ -77,16 +104,16 @@ attributes, references, deletes, composites, and keyed adds — it asserts the f
 that share a key — its **candidates**. The keys are a **sound over-approximation**: every conflict source implies
 a shared key —
 
-- delete-vs-use → the **element id**,
-- single/multi collision → the **owner element id** (both list it in `uses`),
-- shared-target multi → the **target id**,
+- delete-vs-use → the **element id** (both the `Existence` claims key it),
+- single/multi collision → the **owner element id** (both claims key it),
+- shared-target multi → the **target id** (each `MultiReference` keys every target),
 - keyed uniqueness → the `(feature, key)` **partition**
 
 — so two ops with disjoint key sets *cannot* conflict, and skipping them can't drop a conflict (§8.2: the keying
 may over-include, never under-include). Candidates are visited in incoming order, so the result is the identical
 *list*, not merely an equal set — proven against a brute-force reference (`detectBruteForce`) and the pairwise
-detector. Each op's footprint is compiled **once** and cached by identity (`Footprint`), so an op in many
-comparisons is built once, not per pair.
+detector. Each op's footprint — the `List<Reservation>` its contributors produce — is compiled **once** and cached
+by identity, so an op in many comparisons is built once, not per pair.
 
 ## How it landed — wired in as the candidate finder
 
@@ -115,7 +142,8 @@ not duplicated. Tests assert `reservationBacked` `detect` equals the pairwise de
 and keyed policies; that the keying is sound over the whole reference-index matrix (a real conflict always shares
 a key); that `requires` is unchanged; and that the gate and the `Merger` see the same hard conflict through it.
 
-## Opposite reservations — the opt-in fifth dimension
+<a id="opposite-reservations"></a>
+## Opposite reservations — an opt-in contributor
 
 EMFStore's `OppositeReservationMap` reserves *both* ends of a bidirectional edit. A bidirectional reference op
 implies an edit on the other side: `A.ref = B` makes `B.oppositeRef` point at `A`. When `oppositeRef` is
@@ -149,14 +177,51 @@ update gate and the `Merger` surface the opposite conflict with **no change to e
 opposites and the pairwise strategy with opposites then produce identical results (index vs double loop over the
 same shared logic), extending the equivalence into the opposite-aware mode.
 
+<a id="extending-the-vocabulary"></a>
+## Extending the vocabulary — new rules without touching the core
+
+The opposite and container reservations are *built-in* opt-in claims, but they are not privileged: they use the
+exact mechanism a developer has. A new conflict rule is a `Reservation` (carrying its own `conflictsWith` and
+`keys`) plus a `ReservationContributor` that emits it, registered with `withContributor`. Nothing in the resolver,
+the index, or the sync wiring changes — the new claim grades itself, and its `keys()` make it a candidate.
+
+`example/GeneralizedReservationTest` writes exactly this from **outside** the conflict package, on the public API
+only. A domain rule — *any two concurrent edits to a document's `status` conflict, even to the same value* —
+is one record and one lambda:
+
+```java
+record StatusEdit(ModelElementId document) implements Reservation {
+    public Severity conflictsWith(Reservation other) {
+        return other instanceof StatusEdit s && s.document().equals(document) ? Severity.HARD : Severity.NONE;
+    }
+    public List<Object> keys() { return List.of(document); }
+}
+
+var detector = new ReservationConflictDetector().withContributor((primitives, sink) -> {
+    for (AbstractOperation p : primitives)
+        if (p instanceof AttributeOperation a && a.featureName().equals("status"))
+            sink.add(new StatusEdit(a.modelElementId()));
+});
+```
+
+The built-in `Slot` rule calls two identical `status := published` edits *no conflict* (same value); the custom
+rule makes them **hard** — and it flows through `detect(...)` because the reservation's key makes the pair a
+candidate. The same test turns on the built-in `Container` dimension with `withContainers("children")` and shows a
+concurrent reparent (the same child added under two parents) going **hard**, where both the closed multi-reference
+dimension and the pairwise strategy see nothing. This is the answer to "does Vellum cover EMFStore's full
+reservation range?": the fixed dimensions cover the common cases, and the open `Reservation` SPI covers the rest —
+including rules EMFStore never enumerated — because the vocabulary is a contribution point, not a closed struct.
+
 ## Bottom line
 
 Footprint intersection is a more ergonomic engine — declare an operation's claim, and conflicts (and the two
 domain rules) emerge from set overlap rather than pairwise branches — and it is O(n) via an inverted index over
 reservation keys. It reproduces the pairwise strategy's verdicts exactly (an exhaustive oracle proves it), and it
 is now wired in through `ConflictDetector.reservationBacked` as the candidate finder in front of the existing
-severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either. And because the
-footprint is declarative, it extends by adding a dimension: the opt-in opposite reservation catches the
-bidirectional-endpoint contradiction the pairwise strategy structurally cannot — the same declare-what-you-claim
-move, one dimension further — and, sharing its logic with a strategy overlay, it surfaces in the real sync path
-(gate + `Merger`) via `reservationBacked(policy, singleValuedOpposites)`, no change to either.
+severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either. And because a
+claim is an open `Reservation` — carrying its own severity and its own candidacy keys — the vocabulary *extends*
+rather than being edited: the opt-in opposite and container reservations catch contradictions the pairwise
+strategy structurally cannot, and a developer's own rule is one record plus a `withContributor` lambda, from
+outside the package, with no core change. One last simplification closed the loop: candidacy and grading now draw
+from the **same** `ReservationContributors.standard` vocabulary, so the sound over-approximation and the resolver
+have a single source of truth, and the old closed `ReservationSet` struct is gone.
