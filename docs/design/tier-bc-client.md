@@ -4,8 +4,9 @@
 login + read routes), the history/diff query surface (`history/{HistoryBrowser,Diff,ChangeSummary}`), batch
 **mining** (`mining/{RepositoryMiner,MiningReport}`), and the **admin console** (`AdminControlApi` →
 `transport/http/AdminHttpServer` + `src/main/resources/admin-ui.html`) are all shipped. **Tier B (server-hosted
-browser editing) is a v1 non-goal** (spec §1.2) — this note captures what it would require and why it's
-deferred. · **Scope:** the connectivity-dependent client tiers behind the gateway — the counterpart to the
+browser editing) was a v1 non-goal** (spec §1.2) that has since been **built as an extension** — this note
+captures what it required and why it was originally deferred; the full build-out is in
+[tier-b-buildout.md](tier-b-buildout.md). · **Scope:** the connectivity-dependent client tiers behind the gateway — the counterpart to the
 Tier A note. · **Related:** spec §1.2 (non-goals), §3.2 (client tiers), §6.3 (query API), §11 (mining),
 §13.1 (admin service), §16 (transport extension point). **Grounded in**
 `gateway/{RepositoryGateway,GatewayRequest,GatewayResponse}.java`,
@@ -41,7 +42,7 @@ consumer of that gateway.
                            ▼
                  Secured service → Versioning Engine
 
-  TIER B — server-hosted editing (v1 non-goal, §1.2)
+  TIER B — server-hosted editing (built as an extension; was a v1 non-goal, §1.2)
   [ browser view ] ──▶ gateway + push ──▶ [ server-hosted EMF session ] ──▶ Versioning Engine
                                             the EMF runtime moves to the server, one session per client
 ```
@@ -84,14 +85,14 @@ Browse history, review diffs, approve — the lightest consumer. Same gateway, s
 - **No local identity or merge** — a Tier C client never assigns element ids or resolves conflicts; those are
   Tier A / server concerns. Keeping that out is what makes the tier simple.
 
-## Tier B — server-hosted editing (deferred, v1 non-goal)
+## Tier B — server-hosted editing (built as an extension; was a v1 non-goal)
 
 Tier B gives a browser *full editing* by moving the EMF runtime to the **server**: editing and change-tracking
 run in a **server-hosted EMF session**, one per connected client, and the browser is a pure view (the
 GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model
 updates to the view.
 
-**What it would require:**
+**What it required:**
 
 - **A stateful edit session per client on the server** — the EMF resource set, its change recorder, and the
   pending list all live server-side. That is the opposite of the stateless read gateway, and the operative cost:
@@ -120,6 +121,6 @@ different operational profile. It has since been **built as an extension** (`edi
 
 Tier C is a **thin read/query/admin skin over the gateway** — already built, and simple precisely because it
 owns no model, no identity, and no merge. Tier B is the one place the picture changes: it buys browser editing
-by relocating the EMF runtime to the server and accepting stateful sessions and no offline — a deliberate v1
-non-goal, sketched here so the extension is a known shape rather than a surprise. The invariant across all three
+by relocating the EMF runtime to the server and accepting stateful sessions and no offline — originally a
+deliberate v1 non-goal, since **built as an extension** ([tier-b-buildout.md](tier-b-buildout.md)). The invariant across all three
 tiers is the same one that opens the Tier A note: **where the EMF runtime lives decides what the client can do.**
