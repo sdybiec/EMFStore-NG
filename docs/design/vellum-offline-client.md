@@ -786,18 +786,144 @@ folder, move models, re-point a reference) surfaces, merges, and reverts as **on
 
 ## 9. Import / Export
 
-Whole-workspace and per-project portability for backup and transfer.
+Whole-workspace and per-project portability for backup and transfer. The format reuses the
+codebase's neutral codec and mirrors the existing **sealed portable-bundle** pattern already used
+by `MergeAuditExport` (canonical form + digest), so nothing here is a bespoke serializer.
 
-- **Export.** `export(target)` writes a self-contained bundle: the registry (handles + server
-  infos), and per project the materialized `state.snap` + `pending.log` + header. **Secrets
-  are scrubbed by default** (never exported) — mirroring the "never commit credentials" rule.
-  A per-project `exportProject(id, target)` exports one project space.
-- **Import.** `import(bundle)` reconstitutes the workspace (or merges a project into an
-  existing workspace), validating the store format version and running forward-migration if
-  the bundle predates the current format. On id/name collision with an existing workspace,
-  the same `on_conflict` policy as §6.5 applies at the project-handle level.
-- **Format versioning.** The bundle carries a `formatVersion`; import refuses a newer major
-  and migrates an older one. Export is deterministic so bundles are diffable/checksummable.
+### 9.1 The bundle — logical model
+
+A bundle is a **`WorkspaceExport`** — the direct analog of `MergeAuditExport`: an ordered set of
+entries, a deterministic `canonical` serialization, and a `digest` that **seals** it.
+
+```
+record WorkspaceExport:                         // NEW — mirrors MergeAuditExport
+    FormatVersion   formatVersion               // reused protocol.FormatVersion (major, minor)
+    List<ServerInfo>        servers             // connection metadata — NO secrets
+    List<ProjectEntry>      projects
+    List<BlobRef>           blobs               // content-addressed (§9.5)
+    bytes           canonical                   // deterministic encoding of the above
+    Digest          digest                      // SHA-256 seal over `canonical` (default)
+
+record ProjectEntry:
+    ProjectId       projectId
+    String          localName
+    ServerRef       origin
+    VersionId       baseVersion
+    CommitToken     commitToken                 // in-flight idempotency, so a mid-commit export resumes
+    bytes           state                       // WireCodec.encodeProject(Snapshot.of(project))
+    bytes           pending                     // WireCodec.encodeOps(pendingOperations)
+    bytes?          mergeAudit                  // optional MergeAuditExport (§8.7)
+```
+
+**Serialization is `WireCodec`** — the same neutral encoder the pending log (`encodeOpBinary`) and
+the wire already use. It carries the full operation taxonomy (typed values, nested composites)
+as maps/lists/strings/numbers, **never a reflectively-deserialized domain object** — the
+safe-by-construction property that makes importing an untrusted bundle tractable (§9.6).
+
+### 9.2 Physical container
+
+The `canonical` bytes may ship as one file or unpacked into a container that mirrors the managed
+store (§5.1) for inspectability:
+
+```mermaid
+graph TB
+    B["bundle.vlmx (zip/tar or dir)"]
+    B --> M["manifest<br/>(formatVersion, servers, handle index, digest)"]
+    B --> PJ["projects/"]
+    PJ --> P1["&lt;projectId&gt;/"]
+    P1 --> S["state    (WireCodec project snapshot)"]
+    P1 --> PD["pending  (WireCodec ops)"]
+    P1 --> H["header   (baseVersion, commitToken)"]
+    P1 --> MA["merge-audit  (optional, sealed)"]
+    B --> BL["blobs/  (content-addressed by hash, deduped)"]
+```
+
+`exportProject(localName, target)` emits a single-`ProjectEntry` bundle; `export(target)` emits
+the whole set. The container is exactly the store artifacts plus a manifest — no new per-artifact
+format to maintain.
+
+### 9.3 Determinism & integrity seal
+
+Export is **deterministic** so bundles diff and checksum cleanly: projects ordered by
+`projectId`, operations in recorded order, map keys sorted. The `digest` seals the canonical form
+exactly as `MergeAuditExport` does:
+
+- `verify(expectedDigest)` — a recipient holding the digest out-of-band detects any alteration
+  (a flipped op, a dropped entry, a swapped snapshot).
+- `isIntact()` — internal self-consistency (stored digest ↔ its canonical form), catching transit
+  corruption.
+
+This is an integrity checksum, not an attributable signature; a chain-of-custody signature is a
+later option behind the existing `crypto`/`signing` seams.
+
+### 9.4 What travels, what is scrubbed
+
+| Data | In bundle? | Note |
+|---|---|---|
+| `ServerInfo` (host/port/protocol/repo) | ✅ | so an import can reconnect |
+| `ProjectSpaceHandle` (id, localName, origin, baseVersion) | ✅ | rebuilds the registry |
+| Materialized `state` + `pending` ops | ✅ | offline-complete restore (no server needed) |
+| `CommitToken` | ✅ | a mid-commit export resumes exactly-once on import |
+| `MergeAuditLog` trail | ✅ (opt) | provenance travels with the project |
+| Referenced blobs | ✅ | content-addressed, deduped (§9.5) |
+| **Credentials / secrets** | ❌ **never** | mirrors "never commit credentials" |
+| **Live `SessionId`** | ❌ | sessions are re-established at first sync, never restored |
+
+Secret-scrubbing is the **default and non-negotiable**; there is no flag to include credentials.
+
+### 9.5 Blobs & optional encryption
+
+- **Blobs.** Large-value data referenced by the models (spec §14.6) is included **content-
+  addressed** — each blob stored once under its hash and shared across projects/entries, so a
+  bundle never duplicates a blob two models share. Import re-populates the local `BlobStore` by
+  hash (idempotent: an already-present blob is skipped).
+- **Encryption at rest (opt-in).** `export(target, cipher)` wraps the canonical bytes with the
+  existing `PayloadCipher` (AES-GCM) under a caller key, for a bundle that leaves the machine.
+  Import unwraps before decode. Orthogonal to the digest seal (integrity vs confidentiality).
+
+### 9.6 Import is a trust boundary
+
+A bundle can arrive from anywhere, so import validates before anything becomes live — reusing the
+neutral decode and the server's `CommitValidator` checks rather than trusting the payload:
+
+```mermaid
+flowchart TD
+    A["import(bundle, expectedDigest?)"] --> B{"decode (WireCodec, neutral)"}
+    B --> C{"seal ok?<br/>verify / isIntact"}
+    C -- no --> X["reject (IntegrityException)<br/>nothing written"]
+    C -- yes --> D{"formatVersion compatible?"}
+    D -- newer major --> X2["refuse (§9.7)"]
+    D -- older --> E["migrate bundle format forward"]
+    D -- same --> F["structural validation"]
+    E --> F
+    F --> G{"CommitValidator-style checks<br/>(bounded size, create-before-use,<br/>containment tree, sibling-unique §6.5)"}
+    G -- fail --> X
+    G -- pass --> H["reconstitute handles + registries;<br/>replay pending on state; repopulate blobs"]
+```
+
+Key properties: **neutral decode** means no deserialization-gadget can execute from a hostile
+bundle (the same guarantee the Hessian allowlist gives on the wire); **seal verification** catches
+tampering; **structural validation** rejects a malformed project before it reaches a
+`ProjectSpace`; and a failed import leaves the target workspace untouched.
+
+### 9.7 Two version axes — do not conflate
+
+- **Bundle format version** (`FormatVersion`): how the *envelope* is encoded. Import refuses a
+  newer major and forward-migrates an older one — the envelope's own migration, independent of any
+  model content.
+- **Model metamodel version**: the *domain models* inside travel as-is. Import does **not** migrate
+  them; if the target server's head is under a newer metamodel, that is handled at the next
+  `update`/`sync` by the existing `MigrationService` (spec §13.4) — the same path a normal checkout
+  would take. Keeping these separate means a bundle restores faithfully even against an evolving
+  server.
+
+### 9.8 Import modes & collisions
+
+- **New workspace** (`import(bundle, into=freshRoot)`) — reconstitute wholesale.
+- **Merge into existing** (`import(bundle)`) — fold entries into the current workspace. On a
+  `localName`/`projectId` collision with an existing handle, the same `on_conflict` policy as §6.5
+  applies **at the project-handle level** (skip / rename the local alias / replace). Because ids
+  are immutable, re-importing the *same* project is idempotent (matched by `projectId`, not name).
 
 ---
 
@@ -1015,9 +1141,10 @@ class WorkspaceSdk:                              // NEW — Tier A, headless
     diff(localName, fromVersion, toVersion) -> Diff
     checkoutVersion(localName, version) -> ReadOnlyProjectSpace
 
-    // --- portability ---
-    export(target) ; exportProject(localName, target)
-    static import(bundle, into=~/.vellum)
+    // --- portability (§9) ---
+    export(target, cipher=none) -> WorkspaceExport          // sealed (digest); secrets scrubbed
+    exportProject(localName, target, cipher=none)
+    static import(bundle, into=~/.vellum, expectedDigest=none, on_conflict=fail)
 ```
 
 **Invariants the facade guarantees:** every mutating call leaves the managed store durable
@@ -1168,9 +1295,14 @@ operation + integrity + directory sources; a Decision renders semantically with 
 requires-blast-radius; `--preview` mutates nothing; merge provenance is journaled; durable across
 a simulated restart.
 
-**P6 — Import/Export.** Whole-workspace + per-project bundles, secret-scrubbed, format-versioned
-with forward migration. *Tests:* export→import round-trip; secrets absent; older-format import
-migrates; collision policy at handle level.
+**P6 — Import/Export (§9).** `WorkspaceExport` over `WireCodec` (mirroring `MergeAuditExport`):
+deterministic canonical form + digest seal, secret-scrubbed, content-addressed blobs, optional
+`PayloadCipher` at-rest encryption, and import as a trust boundary (neutral decode → seal verify →
+`FormatVersion` gate → `CommitValidator`-style structural validation → reconstitute). *Tests:*
+export→import round-trip; deterministic bytes; tampered bundle fails `verify`; secrets/session
+absent; blob dedup on import; newer-major refused / older migrated; malformed project rejected
+before it becomes a `ProjectSpace`; re-import of the same `projectId` idempotent; handle-level
+collision policy.
 
 **P7 — Near-real-time (later, §10).** Three independently-shippable sub-phases, all over the §8
 engine with commit remaining the durable checkpoint:
