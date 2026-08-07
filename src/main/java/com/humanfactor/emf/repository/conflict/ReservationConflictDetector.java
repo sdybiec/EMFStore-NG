@@ -47,6 +47,9 @@ import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.REM
 public final class ReservationConflictDetector {
 
     private final FeatureConflictPolicy policy;
+    // Each op's footprint is derived once and reused across every comparison it takes part in (keyed by identity;
+    // the footprint depends only on the op and the fixed policy). Not thread-safe — one detector per detection.
+    private final Map<AbstractOperation, Footprint> footprints = new IdentityHashMap<>();
 
     public ReservationConflictDetector() {
         this(FeatureConflictPolicy.defaults());
@@ -73,7 +76,7 @@ public final class ReservationConflictDetector {
         for (int idx = 0; idx < incoming.size(); idx++) {
             AbstractOperation i = incoming.get(idx);
             position.put(i, idx);
-            for (Object key : keys(i)) {
+            for (Object key : footprint(i).keys()) {
                 index.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
             }
         }
@@ -81,7 +84,7 @@ public final class ReservationConflictDetector {
         List<Conflict> conflicts = new ArrayList<>();
         for (AbstractOperation l : local) {
             Set<AbstractOperation> candidates = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Object key : keys(l)) {
+            for (Object key : footprint(l).keys()) {
                 List<AbstractOperation> bucket = index.get(key);
                 if (bucket != null) {
                     candidates.addAll(bucket);
@@ -113,48 +116,68 @@ public final class ReservationConflictDetector {
         return new ConflictResult(conflicts);
     }
 
-    /**
-     * The keys an operation's footprint claims — the sound over-approximation the index turns on. Every conflict
-     * source implies a shared key, so two ops with disjoint key sets cannot conflict: a delete-vs-use shares the
-     * element id; a single-slot or multi-valued collision shares the owner element id (both list it in
-     * {@code uses}); a shared-target multi collision shares the target id; and a keyed-uniqueness collision
-     * shares the {@code (feature, key)} partition. Coarser than necessary (it may make non-conflicting
-     * candidates), which only costs an extra {@link #severity} call — never a missed conflict.
-     */
-    private Set<Object> keys(AbstractOperation op) {
-        Set<Object> keys = new HashSet<>();
-        for (AbstractOperation primitive : flatten(op)) {
-            ReservationSet r = ReservationSet.of(primitive, policy);
-            if (r.deletes != null) {
-                keys.add(r.deletes);
-            }
-            keys.addAll(r.uses);
-        }
-        for (KeyedAdd keyed : keyedAdditions(op)) {
-            keys.add(new KeyPartition(keyed.feature(), keyed.key()));
-        }
-        return keys;
-    }
-
-    /** A keyed-uniqueness index key: two ops filling the same key partition are candidates. */
-    private record KeyPartition(String feature, Object key) {}
-
-    /** The severity at which two operations conflict, by footprint intersection. */
+    /** The severity at which two operations conflict, by footprint intersection (footprints derived once each). */
     public Severity severity(AbstractOperation local, AbstractOperation incoming) {
+        Footprint fl = footprint(local);
+        Footprint fi = footprint(incoming);
         Severity worst = Severity.NONE;
-        List<AbstractOperation> localPrims = flatten(local);
-        List<AbstractOperation> incomingPrims = flatten(incoming);
-        for (AbstractOperation a : localPrims) {
-            ReservationSet ra = ReservationSet.of(a, policy);
-            for (AbstractOperation b : incomingPrims) {
-                worst = Severity.max(worst, primitiveConflict(ra, ReservationSet.of(b, policy)));
+        for (ReservationSet a : fl.primitives()) {
+            for (ReservationSet b : fi.primitives()) {
+                worst = Severity.max(worst, primitiveConflict(a, b));
                 if (worst == Severity.HARD) {
                     return Severity.HARD;
                 }
             }
         }
-        return Severity.max(worst, keyedConflict(local, incoming));
+        return Severity.max(worst, keyedConflict(fl.keyedAdds(), fi.keyedAdds()));
     }
+
+    /** The compiled footprint of an operation, built once and cached (see {@link #footprints}). */
+    private Footprint footprint(AbstractOperation op) {
+        Footprint cached = footprints.get(op);
+        if (cached != null) {
+            return cached;
+        }
+        Footprint compiled = compile(op);
+        footprints.put(op, compiled);
+        return compiled;
+    }
+
+    /**
+     * Derives an operation's footprint: the per-primitive {@link ReservationSet}s, its keyed additions, and the
+     * index {@link Footprint#keys keys}. The keys are the sound over-approximation the inverted index turns on —
+     * every conflict source implies a shared key, so two ops with disjoint key sets cannot conflict: a
+     * delete-vs-use shares the element id; a single-slot or multi-valued collision shares the owner element id
+     * (both list it in {@code uses}); a shared-target multi collision shares the target id; and a
+     * keyed-uniqueness collision shares the {@code (feature, key)} partition. Coarser than necessary (it may make
+     * non-conflicting candidates), which only costs an extra {@link #severity} call — never a missed conflict.
+     */
+    private Footprint compile(AbstractOperation op) {
+        List<AbstractOperation> primitives = flatten(op);
+        List<ReservationSet> reservations = new ArrayList<>(primitives.size());
+        for (AbstractOperation primitive : primitives) {
+            reservations.add(ReservationSet.of(primitive, policy));
+        }
+        List<KeyedAdd> keyedAdds = keyedAdditions(primitives);
+
+        Set<Object> keys = new HashSet<>();
+        for (ReservationSet r : reservations) {
+            if (r.deletes != null) {
+                keys.add(r.deletes);
+            }
+            keys.addAll(r.uses);
+        }
+        for (KeyedAdd keyed : keyedAdds) {
+            keys.add(new KeyPartition(keyed.feature(), keyed.key()));
+        }
+        return new Footprint(reservations, keyedAdds, keys);
+    }
+
+    /** An operation's derived footprint: its primitive reservations, keyed additions, and index keys. */
+    private record Footprint(List<ReservationSet> primitives, List<KeyedAdd> keyedAdds, Set<Object> keys) {}
+
+    /** A keyed-uniqueness index key: two ops filling the same key partition are candidates. */
+    private record KeyPartition(String feature, Object key) {}
 
     /** Intersect two primitive footprints: the worst of the delete-vs-use, single-slot, and index collisions. */
     private Severity primitiveConflict(ReservationSet a, ReservationSet b) {
@@ -205,12 +228,10 @@ public final class ReservationConflictDetector {
     }
 
     /** Set-level keyed-uniqueness collision: two sides add different elements sharing a key into a keyed feature. */
-    private Severity keyedConflict(AbstractOperation local, AbstractOperation incoming) {
-        List<KeyedAdd> localAdds = keyedAdditions(local);
-        if (localAdds.isEmpty()) {
+    private static Severity keyedConflict(List<KeyedAdd> localAdds, List<KeyedAdd> incomingAdds) {
+        if (localAdds.isEmpty() || incomingAdds.isEmpty()) {
             return Severity.NONE;
         }
-        List<KeyedAdd> incomingAdds = keyedAdditions(incoming);
         for (KeyedAdd la : localAdds) {
             for (KeyedAdd ia : incomingAdds) {
                 if (la.feature().equals(ia.feature())
@@ -223,8 +244,7 @@ public final class ReservationConflictDetector {
         return Severity.NONE;
     }
 
-    private List<KeyedAdd> keyedAdditions(AbstractOperation op) {
-        List<AbstractOperation> primitives = flatten(op);
+    private List<KeyedAdd> keyedAdditions(List<AbstractOperation> primitives) {
         Map<ModelElementId, ModelElement> createdHere = new HashMap<>();
         for (AbstractOperation p : primitives) {
             if (p instanceof CreateDeleteOperation cd && !cd.isDelete()) {
