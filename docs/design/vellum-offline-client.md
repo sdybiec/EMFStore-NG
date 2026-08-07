@@ -681,31 +681,177 @@ Whole-workspace and per-project portability for backup and transfer.
 
 ## 10. Near-Real-Time Synchronization (later phase)
 
-Specified as a seam, not built in v1. The primitive already exists: `RealtimeSynchronizer`
-is a background poller that runs `update()` on a cadence behind an `UpdateGuard`.
+Specified as a seam, not built in v1. The primitives already exist: `RealtimeSynchronizer`
+(background `update()` loop behind an `UpdateGuard`) and `NotificationTransport` + `VersionEvent`
+(best-effort server-push on commit, pull authoritative). This section pins the design so v1
+doesn't foreclose it.
+
+### 10.1 The invariant: live sits *above* the durable core
+
+The one rule everything else follows: **`commit` remains the durable, versioned, authoritative
+checkpoint.** Live sync is a *faster propagation of committed work* (and, at the frontier, a
+*speculative preview* of uncommitted work) — never a replacement for commit, and never a second
+source of durable truth.
+
+```mermaid
+graph TB
+    subgraph Live["Live layer — ephemeral (NEW, phased)"]
+      EV["event-driven pull<br/>(VersionEvent → update)"]
+      PR["presence<br/>(who edits what — soft state)"]
+      SP["speculative op stream<br/>(pre-commit preview — frontier)"]
+    end
+    subgraph Core["Durable core — reused, unchanged"]
+      SC["SynchronizationController.update"]
+      MG["Merger + conflict engine (§8)"]
+      PS["ProjectSpace pending + commit"]
+    end
+    EV --> SC
+    SP -. reconciled against .-> SC
+    SC --> MG
+    SC --> PS
+    PR -. advisory only .-> Core
+```
+
+**Reading it.** Only the core writes durable state. The live layer *triggers* the core faster
+(event pull), *annotates* it (presence), or *previews* it (speculation) — and speculation is
+always reconciled back to the authoritative `getChanges` when the origin actually commits.
+
+### 10.2 Three capabilities, three sub-phases
+
+| Sub-phase | Capability | Reuses | Adds | Risk |
+|---|---|---|---|---|
+| **L1** | event-driven pull | `SynchronizationController`, `VersionEvent`, `Merger` | swap polling → push trigger | low |
+| **L2** | presence | session identity, structure ids | ephemeral presence service | low |
+| **L3** | speculative op streaming | `Merger`, `ProjectSpace` | shadow layer + reconcile-on-commit | high (frontier) |
+
+L1 + L2 deliver the user-visible "collaborators sync in near-real-time." L3 is the Google-Docs-
+style live-cursor frontier — optional, and explicitly speculative.
+
+### 10.3 L1 — event-driven pull
+
+Replace the poll cadence with a `VersionEvent` push; the pull itself is the **authoritative**
+step (events are best-effort, so a missed event is caught by the next event or a slow-cadence
+safety poll).
 
 ```mermaid
 sequenceDiagram
+    participant NT as NotificationTransport (push)
     participant RT as RealtimeSynchronizer
+    participant UG as UpdateGuard
     participant SC as SynchronizationController
     participant EP as RepositoryEndpoint
-    loop every cadence (or on VersionEvent)
-        RT->>SC: update(policy)
-        SC->>EP: headOf / getChanges
-        alt incoming changes
-            SC->>SC: apply / merge (same engine as §8)
-            SC-->>RT: UPDATED / MERGED
-        else none
-            SC-->>RT: UP_TO_DATE
+    NT-->>RT: VersionEvent(projectId, newVersionId)
+    RT->>UG: safe to apply now?
+    alt guard defers (mid-edit / dirty)
+        UG-->>RT: DEFER  (queue; retry on idle)
+    else clear
+        UG-->>RT: PROCEED
+        RT->>SC: update(headlessPolicy)
+        SC->>EP: getChanges(base, head) — authoritative delta
+        alt no local pending
+            SC-->>RT: UPDATED (fast-path apply)
+        else pending + hard conflict
+            SC-->>RT: CONFLICT → pause live, surface (§8)
         end
     end
 ```
 
-Phased extension: (1) event-driven trigger — subscribe to server `VersionEvent`
-(`NotificationTransport`) instead of polling; (2) presence — who is editing which model
-(structure-node granularity); (3) live operation streaming with optimistic apply. All reuse
-the §8 conflict/merge engine; **explicit `commit` stays the durable, versioned checkpoint** —
-live sync is a faster `update`, never a replacement for commit.
+- **Best-effort + pull-authoritative.** A `VersionEvent` only *hints* "head moved"; the client
+  pulls `getChanges(base, head)` for the real delta. Losing an event costs latency, never
+  correctness — a low-frequency safety poll (e.g. 60 s) and the next event both recover it.
+- **Catch-up on reconnect.** If the client was offline across many commits, one `getChanges` from
+  its base to head replays them all; if that span crosses a snapshot boundary the server resolves
+  from the nearest snapshot (spec §12) — bounded read cost.
+
+### 10.4 UpdateGuard — when *not* to auto-pull
+
+Auto-applying incoming changes while the user is mid-edit is hostile. The existing `UpdateGuard`
+seam decides admissibility; this spec defines its policies:
+
+| Policy | Applies incoming when | Use |
+|---|---|---|
+| `DIRECT` (exists) | always | headless bots, read-mostly |
+| `defer-while-dirty` | local pending empty **and** no composite open | interactive editors (default) |
+| `idle-only` | editor idle ≥ N ms | typing-heavy sessions |
+
+Deferred events are coalesced (only head matters) and drained on the next safe boundary.
+Critically, a background `update` that hits a **hard conflict never silently picks a side**: it
+returns `CONFLICT`, **pauses** the live loop, and surfaces to the user for explicit resolution
+(the §8 resolver / §6.5 directory resolver) — background auto-merge is limited to soft/disjoint
+changes.
+
+### 10.5 L2 — presence
+
+Awareness, not state. Presence is **ephemeral, un-versioned, and never persisted** to a
+`ProjectSpace` or the managed store.
+
+- Granularity is the **structure node**: "Alice is editing `Fiction/Grimm`", keyed by the
+  `Model`/`Folder` `ModelElementId` — reusing the reserved-structure ids (§6) so presence lines up
+  with the folder overlay the user sees.
+- Delivered over the same push channel (`NotificationTransport` extension) under the caller's
+  session; a client only sees presence for projects it has READ on.
+- **Advisory only.** Presence *warns* of a likely collision ("someone else has this model open")
+  to prompt an early `sync`; it never blocks an edit. Enforcement stays with commit-time conflict
+  detection — presence reduces surprises, it doesn't replace merge.
+
+### 10.6 L3 — speculative operation streaming (frontier)
+
+Broadcasting *uncommitted* operations for instant preview. Genuinely speculative, so it needs a
+strict boundary between preview and truth:
+
+- Incoming speculative ops are applied to a **shadow layer** over the checked-out project — a
+  separate, discardable overlay, **not** the durable `ProjectSpace.pending` and **not** the
+  pending log.
+- Local pending edits are rebased over the shadow for display via `Merger`, exactly as an
+  `update` would, but **nothing is committed or persisted**.
+- **Reconcile-on-commit:** when the origin client actually commits, its authoritative
+  `getChanges` delta arrives (via L1) and **replaces** the shadow — the speculative ops are
+  discarded and the real version applied. If the origin *abandons* its edit, the shadow is
+  dropped with no trace.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Clean
+    Clean --> Shadowed: incoming speculative ops (preview only)
+    Shadowed --> Shadowed: more previews / local edits rebased for display
+    Shadowed --> Clean: origin commits → L1 delta replaces shadow (authoritative)
+    Shadowed --> Clean: origin abandons → drop shadow (no trace)
+```
+
+Because the shadow never touches durable state, a crash mid-preview loses only the preview;
+recovery (§5.3) rebuilds base + real pending as always. L3 is opt-in and may ship never — L1+L2
+are the near-real-time deliverable.
+
+### 10.7 Offline ⇄ live transitions
+
+Live is a mode layered on the offline-first client, entered and left cleanly:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Offline
+    Offline --> CatchingUp: connectivity + live enabled
+    CatchingUp --> Live: getChanges(base→head) applied
+    Live --> Live: VersionEvent → guarded update
+    Live --> Paused: hard conflict → await explicit resolve (§8)
+    Paused --> Live: resolved
+    Live --> Offline: disconnect / live disabled (keep editing locally)
+    CatchingUp --> Offline: connection lost mid-catch-up (retry later)
+```
+
+Dropping to `Offline` is never an error — it is the client's ground state (§7.4). Editing
+continues locally; reconnect re-enters `CatchingUp`.
+
+### 10.8 Consistency, security & resource notes
+
+- **Causality.** Each `VersionEvent` carries the new `VersionId`; a client ignores an event whose
+  version it already has (idempotent) and orders application by the version chain, not event
+  arrival order.
+- **Divergence bound.** With events flowing, a live client trails head by at most one un-pulled
+  delta plus the guard-defer window; the safety poll bounds it absolutely.
+- **Security.** The push stream is authenticated by `SessionId` and scoped by per-project READ
+  (`SecuredRepositoryService`); events and presence for unauthorized projects are never delivered.
+- **Resource.** Push replaces busy-polling (battery/network win); events are debounced per project;
+  the safety poll runs at a long cadence only as a backstop.
 
 ---
 
@@ -845,7 +991,9 @@ Reusing the codebase's strategy-everywhere style. **Bold** = introduced by this 
 | Directory delete policy | `FolderDeletePolicy` (**NEW**, over reserved structure) | require-empty | cascade |
 | **Directory collision resolution** (§6.5) | **`DirectoryConflictResolver`** | **fixed policy** (auto-rename incoming) | interactive frontend resolver |
 | **Sibling-name integrity** (§6.5) | **`SiblingUniquenessConstraint`** (an `IntegrityConstraint`) | **per-folder, name-based** | custom (e.g. case-insensitive/normalized) |
-| Realtime trigger (§10) | `UpdateGuard` / `NotificationTransport` | polling `RealtimeSynchronizer` | server `VersionEvent` push (WebSocket/SSE) |
+| Realtime trigger (§10) | `NotificationTransport` | polling `RealtimeSynchronizer` | server `VersionEvent` push (WebSocket/SSE) |
+| **Auto-update admissibility** (§10.4) | `UpdateGuard` | `DIRECT` | `defer-while-dirty` / `idle-only` |
+| **Presence** (§10.5) | **`PresenceService`** | none (off) | ephemeral push over the notification channel |
 
 ---
 
@@ -861,7 +1009,7 @@ graph LR
     P3 --> P4["P4<br/>DirectoryFacade over<br/>reserved structure<br/>(resolve/create/mv/rm/find)"]
     P4 --> P5["P5<br/>WorkspaceSdk facade +<br/>extended Cli commands"]
     P5 --> P6["P6<br/>Import/Export +<br/>format versioning"]
-    P6 --> P7["P7 (later)<br/>Near-real-time:<br/>event trigger, presence"]
+    P6 --> P7["P7 (later)<br/>L1 event pull +<br/>L2 presence +<br/>L3 speculative"]
 ```
 
 **P1 — Connections & identity.** `ServerInfo` (+`endpoint()` factory over the existing
@@ -897,9 +1045,21 @@ mkdir/newmodel/mv/rm/find/diff` and route existing verbs through the SDK (gainin
 with forward migration. *Tests:* export→import round-trip; secrets absent; older-format import
 migrates; collision policy at handle level.
 
-**P7 — Near-real-time (later).** Event-driven trigger over `NotificationTransport`, presence,
-optional live operation streaming — all over the §8 engine, commit remaining the durable
-checkpoint.
+**P7 — Near-real-time (later, §10).** Three independently-shippable sub-phases, all over the §8
+engine with commit remaining the durable checkpoint:
+
+- **L1 — event-driven pull.** Swap `RealtimeSynchronizer` polling for `VersionEvent` push over
+  `NotificationTransport`; pull stays authoritative; `UpdateGuard` policies (`defer-while-dirty`,
+  `idle-only`) gate application; a background hard conflict pauses and surfaces, never auto-picks.
+  *Tests:* event triggers an authoritative pull; missed event recovered by safety poll; guard
+  defers while dirty then drains; hard conflict pauses the loop.
+- **L2 — presence.** Ephemeral `PresenceService` over the push channel, keyed by structure ids,
+  READ-scoped, never persisted, advisory-only. *Tests:* presence delivered only for authorized
+  projects; not written to any `ProjectSpace`/store; never blocks an edit.
+- **L3 — speculative op streaming (frontier, optional).** Shadow-layer preview of uncommitted
+  ops, reconciled to the authoritative `getChanges` on the origin's commit and dropped on
+  abandon. *Tests:* shadow never enters the pending log; commit replaces the shadow; crash
+  mid-preview loses only the preview.
 
 ---
 
