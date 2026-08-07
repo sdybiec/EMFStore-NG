@@ -9,8 +9,9 @@ it's more ergonomic, how it stays a bit-identical drop-in, and how the two domai
 `FeatureConflictPolicy` and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the
 relations and the reference-index tables). **Grounded in**
 `conflict/{ReservationSet,ReservationIndex,ReservationConflictDetector,ConflictDetector,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
-`client/FineGrainedConflictDetection.java`, `merge/Merger.java`, tests
-`conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest}.java`.
+`client/FineGrainedConflictDetection.java`, `merge/Merger.java`, `emf/{EmfModelMapper,NotificationTranslator}.java`,
+tests `conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest,OppositeReservationTest}.java`,
+`emf/OppositeMetadataTest.java`.
 
 ---
 
@@ -40,8 +41,9 @@ the operation taxonomy:
 | `single` | `AttributeOperation`, `SingleReferenceOperation` | one attribute/reference slot `(element, feature)` + value |
 | `multi` | `MultiReferenceOperation`, move | targets touched + kind (add/remove/move) + **orderedness** |
 
-A composite has no direct claim; the detector flattens it to primitives. That's the whole vocabulary — every
-conflict is two footprints overlapping in one of these dimensions.
+A composite has no direct claim; the detector flattens it to primitives. That's the core vocabulary — every
+conflict is two footprints overlapping in one of these dimensions. A fifth, opt-in dimension reserves the
+opposite endpoint of a bidirectional reference edit (see [Opposite reservations](#opposite-reservations--the-opt-in-fifth-dimension) below).
 
 ## The two rules are reservation *granularity*
 
@@ -113,10 +115,31 @@ not duplicated. Tests assert `reservationBacked` `detect` equals the pairwise de
 and keyed policies; that the keying is sound over the whole reference-index matrix (a real conflict always shares
 a key); that `requires` is unchanged; and that the gate and the `Merger` see the same hard conflict through it.
 
-**Open item.** The delete/opposite reservations (EMFStore's `ExistenceOppositeReservationMap`) need each
-reference operation to carry its opposite feature — the `bidirectional`/`oppositeFeature` fields that Vellum
-currently leaves unpopulated (the metadata erased at the EMF boundary). Populating them from the metamodel (the
-same `EmfModelMapper` derivation path) is the prerequisite for reserving both ends of a bidirectional edit.
+## Opposite reservations — the opt-in fifth dimension
+
+EMFStore's `OppositeReservationMap` reserves *both* ends of a bidirectional edit. A bidirectional reference op
+implies an edit on the other side: `A.ref = B` makes `B.oppositeRef` point at `A`. When `oppositeRef` is
+single-valued, two operations that force the **same** `B.oppositeRef` to **different** owners contradict —
+`A.books += book` and `C.books += book` both claim `book.author`, and a book has one author. Neither operation
+*names* the other's element, so the structural pass (and the pairwise strategy) miss it — **unless the opposite
+operation was itself recorded.** The notification recorder records both ends of a bidirectional edit, so it is
+already covered; the gap is the API-recorder direction, where only one end is written.
+
+`ReservationConflictDetector.withOpposites(singleValuedFeatures)` reserves, per bidirectional reference op, the
+opposite endpoint `(target, oppositeFeature) := owner` — attach (set / add) claims the owner, detach
+(remove / unset) claims *none* — and raises **hard** when two ops claim the same endpoint for different owners
+(attach-vs-detach included). It reads the opposite feature now carried on the op (`oppositeFeature`, stamped by
+the notification translator from `EReference.getEOpposite()`) and the set of single-valued reference names from
+`EmfModelMapper.singleValuedReferenceFeatures(...)`, derived **conservatively** — a many-valued homonym excludes
+a name, so a many-valued opposite (which accumulates, not contradicts) is never mistaken for a 1:1 endpoint.
+
+**Why it is opt-in.** This dimension catches *strictly more* than the pairwise strategy, so turning it on breaks
+the bit-identical equivalence on purpose — it is a deliberate, stronger check. It is **off by default**, so the
+exhaustive oracle and the `reservationBacked` sync path stay bit-identical to the pairwise strategy. It also lives
+in the footprint detector (`ReservationConflictDetector`), not `reservationBacked` — the latter grades candidates
+with the *strategy*, which has no opposite rule, so surfacing opposite conflicts in the sync path would mean
+routing it through the footprint detector or teaching the strategy the rule. That is a deliberate choice, not a
+reflex, and is left open.
 
 ## Bottom line
 
@@ -124,4 +147,7 @@ Footprint intersection is a more ergonomic engine — declare an operation's cla
 domain rules) emerge from set overlap rather than pairwise branches — and it is O(n) via an inverted index over
 reservation keys. It reproduces the pairwise strategy's verdicts exactly (an exhaustive oracle proves it), and it
 is now wired in through `ConflictDetector.reservationBacked` as the candidate finder in front of the existing
-severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either.
+severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either. And because the
+footprint is declarative, it extends by adding a dimension: the opt-in opposite reservation catches the
+bidirectional-endpoint contradiction the pairwise strategy structurally cannot — the same declare-what-you-claim
+move, one dimension further.
