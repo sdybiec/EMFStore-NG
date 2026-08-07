@@ -18,7 +18,8 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   · [rendered one-page version](rendered/tier-a-client.html) · [live ↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66)
 - **[tier-bc-client.md](tier-bc-client.md)** — *Building Tier B/C clients.* The connectivity-dependent tiers
   behind the REST/JSON gateway: **Tier C** (read / query / mining / admin — built) as a thin skin over the
-  gateway, and **Tier B** (server-hosted browser editing) — what it would require and why it is a v1 non-goal.
+  gateway, and **Tier B** (server-hosted browser editing) — what it required and why it was a v1 non-goal,
+  since built as an extension (see [tier-b-buildout.md](tier-b-buildout.md)).
   · [rendered one-page version](rendered/tier-bc-client.html) · [live ↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc)
 - **[tier-b-buildout.md](tier-b-buildout.md)** — *Tier B build-out (server-hosted editing).* The build order
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
