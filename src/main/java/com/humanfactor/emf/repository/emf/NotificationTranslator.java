@@ -70,9 +70,11 @@ final class NotificationTranslator {
     private void translateReference(EObject owner, EReference reference, Notification n,
                                     Consumer<AbstractOperation> sink) {
         String feature = reference.getName();
+        String opposite = EmfModelMapper.oppositeFeatureName(reference);
         switch (n.getEventType()) {
             case Notification.SET, Notification.UNSET -> sink.accept(new SingleReferenceOperation(
-                    ids.of(owner), feature, refId(n.getOldValue()), refId(n.getNewValue())));
+                    ids.of(owner), feature, opposite != null, opposite,
+                    refId(n.getOldValue()), refId(n.getNewValue())));
             case Notification.ADD -> add(owner, reference, feature, (EObject) n.getNewValue(), position(n), sink);
             case Notification.ADD_MANY -> {
                 int pos = position(n);
@@ -112,12 +114,16 @@ final class NotificationTranslator {
         if (reference.isContainment()) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(added, ids::of), false));
         }
-        sink.accept(new MultiReferenceOperation(ids.of(owner), feature, true, index, List.of(ids.of(added))));
+        String opposite = EmfModelMapper.oppositeFeatureName(reference);
+        sink.accept(new MultiReferenceOperation(
+                ids.of(owner), feature, opposite != null, opposite, true, index, List.of(ids.of(added))));
     }
 
     private void remove(EObject owner, EReference reference, String feature, EObject removed, int index,
                         Consumer<AbstractOperation> sink) {
-        sink.accept(new MultiReferenceOperation(ids.of(owner), feature, false, index, List.of(ids.of(removed))));
+        String opposite = EmfModelMapper.oppositeFeatureName(reference);
+        sink.accept(new MultiReferenceOperation(
+                ids.of(owner), feature, opposite != null, opposite, false, index, List.of(ids.of(removed))));
         if (reference.isContainment()) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(removed, ids::of), true));
         }

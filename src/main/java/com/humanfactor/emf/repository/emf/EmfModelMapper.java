@@ -191,6 +191,19 @@ public final class EmfModelMapper {
         return annotation == null ? null : annotation.getDetails().get(detail);
     }
 
+    /**
+     * The name of {@code reference}'s opposite feature, or {@code null} if the reference is not bidirectional.
+     * This is the metamodel fact ({@code EReference.getEOpposite()}) that the notification translator stamps onto
+     * the reference operations it mints ({@code bidirectional}/{@code oppositeFeature}), so an operation carries
+     * which feature on the other end an edit also touches — the input a reservation-based detector needs to
+     * reserve both ends of a bidirectional edit (spec §8.5). Previously left unpopulated (erased at this
+     * boundary); reading it here keeps every EMF-metadata lookup in one class.
+     */
+    public static String oppositeFeatureName(EReference reference) {
+        EReference opposite = reference.getEOpposite();
+        return opposite == null ? null : opposite.getName();
+    }
+
     // ---- EMF Resource -> Project ----------------------------------------------
 
     /** Reads an EMF resource into a fresh {@link Project} (elements keyed by XMI id). */
