@@ -29,9 +29,16 @@ public final class VersioningEngine {
 
     private final PersistenceProvider provider;
     private final SnapshotPolicy snapshotPolicy;
+    private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public VersioningEngine(PersistenceProvider provider) {
         this(provider, 5);
+    }
+
+    /** Attaches the performance-metrics collector so {@code resolve} records replay depth (spec §13.3). */
+    public VersioningEngine withMetrics(com.humanfactor.emf.repository.observability.PerformanceMetrics metrics) {
+        this.metrics = metrics;
+        return this;
     }
 
     public VersioningEngine(PersistenceProvider provider, int snapshotInterval) {
@@ -120,6 +127,9 @@ public final class VersioningEngine {
             cursor = provider.version(projectId, cursor.previous());
         }
         Project state = cursor.snapshot().state();
+        if (metrics != null) {
+            metrics.recordResolveReplayDepth(replay.size()); // replay cost for snapshot-interval tuning (§13.3)
+        }
         Collections.reverse(replay); // from just-after-snapshot ... target
         for (Version v : replay) {
             v.changePackage().apply(state);

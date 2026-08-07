@@ -53,6 +53,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private CommitValidator validator = new CommitValidator();
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
+    private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
@@ -61,6 +62,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     /** Sets the trust-boundary validator run on every optimistic commit (spec §14.1). */
     public RepositoryService withValidator(CommitValidator validator) {
         this.validator = validator;
+        return this;
+    }
+
+    /** Attaches the performance-metrics collector so commits record outcomes (spec §13.3). */
+    public RepositoryService withMetrics(com.humanfactor.emf.repository.observability.PerformanceMetrics metrics) {
+        this.metrics = metrics;
         return this;
     }
 
@@ -194,6 +201,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     if (!branch.head().equals(expectedBase)) {
                         LOG.warn("commit rejected project={} branch={} reason=stale-base expected={} head={}",
                                 projectId, branchName, expectedBase.value(), branch.head().value());
+                        if (metrics != null) metrics.recordStaleBaseRejection(); // optimistic contention (§13.3)
                         throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
                     }
                     try (Span ignored = tracer.start("commit.validate")) {
@@ -203,6 +211,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     try (Span ignored = tracer.start("commit.append")) {
                         created = engine.commit(projectId, branchName, cp, log);
                     }
+                    if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
                         commitTokens.record(projectId, token, created);
                     }
