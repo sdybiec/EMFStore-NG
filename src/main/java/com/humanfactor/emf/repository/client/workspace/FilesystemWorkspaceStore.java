@@ -1,9 +1,35 @@
 package com.humanfactor.emf.repository.client.workspace;
 
-import java.nio.file.Path;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.Snapshot;
+import com.humanfactor.emf.repository.version.VersionId;
 
-/** Default managed-store impl: the on-disk layout of spec §5.1. */
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+
+/**
+ * Default managed-store impl: the on-disk layout of spec §5.1. The registry is a small text file;
+ * per-project state (header + pending.log via {@link ProjectSpace}, plus {@code state.snap} here)
+ * lives under each handle's {@code stateDir}. Nothing secret is ever written (spec §13.2).
+ */
 public final class FilesystemWorkspaceStore implements WorkspaceStore {
+
+    private static final String REGISTRY = "workspace.registry";
+    private static final String SNAP = "state.snap";
+    private static final String TAB = "\t";
 
     private final Path root;
 
@@ -11,11 +37,88 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
 
     public Path root() { return root; }
 
+    // ---------------- registry ----------------
+
     @Override public Workspace load() {
-        throw new UnsupportedOperationException("stub: FilesystemWorkspaceStore.load — spec §5.3");
+        Path file = root.resolve(REGISTRY);
+        Workspace ws = new Workspace(root.getFileName() == null ? "workspace" : root.getFileName().toString(), this);
+        if (!Files.exists(file)) return ws;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                if (line.isBlank()) continue;
+                String[] f = line.split(TAB, -1);
+                switch (f[0]) {
+                    case "SERVER" -> ws.addServer(new ServerInfo(f[1], f[2], Integer.parseInt(f[3]),
+                            Protocol.valueOf(f[4]), f[5]));
+                    case "HANDLE" -> ws.addHandle(new ProjectSpaceHandle(f[1], f[2], new ServerRef(f[3]),
+                            f[4].isEmpty() ? null : VersionId.of(f[4]), Path.of(f[5])));
+                    case "SESSION" -> ws.addSession(new UserSession(new ServerRef(f[1]), f[2],
+                            null, Instant.parse(f[3]))); // token deliberately null — re-login at sync
+                    default -> { /* header line or unknown — ignore */ }
+                }
+            }
+            return ws;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read workspace registry", e);
+        }
     }
 
     @Override public void persist(Workspace workspace) {
-        throw new UnsupportedOperationException("stub: FilesystemWorkspaceStore.persist — spec §5.2");
+        List<String> lines = new ArrayList<>();
+        lines.add(String.join(TAB, "vellum-workspace", "1", workspace.workspaceId()));
+        for (ServerInfo s : workspace.servers()) {
+            lines.add(String.join(TAB, "SERVER", s.id(), s.host(), Integer.toString(s.port()),
+                    s.protocol().name(), s.repository() == null ? "" : s.repository()));
+        }
+        for (ProjectSpaceHandle h : workspace.projectSpaces()) {
+            lines.add(String.join(TAB, "HANDLE", h.projectId(), h.localName(), h.origin().serverId(),
+                    h.baseVersion() == null ? "" : h.baseVersion().value(), h.stateDir().toString()));
+        }
+        for (UserSession u : workspace.sessions()) {
+            // non-secret metadata only: NO SessionId token (spec §13.2)
+            lines.add(String.join(TAB, "SESSION", u.server().serverId(), u.username(), u.expiresAt().toString()));
+        }
+        try {
+            Files.createDirectories(root);
+            Path tmp = root.resolve(REGISTRY + ".tmp");
+            Files.write(tmp, lines, StandardCharsets.UTF_8);
+            Files.move(tmp, root.resolve(REGISTRY), ATOMIC_MOVE, REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write workspace registry", e);
+        }
+    }
+
+    // ---------------- materialized snapshots ----------------
+
+    @Override public void writeSnapshot(Path stateDir, Project baseState) {
+        Snapshot snapshot = Snapshot.of(baseState);
+        try {
+            Files.createDirectories(stateDir);
+            Path tmp = stateDir.resolve(SNAP + ".tmp");
+            try (ObjectOutputStream out = new ObjectOutputStream(Files.newOutputStream(tmp))) {
+                out.writeObject(snapshot);
+            }
+            Files.move(tmp, stateDir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot write state snapshot at " + stateDir, e);
+        }
+    }
+
+    @Override public Optional<Project> readSnapshot(Path stateDir) {
+        Path file = stateDir.resolve(SNAP);
+        if (!Files.exists(file)) return Optional.empty();
+        try (ObjectInputStream in = new ObjectInputStream(Files.newInputStream(file))) {
+            return Optional.of(((Snapshot) in.readObject()).state());
+        } catch (IOException | ClassNotFoundException e) {
+            throw new UncheckedIOException("cannot read state snapshot at " + stateDir,
+                    e instanceof IOException io ? io : new IOException(e));
+        }
+    }
+
+    @Override public ProjectSpace open(ProjectSpaceHandle handle) {
+        Project base = readSnapshot(handle.stateDir()).orElseThrow(() -> new IllegalStateException(
+                "no state.snap for " + handle.localName() + "; an offline open requires a materialized "
+                        + "snapshot (check the project out online first)"));
+        return ProjectSpace.recover(handle.stateDir(), base); // replays pending.log onto the base
     }
 }

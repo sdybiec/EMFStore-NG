@@ -1,34 +1,51 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Aggregate root of the offline workspace (spec §4.1): the set of checked-out project
- * spaces, the servers they came from, and the sessions used to reach them.
+ * spaces, the servers they came from, and the sessions used to reach them. Registry state
+ * only — materialization and I/O live in the {@link WorkspaceStore}.
  */
 public final class Workspace {
 
     private final String workspaceId;
+    private final WorkspaceStore store; // back-reference for lazy open(); null if detached
+    private final List<ServerInfo> servers = new ArrayList<>();
+    private final List<UserSession> sessions = new ArrayList<>();
+    private final List<ProjectSpaceHandle> handles = new ArrayList<>();
 
-    public Workspace(String workspaceId) { this.workspaceId = workspaceId; }
+    public Workspace(String workspaceId) { this(workspaceId, null); }
+
+    public Workspace(String workspaceId, WorkspaceStore store) {
+        this.workspaceId = workspaceId;
+        this.store = store;
+    }
 
     public String workspaceId() { return workspaceId; }
 
-    /** Materialize a handle into a live project space, lazily (spec §5.3). */
+    // --- registry mutators ---
+    public void addServer(ServerInfo server) { servers.add(server); }
+    public void addSession(UserSession session) { sessions.add(session); }
+    public void addHandle(ProjectSpaceHandle handle) { handles.add(handle); }
+
+    // --- registry accessors (immutable views) ---
+    public List<ProjectSpaceHandle> projectSpaces() { return List.copyOf(handles); }
+    public List<ServerInfo> servers() { return List.copyOf(servers); }
+    public List<UserSession> sessions() { return List.copyOf(sessions); }
+
+    public Optional<ProjectSpaceHandle> handle(String localName) {
+        return handles.stream().filter(h -> h.localName().equals(localName)).findFirst();
+    }
+
+    /** Materialize a handle into a live project space, lazily and offline (spec §5.3). */
     public ProjectSpace open(ProjectSpaceHandle handle) {
-        throw new UnsupportedOperationException("stub: Workspace.open — spec §5.3");
-    }
-
-    public List<ProjectSpaceHandle> projectSpaces() {
-        throw new UnsupportedOperationException("stub: Workspace.projectSpaces — spec §4.1");
-    }
-
-    public List<ServerInfo> servers() {
-        throw new UnsupportedOperationException("stub: Workspace.servers — spec §4.3");
-    }
-
-    public List<UserSession> sessions() {
-        throw new UnsupportedOperationException("stub: Workspace.sessions — spec §4.4");
+        if (store == null) {
+            throw new IllegalStateException("workspace is detached from its store; open via WorkspaceLocator");
+        }
+        return store.open(handle);
     }
 }

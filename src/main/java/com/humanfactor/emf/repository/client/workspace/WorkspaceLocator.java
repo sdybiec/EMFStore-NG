@@ -1,10 +1,11 @@
 package com.humanfactor.emf.repository.client.workspace;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import java.nio.file.Path;
 
 /**
  * Initializes, retrieves, and persists the workspace on the local file system (spec §4.5).
- * The only component that touches the managed store.
+ * The only component the rest of the SDK uses to reach the managed {@link WorkspaceStore}.
  */
 public final class WorkspaceLocator {
 
@@ -16,18 +17,21 @@ public final class WorkspaceLocator {
         return new WorkspaceLocator(new FilesystemWorkspaceStore(root));
     }
 
-    /** Open the workspace, creating it if absent (spec §5.3). */
-    public Workspace locate() {
-        throw new UnsupportedOperationException("stub: WorkspaceLocator.locate — spec §5.3");
-    }
+    /** Open the workspace registry, creating an empty one if absent (spec §5.3). */
+    public Workspace locate() { return store.load(); }
 
-    /** Flush all registries (spec §5). */
-    public void persist(Workspace workspace) {
-        throw new UnsupportedOperationException("stub: WorkspaceLocator.persist — spec §5");
-    }
+    /** Flush the workspace registry (spec §5). */
+    public void persist(Workspace workspace) { store.persist(workspace); }
 
-    /** Rebuild the workspace after a crash: base snapshot + replayed pending (spec §5.3). */
-    public Workspace recover() {
-        throw new UnsupportedOperationException("stub: WorkspaceLocator.recover — spec §5.3");
+    /** Reload the registry from disk after a crash (spec §5.3). */
+    public Workspace recover() { return store.load(); }
+
+    /** Materialize a handle offline: base snapshot + replayed pending (spec §5.3). */
+    public ProjectSpace open(ProjectSpaceHandle handle) { return store.open(handle); }
+
+    /** Checkpoint a project space's base state so it can reopen offline (spec §5.2). */
+    public void checkpoint(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
+        projectSpace.enableDurability(handle.stateDir());          // header + pending.log
+        store.writeSnapshot(handle.stateDir(), projectSpace.project()); // state.snap = base (pending empty)
     }
 }
