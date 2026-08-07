@@ -1,27 +1,15 @@
 package com.humanfactor.emf.repository.conflict;
 
-import com.humanfactor.emf.repository.model.ModelElement;
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.CompositeOperation;
-import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
-import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.ADD;
-import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.MOVE;
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.REMOVE;
 
 /**
@@ -41,8 +29,12 @@ import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.REM
  *
  * <p>Severity comes from resolving the <em>kind</em> of each intersection — the delete-vs-use, single-slot, and
  * reference-index (§8.5) tables re-expressed over footprints — which is why the verdicts match the pairwise
- * strategy exactly. Composites are flattened to primitives (as the strategy recurses), so a top-level
- * conflict's severity is the worst over the primitive footprints, plus the set-level keyed overlay.
+ * strategy exactly. {@link #detect} finds candidate pairs through the shared {@link ReservationIndex} (O(n)) and
+ * grades them here; each op's footprint is compiled once and cached.
+ *
+ * <p>This class grades with footprints throughout. To keep the shipped hard/soft grading and merge decisions
+ * while gaining the same candidate finder, use {@link ConflictDetector#reservationBacked} instead — it indexes
+ * with {@link ReservationIndex} and grades with the pairwise strategy.
  */
 public final class ReservationConflictDetector {
 
@@ -61,38 +53,15 @@ public final class ReservationConflictDetector {
 
     /**
      * All conflicts between the incoming and local operation sets — same shape and result as
-     * {@link ConflictDetector#detect}, but found through an <b>inverted index</b> over reservation keys instead
-     * of the O(local × incoming) double loop. Each incoming op is indexed by the keys its footprint claims
-     * (the elements it deletes/uses, and any keyed-partition it fills); each local op then resolves only against
-     * the incoming ops that share at least one key — its <em>candidates</em>. Non-candidate pairs have disjoint
-     * footprints and are provably {@link Severity#NONE} (see {@link #keys}), so skipping them yields the same
-     * conflicts: only the number of {@link #severity} calls drops, from every pair to the overlapping ones.
-     * Candidates are visited in incoming order, so the resulting list is identical to the brute-force one, not
-     * just an equal set.
+     * {@link ConflictDetector#detect}, found through the {@link ReservationIndex}: each local op is graded only
+     * against the incoming ops that share a reservation key, in incoming order, so the result list is identical
+     * to the brute force one (see {@link #detectBruteForce}).
      */
     public ConflictResult detect(List<AbstractOperation> incoming, List<AbstractOperation> local) {
-        Map<Object, List<AbstractOperation>> index = new HashMap<>();
-        Map<AbstractOperation, Integer> position = new IdentityHashMap<>();
-        for (int idx = 0; idx < incoming.size(); idx++) {
-            AbstractOperation i = incoming.get(idx);
-            position.put(i, idx);
-            for (Object key : footprint(i).keys()) {
-                index.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
-            }
-        }
-
+        ReservationIndex index = new ReservationIndex(incoming, policy);
         List<Conflict> conflicts = new ArrayList<>();
         for (AbstractOperation l : local) {
-            Set<AbstractOperation> candidates = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Object key : footprint(l).keys()) {
-                List<AbstractOperation> bucket = index.get(key);
-                if (bucket != null) {
-                    candidates.addAll(bucket);
-                }
-            }
-            List<AbstractOperation> ordered = new ArrayList<>(candidates);
-            ordered.sort(Comparator.comparingInt(position::get)); // restore incoming order for an identical list
-            for (AbstractOperation i : ordered) {
+            for (AbstractOperation i : index.candidatesFor(l)) {
                 Severity s = severity(l, i);
                 if (s.isConflict()) {
                     conflicts.add(new Conflict(l, i, s));
@@ -138,46 +107,18 @@ public final class ReservationConflictDetector {
         if (cached != null) {
             return cached;
         }
-        Footprint compiled = compile(op);
-        footprints.put(op, compiled);
-        return compiled;
-    }
-
-    /**
-     * Derives an operation's footprint: the per-primitive {@link ReservationSet}s, its keyed additions, and the
-     * index {@link Footprint#keys keys}. The keys are the sound over-approximation the inverted index turns on —
-     * every conflict source implies a shared key, so two ops with disjoint key sets cannot conflict: a
-     * delete-vs-use shares the element id; a single-slot or multi-valued collision shares the owner element id
-     * (both list it in {@code uses}); a shared-target multi collision shares the target id; and a
-     * keyed-uniqueness collision shares the {@code (feature, key)} partition. Coarser than necessary (it may make
-     * non-conflicting candidates), which only costs an extra {@link #severity} call — never a missed conflict.
-     */
-    private Footprint compile(AbstractOperation op) {
-        List<AbstractOperation> primitives = flatten(op);
+        List<AbstractOperation> primitives = ReservationIndex.flatten(op);
         List<ReservationSet> reservations = new ArrayList<>(primitives.size());
         for (AbstractOperation primitive : primitives) {
             reservations.add(ReservationSet.of(primitive, policy));
         }
-        List<KeyedAdd> keyedAdds = keyedAdditions(primitives);
-
-        Set<Object> keys = new HashSet<>();
-        for (ReservationSet r : reservations) {
-            if (r.deletes != null) {
-                keys.add(r.deletes);
-            }
-            keys.addAll(r.uses);
-        }
-        for (KeyedAdd keyed : keyedAdds) {
-            keys.add(new KeyPartition(keyed.feature(), keyed.key()));
-        }
-        return new Footprint(reservations, keyedAdds, keys);
+        Footprint compiled = new Footprint(reservations, ReservationIndex.keyedAdditions(op, policy));
+        footprints.put(op, compiled);
+        return compiled;
     }
 
-    /** An operation's derived footprint: its primitive reservations, keyed additions, and index keys. */
-    private record Footprint(List<ReservationSet> primitives, List<KeyedAdd> keyedAdds, Set<Object> keys) {}
-
-    /** A keyed-uniqueness index key: two ops filling the same key partition are candidates. */
-    private record KeyPartition(String feature, Object key) {}
+    /** An operation's derived footprint: its primitive reservations and its keyed additions. */
+    private record Footprint(List<ReservationSet> primitives, List<ReservationIndex.KeyedAdd> keyedAdds) {}
 
     /** Intersect two primitive footprints: the worst of the delete-vs-use, single-slot, and index collisions. */
     private Severity primitiveConflict(ReservationSet a, ReservationSet b) {
@@ -210,11 +151,11 @@ public final class ReservationConflictDetector {
         if (sharesTarget) {
             // Table 1 — same referenced element on both sides.
             if (isPair(a.kind(), b.kind(), ADD, REMOVE)) {
-                structural = Severity.HARD;                              // presence conflict
+                structural = Severity.HARD;                             // presence conflict
             } else if (a.kind() != REMOVE && b.kind() != REMOVE) {
-                structural = Severity.SOFT;                             // add/add, add/move, move/move → index
+                structural = Severity.SOFT;                            // add/add, add/move, move/move → index
             } else {
-                structural = Severity.NONE;                            // remove/remove, remove/move
+                structural = Severity.NONE;                           // remove/remove, remove/move
             }
         } else {
             // Table 2 — different referenced elements: only remove/remove is order-independent.
@@ -228,12 +169,13 @@ public final class ReservationConflictDetector {
     }
 
     /** Set-level keyed-uniqueness collision: two sides add different elements sharing a key into a keyed feature. */
-    private static Severity keyedConflict(List<KeyedAdd> localAdds, List<KeyedAdd> incomingAdds) {
+    private static Severity keyedConflict(List<ReservationIndex.KeyedAdd> localAdds,
+                                          List<ReservationIndex.KeyedAdd> incomingAdds) {
         if (localAdds.isEmpty() || incomingAdds.isEmpty()) {
             return Severity.NONE;
         }
-        for (KeyedAdd la : localAdds) {
-            for (KeyedAdd ia : incomingAdds) {
+        for (ReservationIndex.KeyedAdd la : localAdds) {
+            for (ReservationIndex.KeyedAdd ia : incomingAdds) {
                 if (la.feature().equals(ia.feature())
                         && Objects.equals(la.key(), ia.key())
                         && !la.element().equals(ia.element())) {
@@ -244,42 +186,8 @@ public final class ReservationConflictDetector {
         return Severity.NONE;
     }
 
-    private List<KeyedAdd> keyedAdditions(List<AbstractOperation> primitives) {
-        Map<ModelElementId, ModelElement> createdHere = new HashMap<>();
-        for (AbstractOperation p : primitives) {
-            if (p instanceof CreateDeleteOperation cd && !cd.isDelete()) {
-                for (ModelElement e : cd.elements()) {
-                    createdHere.put(e.id(), e);
-                }
-            }
-        }
-        List<KeyedAdd> adds = new ArrayList<>();
-        for (AbstractOperation p : primitives) {
-            if (!(p instanceof MultiReferenceOperation m) || !m.isAdd() || p instanceof MReferenceMoveOperation) {
-                continue;
-            }
-            Optional<String> keyAttribute = policy.uniqueKey(m.featureName());
-            if (keyAttribute.isEmpty()) {
-                continue;
-            }
-            for (ModelElementId value : m.values()) {
-                ModelElement created = createdHere.get(value);
-                if (created != null) {
-                    adds.add(new KeyedAdd(m.featureName(), created.getAttribute(keyAttribute.get()), value));
-                }
-            }
-        }
-        return adds;
-    }
-
-    private static List<AbstractOperation> flatten(AbstractOperation op) {
-        return op instanceof CompositeOperation c ? c.subOperationsStar() : List.of(op);
-    }
-
     private static boolean isPair(ReservationSet.RefKind a, ReservationSet.RefKind b,
                                   ReservationSet.RefKind x, ReservationSet.RefKind y) {
         return (a == x && b == y) || (a == y && b == x);
     }
-
-    private record KeyedAdd(String feature, Object key, ModelElementId element) {}
 }

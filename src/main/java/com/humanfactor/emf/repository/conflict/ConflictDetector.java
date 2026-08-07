@@ -16,17 +16,40 @@ import java.util.Set;
  * transitive closure of the {@code requires} relation used by merging (spec §8.4).
  *
  * <p>The strategy is swappable at runtime via {@link ConflictDetectionConfig}.
+ *
+ * <p>{@link #detect} can optionally be accelerated by a reservation {@link ReservationIndex} — see
+ * {@link #reservationBacked}: candidate pairs are found in O(n) by footprint intersection and only those are
+ * graded by the strategy. {@code conflicts}/{@code requires} are unchanged, so a reservation-backed detector is
+ * a transparent drop-in wherever a {@code ConflictDetector} is used (the sync gate and the {@code Merger}).
  */
 public final class ConflictDetector {
 
     private final ConflictDetectionConfig config;
+    private final FeatureConflictPolicy candidatePolicy; // non-null → detect() uses the reservation index
 
     public ConflictDetector(ConflictDetectionStrategy strategy) {
         this(new ConflictDetectionConfig(strategy));
     }
 
     public ConflictDetector(ConflictDetectionConfig config) {
+        this(config, null);
+    }
+
+    private ConflictDetector(ConflictDetectionConfig config, FeatureConflictPolicy candidatePolicy) {
         this.config = config;
+        this.candidatePolicy = candidatePolicy;
+    }
+
+    /**
+     * A detector whose {@link #detect} finds candidate pairs through the reservation inverted index
+     * ({@link ReservationIndex}, O(n)) and grades them with the fine-grained strategy under {@code policy}. It
+     * produces the same conflicts as {@code new ConflictDetector(new FineGrainedConflictStrategy(policy))} — the
+     * index keying is a sound over-approximation, so only non-conflicting pairs are skipped — with fewer
+     * comparisons. {@code requires} and the merge decision building are unchanged; this is the hybrid landing for
+     * the reservation engine (spec §8.3).
+     */
+    public static ConflictDetector reservationBacked(FeatureConflictPolicy policy) {
+        return new ConflictDetector(new ConflictDetectionConfig(new FineGrainedConflictStrategy(policy)), policy);
     }
 
     public ConflictDetectionConfig config() {
@@ -41,9 +64,25 @@ public final class ConflictDetector {
         return config.strategy().requires(a, b);
     }
 
-    /** All conflicts between the incoming and local operation sets. */
+    /**
+     * All conflicts between the incoming and local operation sets. When this detector is
+     * {@link #reservationBacked}, each local op is graded only against its reservation candidates (in incoming
+     * order, so the result is identical); otherwise every pair is graded.
+     */
     public ConflictResult detect(List<AbstractOperation> incoming, List<AbstractOperation> local) {
         List<Conflict> conflicts = new ArrayList<>();
+        if (candidatePolicy != null) {
+            ReservationIndex index = new ReservationIndex(incoming, candidatePolicy);
+            for (AbstractOperation l : local) {
+                for (AbstractOperation i : index.candidatesFor(l)) {
+                    Severity s = conflicts(l, i);
+                    if (s.isConflict()) {
+                        conflicts.add(new Conflict(l, i, s));
+                    }
+                }
+            }
+            return new ConflictResult(conflicts);
+        }
         for (AbstractOperation l : local) {
             for (AbstractOperation i : incoming) {
                 Severity s = conflicts(l, i);
