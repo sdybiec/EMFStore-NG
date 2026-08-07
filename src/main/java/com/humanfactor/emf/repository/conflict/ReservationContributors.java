@@ -1,11 +1,13 @@
 package com.humanfactor.emf.repository.conflict;
 
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -28,9 +30,20 @@ final class ReservationContributors {
     private ReservationContributors() {
     }
 
-    /** The default vocabulary: existence, single slots, multi-references, and keyed uniqueness. */
+    /** The default vocabulary: existence, single slots, multi-references, keyed uniqueness, and map entries. */
     static List<ReservationContributor> standard(FeatureConflictPolicy policy) {
-        return List.of(existence(), slots(), multiReferences(policy), keyedUniqueness(policy));
+        return List.of(existence(), slots(), multiReferences(policy), keyedUniqueness(policy), mapKeys());
+    }
+
+    /** Map-entry slots (spec §8.4, EMap): a put/remove reserves its {@code (element, feature, key)}. */
+    static ReservationContributor mapKeys() {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (p instanceof MapOperation mp) {
+                    sink.add(new Reservations.MapKey(mp.modelElementId(), mp.featureName(), mp.key(), mp.newValue()));
+                }
+            }
+        };
     }
 
     /** Delete-vs-use (spec §8.4): a delete reserves the element's existence; every op reserves what it uses. */
@@ -159,7 +172,17 @@ final class ReservationContributors {
             if (s.newValue() != null) {
                 ids.add(s.newValue());
             }
+        } else if (op instanceof MapOperation mp) {
+            addReferencedId(ids, mp.oldValue());
+            addReferencedId(ids, mp.newValue());
         }
         return ids;
+    }
+
+    /** Adds a map value cell's referenced element id (if it is a reference cell) to the used set. */
+    private static void addReferencedId(Set<ModelElementId> ids, MapValue cell) {
+        if (cell != null && cell.isReference()) {
+            ids.add(cell.reference());
+        }
     }
 }

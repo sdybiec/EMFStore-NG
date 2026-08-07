@@ -1,9 +1,11 @@
 package com.humanfactor.emf.repository.emf;
 
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -47,11 +49,78 @@ final class NotificationTranslator {
         if (!(notifier instanceof EObject owner) || !(n.getFeature() instanceof EStructuralFeature feature)) {
             return;
         }
+        if (EmfMaps.isMapEntry(owner)) {
+            translateMapEntryChange(owner, feature, n, sink); // a value change on an existing map entry
+            return;
+        }
+        if (feature instanceof EReference r && EmfMaps.isMapFeature(r)) {
+            translateMapFeature(owner, r, n, sink);            // a put (new key) or remove on a map feature
+            return;
+        }
         if (feature instanceof EAttribute attribute) {
             translateAttribute(owner, attribute, n, sink);
         } else if (feature instanceof EReference reference) {
             translateReference(owner, reference, n, sink);
         }
+    }
+
+    // ---- EMap (spec §4.1) ------------------------------------------------------
+
+    /** A put of a new key (ADD) or a remove (REMOVE) on a map-valued feature. */
+    private void translateMapFeature(EObject owner, EReference mapRef, Notification n,
+                                     Consumer<AbstractOperation> sink) {
+        switch (n.getEventType()) {
+            case Notification.ADD -> putEntry(owner, mapRef, (EObject) n.getNewValue(), sink);
+            case Notification.ADD_MANY -> {
+                for (Object entry : (List<?>) n.getNewValue()) {
+                    putEntry(owner, mapRef, (EObject) entry, sink);
+                }
+            }
+            case Notification.REMOVE -> removeEntry(owner, mapRef, (EObject) n.getOldValue(), sink);
+            case Notification.REMOVE_MANY -> {
+                for (Object entry : (List<?>) n.getOldValue()) {
+                    removeEntry(owner, mapRef, (EObject) entry, sink);
+                }
+            }
+            default -> { /* SET/UNSET of a whole map, MOVE (maps are unordered): out of scope */ }
+        }
+    }
+
+    private void putEntry(EObject owner, EReference mapRef, EObject entry, Consumer<AbstractOperation> sink) {
+        Object key = EmfMaps.keyOf(mapRef, entry, ids::of);
+        Object rawValue = entry.eGet(EmfMaps.valueFeature(mapRef));
+        MapValue cell = EmfMaps.cellOf(mapRef, rawValue, ids::of);
+        if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), false));
+        }
+        sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key, null, cell));
+    }
+
+    private void removeEntry(EObject owner, EReference mapRef, EObject entry, Consumer<AbstractOperation> sink) {
+        Object key = EmfMaps.keyOf(mapRef, entry, ids::of);
+        Object rawValue = entry.eGet(EmfMaps.valueFeature(mapRef));
+        MapValue cell = EmfMaps.cellOf(mapRef, rawValue, ids::of);
+        sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key, cell, null));
+        if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), true));
+        }
+    }
+
+    /** A value change on an existing map entry (notifier is the entry EObject). */
+    private void translateMapEntryChange(EObject entry, EStructuralFeature feature, Notification n,
+                                         Consumer<AbstractOperation> sink) {
+        EObject owner = entry.eContainer();
+        EReference mapRef = entry.eContainmentFeature();
+        if (owner == null || mapRef == null
+                || !EmfMaps.isMapFeature(mapRef) || !feature.equals(EmfMaps.valueFeature(mapRef))) {
+            return; // only value changes on a real map entry (key mutation is unsupported)
+        }
+        if (n.getEventType() != Notification.SET && n.getEventType() != Notification.UNSET) {
+            return;
+        }
+        Object key = EmfMaps.keyOf(mapRef, entry, ids::of);
+        sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key,
+                EmfMaps.cellOf(mapRef, n.getOldValue(), ids::of), EmfMaps.cellOf(mapRef, n.getNewValue(), ids::of)));
     }
 
     private void translateAttribute(EObject owner, EAttribute attribute, Notification n,

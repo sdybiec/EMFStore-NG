@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.emf;
 
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 
@@ -10,9 +11,11 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 
 import java.util.AbstractList;
+import java.util.AbstractMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A write-through {@link ModelElement} over an {@link EObject} (spec §4.1). Attribute and
@@ -61,12 +64,21 @@ public final class EmfModelElement implements ModelElement {
     @Override
     public List<ModelElementId> references(String feature) {
         EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
-        if (!(f instanceof EReference reference)) {
-            return new java.util.ArrayList<>(); // unknown reference feature → no-op view
+        if (!(f instanceof EReference reference) || EmfMaps.isMapFeature(reference)) {
+            return new java.util.ArrayList<>(); // unknown reference feature (or a map feature) → no-op view
         }
         return reference.isMany()
                 ? new ManyReferenceList(eo, reference, project)
                 : new SingleReferenceList(eo, reference, project);
+    }
+
+    @Override
+    public Map<Object, MapValue> mapValues(String feature) {
+        EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
+        if (!EmfMaps.isMapFeature(f)) {
+            return new LinkedHashMap<>(); // unknown / non-map feature → no-op view
+        }
+        return new LiveMapView(eo, (EReference) f, project);
     }
 
     @Override
@@ -84,9 +96,26 @@ public final class EmfModelElement implements ModelElement {
     public Map<String, List<ModelElementId>> allReferences() {
         Map<String, List<ModelElementId>> out = new LinkedHashMap<>();
         for (EReference r : eo.eClass().getEAllReferences()) {
+            if (EmfMaps.isMapFeature(r)) {
+                continue; // map features are exposed through allMaps, not allReferences
+            }
             List<ModelElementId> targets = references(r.getName());
             if (!targets.isEmpty()) {
                 out.put(r.getName(), new java.util.ArrayList<>(targets));
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public Map<String, Map<Object, MapValue>> allMaps() {
+        Map<String, Map<Object, MapValue>> out = new LinkedHashMap<>();
+        for (EReference r : eo.eClass().getEAllReferences()) {
+            if (EmfMaps.isMapFeature(r)) {
+                Map<Object, MapValue> view = mapValues(r.getName());
+                if (!view.isEmpty()) {
+                    out.put(r.getName(), view);
+                }
             }
         }
         return out;
@@ -154,6 +183,41 @@ public final class EmfModelElement implements ModelElement {
         @Override
         public ModelElementId set(int index, ModelElementId id) {
             return project.idOf(list.set(index, project.resolve(id)));
+        }
+    }
+
+    /**
+     * A live {@code Map<Object, MapValue>} over a map-valued feature's {@link org.eclipse.emf.common.util.EMap}.
+     * Reads snapshot the current entries; {@code put}/{@code remove} write through to the EMap.
+     */
+    private static final class LiveMapView extends AbstractMap<Object, MapValue> {
+        private final EObject eo;
+        private final EReference mapFeature;
+        private final EmfProject project;
+
+        LiveMapView(EObject eo, EReference mapFeature, EmfProject project) {
+            this.eo = eo;
+            this.mapFeature = mapFeature;
+            this.project = project;
+        }
+
+        @Override
+        public Set<Entry<Object, MapValue>> entrySet() {
+            return EmfMaps.read(eo, mapFeature, project::idOf).entrySet();
+        }
+
+        @Override
+        public MapValue put(Object key, MapValue value) {
+            MapValue previous = get(key);
+            EmfMaps.put(eo, mapFeature, key, value, project::resolve);
+            return previous;
+        }
+
+        @Override
+        public MapValue remove(Object key) {
+            MapValue previous = get(key);
+            EmfMaps.removeKey(eo, mapFeature, key);
+            return previous;
         }
     }
 

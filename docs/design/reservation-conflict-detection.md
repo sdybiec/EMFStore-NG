@@ -63,6 +63,7 @@ strategy exactly:
 | `Slot` | `AttributeOperation`, `SingleReferenceOperation` | same `(element, feature, opType)`, different value → hard | owner element id |
 | `MultiReference` | `MultiReferenceOperation`, move | targets overlap — graded through the reference-index tables (shared target → Table 1, different → Table 2), **soft dropped to none for an unordered feature** | owner + each target id |
 | `KeyUniqueness` | keyed adds (`FeatureConflictPolicy.uniqueKey`) | same `(feature, key)`, different element → hard | `(feature, key)` partition |
+| `MapKey` | `MapOperation` (an EMap put/update/remove) | same `(element, feature, key)`, different resulting value → hard | `(element, feature, key)` partition |
 
 A composite has no direct claim; every contributor is handed the flattened primitives. Two more built-in
 contributors are **opt-in** — off unless you ask for them — because each catches *strictly more* than the pairwise
@@ -212,14 +213,16 @@ dimension and the pairwise strategy see nothing. This is the answer to "does Vel
 reservation range?": the fixed dimensions cover the common cases, and the open `Reservation` SPI covers the rest —
 including rules EMFStore never enumerated — because the vocabulary is a contribution point, not a closed struct.
 
-**The one EMFStore reservation not built: `MapKeyReservation`.** It is deliberately absent, not overlooked —
-Vellum's model and operation algebra don't represent EMF `EMap`s at all (no map feature, so no map-key to
-reserve), so a map-key claim would have nothing to key on. Building it would first mean adding `EMap` support to
-the model and operations, which is a metamodel-mapping change, not a conflict-detection one. When map features do
-exist, a map-key rule slots in exactly like the `StatusEdit` example above — a `Reservation` keyed by
-`(feature, key)` plus a `ReservationContributor`, registered with `withContributor`, no core change. That is the
-honest shape of "and anything else": the SPI is the mechanism, and `MapKeyReservation` is a concrete instance of
-it waiting on a model feature rather than on the conflict engine.
+**`MapKey` — EMFStore's `MapKeyReservation`, now built.** This was the one EMFStore reservation Vellum lacked,
+because the model and operation algebra had no EMF `EMap` at all — no map feature, so nothing for a map-key claim
+to key on. EMap support has since been added (a first-class map cell on the element, a `MapOperation`, codec and
+EMF-mapping coverage — the metamodel-mapping change the gap actually needed), and with it `MapKey` joins the
+built-in `standard` vocabulary above: a `MapOperation` reserves its `(element, feature, key)`, and two ops that
+set the same entry to different values conflict — a keyed analogue of `Slot`, graded identically by the pairwise
+strategy so the drop-in equivalence extends to maps. It is exactly the shape the `StatusEdit` example predicted —
+a `Reservation` keyed by a partition plus a contributor — the difference being that, as a common EMF feature, it
+ships built-in rather than as a developer add-on. That closes the last gap with EMFStore's enumerated set; the
+open SPI remains the answer for anything beyond it.
 
 ## Bottom line
 

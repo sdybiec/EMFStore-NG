@@ -107,6 +107,28 @@ final class Reservations {
         private record Partition(String feature, Object key) {}
     }
 
+    /**
+     * A map-entry slot (spec §8.4, EMap): two operations that set the <em>same</em> {@code (element, feature, key)}
+     * to <em>different</em> resulting values contradict — a keyed analogue of {@link Slot}. The value is the
+     * operation's resulting cell (a {@code MapValue}, or {@code null} for a removal), so put-vs-remove and two
+     * differing puts are both hard, while identical puts (or two removes) agree.
+     */
+    record MapKey(ModelElementId element, String feature, Object key, Object value) implements Reservation {
+        @Override
+        public Severity conflictsWith(Reservation other) {
+            return other instanceof MapKey m && m.element.equals(element) && m.feature.equals(feature)
+                    && Objects.equals(m.key, key) && !Objects.equals(m.value, value)
+                    ? Severity.HARD : Severity.NONE;
+        }
+
+        @Override
+        public List<Object> keys() {
+            return List.of(new MapPartition(element, feature, key));
+        }
+
+        private record MapPartition(ModelElementId element, String feature, Object key) {}
+    }
+
     /** The opposite endpoint of a bidirectional edit (spec §8.5): same endpoint forced to different owners → hard. */
     record Opposite(ModelElementId target, String feature, ModelElementId owner) implements Reservation {
         @Override

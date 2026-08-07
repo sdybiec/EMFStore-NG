@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.conflict;
 
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -7,6 +8,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -113,6 +115,11 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         }
         if (a instanceof MultiReferenceOperation && b instanceof MultiReferenceOperation) {
             return referenceIndexSeverity((MultiReferenceOperation) a, (MultiReferenceOperation) b);
+        }
+        if (a instanceof MapOperation ma && b instanceof MapOperation mb) {
+            // Same element + feature already established: a keyed slot — same key, different resulting value → hard.
+            return Objects.equals(ma.key(), mb.key()) && !Objects.equals(ma.newValue(), mb.newValue())
+                    ? Severity.HARD : Severity.NONE;
         }
         return Severity.NONE;
     }
@@ -310,8 +317,17 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         } else if (op instanceof SingleReferenceOperation sr) {
             if (sr.oldValue() != null) ids.add(sr.oldValue());
             if (sr.newValue() != null) ids.add(sr.newValue());
+        } else if (op instanceof MapOperation mp) {
+            addMapRef(ids, mp.oldValue());
+            addMapRef(ids, mp.newValue());
         }
         return ids;
+    }
+
+    private static void addMapRef(Set<ModelElementId> ids, MapValue cell) {
+        if (cell != null && cell.isReference()) {
+            ids.add(cell.reference());
+        }
     }
 
     private static boolean intersects(java.util.Collection<ModelElementId> a,

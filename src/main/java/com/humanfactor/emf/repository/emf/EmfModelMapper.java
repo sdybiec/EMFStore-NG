@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.emf;
 
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -128,8 +129,8 @@ public final class EmfModelMapper {
                         continue;
                     }
                     for (EReference reference : eClass.getEAllReferences()) {
-                        if (!reference.isMany()) {
-                            continue;
+                        if (!reference.isMany() || EmfMaps.isMapFeature(reference)) {
+                            continue; // map features carry intrinsic key conflicts, not name-keyed list policy
                         }
                         String name = reference.getName();
                         unorderedByName.merge(name, !isOrdered(reference), (x, y) -> x && y);
@@ -219,6 +220,9 @@ public final class EmfModelMapper {
                 for (EClassifier classifier : pkg.getEClassifiers()) {
                     if (classifier instanceof EClass eClass) {
                         for (EReference reference : eClass.getEAllReferences()) {
+                            if (EmfMaps.isMapFeature(reference)) {
+                                continue;
+                            }
                             allSingleValued.merge(reference.getName(), !reference.isMany(), (x, y) -> x && y);
                         }
                     }
@@ -247,7 +251,7 @@ public final class EmfModelMapper {
                 for (EClassifier classifier : pkg.getEClassifiers()) {
                     if (classifier instanceof EClass eClass) {
                         for (EReference reference : eClass.getEAllReferences()) {
-                            if (reference.isContainment()) {
+                            if (reference.isContainment() && !EmfMaps.isMapFeature(reference)) {
                                 containment.add(reference.getName());
                             }
                         }
@@ -264,7 +268,13 @@ public final class EmfModelMapper {
     public Project toProject(XMIResource resource) {
         EmfElementIds ids = new EmfElementIds(resource);
         InMemoryProject project = new InMemoryProject();
-        resource.getAllContents().forEachRemaining(eo -> project.addElement(toModelElement((EObject) eo, ids::of)));
+        resource.getAllContents().forEachRemaining(o -> {
+            EObject eo = (EObject) o;
+            if (EmfMaps.isMapEntry(eo)) {
+                return; // a map entry is carried as a cell on its owner, not as a standalone element
+            }
+            project.addElement(toModelElement(eo, ids::of));
+        });
         return project;
     }
 
@@ -281,6 +291,10 @@ public final class EmfModelMapper {
             }
         }
         for (EReference reference : eo.eClass().getEAllReferences()) {
+            if (EmfMaps.isMapFeature(reference)) {
+                element.mapValues(reference.getName()).putAll(EmfMaps.read(eo, reference, idFn));
+                continue;
+            }
             Object value = eo.eGet(reference);
             if (reference.isMany()) {
                 for (Object target : (List<?>) value) {
@@ -342,6 +356,26 @@ public final class EmfModelMapper {
                     }
                     if (reference.isContainment()) {
                         contained.put(target, Boolean.TRUE);
+                    }
+                }
+            }
+            // Map-valued features (EMap): rebuild each entry through the EMap; a containment-valued entry
+            // contains its value element, so that element is not also a resource root.
+            for (Map.Entry<String, Map<Object, MapValue>> mf : project.element(id).allMaps().entrySet()) {
+                EStructuralFeature feature = eo.eClass().getEStructuralFeature(mf.getKey());
+                if (!EmfMaps.isMapFeature(feature)) {
+                    continue;
+                }
+                EReference mapRef = (EReference) feature;
+                boolean containmentValue = EmfMaps.hasContainmentValue(mapRef);
+                for (Map.Entry<Object, MapValue> entry : mf.getValue().entrySet()) {
+                    MapValue cell = entry.getValue();
+                    EmfMaps.put(eo, mapRef, entry.getKey(), cell, objects::get);
+                    if (containmentValue && cell.isReference()) {
+                        EObject target = objects.get(cell.reference());
+                        if (target != null) {
+                            contained.put(target, Boolean.TRUE);
+                        }
                     }
                 }
             }
