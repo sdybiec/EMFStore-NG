@@ -60,6 +60,7 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [13.1 Administration architecture](#131-administration-architecture)
   - [13.2 Administrative features (content, access, history)](#132-administrative-features-content-access-history)
   - [13.3 Operational features (running the server)](#133-operational-features-running-the-server)
+    - [13.3.1 Performance-tuning metrics](#1331-performance-tuning-metrics)
   - [13.4 Metamodel evolution & model migration (Cambium)](#134-metamodel-evolution--model-migration-cambium)
   - [13.5 Operation-history migration (full-fidelity)](#135-operation-history-migration-full-fidelity)
   - [13.6 Cross-cutting considerations](#136-cross-cutting-considerations)
@@ -1165,6 +1166,47 @@ Retention and quota behavior are pluggable policies (`RetentionPolicy`,
 | **Session & lock management** | List active sessions; force-logout; view / **break stale `sync` locks** (§7.3) | Only break a lock after client-timeout to avoid corrupting an in-flight `sync`; audited. |
 | **Security operations** | TLS, credential/secret handling, cert rotation, LDAP connection config | Config-only surface; never in PR-visible artifacts. |
 | **Scaling / HA** | Single-node (default) → read replicas → clustered write on shared persistence | Optimistic commit (§7.1) scales in clients on one node; multi-writer version-tree coordination is a **later extension** (v1 non-goal). |
+
+#### 13.3.1 Performance-tuning metrics
+
+The **Monitoring & health** row above splits into two audiences. SLO/latency signals —
+operation-duration histograms and error counters from the tracing seam (§14.5), see
+[`docs/slos-and-alerting.md`](../slos-and-alerting.md) — answer *is the server healthy?*
+This subsection covers the complementary **tuning** signals: the numbers an operator
+weighs when turning the two knobs the version tree is most sensitive to — **snapshot
+spacing** (§6.2) and **commit / lock contention** (§7).
+
+They are gathered by an opt-in `PerformanceMetrics` collector, attached with
+`withMetrics(…)` on the `VersioningEngine`, `RepositoryService`, and `LockManager`, and
+rendered onto the same Prometheus exporter that backs `/metrics` — so they reach the
+existing scrape with no new plumbing, and are inert until an operator wires the collector
+in.
+
+```mermaid
+graph LR
+    RES[VersioningEngine.resolve] -->|replay depth| PM[PerformanceMetrics]
+    COM[RepositoryService.commit] -->|commit / stale-base reject| PM
+    LK[LockManager acquire+release] -->|grant / reject / hold / stale-break| PM
+    PM --> EXP[PrometheusExporter] --> SCRAPE["/metrics"]
+```
+
+| Signal (knob it tunes) | Metric family | Read as |
+|---|---|---|
+| **Snapshot spacing** (§6.2) — replay cost vs snapshot storage | `vellum_resolve_replay_depth` (histogram), `vellum_resolve_replay_depth_peak` (gauge) | Change packages replayed to materialize a version. Rising depth ⇒ shorten the interval; the storage half of the tradeoff is already visible on disk. |
+| **Optimistic-commit contention** (§7.1) | `vellum_commits_total`, `vellum_commit_stale_base_rejections_total` | A high rejection/attempt ratio ⇒ clients keep colliding on the branch head; move to locked `sync` or finer branching. |
+| **Sync-lock behavior** (§7.3, §14.8) | `vellum_lock_hold_seconds` (histogram); `vellum_lock_acquires_granted_total`, `vellum_lock_acquires_rejected_total`, `vellum_lock_stale_breaks_total` | Long holds or many stale-breaks ⇒ clients lock too coarsely or crash mid-`sync`; a high reject ratio ⇒ the lease is a bottleneck. |
+
+**The lease model has no server-side wait.** `sync` locks are **non-blocking leases**
+(§7.3): a client that cannot take the lease is *rejected* and backs off, so there is no
+queue to time on the server. `vellum_lock_acquires_rejected_total` (and the derived reject
+ratio) **is** the contention/"wait" signal; true retry latency, if ever wanted, is a
+client-side metric. A **stale-break** counts each time an expired lease was reclaimed
+automatically from a *different* owner — the dead-holder recovery of §7.3 / §14.8, distinct
+from an operator manually breaking a lock (§13.3, *Session & lock management*).
+
+The two contention ratios are also available as in-process reads
+(`staleBaseRejectionRatio()`, `lockContentionRatio()`) for a health probe or admin view;
+the raw counters on `/metrics` let Prometheus compute the same ratios across a fleet.
 
 ### 13.4 Metamodel evolution & model migration (Cambium)
 
