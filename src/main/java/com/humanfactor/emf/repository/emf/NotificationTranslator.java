@@ -1,10 +1,12 @@
 package com.humanfactor.emf.repository.emf;
 
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -16,6 +18,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.util.FeatureMap;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -57,10 +60,66 @@ final class NotificationTranslator {
             translateMapFeature(owner, r, n, sink);            // a put (new key) or remove on a map feature
             return;
         }
+        if (EmfFeatureMaps.isFeatureMapMember(feature)) {
+            return; // a derived member view — the group feature's own notification is authoritative
+        }
+        if (feature instanceof EAttribute fmGroup && EmfFeatureMaps.isFeatureMapFeature(fmGroup)) {
+            translateFeatureMapFeature(owner, fmGroup, n, sink); // an add/remove on a feature-map group
+            return;
+        }
         if (feature instanceof EAttribute attribute) {
             translateAttribute(owner, attribute, n, sink);
         } else if (feature instanceof EReference reference) {
             translateReference(owner, reference, n, sink);
+        }
+    }
+
+    // ---- FeatureMap (spec §4.1) ------------------------------------------------
+
+    /** An add (ADD/ADD_MANY) or remove (REMOVE/REMOVE_MANY) of entries on a feature-map group feature. */
+    private void translateFeatureMapFeature(EObject owner, EAttribute fmFeature, Notification n,
+                                            Consumer<AbstractOperation> sink) {
+        switch (n.getEventType()) {
+            case Notification.ADD -> addEntry(owner, fmFeature, (FeatureMap.Entry) n.getNewValue(), n.getPosition(), sink);
+            case Notification.ADD_MANY -> {
+                int index = n.getPosition();
+                for (Object entry : (List<?>) n.getNewValue()) {
+                    addEntry(owner, fmFeature, (FeatureMap.Entry) entry, index++, sink);
+                }
+            }
+            case Notification.REMOVE ->
+                    removeEntry(owner, fmFeature, (FeatureMap.Entry) n.getOldValue(), n.getPosition(), sink);
+            case Notification.REMOVE_MANY -> {
+                // A contiguous range removed from getPosition(); each removal shifts the tail down, so the
+                // same start index addresses the next entry in turn (mirrors the ordered entry list).
+                int index = Math.max(n.getPosition(), 0);
+                for (Object entry : (List<?>) n.getOldValue()) {
+                    removeEntry(owner, fmFeature, (FeatureMap.Entry) entry, index, sink);
+                }
+            }
+            default -> { /* SET/UNSET of a whole feature map, MOVE: out of scope */ }
+        }
+    }
+
+    private void addEntry(EObject owner, EAttribute fmFeature, FeatureMap.Entry raw, int index,
+                          Consumer<AbstractOperation> sink) {
+        EStructuralFeature member = raw.getEStructuralFeature();
+        FeatureMapEntry entry = EmfFeatureMaps.entryOf(raw, ids::of);
+        // A contained member's value element is created before the entry op that references it by id.
+        if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), false));
+        }
+        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), true, index, entry));
+    }
+
+    private void removeEntry(EObject owner, EAttribute fmFeature, FeatureMap.Entry raw, int index,
+                             Consumer<AbstractOperation> sink) {
+        EStructuralFeature member = raw.getEStructuralFeature();
+        FeatureMapEntry entry = EmfFeatureMaps.entryOf(raw, ids::of);
+        sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), false, index, entry));
+        // A contained member's value element is deleted after the entry op that released it.
+        if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), true));
         }
     }
 

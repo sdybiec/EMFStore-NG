@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -11,6 +12,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -89,12 +91,24 @@ public final class WireCodec {
             }
             maps.put(mf.getKey(), entries);
         }
+        Map<String, Object> featureMaps = new LinkedHashMap<>();
+        for (Map.Entry<String, List<FeatureMapEntry>> fm : element.allFeatureMaps().entrySet()) {
+            if (fm.getValue().isEmpty()) {
+                continue;
+            }
+            List<Object> entries = new ArrayList<>();
+            for (FeatureMapEntry e : fm.getValue()) {
+                entries.add(Json.obj("feature", e.feature(), "value", encodeMapValue(e.value())));
+            }
+            featureMaps.put(fm.getKey(), entries);
+        }
         return Json.obj(
                 "id", element.id().value(),
                 "type", element.type(),
                 "attributes", attributes,
                 "references", references,
-                "maps", maps);
+                "maps", maps,
+                "featureMaps", featureMaps);
     }
 
     public static ModelElement decodeElement(Object json) {
@@ -111,6 +125,13 @@ public final class WireCodec {
             for (Object entry : asList(mf.getValue())) {
                 Map<String, Object> e = asMap(entry);
                 target.put(decodeValue(e.get("key")), decodeMapValue(e.get("value")));
+            }
+        }
+        for (Map.Entry<String, Object> fm : asMap(m.getOrDefault("featureMaps", Map.of())).entrySet()) {
+            List<FeatureMapEntry> target = element.featureMap(fm.getKey());
+            for (Object entry : asList(fm.getValue())) {
+                Map<String, Object> e = asMap(entry);
+                target.add(new FeatureMapEntry(str(e, "feature"), decodeMapValue(e.get("value"))));
             }
         }
         return element;
@@ -316,6 +337,12 @@ public final class WireCodec {
                     "key", encodeValue(mp.key()),
                     "oldValue", encodeMapValue(mp.oldValue()), "newValue", encodeMapValue(mp.newValue()));
         }
+        if (op instanceof FeatureMapOperation fm) {
+            return Json.obj("op", "featureMap",
+                    "element", fm.modelElementId().value(), "feature", fm.featureName(),
+                    "isAdd", fm.isAdd(), "index", (long) fm.index(),
+                    "entryFeature", fm.entry().feature(), "entryValue", encodeMapValue(fm.entry().value()));
+        }
         throw new IllegalArgumentException("cannot encode operation type " + op.getClass());
     }
 
@@ -337,6 +364,9 @@ public final class WireCodec {
             case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
             case "map" -> new MapOperation(id(m, "element"), str(m, "feature"), decodeValue(m.get("key")),
                     decodeMapValue(m.get("oldValue")), decodeMapValue(m.get("newValue")));
+            case "featureMap" -> new FeatureMapOperation(id(m, "element"), str(m, "feature"),
+                    bool(m, "isAdd"), intt(m, "index"),
+                    new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))));
             default -> throw new IllegalArgumentException("unknown operation tag: " + op);
         };
     }

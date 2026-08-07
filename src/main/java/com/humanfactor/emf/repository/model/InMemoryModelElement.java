@@ -20,9 +20,10 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     private final String type;
     private final Map<String, Object> attributes = new LinkedHashMap<>();
     private final Map<String, List<ModelElementId>> references = new LinkedHashMap<>();
-    // Non-final so a stream predating this field (an old Java-serialized blob) deserializes to null and is
-    // then repaired in readObject, rather than resurrecting with no map storage.
+    // Non-final so a stream predating these fields (an old Java-serialized blob) deserializes to null and is
+    // then repaired in readObject, rather than resurrecting with no map / feature-map storage.
     private Map<String, Map<Object, MapValue>> maps = new LinkedHashMap<>();
+    private Map<String, List<FeatureMapEntry>> featureMaps = new LinkedHashMap<>();
 
     public InMemoryModelElement(ModelElementId id, String type) {
         this.id = Objects.requireNonNull(id, "id");
@@ -64,6 +65,11 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public List<FeatureMapEntry> featureMap(String feature) {
+        return featureMaps.computeIfAbsent(feature, k -> new ArrayList<>());
+    }
+
+    @Override
     public Map<String, Object> attributes() {
         return attributes;
     }
@@ -79,6 +85,11 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     @Override
+    public Map<String, List<FeatureMapEntry>> allFeatureMaps() {
+        return featureMaps;
+    }
+
+    @Override
     public InMemoryModelElement deepCopy() {
         InMemoryModelElement copy = new InMemoryModelElement(id, type);
         copy.attributes.putAll(attributes);
@@ -87,6 +98,9 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         }
         for (Map.Entry<String, Map<Object, MapValue>> e : maps.entrySet()) {
             copy.maps.put(e.getKey(), new LinkedHashMap<>(e.getValue())); // MapValue is immutable
+        }
+        for (Map.Entry<String, List<FeatureMapEntry>> e : featureMaps.entrySet()) {
+            copy.featureMaps.put(e.getKey(), new ArrayList<>(e.getValue())); // FeatureMapEntry is immutable
         }
         return copy;
     }
@@ -113,6 +127,17 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         return out;
     }
 
+    /** Empty feature maps are equivalent to absent feature-map features (for equality). */
+    static Map<String, List<FeatureMapEntry>> nonEmptyFeatureMaps(ModelElement element) {
+        Map<String, List<FeatureMapEntry>> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<FeatureMapEntry>> e : element.allFeatureMaps().entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof ModelElement m
@@ -120,25 +145,31 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
                 && Objects.equals(type, m.type())
                 && attributes.equals(m.attributes())
                 && nonEmptyReferences(this).equals(nonEmptyReferences(m))
-                && nonEmptyMaps(this).equals(nonEmptyMaps(m));
+                && nonEmptyMaps(this).equals(nonEmptyMaps(m))
+                && nonEmptyFeatureMaps(this).equals(nonEmptyFeatureMaps(m));
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, type, attributes, nonEmptyReferences(this), nonEmptyMaps(this));
+        return Objects.hash(id, type, attributes, nonEmptyReferences(this),
+                nonEmptyMaps(this), nonEmptyFeatureMaps(this));
     }
 
     @Override
     public String toString() {
         return "ModelElement(" + id + ", type=" + type + ", attrs=" + attributes
-                + ", refs=" + references + (maps.isEmpty() ? "" : ", maps=" + maps) + ")";
+                + ", refs=" + references + (maps.isEmpty() ? "" : ", maps=" + maps)
+                + (featureMaps.isEmpty() ? "" : ", featureMaps=" + featureMaps) + ")";
     }
 
-    /** Repairs a {@code maps} field absent from a stream written before map support existed. */
+    /** Repairs {@code maps}/{@code featureMaps} fields absent from a stream written before their support existed. */
     private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
         in.defaultReadObject();
         if (maps == null) {
             maps = new LinkedHashMap<>();
+        }
+        if (featureMaps == null) {
+            featureMaps = new LinkedHashMap<>();
         }
     }
 }

@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider
 import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -13,6 +14,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -73,6 +75,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int OP_CREATE_DELETE = 5;
     private static final int OP_COMPOSITE = 6;
     private static final int OP_MAP = 7; // put/update/remove one entry of a map-valued feature (EMap)
+    private static final int OP_FEATUREMAP = 8; // add/remove one entry of a feature-map-valued feature
 
     // Attribute-value type tags.
     private static final int V_NULL = 0;
@@ -300,6 +303,13 @@ public final class BinaryVersionCodec implements VersionCodec {
             writeValue(out, mp.key());
             writeMapValue(out, mp.oldValue());
             writeMapValue(out, mp.newValue());
+        } else if (op instanceof FeatureMapOperation fm) {
+            out.writeByte(OP_FEATUREMAP);
+            writeStr(out, fm.modelElementId().value());
+            writeStr(out, fm.featureName());
+            out.writeBoolean(fm.isAdd());
+            out.writeInt(fm.index());
+            writeFeatureMapEntry(out, fm.entry());
         } else {
             throw new PersistenceException("unknown operation type for binary encoding: "
                     + op.getClass().getName(), null);
@@ -373,6 +383,13 @@ public final class BinaryVersionCodec implements VersionCodec {
                 MapValue newV = readMapValue(in);
                 return new MapOperation(id, feature, key, oldV, newV);
             }
+            case OP_FEATUREMAP: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                boolean isAdd = in.readBoolean();
+                int index = in.readInt();
+                return new FeatureMapOperation(id, feature, isAdd, index, readFeatureMapEntry(in));
+            }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
         }
@@ -428,6 +445,17 @@ public final class BinaryVersionCodec implements VersionCodec {
                 writeMapValue(out, entry.getValue());
             }
         }
+        // Feature-map-valued features (FeatureMap): feature → ordered [ member-feature · cell ]. Appended after
+        // the map block; a feature-mapless element writes a 0 count, so the block is additive like the map one.
+        Map<String, List<FeatureMapEntry>> featureMaps = e.allFeatureMaps();
+        out.writeInt(featureMaps.size());
+        for (Map.Entry<String, List<FeatureMapEntry>> fmFeature : featureMaps.entrySet()) {
+            writeStr(out, fmFeature.getKey());
+            out.writeInt(fmFeature.getValue().size());
+            for (FeatureMapEntry entry : fmFeature.getValue()) {
+                writeFeatureMapEntry(out, entry);
+            }
+        }
     }
 
     private static ModelElement readElement(DataInputStream in) throws IOException {
@@ -456,7 +484,27 @@ public final class BinaryVersionCodec implements VersionCodec {
                 map.put(key, readMapValue(in));
             }
         }
+        int fmCount = in.readInt();
+        for (int i = 0; i < fmCount; i++) {
+            String feature = readStr(in);
+            int n = in.readInt();
+            List<FeatureMapEntry> list = e.featureMap(feature);
+            for (int j = 0; j < n; j++) {
+                list.add(readFeatureMapEntry(in));
+            }
+        }
         return e;
+    }
+
+    /** A feature-map entry: its member-feature name, then the value cell (always present). */
+    private static void writeFeatureMapEntry(DataOutputStream out, FeatureMapEntry entry) throws IOException {
+        writeStr(out, entry.feature());
+        writeMapValue(out, entry.value());
+    }
+
+    private static FeatureMapEntry readFeatureMapEntry(DataInputStream in) throws IOException {
+        String feature = readStr(in);
+        return new FeatureMapEntry(feature, readMapValue(in));
     }
 
     /** A map-entry value cell: a present-flag, then a reference id or a tagged datatype value. */

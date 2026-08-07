@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.emf;
 
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -286,11 +287,21 @@ public final class EmfModelMapper {
     public static ModelElement toModelElement(EObject eo, Function<EObject, ModelElementId> idFn) {
         ModelElement element = ModelElement.create(idFn.apply(eo), eo.eClass().getName());
         for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
+            if (EmfFeatureMaps.isFeatureMapMember(attribute)) {
+                continue; // a derived view into a feature-map group — the group feature carries the data
+            }
+            if (EmfFeatureMaps.isFeatureMapFeature(attribute)) {
+                element.featureMap(attribute.getName()).addAll(EmfFeatureMaps.read(eo, attribute, idFn));
+                continue;
+            }
             if (eo.eIsSet(attribute) && !attribute.isMany()) {
                 element.setAttribute(attribute.getName(), EmfEnums.toStorable(attribute, eo.eGet(attribute)));
             }
         }
         for (EReference reference : eo.eClass().getEAllReferences()) {
+            if (EmfFeatureMaps.isFeatureMapMember(reference)) {
+                continue; // a derived view into a feature-map group — the group feature carries the data
+            }
             if (EmfMaps.isMapFeature(reference)) {
                 element.mapValues(reference.getName()).putAll(EmfMaps.read(eo, reference, idFn));
                 continue;
@@ -382,6 +393,26 @@ public final class EmfModelMapper {
                         EObject keyElement = objects.get(keyId);
                         if (keyElement != null) {
                             contained.put(keyElement, Boolean.TRUE);
+                        }
+                    }
+                }
+            }
+            // Feature-map-valued features (FeatureMap): rebuild each group in order; a containment member
+            // contains its value element, so that element is not also a resource root.
+            for (Map.Entry<String, List<FeatureMapEntry>> fm : project.element(id).allFeatureMaps().entrySet()) {
+                EStructuralFeature feature = eo.eClass().getEStructuralFeature(fm.getKey());
+                if (!EmfFeatureMaps.isFeatureMapFeature(feature)) {
+                    continue;
+                }
+                EAttribute fmFeature = (EAttribute) feature;
+                int index = 0;
+                for (FeatureMapEntry entry : fm.getValue()) {
+                    EStructuralFeature member = EmfFeatureMaps.memberFeature(eo, entry.feature());
+                    EmfFeatureMaps.add(eo, fmFeature, index++, entry, objects::get);
+                    if (entry.isReference() && member != null && EmfFeatureMaps.isContainmentMember(member)) {
+                        EObject target = objects.get(entry.value().reference());
+                        if (target != null) {
+                            contained.put(target, Boolean.TRUE);
                         }
                     }
                 }

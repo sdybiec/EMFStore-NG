@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.example;
 
 import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -17,6 +18,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,9 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (spec §6.1): the {@code Library.books} <b>feature-map group</b> with its derived
  * {@code borrowedBooks}/{@code returnedBooks} containment subsets, and the <b>external {@code Person}</b>
  * {@code patrons} reference into a separate metamodel. Both must survive the EMF ⇄ {@code Project}
- * round trip the whole system is built on — the feature-map subsets mapping as ordinary containment
- * references, and the cross-metamodel Person type reconstructing by name even though it lives in a
- * package the {@code Library}'s own package only reaches through a reference.
+ * round trip the whole system is built on — the feature-map group mapping as a first-class
+ * {@code featureMap("books")} of ordered {@code (member, value)} entries (each subset is a member name,
+ * and interleaving across subsets is preserved), and the cross-metamodel Person type reconstructing by
+ * name even though it lives in a package the {@code Library}'s own package only reaches through a reference.
  */
 class FeatureMapAndPersonMappingTest {
 
@@ -68,11 +71,13 @@ class FeatureMapAndPersonMappingTest {
         person.eSet(personClass.getEStructuralFeature("lastName"), "Titus");
         list(lib, "patrons").add(person);
 
-        // EMF -> Project: the feature-map subsets map as containment references; the patron is a Person.
+        // EMF -> Project: the feature-map group maps as an ordered entry list keyed by member; the patron is
+        // a Person (patrons is an ordinary containment reference, not part of the group).
         Project project = mapper.toProject(resource);
         ModelElement libEl = project.element(library);
-        assertTrue(libEl.references("borrowedBooks").contains(borrowed0));
-        assertTrue(libEl.references("returnedBooks").contains(returned0));
+        List<FeatureMapEntry> books = libEl.featureMap("books");
+        assertTrue(books.contains(FeatureMapEntry.ref("borrowedBooks", borrowed0)));
+        assertTrue(books.contains(FeatureMapEntry.ref("returnedBooks", returned0)));
         assertTrue(libEl.references("patrons").contains(patron0));
         assertEquals("Person", project.element(patron0).type());
         assertEquals("Sasha", project.element(patron0).getAttribute("firstName"));
@@ -103,10 +108,11 @@ class FeatureMapAndPersonMappingTest {
         Project project = mapper.toProject(GutenbergLibrary.load(mapper, rs));
 
         ModelElement libEl = project.element(library);
-        assertEquals(2257, libEl.references("borrowedBooks").size());
-        assertEquals(20308, libEl.references("returnedBooks").size());
+        List<FeatureMapEntry> books = libEl.featureMap("books");
+        assertEquals(2257, books.stream().filter(e -> e.feature().equals("borrowedBooks")).count());
+        assertEquals(20308, books.stream().filter(e -> e.feature().equals("returnedBooks")).count());
         assertEquals(522, libEl.references("patrons").size());
-        assertTrue(libEl.references("borrowedBooks").contains(ModelElementId.fromString("b0"))); // b0 is borrowed
+        assertTrue(books.contains(FeatureMapEntry.ref("borrowedBooks", ModelElementId.fromString("b0")))); // b0 borrowed
         assertEquals("Person", project.element(patron0).type());
         assertEquals("Titus", project.element(patron0).getAttribute("lastName"));
     }

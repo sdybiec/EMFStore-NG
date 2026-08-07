@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -178,6 +179,8 @@ final class ReservationContributors {
             if (mp.key() instanceof ModelElementId keyId) {
                 ids.add(keyId); // an EObject key names the element it is keyed by
             }
+        } else if (op instanceof FeatureMapOperation fm) {
+            addReferencedId(ids, fm.entry().value()); // a reference-valued entry names its element
         }
         return ids;
     }

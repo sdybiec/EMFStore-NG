@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.emf;
 
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -9,6 +10,7 @@ import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.FeatureMap;
 
 import java.util.AbstractList;
 import java.util.AbstractMap;
@@ -64,8 +66,9 @@ public final class EmfModelElement implements ModelElement {
     @Override
     public List<ModelElementId> references(String feature) {
         EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
-        if (!(f instanceof EReference reference) || EmfMaps.isMapFeature(reference)) {
-            return new java.util.ArrayList<>(); // unknown reference feature (or a map feature) → no-op view
+        if (!(f instanceof EReference reference) || EmfMaps.isMapFeature(reference)
+                || EmfFeatureMaps.isFeatureMapMember(reference)) {
+            return new java.util.ArrayList<>(); // unknown reference (or a map / feature-map-member) → no-op view
         }
         return reference.isMany()
                 ? new ManyReferenceList(eo, reference, project)
@@ -82,9 +85,21 @@ public final class EmfModelElement implements ModelElement {
     }
 
     @Override
+    public List<FeatureMapEntry> featureMap(String feature) {
+        EStructuralFeature f = eo.eClass().getEStructuralFeature(feature);
+        if (!EmfFeatureMaps.isFeatureMapFeature(f)) {
+            return new java.util.ArrayList<>(); // unknown / non-feature-map feature → no-op view
+        }
+        return new LiveFeatureMapView(eo, (EAttribute) f, project);
+    }
+
+    @Override
     public Map<String, Object> attributes() {
         Map<String, Object> out = new LinkedHashMap<>();
         for (EAttribute a : eo.eClass().getEAllAttributes()) {
+            if (EmfFeatureMaps.isFeatureMapFeature(a) || EmfFeatureMaps.isFeatureMapMember(a)) {
+                continue; // a feature-map group is exposed through allFeatureMaps; a member is a view
+            }
             if (eo.eIsSet(a) && !a.isMany()) {
                 out.put(a.getName(), EmfEnums.toStorable(a, eo.eGet(a)));
             }
@@ -96,8 +111,8 @@ public final class EmfModelElement implements ModelElement {
     public Map<String, List<ModelElementId>> allReferences() {
         Map<String, List<ModelElementId>> out = new LinkedHashMap<>();
         for (EReference r : eo.eClass().getEAllReferences()) {
-            if (EmfMaps.isMapFeature(r)) {
-                continue; // map features are exposed through allMaps, not allReferences
+            if (EmfMaps.isMapFeature(r) || EmfFeatureMaps.isFeatureMapMember(r)) {
+                continue; // map features go through allMaps; feature-map member views through the group feature
             }
             List<ModelElementId> targets = references(r.getName());
             if (!targets.isEmpty()) {
@@ -115,6 +130,20 @@ public final class EmfModelElement implements ModelElement {
                 Map<Object, MapValue> view = mapValues(r.getName());
                 if (!view.isEmpty()) {
                     out.put(r.getName(), view);
+                }
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public Map<String, List<FeatureMapEntry>> allFeatureMaps() {
+        Map<String, List<FeatureMapEntry>> out = new LinkedHashMap<>();
+        for (EAttribute a : eo.eClass().getEAllAttributes()) {
+            if (EmfFeatureMaps.isFeatureMapFeature(a)) {
+                List<FeatureMapEntry> view = featureMap(a.getName());
+                if (!view.isEmpty()) {
+                    out.put(a.getName(), new java.util.ArrayList<>(view));
                 }
             }
         }
@@ -217,6 +246,55 @@ public final class EmfModelElement implements ModelElement {
         public MapValue remove(Object key) {
             MapValue previous = get(key);
             EmfMaps.removeKey(eo, mapFeature, key, project::resolve);
+            return previous;
+        }
+    }
+
+    /**
+     * A live, write-through {@code List<FeatureMapEntry>} over a feature-map feature's {@code FeatureMap}.
+     * {@code get}/{@code size} read the current entries; {@code add}/{@code remove} write through to the EMap's
+     * ordered storage, so a {@link com.humanfactor.emf.repository.operation.FeatureMapOperation} applied to a
+     * live element edits the EMF model in place.
+     */
+    private static final class LiveFeatureMapView extends AbstractList<FeatureMapEntry> {
+        private final EObject eo;
+        private final EAttribute fmFeature;
+        private final EmfProject project;
+
+        LiveFeatureMapView(EObject eo, EAttribute fmFeature, EmfProject project) {
+            this.eo = eo;
+            this.fmFeature = fmFeature;
+            this.project = project;
+        }
+
+        private FeatureMap featureMap() {
+            return (FeatureMap) eo.eGet(fmFeature);
+        }
+
+        @Override
+        public FeatureMapEntry get(int index) {
+            return EmfFeatureMaps.entryOf(featureMap().get(index), project::idOf);
+        }
+
+        @Override
+        public int size() {
+            return featureMap().size();
+        }
+
+        @Override
+        public void add(int index, FeatureMapEntry entry) {
+            int before = size();
+            EmfFeatureMaps.add(eo, fmFeature, index, entry, project::resolve);
+            if (size() != before) {
+                modCount++;
+            }
+        }
+
+        @Override
+        public FeatureMapEntry remove(int index) {
+            FeatureMapEntry previous = get(index);
+            EmfFeatureMaps.removeAt(eo, fmFeature, index);
+            modCount++;
             return previous;
         }
     }

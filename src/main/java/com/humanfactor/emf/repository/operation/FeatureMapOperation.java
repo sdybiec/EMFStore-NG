@@ -1,0 +1,91 @@
+package com.humanfactor.emf.repository.operation;
+
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Adds ({@code isAdd == true}) or removes ({@code isAdd == false}) one {@link FeatureMapEntry} at
+ * {@code index} of a feature-map-valued feature — an EMF {@code FeatureMap} (spec §4.2, §4.1). A feature map
+ * is an ordered list of {@code (member feature, value)} entries; this is the fine-grained list edit for it,
+ * mirroring {@link MultiReferenceOperation}'s index-addressed add/remove but carrying a compound entry
+ * (feature + value cell) rather than a bare id.
+ *
+ * <p>The reverse of an add at {@code index} is a remove of the same entry at {@code index}, and vice versa,
+ * so cancellation restores the original ordered list. {@link #apply(Project)} is a robust no-op when the
+ * element does not exist or the index is out of range.
+ */
+public final class FeatureMapOperation extends FeatureOperation {
+
+    private static final long serialVersionUID = 1L;
+
+    private final boolean isAdd;
+    private final int index;
+    private final FeatureMapEntry entry;
+
+    public FeatureMapOperation(ModelElementId elementId, String featureName,
+                               boolean isAdd, int index, FeatureMapEntry entry) {
+        super(elementId, featureName);
+        this.isAdd = isAdd;
+        this.index = index;
+        this.entry = Objects.requireNonNull(entry, "entry");
+    }
+
+    public boolean isAdd() {
+        return isAdd;
+    }
+
+    public int index() {
+        return index;
+    }
+
+    public FeatureMapEntry entry() {
+        return entry;
+    }
+
+    @Override
+    public void apply(Project project) {
+        ModelElement element = project.element(elementId);
+        if (element == null) {
+            return;
+        }
+        List<FeatureMapEntry> list = element.featureMap(featureName);
+        if (isAdd) {
+            if (index >= 0 && index <= list.size()) {
+                list.add(index, entry);
+            }
+        } else if (index >= 0 && index < list.size() && list.get(index).equals(entry)) {
+            list.remove(index);
+        }
+    }
+
+    @Override
+    public FeatureMapOperation reverse() {
+        return new FeatureMapOperation(elementId, featureName, !isAdd, index, entry);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof FeatureMapOperation f
+                && f.isAdd == isAdd
+                && f.index == index
+                && f.elementId.equals(elementId)
+                && f.featureName.equals(featureName)
+                && f.entry.equals(entry);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(elementId, featureName, isAdd, index, entry);
+    }
+
+    @Override
+    public String toString() {
+        return "FeatureMap(" + elementId + ", " + featureName + ", "
+                + (isAdd ? "add" : "remove") + " " + entry + " @" + index + ")";
+    }
+}

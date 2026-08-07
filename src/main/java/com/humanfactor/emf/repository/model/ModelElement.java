@@ -39,6 +39,17 @@ public interface ModelElement {
         return new java.util.LinkedHashMap<>();
     }
 
+    /**
+     * The mutable, write-through, ordered list of entries for a feature-map-valued feature — an EMF
+     * {@code FeatureMap} (spec §4.1). Each {@link FeatureMapEntry} pairs a member-feature name with a value
+     * cell (datatype or reference); order is significant and a member feature may repeat. Returns an empty
+     * list for a feature with no entries; a default implementation is provided so metamodel-agnostic elements
+     * without feature-map support need not override it.
+     */
+    default List<FeatureMapEntry> featureMap(String feature) {
+        return new java.util.ArrayList<>();
+    }
+
     /** A read view of the set attributes. */
     Map<String, Object> attributes();
 
@@ -47,6 +58,11 @@ public interface ModelElement {
 
     /** A read view of the map-valued features by feature name (may be empty). */
     default Map<String, Map<Object, MapValue>> allMaps() {
+        return new java.util.LinkedHashMap<>();
+    }
+
+    /** A read view of the feature-map-valued features by feature name (may be empty). */
+    default Map<String, List<FeatureMapEntry>> allFeatureMaps() {
         return new java.util.LinkedHashMap<>();
     }
 

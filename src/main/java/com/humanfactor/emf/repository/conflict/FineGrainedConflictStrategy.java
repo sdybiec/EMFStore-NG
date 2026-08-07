@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -323,6 +324,8 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
             if (mp.key() instanceof ModelElementId keyId) {
                 ids.add(keyId); // an EObject key names the element it is keyed by
             }
+        } else if (op instanceof FeatureMapOperation fm) {
+            addMapRef(ids, fm.entry().value()); // a reference-valued entry names its element
         }
         return ids;
     }
