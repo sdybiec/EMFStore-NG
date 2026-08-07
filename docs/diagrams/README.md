@@ -27,7 +27,7 @@ from the spec's Mermaid blocks if the diagrams change.
 | [metamodel-migration-cambium.svg](metamodel-migration-cambium.svg) | §13.4 Metamodel Evolution (Cambium) |
 | [operation-history-migration.svg](operation-history-migration.svg) | §13.5 Operation-History Migration (commute check) |
 | [trust-boundary.svg](trust-boundary.svg) | §14.1 Server-side Operation Validation |
-| [large-model-partitioning.svg](large-model-partitioning.svg) | §14.4 Large-Model Partitioning (Tessera) |
+| [large-model-partitioning.svg](large-model-partitioning.svg) | §14.4 Large-Model Partitioning (Tessera) · design note: [reserved-structure-metamodel](../design/reserved-structure-metamodel.md) |
 | [update-notifications.svg](update-notifications.svg) | §14.5 Live Update Notifications |
 | [example-metamodel-evolution.svg](example-metamodel-evolution.svg) | Appendix B.1 Worked Example — metamodel evolution |
 | [example-commute-check.svg](example-commute-check.svg) | Appendix B.5 Worked Example — commute check |
