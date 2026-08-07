@@ -234,6 +234,30 @@ public final class EmfModelMapper {
         return singleValued;
     }
 
+    /**
+     * The names of <b>containment</b> reference features across the metamodel(s) — the lookup a reservation
+     * detector uses to reserve the container slot (so a concurrent reparent is a conflict) via
+     * {@code ReservationConflictDetector.withContainers}. Any reference with a containment homonym is included:
+     * over-including only makes an extra candidate, never a missed conflict.
+     */
+    public Set<String> containmentFeatures(EPackage... metamodels) {
+        Set<String> containment = new HashSet<>();
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (classifier instanceof EClass eClass) {
+                        for (EReference reference : eClass.getEAllReferences()) {
+                            if (reference.isContainment()) {
+                                containment.add(reference.getName());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return containment;
+    }
+
     // ---- EMF Resource -> Project ----------------------------------------------
 
     /** Reads an EMF resource into a fresh {@link Project} (elements keyed by XMI id). */

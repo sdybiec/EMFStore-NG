@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,6 +58,14 @@ class EmfModelMapperConflictPolicyTest {
         assertEquals("isbn", policy.uniqueKey("books").orElse(null),
                 "Book.isbn is the id attribute → books is keyed by isbn");
         assertTrue(policy.uniqueKey("chapters").isEmpty(), "Chapter has no id attribute → chapters is unkeyed");
+    }
+
+    @Test
+    void derivesContainmentFeatures() {
+        Set<String> containment = mapper.containmentFeatures(library);
+        assertTrue(containment.contains("books"), "Library.books is containment");
+        assertTrue(containment.contains("sections"), "Library.sections is containment");
+        assertFalse(containment.contains("tags"), "Library.tags is a cross-reference");
     }
 
     @Test

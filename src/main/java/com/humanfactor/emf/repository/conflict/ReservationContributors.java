@@ -1,0 +1,165 @@
+package com.humanfactor.emf.repository.conflict;
+
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The built-in {@link ReservationContributor}s — the existing conflict dimensions expressed as the open
+ * vocabulary. {@link #standard} is the set that reproduces the pairwise {@link FineGrainedConflictStrategy}
+ * exactly (verified by {@link ReservationConflictDetector}'s oracle); {@link #opposites} and {@link #containers}
+ * are opt-in extras added through {@code withOpposites}/{@code withContainers}.
+ */
+final class ReservationContributors {
+
+    private ReservationContributors() {
+    }
+
+    /** The default vocabulary: existence, single slots, multi-references, and keyed uniqueness. */
+    static List<ReservationContributor> standard(FeatureConflictPolicy policy) {
+        return List.of(existence(), slots(), multiReferences(policy), keyedUniqueness(policy));
+    }
+
+    /** Delete-vs-use (spec §8.4): a delete reserves the element's existence; every op reserves what it uses. */
+    static ReservationContributor existence() {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (p instanceof CreateDeleteOperation cd && cd.isDelete()) {
+                    sink.add(new Reservations.Existence(cd.modelElementId(), Reservations.ExistenceRole.DELETE));
+                }
+                for (ModelElementId used : uses(p)) {
+                    sink.add(new Reservations.Existence(used, Reservations.ExistenceRole.USE));
+                }
+            }
+        };
+    }
+
+    /** Single-valued attribute/reference slots (spec §8.4). */
+    static ReservationContributor slots() {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (p instanceof AttributeOperation a) {
+                    sink.add(new Reservations.Slot(a.modelElementId(), a.featureName(),
+                            AttributeOperation.class, a.newValue()));
+                } else if (p instanceof SingleReferenceOperation s) {
+                    sink.add(new Reservations.Slot(s.modelElementId(), s.featureName(),
+                            SingleReferenceOperation.class, s.newValue()));
+                }
+            }
+        };
+    }
+
+    /** Multi-valued reference edits (spec §8.5), carrying the feature's orderedness for the order-relax rule. */
+    static ReservationContributor multiReferences(FeatureConflictPolicy policy) {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (p instanceof MultiReferenceOperation m) {
+                    sink.add(new Reservations.MultiReference(m.modelElementId(), m.featureName(),
+                            kind(m), targets(m), policy.isOrdered(m.featureName())));
+                }
+            }
+        };
+    }
+
+    /** Keyed uniqueness (spec §8.5): the key is read from the added element's create in the same operation. */
+    static ReservationContributor keyedUniqueness(FeatureConflictPolicy policy) {
+        return (primitives, sink) -> {
+            Map<ModelElementId, ModelElement> createdHere = new HashMap<>();
+            for (AbstractOperation p : primitives) {
+                if (p instanceof CreateDeleteOperation cd && !cd.isDelete()) {
+                    for (ModelElement e : cd.elements()) {
+                        createdHere.put(e.id(), e);
+                    }
+                }
+            }
+            for (AbstractOperation p : primitives) {
+                if (!(p instanceof MultiReferenceOperation m) || !m.isAdd() || p instanceof MReferenceMoveOperation) {
+                    continue;
+                }
+                Optional<String> keyAttribute = policy.uniqueKey(m.featureName());
+                if (keyAttribute.isEmpty()) {
+                    continue;
+                }
+                for (ModelElementId value : m.values()) {
+                    ModelElement created = createdHere.get(value);
+                    if (created != null) {
+                        sink.add(new Reservations.KeyUniqueness(
+                                m.featureName(), created.getAttribute(keyAttribute.get()), value));
+                    }
+                }
+            }
+        };
+    }
+
+    /** Bidirectional opposite endpoints (spec §8.5), opt-in, for the reference names declared single-valued. */
+    static ReservationContributor opposites(Set<String> singleValuedOpposites) {
+        return (primitives, sink) -> {
+            for (OppositeReservations.Claim c : OppositeReservations.claims(primitives, singleValuedOpposites)) {
+                sink.add(new Reservations.Opposite(c.target(), c.feature(), c.owner()));
+            }
+        };
+    }
+
+    /** Containment slots (spec §8.5), opt-in: attaching a child to a containment feature claims its container. */
+    static ReservationContributor containers(Set<String> containmentFeatures) {
+        return (primitives, sink) -> {
+            for (AbstractOperation p : primitives) {
+                if (!(p instanceof MultiReferenceOperation m) || p instanceof MReferenceMoveOperation
+                        || !containmentFeatures.contains(m.featureName())) {
+                    continue;
+                }
+                ModelElementId container = m.isAdd() ? m.modelElementId() : null; // add attaches; remove detaches
+                for (ModelElementId child : m.values()) {
+                    sink.add(new Reservations.Container(child, container));
+                }
+            }
+        };
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    private static Reservations.RefKind kind(MultiReferenceOperation m) {
+        if (m instanceof MReferenceMoveOperation) {
+            return Reservations.RefKind.MOVE;
+        }
+        return m.isAdd() ? Reservations.RefKind.ADD : Reservations.RefKind.REMOVE;
+    }
+
+    private static Set<ModelElementId> targets(MultiReferenceOperation m) {
+        return m instanceof MReferenceMoveOperation mv ? Set.of(mv.value()) : Set.copyOf(m.values());
+    }
+
+    /** The elements an operation touches or names — its own element (if a feature op) plus any referenced ids. */
+    private static Set<ModelElementId> uses(AbstractOperation op) {
+        Set<ModelElementId> ids = new HashSet<>();
+        if (op instanceof FeatureOperation fo) {
+            ids.add(fo.modelElementId());
+        }
+        if (op instanceof MReferenceMoveOperation mv) {
+            ids.add(mv.value());
+        } else if (op instanceof MultiReferenceOperation m) {
+            ids.addAll(m.values());
+        } else if (op instanceof SingleReferenceOperation s) {
+            if (s.oldValue() != null) {
+                ids.add(s.oldValue());
+            }
+            if (s.newValue() != null) {
+                ids.add(s.newValue());
+            }
+        }
+        return ids;
+    }
+}
