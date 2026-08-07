@@ -1,6 +1,11 @@
 package com.humanfactor.emf.repository.conflict;
 
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,6 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.ADD;
 import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.REMOVE;
@@ -15,47 +21,63 @@ import static com.humanfactor.emf.repository.conflict.ReservationSet.RefKind.REM
 /**
  * A reservation-based conflict detector (spec §8; EMFStore's reservation-map approach): it finds conflicts by
  * intersecting operation <em>footprints</em> ({@link ReservationSet}) rather than the pairwise
- * {@link ConflictDetectionStrategy#conflicts} dispatch. It is a <b>drop-in</b> for
- * {@link ConflictDetector#detect} — for any inputs it produces the same {@link Conflict}/{@link Severity}
- * results as {@link FineGrainedConflictStrategy} under the same {@link FeatureConflictPolicy} — but the two
- * customizable rules are expressed as reservation <em>granularity</em>:
+ * {@link ConflictDetectionStrategy#conflicts} dispatch. With its default (no opposite awareness) it is a
+ * <b>drop-in</b> for {@link ConflictDetector#detect} — for any inputs it produces the same
+ * {@link Conflict}/{@link Severity} results as {@link FineGrainedConflictStrategy} under the same
+ * {@link FeatureConflictPolicy} — but the two customizable rules are expressed as reservation <em>granularity</em>:
  *
  * <ul>
- *   <li><b>Order-relax</b> — an unordered feature's multi-valued claim drops its ordering (soft) collisions, so
- *       two edits that differ only in resulting order no longer intersect.</li>
+ *   <li><b>Order-relax</b> — an unordered feature's multi-valued claim drops its ordering (soft) collisions;</li>
  *   <li><b>Keyed uniqueness</b> — a set-level key claim: two sides adding different elements under the same key
  *       intersect on that key → hard.</li>
  * </ul>
  *
- * <p>Severity comes from resolving the <em>kind</em> of each intersection — the delete-vs-use, single-slot, and
- * reference-index (§8.5) tables re-expressed over footprints — which is why the verdicts match the pairwise
- * strategy exactly. {@link #detect} finds candidate pairs through the shared {@link ReservationIndex} (O(n)) and
- * grades them here; each op's footprint is compiled once and cached.
- *
- * <p>This class grades with footprints throughout. To keep the shipped hard/soft grading and merge decisions
- * while gaining the same candidate finder, use {@link ConflictDetector#reservationBacked} instead — it indexes
- * with {@link ReservationIndex} and grades with the pairwise strategy.
+ * <p><b>Opposite reservations</b> ({@link #withOpposites}, EMFStore's {@code OppositeReservationMap}) are an
+ * <em>opt-in</em> extra dimension. A bidirectional reference operation implies an edit on the other end:
+ * {@code A.ref = B} makes {@code B.oppositeRef} point at {@code A}. When {@code oppositeRef} is single-valued,
+ * two operations that force the <em>same</em> {@code B.oppositeRef} to <em>different</em> owners contradict — even
+ * though neither names the other's element, so the structural pass (and the pairwise strategy) miss it when the
+ * opposite operation was not itself recorded (the API-recorder case; the notification recorder records both ends
+ * and so is already covered). This catches strictly more than the pairwise strategy, so it is off by default —
+ * enabling it is a deliberate, stronger check, not a drop-in. It needs each op's opposite feature
+ * ({@code EReference.getEOpposite()}, stamped by the notification translator) and the set of single-valued
+ * reference feature names ({@link com.humanfactor.emf.repository.emf.EmfModelMapper}).
  */
 public final class ReservationConflictDetector {
 
     private final FeatureConflictPolicy policy;
+    private final Set<String> singleValuedOpposites; // opposite features to treat as 1:1; empty ⇒ dimension off
     // Each op's footprint is derived once and reused across every comparison it takes part in (keyed by identity;
-    // the footprint depends only on the op and the fixed policy). Not thread-safe — one detector per detection.
+    // the footprint depends only on the op, the fixed policy, and the fixed opposite set). Not thread-safe.
     private final Map<AbstractOperation, Footprint> footprints = new IdentityHashMap<>();
 
     public ReservationConflictDetector() {
-        this(FeatureConflictPolicy.defaults());
+        this(FeatureConflictPolicy.defaults(), Set.of());
     }
 
     public ReservationConflictDetector(FeatureConflictPolicy policy) {
+        this(policy, Set.of());
+    }
+
+    private ReservationConflictDetector(FeatureConflictPolicy policy, Set<String> singleValuedOpposites) {
         this.policy = policy;
+        this.singleValuedOpposites = singleValuedOpposites;
     }
 
     /**
-     * All conflicts between the incoming and local operation sets — same shape and result as
-     * {@link ConflictDetector#detect}, found through the {@link ReservationIndex}: each local op is graded only
-     * against the incoming ops that share a reservation key, in incoming order, so the result list is identical
-     * to the brute force one (see {@link #detectBruteForce}).
+     * A detector that additionally reserves the opposite endpoint of bidirectional reference operations, treating
+     * an opposite feature as 1:1 (a contradiction slot) when its name is in {@code singleValuedFeatures}. This
+     * catches the cross-owner opposite contradiction the structural pass cannot; it is strictly stronger than the
+     * pairwise strategy, so it is opt-in.
+     */
+    public ReservationConflictDetector withOpposites(Set<String> singleValuedFeatures) {
+        return new ReservationConflictDetector(policy, Set.copyOf(singleValuedFeatures));
+    }
+
+    /**
+     * All conflicts between the incoming and local operation sets — same shape as {@link ConflictDetector#detect},
+     * found through the {@link ReservationIndex}: each local op is graded only against the incoming ops that share
+     * a reservation key, in incoming order, so the result list is identical to the brute force one.
      */
     public ConflictResult detect(List<AbstractOperation> incoming, List<AbstractOperation> local) {
         ReservationIndex index = new ReservationIndex(incoming, policy);
@@ -98,7 +120,8 @@ public final class ReservationConflictDetector {
                 }
             }
         }
-        return Severity.max(worst, keyedConflict(fl.keyedAdds(), fi.keyedAdds()));
+        worst = Severity.max(worst, keyedConflict(fl.keyedAdds(), fi.keyedAdds()));
+        return Severity.max(worst, oppositeConflict(fl.opposites(), fi.opposites()));
     }
 
     /** The compiled footprint of an operation, built once and cached (see {@link #footprints}). */
@@ -112,13 +135,15 @@ public final class ReservationConflictDetector {
         for (AbstractOperation primitive : primitives) {
             reservations.add(ReservationSet.of(primitive, policy));
         }
-        Footprint compiled = new Footprint(reservations, ReservationIndex.keyedAdditions(op, policy));
+        Footprint compiled = new Footprint(
+                reservations, ReservationIndex.keyedAdditions(op, policy), oppositeClaims(primitives));
         footprints.put(op, compiled);
         return compiled;
     }
 
-    /** An operation's derived footprint: its primitive reservations and its keyed additions. */
-    private record Footprint(List<ReservationSet> primitives, List<ReservationIndex.KeyedAdd> keyedAdds) {}
+    /** An operation's derived footprint: primitive reservations, keyed additions, and opposite-endpoint claims. */
+    private record Footprint(List<ReservationSet> primitives, List<ReservationIndex.KeyedAdd> keyedAdds,
+                             List<OppositeClaim> opposites) {}
 
     /** Intersect two primitive footprints: the worst of the delete-vs-use, single-slot, and index collisions. */
     private Severity primitiveConflict(ReservationSet a, ReservationSet b) {
@@ -184,6 +209,64 @@ public final class ReservationConflictDetector {
             }
         }
         return Severity.NONE;
+    }
+
+    // ---- opposite reservations (opt-in) ----------------------------------------
+
+    /** What a bidirectional reference op implies for a single-valued opposite endpoint {@code (target, feature)}. */
+    private record OppositeClaim(ModelElementId target, String feature, ModelElementId owner) {}
+
+    /**
+     * A hard conflict when two ops force the same single-valued opposite endpoint to different owners — e.g.
+     * {@code A.ref = B} (so {@code B.opp = A}) versus {@code C.ref = B} (so {@code B.opp = C}). A {@code null}
+     * owner is a detach (a remove/unset); attach-vs-detach on the same endpoint contradicts too.
+     */
+    private static Severity oppositeConflict(List<OppositeClaim> local, List<OppositeClaim> incoming) {
+        if (local.isEmpty() || incoming.isEmpty()) {
+            return Severity.NONE;
+        }
+        for (OppositeClaim l : local) {
+            for (OppositeClaim i : incoming) {
+                if (l.target().equals(i.target()) && l.feature().equals(i.feature())
+                        && !Objects.equals(l.owner(), i.owner())) {
+                    return Severity.HARD;
+                }
+            }
+        }
+        return Severity.NONE;
+    }
+
+    /** The opposite-endpoint claims of an op's primitives — empty unless the opposite dimension is enabled. */
+    private List<OppositeClaim> oppositeClaims(List<AbstractOperation> primitives) {
+        if (singleValuedOpposites.isEmpty()) {
+            return List.of();
+        }
+        List<OppositeClaim> claims = new ArrayList<>();
+        for (AbstractOperation p : primitives) {
+            if (!(p instanceof ReferenceOperation ref) || !ref.bidirectional()
+                    || p instanceof MReferenceMoveOperation) { // a move leaves the opposite endpoint unchanged
+                continue;
+            }
+            String opposite = ref.oppositeFeature();
+            if (opposite == null || !singleValuedOpposites.contains(opposite)) {
+                continue;
+            }
+            ModelElementId owner = ref.modelElementId();
+            if (p instanceof SingleReferenceOperation s) {
+                if (s.newValue() != null) {
+                    claims.add(new OppositeClaim(s.newValue(), opposite, owner));   // new.opp = owner
+                }
+                if (s.oldValue() != null) {
+                    claims.add(new OppositeClaim(s.oldValue(), opposite, null));     // old.opp detached
+                }
+            } else if (p instanceof MultiReferenceOperation m) {
+                ModelElementId claimed = m.isAdd() ? owner : null; // add attaches to owner; remove detaches
+                for (ModelElementId value : m.values()) {
+                    claims.add(new OppositeClaim(value, opposite, claimed));
+                }
+            }
+        }
+        return claims;
     }
 
     private static boolean isPair(ReservationSet.RefKind a, ReservationSet.RefKind b,

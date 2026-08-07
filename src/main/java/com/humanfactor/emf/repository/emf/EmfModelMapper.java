@@ -204,6 +204,36 @@ public final class EmfModelMapper {
         return opposite == null ? null : opposite.getName();
     }
 
+    /**
+     * The names of reference features that are <b>single-valued</b> across the metamodel(s) — the lookup a
+     * reservation detector uses to treat an operation's opposite endpoint as 1:1 (a contradiction slot) via
+     * {@code ReservationConflictDetector.withOpposites}. Because operations are keyed by feature <em>name</em>, a
+     * name is included only when <em>every</em> reference with that name is single-valued (a many-valued homonym
+     * excludes it) — conservative for a hard-conflict-<em>raising</em> rule, so a many-valued opposite is never
+     * mistaken for a 1:1 endpoint.
+     */
+    public Set<String> singleValuedReferenceFeatures(EPackage... metamodels) {
+        Map<String, Boolean> allSingleValued = new HashMap<>();
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (classifier instanceof EClass eClass) {
+                        for (EReference reference : eClass.getEAllReferences()) {
+                            allSingleValued.merge(reference.getName(), !reference.isMany(), (x, y) -> x && y);
+                        }
+                    }
+                }
+            }
+        }
+        Set<String> singleValued = new HashSet<>();
+        allSingleValued.forEach((name, single) -> {
+            if (Boolean.TRUE.equals(single)) {
+                singleValued.add(name);
+            }
+        });
+        return singleValued;
+    }
+
     // ---- EMF Resource -> Project ----------------------------------------------
 
     /** Reads an EMF resource into a fresh {@link Project} (elements keyed by XMI id). */

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,12 +45,13 @@ class OppositeMetadataTest {
     private EReference authorBooks;  // Author.books <-> Book.author    (bidirectional)
     private EReference bookEditor;   // Book.editor  ->  Author         (unidirectional)
 
+    private EPackage library;
     private XMIResource resource;
     private ProjectSpace ps;
 
     @BeforeEach
     void setUp() {
-        EPackage library = buildMetamodel();
+        library = buildMetamodel();
         ResourceSet rs = mapper.newResourceSet(library);
         resource = (XMIResource) rs.createResource(URI.createURI("live.xmi"));
         ps = new ProjectSpace("p", new InMemoryProject());
@@ -61,6 +63,14 @@ class OppositeMetadataTest {
         assertEquals("books", EmfModelMapper.oppositeFeatureName(bookAuthor));
         assertEquals("author", EmfModelMapper.oppositeFeatureName(authorBooks));
         assertNull(EmfModelMapper.oppositeFeatureName(bookEditor));
+    }
+
+    @Test
+    void derivesSingleValuedReferenceFeatures() {
+        Set<String> single = mapper.singleValuedReferenceFeatures(library);
+        assertTrue(single.contains("author"), "Book.author is single-valued");
+        assertTrue(single.contains("editor"), "Book.editor is single-valued");
+        assertFalse(single.contains("books"), "Author.books is many-valued");
     }
 
     @Test
