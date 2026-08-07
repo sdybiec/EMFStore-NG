@@ -73,6 +73,7 @@ what both notes turn on.
   fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
   the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the
   conflict-detection reservations above.)
+  · [rendered one-page version ↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519)
 - **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
