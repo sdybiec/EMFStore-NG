@@ -111,12 +111,13 @@ element  : [ id ][ type ]
            [ attrCount ]   then per attribute:  [ name ][ tagged value ]
            [ refCount ]    then per reference:  [ feature ][ targetCount ][ target id … ]
            [ mapCount ]    then per map feature: [ feature ][ entryCount ][ key value · cell … ]
-value    : [ type-tag ][ payload ]              V_STRING | V_INT | V_LONG | V_BOOL | V_DOUBLE | … | V_JAVA
+value    : [ type-tag ][ payload ]              V_STRING | V_INT | V_LONG | V_BOOL | … | V_REF | V_JAVA
 cell     : [ present? ][ isRef? ]  then  ref → [ id ]  |  datatype → [ tagged value ]
 ```
 
-The trailing `mapCount` block holds the element's map-valued features (EMF `EMap`s): each entry is a datatype
-key and a **value cell** that is either a reference id or a tagged datatype value. A mapless element writes
+The trailing `mapCount` block holds the element's map-valued features (EMF `EMap`s): each entry is a **key**
+— a tagged value that is a datatype or, for an EObject key, an element id under the `V_REF` tag — and a
+**value cell** that is either a reference id or a tagged datatype value. A mapless element writes
 `mapCount = 0` — four zero bytes — so the block is additive; it was folded into the `FORMAT_2` element body
 in place (there is no `FORMAT_3`).
 
@@ -165,12 +166,13 @@ primitives (big-endian):  u8 = 1B · i32 = 4B · i64 = 8B
   inst  u8 present-flag, then if present  i64 epoch-seconds + i32 nanos       (writeInstant)
   val   u8 type-tag, then payload:  V_NULL → –   V_STRING → u16+UTF-8         (writeValue)
         V_BOOL → u8   V_INT → i32   V_LONG/V_DOUBLE → 8B   V_FLOAT/V_SHORT/V_BYTE/V_CHAR → 2–4B
+        V_REF  → str id  (an EObject map key, carried as its element id)
         V_JAVA → i32 length + ObjectOutputStream blob  (escape for exotic values only)
   cell  u8 present-flag, then if present  u8 isRef-flag  then  ref → str id  |  datatype → val  (writeMapValue)
 ```
 
-The `op ×N` tag list gains `OP_MAP = 7` (a map put/update/remove): element id, feature, the datatype key, and
-the old/new value cells.
+The `op ×N` tag list gains `OP_MAP = 7` (a map put/update/remove): element id, feature, the key (a datatype
+value, or an EObject key as a `V_REF` element id), and the old/new value cells.
 
 Everything above the trailer is what `EncryptingVersionCodec` sees as plaintext; the CRC32 is over the
 `FORMAT_2` header and body, so it also covers the format byte itself.

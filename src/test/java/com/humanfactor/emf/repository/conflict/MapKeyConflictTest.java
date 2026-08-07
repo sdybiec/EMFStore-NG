@@ -86,6 +86,30 @@ class MapKeyConflictTest {
     }
 
     @Test
+    void twoPutsToTheSameEObjectKeyWithDifferentValuesAreHard() {
+        // An EObject key is a ModelElementId; the same keyed slot with different values contradicts.
+        MapOperation a = new MapOperation(id("cfg"), "roles", id("alice"), null, MapValue.datatype("admin"));
+        MapOperation b = new MapOperation(id("cfg"), "roles", id("alice"), null, MapValue.datatype("guest"));
+        assertBoth(Severity.HARD, a, b);
+    }
+
+    @Test
+    void putsToDifferentEObjectKeysDoNotConflict() {
+        MapOperation a = new MapOperation(id("cfg"), "roles", id("alice"), null, MapValue.datatype("admin"));
+        MapOperation b = new MapOperation(id("cfg"), "roles", id("bob"), null, MapValue.datatype("admin"));
+        assertBoth(Severity.NONE, a, b);
+    }
+
+    @Test
+    void deletingAnElementUsedAsAnEObjectKeyIsHard() {
+        // A put keyed by element alice names alice; concurrently deleting alice is a delete-vs-use hard conflict.
+        MapOperation keyed = new MapOperation(id("cfg"), "roles", id("alice"), null, MapValue.datatype("admin"));
+        AbstractOperation deleteAlice =
+                new CreateDeleteOperation(List.of(ModelElement.create(id("alice"), "Node")), true);
+        assertBoth(Severity.HARD, keyed, deleteAlice);
+    }
+
+    @Test
     void mapOpsOnDifferentElementsAreIndependent() {
         MapOperation onCfg = put("theme", "dark");
         MapOperation onOther = new MapOperation(id("other"), "settings", "theme", null, MapValue.datatype("light"));

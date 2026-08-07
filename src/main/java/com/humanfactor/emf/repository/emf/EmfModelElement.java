@@ -216,7 +216,7 @@ public final class EmfModelElement implements ModelElement {
         @Override
         public MapValue remove(Object key) {
             MapValue previous = get(key);
-            EmfMaps.removeKey(eo, mapFeature, key);
+            EmfMaps.removeKey(eo, mapFeature, key, project::resolve);
             return previous;
         }
     }

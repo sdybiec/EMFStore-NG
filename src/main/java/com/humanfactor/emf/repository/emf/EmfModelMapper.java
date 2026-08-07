@@ -359,8 +359,8 @@ public final class EmfModelMapper {
                     }
                 }
             }
-            // Map-valued features (EMap): rebuild each entry through the EMap; a containment-valued entry
-            // contains its value element, so that element is not also a resource root.
+            // Map-valued features (EMap): rebuild each entry through the EMap; a containment-keyed or
+            // containment-valued entry contains that element, so it is not also a resource root.
             for (Map.Entry<String, Map<Object, MapValue>> mf : project.element(id).allMaps().entrySet()) {
                 EStructuralFeature feature = eo.eClass().getEStructuralFeature(mf.getKey());
                 if (!EmfMaps.isMapFeature(feature)) {
@@ -368,6 +368,7 @@ public final class EmfModelMapper {
                 }
                 EReference mapRef = (EReference) feature;
                 boolean containmentValue = EmfMaps.hasContainmentValue(mapRef);
+                boolean containmentKey = EmfMaps.hasContainmentKey(mapRef);
                 for (Map.Entry<Object, MapValue> entry : mf.getValue().entrySet()) {
                     MapValue cell = entry.getValue();
                     EmfMaps.put(eo, mapRef, entry.getKey(), cell, objects::get);
@@ -375,6 +376,12 @@ public final class EmfModelMapper {
                         EObject target = objects.get(cell.reference());
                         if (target != null) {
                             contained.put(target, Boolean.TRUE);
+                        }
+                    }
+                    if (containmentKey && entry.getKey() instanceof ModelElementId keyId) {
+                        EObject keyElement = objects.get(keyId);
+                        if (keyElement != null) {
+                            contained.put(keyElement, Boolean.TRUE);
                         }
                     }
                 }

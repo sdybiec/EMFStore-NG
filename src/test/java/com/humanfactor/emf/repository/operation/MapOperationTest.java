@@ -104,6 +104,7 @@ class MapOperationTest {
         cfg.mapValues("settings").put("theme", MapValue.datatype("dark"));
         cfg.mapValues("settings").put("size", MapValue.datatype(12));       // a non-string datatype value
         cfg.mapValues("owners").put("lead", MapValue.ref(id("alice")));     // a reference value
+        cfg.mapValues("roles").put(id("alice"), MapValue.datatype("admin")); // an EObject (id) key
         InMemoryProject snapshot = new InMemoryProject();
         snapshot.addElement(cfg);
         snapshot.addElement(ModelElement.create(id("alice"), "Person"));
@@ -111,7 +112,9 @@ class MapOperationTest {
         List<AbstractOperation> ops = List.of(
                 new MapOperation(id("cfg"), "settings", "theme",
                         MapValue.datatype("dark"), MapValue.datatype("light")),
-                new MapOperation(id("cfg"), "settings", "gone", MapValue.datatype("x"), null));
+                new MapOperation(id("cfg"), "settings", "gone", MapValue.datatype("x"), null),
+                new MapOperation(id("cfg"), "roles", id("alice"),                 // an EObject-keyed put
+                        null, MapValue.datatype("admin")));
         Version original = new Version(VersionId.of("v1"), "main", 1, null, null,
                 new ChangePackage(ops, new LogMessage("al", Instant.ofEpochSecond(1), "m")),
                 Snapshot.of(snapshot));

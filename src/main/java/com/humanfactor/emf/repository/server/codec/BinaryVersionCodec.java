@@ -86,6 +86,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int V_BYTE = 8;
     private static final int V_CHAR = 9;
     private static final int V_JAVA = 10; // escape: JDK-stable value serialized with ObjectOutputStream
+    private static final int V_REF = 11;  // a ModelElementId (an EObject map key), written as its id string
 
     private final VersionCodec legacy = new JavaSerializationVersionCodec();
 
@@ -536,6 +537,9 @@ public final class BinaryVersionCodec implements VersionCodec {
         } else if (v instanceof Character c) {
             out.writeByte(V_CHAR);
             out.writeChar(c);
+        } else if (v instanceof ModelElementId ref) {
+            out.writeByte(V_REF); // an EObject map key: carried as its element id, like a reference cell
+            writeStr(out, ref.value());
         } else {
             out.writeByte(V_JAVA);
             byte[] blob = javaEncode(v);
@@ -557,6 +561,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             case V_SHORT: return in.readShort();
             case V_BYTE: return in.readByte();
             case V_CHAR: return in.readChar();
+            case V_REF: return id(readStr(in));
             case V_JAVA: {
                 byte[] blob = new byte[in.readInt()];
                 in.readFully(blob);

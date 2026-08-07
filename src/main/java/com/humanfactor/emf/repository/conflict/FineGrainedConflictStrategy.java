@@ -320,6 +320,9 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         } else if (op instanceof MapOperation mp) {
             addMapRef(ids, mp.oldValue());
             addMapRef(ids, mp.newValue());
+            if (mp.key() instanceof ModelElementId keyId) {
+                ids.add(keyId); // an EObject key names the element it is keyed by
+            }
         }
         return ids;
     }

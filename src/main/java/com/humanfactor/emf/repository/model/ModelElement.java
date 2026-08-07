@@ -29,8 +29,9 @@ public interface ModelElement {
 
     /**
      * The mutable, write-through map (key → value) for a map-valued feature — an EMF
-     * {@code EMap} (spec §4.1). Keys are datatype values; values are {@link MapValue} cells
-     * (datatype or reference). Iteration order is insertion order. Returns an empty map for a
+     * {@code EMap} (spec §4.1). Keys are datatype values, or a {@link ModelElementId} for an
+     * EObject key; values are {@link MapValue} cells (datatype or reference). Iteration order is
+     * insertion order. Returns an empty map for a
      * feature with no entries; a default implementation is provided so metamodel-agnostic
      * elements without map support need not override it.
      */

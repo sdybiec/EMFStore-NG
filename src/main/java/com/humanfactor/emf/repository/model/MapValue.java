@@ -6,9 +6,9 @@ import java.util.Objects;
 /**
  * The value side of one entry in a map-valued feature (an EMF {@code EMap}; spec §4.1).
  *
- * <p>A map entry is a {@code key → value} pair. The <b>key</b> is always a datatype value
- * (a scalar {@code Object}), held directly as the key of {@link ModelElement#mapValues};
- * EObject-keyed maps are a documented non-goal. The <b>value</b> is this cell, and it is a
+ * <p>A map entry is a {@code key → value} pair. The <b>key</b> is a datatype value (a scalar
+ * {@code Object}) held directly as the key of {@link ModelElement#mapValues}, or a
+ * {@link ModelElementId} for an EObject key. The <b>value</b> is this cell, and it is a
  * tagged union of exactly one of:
  *
  * <ul>

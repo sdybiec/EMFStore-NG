@@ -19,10 +19,10 @@ import java.util.function.Function;
  * (a {@code key} feature and a {@code value} feature) — e.g. {@code EStringToStringMapEntry}. EMF
  * surfaces its value as an {@link EMap}.
  *
- * <p>An entry's <b>key</b> is a datatype value; its <b>value</b> is a {@link MapValue} cell — a
- * datatype, or (when the entry's {@code value} feature is a reference/containment) another element.
- * EObject-<em>keyed</em> maps are a documented non-goal: such a key is carried as its element id
- * string, which stores and versions but does not round-trip back to the same EObject.
+ * <p>An entry's <b>key</b> is either a datatype value (held directly) or another element — an
+ * <em>EObject key</em>, carried as its {@link ModelElementId} exactly as a reference value is, so it
+ * round-trips back to the same EObject. Its <b>value</b> is a {@link MapValue} cell — a datatype, or
+ * (when the entry's {@code value} feature is a reference/containment) another element.
  */
 final class EmfMaps {
 
@@ -58,6 +58,16 @@ final class EmfMaps {
         return valueFeature(mapFeature) instanceof EReference vref && vref.isContainment();
     }
 
+    /** True if the map's keys are EObjects (an {@link EReference} key feature) rather than datatypes. */
+    static boolean hasReferenceKey(EReference mapFeature) {
+        return keyFeature(mapFeature) instanceof EReference;
+    }
+
+    /** True if the map's keys are contained (so a key element is not also a resource root). */
+    static boolean hasContainmentKey(EReference mapFeature) {
+        return keyFeature(mapFeature) instanceof EReference kref && kref.isContainment();
+    }
+
     /** Reads {@code owner}'s EMap for {@code mapFeature} into a plain (key → cell) map; ids via {@code idFn}. */
     static Map<Object, MapValue> read(EObject owner, EReference mapFeature,
                                       Function<EObject, ModelElementId> idFn) {
@@ -70,12 +80,15 @@ final class EmfMaps {
         return out;
     }
 
-    /** Puts one cell into {@code owner}'s EMap (a no-op when a reference value cannot be resolved). */
+    /** Puts one cell into {@code owner}'s EMap (a no-op when a reference key or value cannot be resolved). */
     static void put(EObject owner, EReference mapFeature, Object key, MapValue cell,
                     Function<ModelElementId, EObject> resolver) {
         @SuppressWarnings("unchecked")
         EMap<Object, Object> emap = (EMap<Object, Object>) owner.eGet(mapFeature);
-        Object emfKey = EmfEnums.toEmf(keyFeature(mapFeature), key);
+        Object emfKey = toEmfKey(mapFeature, key, resolver);
+        if (emfKey == null && key instanceof ModelElementId) {
+            return; // dangling reference key → skip, robustly
+        }
         Object emfValue;
         if (cell.isReference()) {
             emfValue = resolver.apply(cell.reference());
@@ -88,11 +101,23 @@ final class EmfMaps {
         emap.put(emfKey, emfValue);
     }
 
-    /** Removes one key from {@code owner}'s EMap. */
-    static void removeKey(EObject owner, EReference mapFeature, Object key) {
+    /** Removes one key from {@code owner}'s EMap (a no-op when a reference key cannot be resolved). */
+    static void removeKey(EObject owner, EReference mapFeature, Object key,
+                          Function<ModelElementId, EObject> resolver) {
         @SuppressWarnings("unchecked")
         EMap<Object, Object> emap = (EMap<Object, Object>) owner.eGet(mapFeature);
-        emap.removeKey(EmfEnums.toEmf(keyFeature(mapFeature), key));
+        Object emfKey = toEmfKey(mapFeature, key, resolver);
+        if (emfKey != null || !(key instanceof ModelElementId)) {
+            emap.removeKey(emfKey);
+        }
+    }
+
+    /** The live EMF key: an EObject resolved from an id, otherwise a datatype through enum conversion. */
+    private static Object toEmfKey(EReference mapFeature, Object key,
+                                   Function<ModelElementId, EObject> resolver) {
+        return key instanceof ModelElementId keyId
+                ? resolver.apply(keyId)
+                : EmfEnums.toEmf(keyFeature(mapFeature), key);
     }
 
     /** The storable key of one map-entry EObject. */
@@ -109,11 +134,11 @@ final class EmfMaps {
         return MapValue.datatype(EmfEnums.toStorable(vf, rawValue));
     }
 
-    /** A datatype key passes through enum conversion; an EObject key (non-goal) becomes its id string. */
+    /** A datatype key passes through enum conversion; an EObject key is carried as its {@link ModelElementId}. */
     private static Object storableKey(EStructuralFeature keyFeature, Object rawKey,
                                       Function<EObject, ModelElementId> idFn) {
         if (keyFeature instanceof EReference && rawKey instanceof EObject key) {
-            return idFn.apply(key).value();
+            return idFn.apply(key);
         }
         return EmfEnums.toStorable(keyFeature, rawKey);
     }

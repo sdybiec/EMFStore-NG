@@ -88,8 +88,13 @@ final class NotificationTranslator {
 
     private void putEntry(EObject owner, EReference mapRef, EObject entry, Consumer<AbstractOperation> sink) {
         Object key = EmfMaps.keyOf(mapRef, entry, ids::of);
+        Object rawKey = entry.eGet(EmfMaps.keyFeature(mapRef));
         Object rawValue = entry.eGet(EmfMaps.valueFeature(mapRef));
         MapValue cell = EmfMaps.cellOf(mapRef, rawValue, ids::of);
+        // A contained key or value element is created before the entry op that references it by id.
+        if (EmfMaps.hasContainmentKey(mapRef) && rawKey instanceof EObject keyElement) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(keyElement, ids::of), false));
+        }
         if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), false));
         }
@@ -98,11 +103,16 @@ final class NotificationTranslator {
 
     private void removeEntry(EObject owner, EReference mapRef, EObject entry, Consumer<AbstractOperation> sink) {
         Object key = EmfMaps.keyOf(mapRef, entry, ids::of);
+        Object rawKey = entry.eGet(EmfMaps.keyFeature(mapRef));
         Object rawValue = entry.eGet(EmfMaps.valueFeature(mapRef));
         MapValue cell = EmfMaps.cellOf(mapRef, rawValue, ids::of);
         sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key, cell, null));
+        // A contained key or value element is deleted after the entry op that released it.
         if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), true));
+        }
+        if (EmfMaps.hasContainmentKey(mapRef) && rawKey instanceof EObject keyElement) {
+            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(keyElement, ids::of), true));
         }
     }
 

@@ -179,6 +179,9 @@ public final class WireCodec {
         if (v instanceof Instant t) {
             return Json.obj("k", "t", "v", t.toString());
         }
+        if (v instanceof ModelElementId ref) {
+            return Json.obj("k", "ref", "v", ref.value()); // an EObject map key, carried as its element id
+        }
         // Unknown value type: carry its string form (enums, custom datatypes).
         return Json.obj("k", "s", "v", v.toString());
     }
@@ -203,6 +206,7 @@ public final class WireCodec {
             case "bi" -> new BigInteger((String) v);
             case "bd" -> new BigDecimal((String) v);
             case "t" -> Instant.parse((String) v);
+            case "ref" -> ModelElementId.fromString((String) v);
             default -> throw new IllegalArgumentException("unknown value kind: " + k);
         };
     }
