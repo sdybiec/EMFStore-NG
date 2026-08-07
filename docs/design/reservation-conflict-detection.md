@@ -1,15 +1,16 @@
 # Design note — Reservation-based conflict detection
 
-**Status:** prototype — built and **verified equivalent** to the pairwise strategy, not yet wired into the sync
-path (which still runs the pairwise `ConflictDetector`). · **Scope:** an alternative conflict-detection *engine*
-that finds conflicts by intersecting operation footprints (EMFStore's reservation-map idea) instead of the
-pairwise `conflicts(a, b)` dispatch — why it's more ergonomic, how it stays a bit-identical drop-in, and how the
-two domain rules become reservation *granularity*. · **Related:**
-[customizing-conflict-detection.md](customizing-conflict-detection.md) (the `FeatureConflictPolicy` and the two
-rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the relations and the reference-index
-tables). **Grounded in**
-`conflict/{ReservationSet,ReservationConflictDetector,FeatureConflictPolicy,FineGrainedConflictStrategy,ConflictDetector,Conflict,ConflictResult,Severity}.java`,
-tests `conflict/ReservationConflictDetectorTest.java`.
+**Status:** built and **wired in** — `ConflictDetector.reservationBacked(policy)` is a drop-in that drives the
+real sync seams (the update gate and the `Merger`) through the reservation index; verified equivalent to the
+pairwise strategy. · **Scope:** an alternative conflict-detection *engine* that finds conflicts by intersecting
+operation footprints (EMFStore's reservation-map idea) instead of the pairwise `conflicts(a, b)` dispatch — why
+it's more ergonomic, how it stays a bit-identical drop-in, and how the two domain rules become reservation
+*granularity*. · **Related:** [customizing-conflict-detection.md](customizing-conflict-detection.md) (the
+`FeatureConflictPolicy` and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the
+relations and the reference-index tables). **Grounded in**
+`conflict/{ReservationSet,ReservationIndex,ReservationConflictDetector,ConflictDetector,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
+`client/FineGrainedConflictDetection.java`, `merge/Merger.java`, tests
+`conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest}.java`.
 
 ---
 
@@ -85,14 +86,32 @@ may over-include, never under-include). Candidates are visited in incoming order
 detector. Each op's footprint is compiled **once** and cached by identity (`Footprint`), so an op in many
 comparisons is built once, not per pair.
 
-## Status, and how it would land
+## How it landed — wired in as the candidate finder
 
-It is a proven-equivalent alternative engine, **not yet wired into the sync path** — `SynchronizationController`
-and `Merger` still use the pairwise `ConflictDetector`. The natural adoption is **hybrid**, matching EMFStore:
-the reservation index is the fast candidate finder, and the existing severity resolution grades candidates and
-builds the merge decisions — so nothing about the hard/soft model or the decision graph changes. It reuses the
-same `FeatureConflictPolicy` (hand-built or metamodel-derived), so the customization work is shared, not
-duplicated.
+Adoption is **hybrid**, matching EMFStore, and it is now the shipped shape: the reservation index is the fast
+candidate finder, and the existing severity resolution grades candidates and builds the merge decisions — so
+nothing about the hard/soft model or the decision graph changes.
+
+`ConflictDetector.reservationBacked(policy)` is the entry point. It returns a plain `ConflictDetector` whose
+`detect` finds candidates through a shared `ReservationIndex` (O(n)) and grades only those with the fine-grained
+strategy under `policy`; `requires` and everything else are unchanged. Because it *is* a `ConflictDetector`, it
+drops into every sync seam that already takes one — the update gate (`FineGrainedConflictDetection`), the
+`Merger`, and the unified `SynchronizationController(server, projectSpace, branch, ConflictDetector, clientId)`
+constructor — with **no change to those classes**:
+
+```java
+ConflictDetector detector = ConflictDetector.reservationBacked(mapper.conflictPolicy(library));
+var controller = new SynchronizationController(server, projectSpace, branch, detector, clientId);
+```
+
+The keying that drives candidacy lives in one place (`ReservationIndex`), shared by both the footprint detector
+and `reservationBacked`, so the sound over-approximation has a single source of truth. `reservationBacked` ties
+the strategy and the candidate policy together by construction (the fine-grained strategy with that policy), so
+the index stays sound for what grades the candidates — it is not meant to front an unrelated custom strategy. It
+reuses the same `FeatureConflictPolicy` (hand-built or metamodel-derived), so the customization work is shared,
+not duplicated. Tests assert `reservationBacked` `detect` equals the pairwise detector across default, unordered,
+and keyed policies; that the keying is sound over the whole reference-index matrix (a real conflict always shares
+a key); that `requires` is unchanged; and that the gate and the `Merger` see the same hard conflict through it.
 
 **Open item.** The delete/opposite reservations (EMFStore's `ExistenceOppositeReservationMap`) need each
 reference operation to carry its opposite feature — the `bidirectional`/`oppositeFeature` fields that Vellum
@@ -103,5 +122,6 @@ same `EmfModelMapper` derivation path) is the prerequisite for reserving both en
 
 Footprint intersection is a more ergonomic engine — declare an operation's claim, and conflicts (and the two
 domain rules) emerge from set overlap rather than pairwise branches — and it is O(n) via an inverted index over
-reservation keys. It reproduces the pairwise strategy's verdicts exactly (an exhaustive oracle proves it), so it
-can drop in as a candidate finder in front of the existing severity grading whenever the sync path wants it.
+reservation keys. It reproduces the pairwise strategy's verdicts exactly (an exhaustive oracle proves it), and it
+is now wired in through `ConflictDetector.reservationBacked` as the candidate finder in front of the existing
+severity grading — a transparent drop-in for the sync gate and the `Merger`, no change to either.

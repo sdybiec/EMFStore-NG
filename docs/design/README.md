@@ -62,7 +62,8 @@ what both notes turn on.
 - **[reservation-conflict-detection.md](reservation-conflict-detection.md)** — an alternative detection *engine*
   (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise
   comparison, with the two domain rules expressed as reservation granularity, an O(n) inverted-index candidate
-  finder, and an exhaustive oracle proving it bit-identical to the pairwise strategy.
+  finder, and an exhaustive oracle proving it bit-identical to the pairwise strategy — now wired into the sync
+  path (gate + `Merger`) via `ConflictDetector.reservationBacked`.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path.
 - **[version-format-migration.md](version-format-migration.md)** — how a stored version/snapshot blob's on-disk
