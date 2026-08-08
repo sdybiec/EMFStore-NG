@@ -37,8 +37,10 @@ and used by both. That is the axis the split follows.
 The JDK `com.sun.net.httpserver` provider is one binding (`JdkServerExchange`); an embedded server (Jetty, …)
 is a sibling adapter that supplies its own `ServerExchange` and calls the same `handle`, so replacing the
 default provider is an adapter, not a rewrite of the routing/streaming/error logic. `ServerExchangeSeamTest`
-drives the handler with a pure in-memory exchange — no JDK HTTP types — to prove the decoupling. (`AdminHttpServer`
-and `EditViewHttpServer` still call `com.sun` directly; migrating them onto the seam is the same mechanical step.)
+drives the handlers with a pure in-memory exchange — no JDK HTTP types — to prove the decoupling. All three
+JSON servers (`Repository`, `Admin`, `EditView`) route over the seam; `JdkServerExchange` is the only class in
+any handler path that touches `com.sun.net.httpserver`, so an embedded-server (Jetty) binding is a single new
+adapter shared by all three.
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 
 ## The dependency DAG — top ← http ← hessian

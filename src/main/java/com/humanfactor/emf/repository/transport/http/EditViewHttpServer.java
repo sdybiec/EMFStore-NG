@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.CommitRejectedException;
 import com.humanfactor.emf.repository.version.Branch;
 
+import com.humanfactor.emf.repository.transport.ServerExchange;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -125,15 +126,25 @@ public final class EditViewHttpServer {
 
     // ---- dispatch --------------------------------------------------------------
 
+    /** The JDK-provider entry point registered with {@code createContext}; wraps the exchange and handles it. */
     private void dispatch(HttpExchange exchange) throws IOException {
+        handle(new JdkServerExchange(exchange));
+    }
+
+    /**
+     * The transport-neutral request entry point (production-readiness PROD-13): any HTTP provider — the JDK
+     * default or an embedded server such as Jetty — drives the identical edit-view routing by supplying its own
+     * {@link ServerExchange} binding.
+     */
+    public void handle(ServerExchange exchange) throws IOException {
         applyCors(exchange);
         try {
-            String method = exchange.getRequestMethod();
+            String method = exchange.method();
             if (method.equals("OPTIONS")) {
-                exchange.sendResponseHeaders(204, -1);
+                exchange.beginResponse(204, 0).close(); // 204, no body
                 return;
             }
-            String[] p = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+            String[] p = exchange.path().replaceAll("^/|/$", "").split("/");
             Object result = route(exchange, method, p);
             if (result != HANDLED) {
                 respond(exchange, 200, result);
@@ -145,7 +156,7 @@ public final class EditViewHttpServer {
         }
     }
 
-    private Object route(HttpExchange ex, String method, String[] p) throws IOException {
+    private Object route(ServerExchange ex, String method, String[] p) throws IOException {
         // The self-contained browser editor (a thin client over these routes). Unauthenticated to serve — every
         // action it performs authenticates via /login and passes the session's own authorization on the server.
         if (method.equals("GET") && (p.length == 0 || p[0].isEmpty() || p[0].equals("ui"))) {
@@ -208,16 +219,15 @@ public final class EditViewHttpServer {
 
     // ---- SSE push --------------------------------------------------------------
 
-    private void streamEvents(HttpExchange ex, String viewKey) throws IOException {
+    private void streamEvents(ServerExchange ex, String viewKey) throws IOException {
         protocol.render(viewKey); // 404s if the view session is not open before we hold the stream open
-        ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-        ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        ex.getResponseHeaders().set("Connection", "keep-alive");
-        ex.sendResponseHeaders(200, 0);
+        ex.setResponseHeader("Content-Type", "text/event-stream; charset=utf-8");
+        ex.setResponseHeader("Cache-Control", "no-cache");
+        ex.setResponseHeader("Connection", "keep-alive");
 
         BlockingQueue<Map<String, Object>> queue = new LinkedBlockingQueue<>();
         EditSession.Subscription sub = protocol.subscribe(viewKey, queue::offer);
-        try (OutputStream os = ex.getResponseBody()) {
+        try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             while (!Thread.currentThread().isInterrupted()) {
@@ -245,7 +255,7 @@ public final class EditViewHttpServer {
         return Json.obj("sessionId", s.id().value(), "username", s.username());
     }
 
-    private LogMessage logFrom(HttpExchange ex, Map<String, Object> body) {
+    private LogMessage logFrom(ServerExchange ex, Map<String, Object> body) {
         String author = sessions.resolve(requireSession(ex)).username();
         String message = body.get("message") == null ? "" : String.valueOf(body.get("message"));
         return new LogMessage(author, Instant.now(), message);
@@ -274,23 +284,22 @@ public final class EditViewHttpServer {
         return 500;
     }
 
-    private void applyCors(HttpExchange ex) {
+    private void applyCors(ServerExchange ex) {
         if (allowedOrigins.isEmpty()) {
             return;
         }
-        String origin = ex.getRequestHeaders().getFirst("Origin");
+        String origin = ex.requestHeader("Origin");
         if (origin != null && allowedOrigins.contains(origin)) {
-            var h = ex.getResponseHeaders();
-            h.set("Access-Control-Allow-Origin", origin);
-            h.add("Vary", "Origin");
-            h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-            h.set("Access-Control-Allow-Headers", "X-Session-Id, Content-Type");
-            h.set("Access-Control-Max-Age", "600");
+            ex.setResponseHeader("Access-Control-Allow-Origin", origin);
+            ex.setResponseHeader("Vary", "Origin");
+            ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+            ex.setResponseHeader("Access-Control-Allow-Headers", "X-Session-Id, Content-Type");
+            ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }
 
-    private SessionId requireSession(HttpExchange ex) {
-        String value = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+    private SessionId requireSession(ServerExchange ex) {
+        String value = ex.requestHeader(SESSION_HEADER);
         if (value == null || value.isEmpty()) {
             throw new AuthenticationException("missing " + SESSION_HEADER);
         }
@@ -305,32 +314,30 @@ public final class EditViewHttpServer {
         return String.valueOf(v);
     }
 
-    private Map<String, Object> body(HttpExchange ex) throws IOException {
-        byte[] bytes = ex.getRequestBody().readAllBytes();
+    private Map<String, Object> body(ServerExchange ex) throws IOException {
+        byte[] bytes = ex.requestBody().readAllBytes();
         if (bytes.length == 0) {
             return Map.of();
         }
         return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
-    private void respond(HttpExchange ex, int status, Object body) throws IOException {
+    private void respond(ServerExchange ex, int status, Object body) throws IOException {
         byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        ex.setResponseHeader("Content-Type", "application/json; charset=utf-8");
+        try (OutputStream os = ex.beginResponse(status, bytes.length)) {
             os.write(bytes);
         }
     }
 
-    private void respondHtml(HttpExchange ex, String html) throws IOException {
+    private void respondHtml(ServerExchange ex, String html) throws IOException {
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        ex.setResponseHeader("Content-Type", "text/html; charset=utf-8");
         // The editor is self-contained (inline CSS/JS); a strict CSP keeps it that way. connect-src 'self'
         // covers the JSON calls and the SSE stream, both same-origin.
-        ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+        ex.setResponseHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
                 + "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'");
-        ex.sendResponseHeaders(200, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        try (OutputStream os = ex.beginResponse(200, bytes.length)) {
             os.write(bytes);
         }
     }

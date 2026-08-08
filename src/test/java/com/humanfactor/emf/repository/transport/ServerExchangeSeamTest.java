@@ -66,6 +66,21 @@ class ServerExchangeSeamTest {
         assertEquals(400, ex.status); // IllegalArgumentException("no route") → 400
     }
 
+    @Test
+    void theAdminServerAlsoRoutesOverTheSeam() throws Exception {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        var api = new com.humanfactor.emf.repository.admin.AdminControlApi(sessions, java.util.Set.of("op"),
+                new com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog());
+        var admin = new com.humanfactor.emf.repository.transport.http.AdminHttpServer(api, sessions, 0);
+
+        FakeExchange ex = new FakeExchange("POST", "/login", null, "{\"username\":\"op\",\"password\":\"pw\"}");
+        admin.handle(ex);
+
+        assertEquals(200, ex.status);
+        assertTrue(ex.bodyString().contains("sessionId"), ex.bodyString());
+    }
+
     /** A pure in-memory {@link ServerExchange} — no JDK HTTP types — capturing the response for assertions. */
     private static final class FakeExchange implements ServerExchange {
         private final String method;

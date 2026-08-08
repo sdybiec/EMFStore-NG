@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 
+import com.humanfactor.emf.repository.transport.ServerExchange;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -149,28 +150,36 @@ public final class AdminHttpServer {
 
     // ---- dispatch --------------------------------------------------------------
 
+    /** The JDK-provider entry point registered with {@code createContext}; wraps the exchange and handles it. */
     private void dispatch(HttpExchange exchange) throws IOException {
+        handle(new JdkServerExchange(exchange));
+    }
+
+    /**
+     * The transport-neutral request entry point (production-readiness PROD-13): any HTTP provider — the JDK
+     * default or an embedded server such as Jetty — drives the identical admin routing by supplying its own
+     * {@link ServerExchange} binding.
+     */
+    public void handle(ServerExchange exchange) throws IOException {
         try (com.humanfactor.emf.repository.logging.CorrelationContext.Scope scope =
                      com.humanfactor.emf.repository.logging.CorrelationContext.begin(
-                             exchange.getRequestHeaders().getFirst(
-                                     com.humanfactor.emf.repository.logging.CorrelationContext.HEADER));
+                             exchange.requestHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER));
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
-                             exchange.getRequestHeaders().getFirst(
-                                     com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+                             exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
             dispatch0(exchange);
         }
     }
 
-    private void dispatch0(HttpExchange exchange) throws IOException {
+    private void dispatch0(ServerExchange exchange) throws IOException {
         applyCors(exchange);
         try {
-            String method = exchange.getRequestMethod();
+            String method = exchange.method();
             if (method.equals("OPTIONS")) { // CORS preflight — headers already applied
-                exchange.sendResponseHeaders(204, -1);
+                exchange.beginResponse(204, 0).close(); // 204, no body
                 return;
             }
-            String[] p = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+            String[] p = exchange.path().replaceAll("^/|/$", "").split("/");
             Object result = route(exchange, method, p);
             if (result != HANDLED) {
                 respond(exchange, 200, result);
@@ -183,22 +192,21 @@ public final class AdminHttpServer {
     }
 
     /** Emits allowlisted CORS response headers so a cross-node console (the node picker) can call this node. */
-    private void applyCors(HttpExchange ex) {
+    private void applyCors(ServerExchange ex) {
         if (allowedOrigins.isEmpty()) {
             return; // same-origin only (the secure default)
         }
-        String origin = ex.getRequestHeaders().getFirst("Origin");
+        String origin = ex.requestHeader("Origin");
         if (origin != null && allowedOrigins.contains(origin)) {
-            var h = ex.getResponseHeaders();
-            h.set("Access-Control-Allow-Origin", origin);
-            h.add("Vary", "Origin");
-            h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-            h.set("Access-Control-Allow-Headers", "X-Session-Id, Content-Type, X-Correlation-Id, traceparent");
-            h.set("Access-Control-Max-Age", "600");
+            ex.setResponseHeader("Access-Control-Allow-Origin", origin);
+            ex.setResponseHeader("Vary", "Origin");
+            ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+            ex.setResponseHeader("Access-Control-Allow-Headers", "X-Session-Id, Content-Type, X-Correlation-Id, traceparent");
+            ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }
 
-    private Object route(HttpExchange ex, String method, String[] p) throws IOException {
+    private Object route(ServerExchange ex, String method, String[] p) throws IOException {
         // The operator console (a self-contained static page). Unauthenticated to serve — every action it
         // performs authenticates via /login and is checked by the API's operator gate.
         if (method.equals("GET") && (p.length == 0 || p[0].isEmpty() || p[0].equals("ui"))) {
@@ -318,10 +326,10 @@ public final class AdminHttpServer {
                         return streamBackup(ex, sid);
                     }
                     if (method.equals("POST") && p.length == 3 && p[2].equals("verify")) {
-                        return renderReport(api.verifyBackup(sid, ex.getRequestBody()));
+                        return renderReport(api.verifyBackup(sid, ex.requestBody()));
                     }
                     if (method.equals("POST") && p.length == 3 && p[2].equals("restore")) {
-                        api.restoreStore(sid, ex.getRequestBody(), queryParam(ex, "confirm"));
+                        api.restoreStore(sid, ex.requestBody(), queryParam(ex, "confirm"));
                         return Json.obj("ok", true, "action", "store-restore");
                     }
                     break;
@@ -332,7 +340,7 @@ public final class AdminHttpServer {
         throw new IllegalArgumentException("no route: " + method + " /" + String.join("/", p));
     }
 
-    private Object tenantCommand(HttpExchange ex, SessionId sid, String tenant, String command)
+    private Object tenantCommand(ServerExchange ex, SessionId sid, String tenant, String command)
             throws IOException {
         switch (command) {
             case "suspend" -> api.suspendTenant(sid, tenant);
@@ -351,20 +359,19 @@ public final class AdminHttpServer {
      * one {@code data:} frame, with a periodic heartbeat comment so idle streams and proxies stay alive. On
      * client disconnect (a failed write) or server stop (thread interrupt) the subscription is dropped.
      */
-    private void streamEvents(HttpExchange ex, SessionId sid) throws IOException {
+    private void streamEvents(ServerExchange ex, SessionId sid) throws IOException {
         api.authorizeOperator(sid); // operator role required — this runs no command, so gate it here
         AdminEventBus bus = events;
         if (bus == null) {
             throw new AdminNotConfiguredException("events");
         }
-        ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-        ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        ex.getResponseHeaders().set("Connection", "keep-alive");
-        ex.sendResponseHeaders(200, 0); // 0 ⇒ chunked, open-ended
+        ex.setResponseHeader("Content-Type", "text/event-stream; charset=utf-8");
+        ex.setResponseHeader("Cache-Control", "no-cache");
+        ex.setResponseHeader("Connection", "keep-alive");
 
         BlockingQueue<AdminEvent> queue = new LinkedBlockingQueue<>();
         AdminEventBus.Subscription sub = bus.subscribe(queue::offer);
-        try (OutputStream os = ex.getResponseBody()) {
+        try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             while (!Thread.currentThread().isInterrupted()) {
@@ -392,14 +399,13 @@ public final class AdminHttpServer {
      * before the response is sent so a wiring/authorization failure maps to a clean JSON status (nothing
      * half-written); it is bounded by the store's size.
      */
-    private Object streamBackup(HttpExchange ex, SessionId sid) throws IOException {
+    private Object streamBackup(ServerExchange ex, SessionId sid) throws IOException {
         java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
         api.backupStore(sid, buf);
         byte[] archive = buf.toByteArray();
-        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
-        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"vellum-backup.vellum\"");
-        ex.sendResponseHeaders(200, archive.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        ex.setResponseHeader("Content-Type", "application/octet-stream");
+        ex.setResponseHeader("Content-Disposition", "attachment; filename=\"vellum-backup.vellum\"");
+        try (OutputStream os = ex.beginResponse(200, archive.length)) {
             os.write(archive);
         }
         return HANDLED;
@@ -468,8 +474,8 @@ public final class AdminHttpServer {
     }
 
     /** Reads a query-string parameter (the archive is the request body, so restore's confirm rides the URL). */
-    private static String queryParam(HttpExchange ex, String key) {
-        String query = ex.getRequestURI().getQuery();
+    private static String queryParam(ServerExchange ex, String key) {
+        String query = ex.rawQuery();
         if (query == null) {
             return null;
         }
@@ -529,8 +535,8 @@ public final class AdminHttpServer {
 
     // ---- helpers (mirroring RepositoryHttpServer) ------------------------------
 
-    private SessionId requireSession(HttpExchange ex) {
-        String value = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+    private SessionId requireSession(ServerExchange ex) {
+        String value = ex.requestHeader(SESSION_HEADER);
         if (value == null || value.isEmpty()) {
             throw new AuthenticationException("missing " + SESSION_HEADER);
         }
@@ -562,33 +568,31 @@ public final class AdminHttpServer {
         return String.valueOf(v);
     }
 
-    private Map<String, Object> body(HttpExchange ex) throws IOException {
-        byte[] bytes = ex.getRequestBody().readAllBytes();
+    private Map<String, Object> body(ServerExchange ex) throws IOException {
+        byte[] bytes = ex.requestBody().readAllBytes();
         if (bytes.length == 0) {
             return Map.of();
         }
         return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
-    private void respond(HttpExchange ex, int status, Object body) throws IOException {
+    private void respond(ServerExchange ex, int status, Object body) throws IOException {
         byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        ex.setResponseHeader("Content-Type", "application/json; charset=utf-8");
+        try (OutputStream os = ex.beginResponse(status, bytes.length)) {
             os.write(bytes);
         }
     }
 
-    private void respondHtml(HttpExchange ex, String html) throws IOException {
+    private void respondHtml(ServerExchange ex, String html) throws IOException {
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        ex.setResponseHeader("Content-Type", "text/html; charset=utf-8");
         // The console is self-contained (inline CSS/JS); a strict CSP keeps it that way and blocks injection.
         // connect-src allows same-origin plus any https node endpoint (the multi-node picker targets other
         // nodes' admin ports by URL); everything else is locked down.
-        ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+        ex.setResponseHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
                 + "script-src 'unsafe-inline'; connect-src 'self' https:; base-uri 'none'; form-action 'none'");
-        ex.sendResponseHeaders(200, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        try (OutputStream os = ex.beginResponse(200, bytes.length)) {
             os.write(bytes);
         }
     }
