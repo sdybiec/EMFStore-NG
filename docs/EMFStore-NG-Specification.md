@@ -1678,6 +1678,13 @@ metrics:
   with history) against a file-backed JDBC provider (which spills encoded bytes to disk and decodes on demand,
   so heap stays flat — ~5 MB at any depth vs ~200 MB in-memory at 1k versions). The reason production runs on
   JDBC; heap magnitudes are read as a scaling law, only the structural facts asserted (§12, §14).
+- `TransientHeapConcurrencyBenchmarkTest` — the OOM-under-load question: each checkout materializes a full,
+  independent model, so N concurrent checkouts hold N live models. Resolves the head on N threads at once and
+  measures both the peak heap during the concurrent resolve (transient replay garbage included, via
+  `MemoryPoolMXBean.resetPeakUsage`) and the retained heap once N are held, then reports how many concurrent
+  checkouts the current heap holds before OOM. Server memory under load scales with concurrent in-flight
+  checkouts × model size — the knob a checkout semaphore / request admission must bound, and what streaming
+  partitioned checkout (§14.4) relaxes (§6.2, §14).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
