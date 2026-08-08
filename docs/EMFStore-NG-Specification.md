@@ -73,6 +73,7 @@ Status: Draft · Audience: implementers & architects · Deliverable: this docume
   - [14.6 Binary / large-value data (BLOBs)](#146-binary--large-value-data-blobs)
   - [14.7 Transport security & session lifecycle](#147-transport-security--session-lifecycle)
   - [14.8 Concurrency & atomicity of version-tree writes](#148-concurrency--atomicity-of-version-tree-writes)
+  - [14.9 Performance & concurrency benchmarks](#149-performance--concurrency-benchmarks)
 - [15. Non-Functional Requirements](#15-non-functional-requirements)
 - [16. Extension Points (Summary)](#16-extension-points-summary)
 - [17. Implementation Plan](#17-implementation-plan)
@@ -1608,6 +1609,52 @@ atomic and serialized per branch**:
   so a version is never visible without its change package.
 
 These guarantees underpin the **Consistency** and **Correctness** NFRs (§15).
+
+### 14.9 Performance & concurrency benchmarks
+
+Two complementary harnesses verify the properties above, split by goal — one *hunts
+bottlenecks*, the other *hunts races* — and they need opposite designs (deterministic
+single-thread timing vs adversarial multi-thread interleaving), so they are kept separate.
+
+**Test data (`GutenbergFixture`).** Both draw on the real EMF Extended Library model at two
+scales, because the choice of data changes what the numbers reveal:
+
+| Dataset | Metamodel | Size | What it exposes |
+|---|---|---|---|
+| `SYNTHETIC_SMALL` | `library.ecore` (extlibrary 1.0.0) | tunable (books knob) | fast, CI-friendly size sweeps for bottleneck curves |
+| `REAL_LARGE` | `library220.ecore` (2.2.0) | ~30k elements (`gutenberg.library`) | `BookCategory` EEnum + `books` feature-map group + external Person metamodel + real author→book skew; the snapshot-interval tradeoff (§13.3.1) only becomes visible at this scale |
+
+**Performance benchmarks** (opt-in via `-Dvellum.bench`; the heavy real dataset separately gated
+behind `-Dvellum.bench.large`) time the full path length and attribute cost through the §13.3.1
+metrics:
+
+- `EndToEndScenarioBenchmarkTest` — the full offline round-trip (edit → durable log → recover →
+  commit → server versioning/snapshot → checkout) over **both** datasets: cold checkout, offline
+  edit→commit cycle (per-phase p50/p95/p99), a **snapshot-interval sweep** wired to
+  `vellum_resolve_replay_depth`, and two-client contention (`staleBaseRejectionRatio`). On the
+  real model the sweep shows ~15× faster head resolve under tight vs wide snapshotting — against
+  ~1.1× on the 576-element synthetic, which is the reason to carry the large dataset.
+- `OfflineWorkflowBenchmarkTest` — the durable pending log (sync-each vs group-commit vs recover)
+  and the offline-commit cycle in isolation (§14.2).
+- `SyncScenarioBenchmarkTest` — server-side: large checkout, contended commit, secured-commit
+  overhead, and operation-based merge cost.
+- `CommitCeilingBenchmarkTest` — the single-project sequential commit ceiling, for capacity planning.
+
+**Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
+many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
+server and a JDBC-backed H2 fleet (`JdbcCommitCoordinator` / `JdbcLockStore` /
+`JdbcCommitTokenStore`):
+
+| Invariant | Asserts |
+|---|---|
+| No lost update | N threads commit one base per round → exactly one wins, history advances by one, the chain stays contiguous (§7.1, §14.8) |
+| Exactly-once | N threads fire the same commit token concurrently → all dedupe to one version, one append (§14.3) |
+| Lease exclusion | N owners race one free `sync` lease → exactly one holder at any instant (§7.3, §14.8) |
+| Durable-log isolation | Independent workspaces record + flush + recover concurrently → each recovers exactly its own log, in order (§14.2) |
+
+A violated invariant is a hard failure, not a slow number, so — unlike the opt-in benchmarks —
+this harness runs in the normal CI suite; `-Dvellum.stress=true` cranks the thread and round
+counts up for a soak.
 
 ---
 
