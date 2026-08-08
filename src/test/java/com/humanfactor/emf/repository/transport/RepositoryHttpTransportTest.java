@@ -112,6 +112,9 @@ class RepositoryHttpTransportTest {
 
         assertEquals(List.of("trunk"), client.branches("proj"));
         assertEquals(2, client.history("proj", Branch.DEFAULT).size());
+
+        // The HTTP/2-preferring client gracefully falls back to HTTP/1.1 against the JDK provider (no ALPN h2).
+        assertEquals(java.net.http.HttpClient.Version.HTTP_1_1, client.httpVersion());
     }
 
     @Test

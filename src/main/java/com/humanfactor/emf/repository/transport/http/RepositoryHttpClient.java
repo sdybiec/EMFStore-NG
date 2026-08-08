@@ -76,15 +76,22 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private volatile String sessionId;
     private volatile int streamThreshold = DEFAULT_STREAM_THRESHOLD;
     private volatile Duration requestTimeout; // null ⇒ no per-request deadline
+    private volatile HttpClient.Version lastResponseVersion; // the protocol the last call negotiated (HTTP/2 or 1.1)
 
     public RepositoryHttpClient(URI baseUri, HttpClient http) {
         this.base = baseUri;
         this.http = http;
     }
 
-    /** Builds a client with an HTTPS trust configuration (the production path). */
+    /**
+     * Builds a client with an HTTPS trust configuration (the production path). It <b>negotiates HTTP/2</b> over
+     * TLS via ALPN when the server offers it (the embedded Jetty provider does), and transparently falls back
+     * to HTTP/1.1 otherwise (the JDK {@code com.sun} provider) — the wire protocol is invisible to callers, who
+     * get the same domain objects either way. {@link #httpVersion()} reports what the last call negotiated.
+     */
     public static RepositoryHttpClient https(URI baseUri, SSLContext tls) {
-        return new RepositoryHttpClient(baseUri, HttpClient.newBuilder().sslContext(tls).build());
+        return new RepositoryHttpClient(baseUri,
+                HttpClient.newBuilder().sslContext(tls).version(HttpClient.Version.HTTP_2).build());
     }
 
     /**
@@ -96,7 +103,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     public static RepositoryHttpClient https(URI baseUri, SSLContext tls,
                                              Duration connectTimeout, Duration requestTimeout) {
-        HttpClient.Builder builder = HttpClient.newBuilder().sslContext(tls);
+        HttpClient.Builder builder = HttpClient.newBuilder().sslContext(tls).version(HttpClient.Version.HTTP_2);
         if (connectTimeout != null) {
             builder.connectTimeout(connectTimeout);
         }
@@ -116,6 +123,15 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     public String sessionId() {
         return sessionId;
+    }
+
+    /**
+     * The HTTP protocol version the most recent call negotiated ({@code HTTP_2} against an HTTP/2 server such as
+     * the Jetty provider, {@code HTTP_1_1} against the JDK provider), or {@code null} before any call. A
+     * diagnostic — the protocol never changes the returned domain objects.
+     */
+    public HttpClient.Version httpVersion() {
+        return lastResponseVersion;
     }
 
     /** Reuses an existing session token (e.g. one obtained out of band). */
@@ -353,6 +369,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         HttpResponse<InputStream> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            lastResponseVersion = resp.version();
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
@@ -393,6 +410,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         HttpResponse<InputStream> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            lastResponseVersion = resp.version();
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
@@ -459,6 +477,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         HttpResponse<String> resp;
         try {
             resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            lastResponseVersion = resp.version();
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {

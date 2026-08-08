@@ -87,6 +87,9 @@ class JettyRepositoryTransportTest {
         VersionId v1 = client.commit("lib", Branch.DEFAULT, v0, retitle("worlds"), LOG);
         assertEquals(v1, client.headOf("lib", Branch.DEFAULT));
         assertEquals("worlds", client.checkout("lib", Branch.DEFAULT).project().element(BOOK).getAttribute("title"));
+
+        // The default HTTP/2 client negotiates h2c with Jetty's cleartext HTTP/2 connector.
+        assertEquals(HttpClient.Version.HTTP_2, client.httpVersion());
     }
 
     @Test
@@ -117,6 +120,8 @@ class JettyRepositoryTransportTest {
             https.login("admin", "pw");
             VersionId v0 = https.share("lib", book("tls"), LOG);
             assertEquals(v0, https.checkout("lib", Branch.DEFAULT).version());
+            // The RepositoryHttpClient negotiated HTTP/2 with the Jetty provider over TLS (ALPN).
+            assertEquals(HttpClient.Version.HTTP_2, https.httpVersion());
         } finally {
             tlsServer.stop();
         }

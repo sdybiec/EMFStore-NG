@@ -44,8 +44,10 @@ pulls it in. A deployment choosing `jetty` adds these to the runtime classpath /
 - `org.eclipse.jetty:jetty-alpn-server` + `org.eclipse.jetty:jetty-alpn-java-server` — ALPN for h2 over TLS.
 
 Under Jetty the JDK servers are built *handler-only* (they route requests but bind no socket), so exactly one
-socket is opened per port. See the [config reference](config-reference.md) for the keys and the transport
-design note for the provider seam.
+socket is opened per port. The `RepositoryHttpClient` **negotiates HTTP/2 transparently** — h2 over TLS (ALPN)
+or h2c over cleartext against the Jetty provider, falling back to HTTP/1.1 against the JDK provider; the wire
+protocol never changes the returned domain objects (`httpVersion()` reports what a call negotiated). See the
+[config reference](config-reference.md) for the keys and the transport design note for the provider seam.
 
 ## Container image
 
