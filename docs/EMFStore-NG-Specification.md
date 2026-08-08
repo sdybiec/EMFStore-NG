@@ -1105,7 +1105,10 @@ valid key, eviction is purely for memory (never coherence), and a per-node cache
 invalidation; sharing a cached version is safe because `resolve` reads `snapshot().state()`, which copies
 per call. A hot-head resolve is ~9× faster cached than raw JDBC (§14.9), and the cache's **hit ratio** and
 residency export through `PerformanceMetrics` (§13.3.1) as the signal for sizing the budget against the
-working set.
+working set. An optional **reuse-distance histogram** (weighted, bucketed relative to the budget, with a
+cold bucket for never-reused accesses) collapses the "is a low hit ratio a thrash or a no-reuse workload?"
+question into one distribution: mass just above the budget means a bigger cache would help; a dominant cold
+bucket means the workload has no reuse to capture and the cache cannot help at any size.
 
 ---
 

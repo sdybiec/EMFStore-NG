@@ -99,4 +99,18 @@ class PerformanceMetricsTest {
         assertTrue(text.contains("vellum_snapshot_cache_entries 5"), text);
         assertTrue(text.contains("vellum_snapshot_cache_hit_ratio 0.75"), text); // 3 / (3 + 1)
     }
+
+    @Test void exportsReuseDistanceWhenTracked() {
+        PerformanceMetrics m = new PerformanceMetrics();
+        ReuseDistanceProfiler profiler = new ReuseDistanceProfiler(1_000, 8_000, 1);
+        profiler.access("a", 100);
+        profiler.access("a", 100);
+        m.trackReuseDistance(profiler);
+        PrometheusExporter exporter = new PrometheusExporter();
+        m.export(exporter);
+        String text = exporter.expose();
+
+        assertTrue(text.contains("vellum_snapshot_cache_reuse_distance_bytes_bucket"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_cold_accesses_total 1"), text);
+    }
 }

@@ -123,6 +123,27 @@ class CachingPersistenceProviderTest {
     }
 
     @Test
+    void feedsTheReuseProfilerFromTheAccessStream() {
+        CachingPersistenceProvider caching = new CachingPersistenceProvider(
+                new InMemoryPersistenceProvider(), new BoundedSnapshotCache(10_000_000));
+        var profiler = new com.humanfactor.emf.repository.observability.ReuseDistanceProfiler(
+                1_000_000, 8_000_000, 1);
+        caching.withReuseProfiler(profiler);
+        VersioningEngine engine = new VersioningEngine(caching, 1_000);
+        engine.share("p", book("a"), log);
+        for (String t : List.of("b", "c", "d")) {
+            engine.commit("p", Branch.DEFAULT, retitle(t), log);
+        }
+        VersionId head = engine.requireBranch("p", Branch.DEFAULT).head();
+
+        engine.resolve("p", head); // first pass — every version cold
+        engine.resolve("p", head); // second pass — every version reused
+
+        assertTrue(profiler.coldAccesses() > 0, "the first resolve records cold accesses");
+        assertTrue(profiler.distances().count() > 0, "the repeat resolve records finite reuse distances");
+    }
+
+    @Test
     void resolvesAreIndependentCopiesThroughTheCache() {
         Fixture f = seeded();
         VersionId head = f.engine.requireBranch("p", Branch.DEFAULT).head();

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.observability.ReuseDistanceProfiler;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
@@ -27,6 +28,7 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     private final PersistenceProvider delegate;
     private final SnapshotCache cache;
     private final VersionCodec weightCodec;
+    private ReuseDistanceProfiler reuseProfiler; // optional diagnostic (spec §13.3.1)
 
     public CachingPersistenceProvider(PersistenceProvider delegate, SnapshotCache cache) {
         this(delegate, cache, new BinaryVersionCodec());
@@ -44,17 +46,37 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         return cache;
     }
 
+    /**
+     * Attaches a reuse-distance profiler (spec §13.3.1) that observes the access stream so an operator can
+     * tell an undersized cache (reuse just beyond the budget) from a no-reuse workload (the cache can't help).
+     */
+    public CachingPersistenceProvider withReuseProfiler(ReuseDistanceProfiler profiler) {
+        this.reuseProfiler = profiler;
+        return this;
+    }
+
     @Override
     public Version version(String projectId, VersionId id) {
         Version cached = cache.get(projectId, id);
         if (cached != null) {
+            if (reuseProfiler != null) {
+                reuseProfiler.access(key(projectId, id), -1); // hit: reuse the remembered weight
+            }
             return cached;
         }
         Version fetched = delegate.version(projectId, id);
         if (fetched != null) {
-            cache.put(projectId, id, fetched, weightCodec.encode(projectId, fetched).length);
+            long weight = weightCodec.encode(projectId, fetched).length;
+            if (reuseProfiler != null) {
+                reuseProfiler.access(key(projectId, id), weight);
+            }
+            cache.put(projectId, id, fetched, weight);
         }
         return fetched;
+    }
+
+    private static String key(String projectId, VersionId id) {
+        return projectId + ':' + id.value();
     }
 
     @Override

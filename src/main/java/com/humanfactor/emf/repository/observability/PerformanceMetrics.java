@@ -45,6 +45,7 @@ public final class PerformanceMetrics {
     private final LongAdder lockStaleBreaks = new LongAdder();
 
     private volatile Supplier<CacheStatsSource> snapshotCache; // optional (spec §12, §13.3.1)
+    private volatile ReuseDistanceProfiler reuseProfiler;      // optional cache diagnostic (spec §13.3.1)
 
     // ---- recording (called from the instrumented engine/service) ----
 
@@ -72,6 +73,9 @@ public final class PerformanceMetrics {
      * {@code metrics.trackSnapshotCache(() -> cachingProvider.cache().stats())}.
      */
     public void trackSnapshotCache(Supplier<CacheStatsSource> source) { this.snapshotCache = source; }
+
+    /** Attaches a snapshot-cache reuse-distance profiler (spec §13.3.1); its distribution exports on scrape. */
+    public void trackReuseDistance(ReuseDistanceProfiler profiler) { this.reuseProfiler = profiler; }
 
     // ---- reads ----
 
@@ -139,6 +143,11 @@ public final class PerformanceMetrics {
             exporter.gauge("vellum_snapshot_cache_resident_bytes",
                     "Snapshot-cache resident weight", cache.residentBytes());
             exporter.gauge("vellum_snapshot_cache_entries", "Snapshot-cache entry count", cache.entries());
+        }
+
+        ReuseDistanceProfiler profiler = reuseProfiler;
+        if (profiler != null) {
+            profiler.export(exporter);
         }
     }
 }
