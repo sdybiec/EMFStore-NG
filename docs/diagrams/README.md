@@ -32,6 +32,7 @@ separately below.
 | [trust-boundary.svg](trust-boundary.svg) | §14.1 Server-side Operation Validation |
 | [large-model-partitioning.svg](large-model-partitioning.svg) | §14.4 Large-Model Partitioning (Tessera) · design note: [reserved-structure-metamodel](../design/reserved-structure-metamodel.md) |
 | [update-notifications.svg](update-notifications.svg) | §14.5 Live Update Notifications |
+| [benchmark-harnesses.svg](benchmark-harnesses.svg) | §14.9 Performance & Concurrency Benchmarks |
 | [example-metamodel-evolution.svg](example-metamodel-evolution.svg) | Appendix B.1 Worked Example — metamodel evolution |
 | [example-commute-check.svg](example-commute-check.svg) | Appendix B.5 Worked Example — commute check |
 
