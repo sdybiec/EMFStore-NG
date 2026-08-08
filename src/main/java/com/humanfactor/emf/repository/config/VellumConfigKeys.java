@@ -24,6 +24,7 @@ public final class VellumConfigKeys {
     public static final String REPOSITORY_PORT = "vellum.repository.port";
     public static final String ADMIN_PORT = "vellum.admin.port";
     public static final String WORKER_THREADS = "vellum.worker.threads";
+    public static final String HTTP_PROVIDER = "vellum.http.provider";
     public static final String REQUEST_TIMEOUT = "vellum.request.timeout";
     public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
@@ -66,6 +67,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(REPOSITORY_PORT, "8080", "Client-facing repository HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(ADMIN_PORT, "8081", "Operator admin HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(WORKER_THREADS, "16", "Repository-port request worker threads"),
+            ConfigKey.optional(HTTP_PROVIDER, "jdk", "HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12)"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
             ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),

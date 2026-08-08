@@ -49,6 +49,11 @@ retiring the JDK provider's process-global `sun.net.httpserver.maxReqTime`). `Je
 drives the real `RepositoryHttpClient` — full session plus both streaming directions, plaintext and HTTPS —
 against a Jetty-hosted `handle`, proving the embedded server is a drop-in provider. The JDK server remains the
 zero-dependency default.
+
+`ServerLauncher` selects the provider with **`vellum.http.provider`** (`jdk` default, or `jetty`): under Jetty
+it hosts both the repository and admin ports on `JettyHttpServer` (with `vellum.request.timeout` as the
+connector idle timeout), building the JDK servers only for their configured `handle` and never starting them.
+So a deployment switches to the production provider with one config key, no code change.
 | `transport.jetty` | 3 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), and `JettyHttpServer` (connector + TLS/rotation + per-connection timeout); serves the same `handle(ServerExchange)` routing as the JDK default |
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 

@@ -46,6 +46,7 @@ import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
 
 import javax.net.ssl.SSLContext;
@@ -115,10 +116,10 @@ public final class ServerLauncher {
          * {@code vellum.ratelimit.*} / {@code vellum.admission.*} and retunable live via the admin surface.
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
-                             String logLevel, int tracingSampleRate) {
-            /** No overload protection wired; log level at the default; tracing off. */
+                             String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis) {
+            /** No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout. */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0);
+                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000);
             }
         }
 
@@ -199,8 +200,11 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.ADMISSION_MAX_CONCURRENT).map(Integer::parseInt).orElse(null);
             String logLevel = cfg.get(VellumConfigKeys.LOG_LEVEL, "INFO");
             int tracingSampleRate = cfg.getInt(VellumConfigKeys.TRACING_SAMPLE_RATE, 0);
+            String httpProvider = cfg.get(VellumConfigKeys.HTTP_PROVIDER, "jdk");
+            long requestTimeoutMillis =
+                    cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
-                    tracingSampleRate);
+                    tracingSampleRate, httpProvider, requestTimeoutMillis);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -249,42 +253,40 @@ public final class ServerLauncher {
      */
     public static final class Node implements AutoCloseable {
 
-        private final RepositoryHttpServer repository;
-        private final AdminHttpServer admin;
-        private final List<Runnable> closers;
+        private final int repositoryPort;
+        private final int adminPort;
+        private final List<Runnable> closers; // ordered: server stops first, then resource releases
         private final Object shutdown = new Object();
         private volatile boolean stopped;
 
-        private Node(RepositoryHttpServer repository, AdminHttpServer admin, List<Runnable> closers) {
-            this.repository = repository;
-            this.admin = admin;
+        private Node(int repositoryPort, int adminPort, List<Runnable> closers) {
+            this.repositoryPort = repositoryPort;
+            this.adminPort = adminPort;
             this.closers = closers;
         }
 
         /** The bound repository (client-facing) port — the real port even when {@code 0} was requested. */
         public int repositoryPort() {
-            return repository.port();
+            return repositoryPort;
         }
 
         /** The bound admin (operator) port. */
         public int adminPort() {
-            return admin.port();
+            return adminPort;
         }
 
-        /** Stops both ports and releases shared resources; idempotent. */
+        /** Stops both ports and releases shared resources, in order; idempotent. */
         public void stop() {
             synchronized (shutdown) {
                 if (stopped) {
                     return;
                 }
                 stopped = true;
-                admin.stop();          // stop the control surface first
-                repository.stop();     // then drain and stop client traffic
                 for (Runnable closer : closers) {
                     try {
                         closer.run();
                     } catch (RuntimeException ignored) {
-                        // best-effort resource release; keep releasing the rest
+                        // best-effort shutdown; keep releasing the rest
                     }
                 }
                 shutdown.notifyAll();
@@ -431,12 +433,18 @@ public final class ServerLauncher {
             adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
         }
 
-        // Boot both ports. Each serves HTTPS when its keystore is configured (the production posture — neither
-        // client traffic nor the operator control surface should travel in the clear), plaintext otherwise.
-        RepositoryHttpServer repository = (config.isRepositoryTls()
-                ? new RepositoryHttpServer(secured, sessions, config.repositoryPort(),
+        // The HTTP provider (production-readiness PROD-13): the JDK com.sun.net.httpserver default, or the
+        // embedded Jetty 12 binding for production (HTTP/2-capable connector, real per-request timeout).
+        boolean jetty = "jetty".equalsIgnoreCase(config.tuning().httpProvider());
+
+        // The configured request handlers. Under Jetty the JDK servers are built only for their
+        // handle(ServerExchange) routing — bound to an ephemeral plaintext port, never started — and Jetty
+        // serves the real ports; under the JDK provider they ARE the servers on the real ports.
+        int repoBind = jetty ? 0 : config.repositoryPort();
+        RepositoryHttpServer repository = (config.isRepositoryTls() && !jetty
+                ? new RepositoryHttpServer(secured, sessions, repoBind,
                         tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
-                : new RepositoryHttpServer(secured, sessions, config.repositoryPort()))
+                : new RepositoryHttpServer(secured, sessions, repoBind))
                         .withHealth(health)
                         .withWorkerThreads(config.workerThreads())
                         .withMetricsTracer(metricsTracer); // export the sampled operation-latency histograms
@@ -446,15 +454,46 @@ public final class ServerLauncher {
         if (loadShedder != null) {
             repository.withLoadShedder(loadShedder);
         }
-        AdminHttpServer admin = config.isAdminTls()
-                ? new AdminHttpServer(adminApi, sessions, config.adminPort(),
+        int adminBind = jetty ? 0 : config.adminPort();
+        AdminHttpServer admin = (config.isAdminTls() && !jetty
+                ? new AdminHttpServer(adminApi, sessions, adminBind,
                         tls(config.adminTlsKeystore(), config.adminTlsPassword()))
-                : new AdminHttpServer(adminApi, sessions, config.adminPort());
+                : new AdminHttpServer(adminApi, sessions, adminBind));
         admin.withEvents(events);
 
-        admin.start();
-        repository.start();
-        return new Node(repository, admin, closers);
+        // Boot both ports. Each serves HTTPS when its keystore is configured (the production posture — neither
+        // client traffic nor the operator control surface should travel in the clear), plaintext otherwise.
+        int repositoryPort;
+        int adminPort;
+        List<Runnable> stops = new ArrayList<>(); // server stops, run before the resource closers
+        if (jetty) {
+            java.time.Duration requestTimeout = java.time.Duration.ofMillis(config.tuning().requestTimeoutMillis());
+            JettyHttpServer jettyRepository = (config.isRepositoryTls()
+                    ? new JettyHttpServer(repository::handle, config.repositoryPort(),
+                            tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                    : new JettyHttpServer(repository::handle, config.repositoryPort()))
+                    .withRequestTimeout(requestTimeout).start();
+            JettyHttpServer jettyAdmin = (config.isAdminTls()
+                    ? new JettyHttpServer(admin::handle, config.adminPort(),
+                            tls(config.adminTlsKeystore(), config.adminTlsPassword()))
+                    : new JettyHttpServer(admin::handle, config.adminPort()))
+                    .withRequestTimeout(requestTimeout).start();
+            repositoryPort = jettyRepository.port();
+            adminPort = jettyAdmin.port();
+            stops.add(jettyAdmin::stop);
+            stops.add(jettyRepository::stop);
+            stops.add(admin::stop);       // release the JDK handler-servers' ephemeral sockets
+            stops.add(repository::stop);
+        } else {
+            admin.start();
+            repository.start();
+            repositoryPort = repository.port();
+            adminPort = admin.port();
+            stops.add(admin::stop);       // stop the control surface first
+            stops.add(repository::stop);  // then drain and stop client traffic
+        }
+        stops.addAll(closers);
+        return new Node(repositoryPort, adminPort, stops);
     }
 
     /**

@@ -382,12 +382,36 @@ class ServerLauncherTest {
     }
 
     @Test
+    void launchesOnTheJettyProviderAndBothPortsServe() throws Exception {
+        // vellum.http.provider=jetty makes the launcher host both servers on embedded Jetty instead of the JDK
+        // default; the same client drives them unchanged.
+        com.humanfactor.emf.repository.config.Config cfg = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
+                        "vellum.http.provider", "jetty",
+                        "vellum.repository.port", "0",
+                        "vellum.admin.port", "0")));
+        try (ServerLauncher.Node node = ServerLauncher.launch(ServerLauncher.Config.from(cfg))) {
+            assertTrue(node.repositoryPort() > 0 && node.adminPort() > 0);
+            assertTrue(node.repositoryPort() != node.adminPort());
+
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin"); // from()'s default users
+            VersionId v0 = repo.share("lib", library(), LOG);
+            assertEquals(v0, repo.checkout("lib", Branch.DEFAULT).version());
+
+            AdminHttpClient admin = adminClient(node);
+            admin.login("admin", "admin");
+            assertEquals(NodeHealth.State.RUNNING, admin.nodeReadiness().state());
+        }
+    }
+
+    @Test
     void aNodeBootsWithOverloadProtectionWiredAndServes() throws Exception {
         // A node launched with a rate limit + admission cap boots and serves (the limiter/shedder are attached
         // with headroom high enough not to interfere with a single client).
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10,
-                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0));
+                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin");

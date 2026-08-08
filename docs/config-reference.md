@@ -70,6 +70,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.repository.port` | no | `8080` | no | no | Client-facing repository HTTP(S) port (0 = ephemeral) |
 | `vellum.admin.port` | no | `8081` | no | no | Operator admin HTTP(S) port (0 = ephemeral) |
 | `vellum.worker.threads` | no | `16` | no | no | Repository-port request worker threads |
+| `vellum.http.provider` | no | `jdk` | no | no | HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12) |
 | `vellum.request.timeout` | no | `30s` | no | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
 | `vellum.repository.tls.keystore` | no | — | no | no | Repository-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.repository.tls.password` | no | — | yes | no | Repository-port TLS keystore password |
