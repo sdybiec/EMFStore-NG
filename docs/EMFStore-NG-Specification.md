@@ -180,6 +180,9 @@ client, Eclipse RCP for the merge and history UIs.
 
 ## 3. Architecture Overview
 
+> For a diagnosis-oriented view — the request lifecycles, the per-operation **cost model**, the memory
+> model, and the pluggable-**seam** catalog — see [`docs/server-internals.md`](server-internals.md).
+
 EMFStore-NG has two deployable components: a **standalone server** (the model
 repository) and a **client** (embedded into a modeling application).
 
