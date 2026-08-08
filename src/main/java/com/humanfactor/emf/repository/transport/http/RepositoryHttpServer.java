@@ -175,6 +175,21 @@ public final class RepositoryHttpServer {
         http.createContext("/", this::dispatch);
     }
 
+    /**
+     * A <b>handler-only</b> server: it configures and routes requests via {@link #handle(ServerExchange)} but
+     * binds <em>no</em> JDK socket — for hosting on another HTTP provider (the embedded Jetty binding). Calling
+     * {@link #start()} or {@link #port()} on it throws; {@link #stop()} only releases anything it created.
+     */
+    public static RepositoryHttpServer handler(SecuredRepositoryService server, SessionManager sessions) {
+        return new RepositoryHttpServer(server, sessions);
+    }
+
+    private RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions) {
+        this.server = server;
+        this.sessions = sessions;
+        this.http = null; // no JDK socket — handle(ServerExchange) is driven by an external provider
+    }
+
     /** Caps how many operations one streamed commit may carry (DoS backstop). */
     public RepositoryHttpServer maxStreamedOperations(int max) {
         this.maxStreamedOperations = max;
@@ -306,13 +321,18 @@ public final class RepositoryHttpServer {
     }
 
     public RepositoryHttpServer start() {
+        if (http == null) {
+            throw new IllegalStateException("handler-only server has no JDK socket; host handle() on another provider");
+        }
         http.setExecutor(executor); // null ⇒ JDK default (dispatcher-thread) executor
         http.start();
         return this;
     }
 
     public void stop() {
-        http.stop(gracefulStopSeconds);
+        if (http != null) {
+            http.stop(gracefulStopSeconds);
+        }
         if (ownedExecutor != null) {
             ownedExecutor.shutdown(); // release the worker pool we created
         }
@@ -329,6 +349,9 @@ public final class RepositoryHttpServer {
 
     /** The bound port (useful when constructed with port 0 for an ephemeral port). */
     public int port() {
+        if (http == null) {
+            throw new IllegalStateException("handler-only server has no bound port");
+        }
         return http.getAddress().getPort();
     }
 

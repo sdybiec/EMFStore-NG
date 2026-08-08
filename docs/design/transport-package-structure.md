@@ -54,8 +54,10 @@ zero-dependency default.
 
 `ServerLauncher` selects the provider with **`vellum.http.provider`** (`jdk` default, or `jetty`): under Jetty
 it hosts both the repository and admin ports on `JettyHttpServer` (with `vellum.request.timeout` as the
-connector idle timeout), building the JDK servers only for their configured `handle` and never starting them.
-So a deployment switches to the production provider with one config key, no code change.
+connector idle timeout), building the JDK servers **handler-only** — `RepositoryHttpServer.handler(...)` /
+`AdminHttpServer.handler(...)` route via `handle` but bind no socket and start no worker pool (`start()`/`port()`
+throw on them). So a deployment switches to the production provider with one config key, no code change and no
+stray sockets.
 | `transport.jetty` | 3 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), and `JettyHttpServer` (connector + TLS/rotation + per-connection timeout); serves the same `handle(ServerExchange)` routing as the JDK default |
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 

@@ -437,28 +437,31 @@ public final class ServerLauncher {
         // embedded Jetty 12 binding for production (HTTP/2-capable connector, real per-request timeout).
         boolean jetty = "jetty".equalsIgnoreCase(config.tuning().httpProvider());
 
-        // The configured request handlers. Under Jetty the JDK servers are built only for their
-        // handle(ServerExchange) routing — bound to an ephemeral plaintext port, never started — and Jetty
-        // serves the real ports; under the JDK provider they ARE the servers on the real ports.
-        int repoBind = jetty ? 0 : config.repositoryPort();
-        RepositoryHttpServer repository = (config.isRepositoryTls() && !jetty
-                ? new RepositoryHttpServer(secured, sessions, repoBind,
-                        tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
-                : new RepositoryHttpServer(secured, sessions, repoBind))
-                        .withHealth(health)
-                        .withWorkerThreads(config.workerThreads())
-                        .withMetricsTracer(metricsTracer); // export the sampled operation-latency histograms
+        // The configured request handlers. Under Jetty the JDK servers are built handler-only — they route via
+        // handle(ServerExchange) and bind no socket — and Jetty serves the real ports; under the JDK provider
+        // they ARE the servers on the real ports.
+        RepositoryHttpServer repository = jetty
+                ? RepositoryHttpServer.handler(secured, sessions)
+                : (config.isRepositoryTls()
+                        ? new RepositoryHttpServer(secured, sessions, config.repositoryPort(),
+                                tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                        : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
+        repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
+        if (!jetty) {
+            repository.withWorkerThreads(config.workerThreads()); // the JDK server's worker pool; Jetty has its own
+        }
         if (rateLimiter != null) {
             repository.withRateLimiter(rateLimiter);
         }
         if (loadShedder != null) {
             repository.withLoadShedder(loadShedder);
         }
-        int adminBind = jetty ? 0 : config.adminPort();
-        AdminHttpServer admin = (config.isAdminTls() && !jetty
-                ? new AdminHttpServer(adminApi, sessions, adminBind,
-                        tls(config.adminTlsKeystore(), config.adminTlsPassword()))
-                : new AdminHttpServer(adminApi, sessions, adminBind));
+        AdminHttpServer admin = jetty
+                ? AdminHttpServer.handler(adminApi, sessions)
+                : (config.isAdminTls()
+                        ? new AdminHttpServer(adminApi, sessions, config.adminPort(),
+                                tls(config.adminTlsKeystore(), config.adminTlsPassword()))
+                        : new AdminHttpServer(adminApi, sessions, config.adminPort()));
         admin.withEvents(events);
 
         // Boot both ports. Each serves HTTPS when its keystore is configured (the production posture — neither
@@ -480,10 +483,8 @@ public final class ServerLauncher {
                     .withRequestTimeout(requestTimeout).start();
             repositoryPort = jettyRepository.port();
             adminPort = jettyAdmin.port();
-            stops.add(jettyAdmin::stop);
+            stops.add(jettyAdmin::stop);      // the handler-only JDK servers hold no socket/pool — nothing to stop
             stops.add(jettyRepository::stop);
-            stops.add(admin::stop);       // release the JDK handler-servers' ephemeral sockets
-            stops.add(repository::stop);
         } else {
             admin.start();
             repository.start();

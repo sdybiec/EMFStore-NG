@@ -134,17 +134,42 @@ public final class AdminHttpServer {
         return this;
     }
 
+    /**
+     * A <b>handler-only</b> server: it routes via {@link #handle(ServerExchange)} but binds no JDK socket — for
+     * hosting on another HTTP provider (embedded Jetty). {@link #start()} / {@link #port()} throw on it.
+     */
+    public static AdminHttpServer handler(AdminControlApi api, SessionManager sessions) {
+        return new AdminHttpServer(api, sessions);
+    }
+
+    private AdminHttpServer(AdminControlApi api, SessionManager sessions) {
+        this.api = api;
+        this.sessions = sessions;
+        this.http = null; // no JDK socket — handle(ServerExchange) is driven by an external provider
+        this.pool = null;
+    }
+
     public AdminHttpServer start() {
+        if (http == null) {
+            throw new IllegalStateException("handler-only server has no JDK socket; host handle() on another provider");
+        }
         http.start();
         return this;
     }
 
     public void stop() {
-        http.stop(0);
-        pool.shutdownNow(); // interrupt any long-lived SSE streams
+        if (http != null) {
+            http.stop(0);
+        }
+        if (pool != null) {
+            pool.shutdownNow(); // interrupt any long-lived SSE streams
+        }
     }
 
     public int port() {
+        if (http == null) {
+            throw new IllegalStateException("handler-only server has no bound port");
+        }
         return http.getAddress().getPort();
     }
 

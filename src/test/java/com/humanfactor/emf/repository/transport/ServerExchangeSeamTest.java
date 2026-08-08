@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -64,6 +65,26 @@ class ServerExchangeSeamTest {
         FakeExchange ex = new FakeExchange("GET", "/nope", null, "");
         server().handle(ex);
         assertEquals(400, ex.status); // IllegalArgumentException("no route") → 400
+    }
+
+    @Test
+    void aHandlerOnlyServerRoutesButBindsNoSocket() throws Exception {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("admin", "pw");
+        SessionManager sessions = new SessionManager(users);
+        var service = new RepositoryService(new InMemoryPersistenceProvider());
+        var secured = new SecuredRepositoryService(service, sessions,
+                new AclAuthorizationStrategy(new InMemoryAclStore()));
+        RepositoryHttpServer handlerOnly = RepositoryHttpServer.handler(secured, sessions);
+
+        // It routes over the seam...
+        FakeExchange ex = new FakeExchange("POST", "/login", null, "{\"username\":\"admin\",\"password\":\"pw\"}");
+        handlerOnly.handle(ex);
+        assertEquals(200, ex.status);
+
+        // ...but has no JDK socket: start()/port() throw, stop() is a harmless no-op.
+        assertThrows(IllegalStateException.class, handlerOnly::start);
+        assertThrows(IllegalStateException.class, handlerOnly::port);
+        handlerOnly.stop();
     }
 
     @Test
