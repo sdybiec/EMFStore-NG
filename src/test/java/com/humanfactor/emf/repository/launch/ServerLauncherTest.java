@@ -214,7 +214,7 @@ class ServerLauncherTest {
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10);
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10, null);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
             owner.login("admin", "admin");
@@ -266,7 +266,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
-                keystore.toString(), "changeit", null, null, 10);
+                keystore.toString(), "changeit", null, null, 10, null);
         assertTrue(cfg.isAdminTls());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -289,7 +289,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
-                null, null, keystore.toString(), "changeit", 10);
+                null, null, keystore.toString(), "changeit", 10, null);
         assertTrue(cfg.isRepositoryTls());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -314,7 +314,7 @@ class ServerLauncherTest {
         // end to end by the real JDBC stores on the commit path.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0,
                 "jdbc:h2:mem:launcher-pool;DB_CLOSE_DELAY=-1", null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 3);
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 3, null);
         assertTrue(cfg.isFleet());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -355,11 +355,46 @@ class ServerLauncherTest {
         }
     }
 
+    @Test
+    void overloadTuningIsReadFromTheRatelimitAndAdmissionKeys() {
+        com.humanfactor.emf.repository.config.Config cfg = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
+                        "vellum.ratelimit.max", "200",
+                        "vellum.ratelimit.window", "2s",
+                        "vellum.admission.max-concurrent", "128")));
+        ServerLauncher.Config.Tuning t = ServerLauncher.Config.from(cfg).tuning();
+        assertEquals(200, t.rateLimitMax());
+        assertEquals(2_000, t.rateLimitWindowMillis());
+        assertEquals(128, t.admissionMaxConcurrent());
+
+        // Absent, the protections are off (null caps); the window still carries its default.
+        ServerLauncher.Config.Tuning off = ServerLauncher.Config
+                .from(com.humanfactor.emf.repository.config.Config.of(
+                        com.humanfactor.emf.repository.config.ConfigSource.map(Map.of()))).tuning();
+        assertNull(off.rateLimitMax());
+        assertNull(off.admissionMaxConcurrent());
+    }
+
+    @Test
+    void aNodeBootsWithOverloadProtectionWiredAndServes() throws Exception {
+        // A node launched with a rate limit + admission cap boots and serves (the limiter/shedder are attached
+        // with headroom high enough not to interfere with a single client).
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10,
+                new ServerLauncher.Config.Tuning(1_000, 1_000, 100));
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+            assertEquals(v0, repo.checkout("lib", Branch.DEFAULT).version());
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
         return new ServerLauncher.Config(0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null, 10);
+                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null, 10, null);
     }
 
     private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {

@@ -25,32 +25,52 @@ out of files and images. The default binding reads injected environment: a secre
 from **`VELLUM_SECRET_DB_PASSWORD`** (a leading `vellum.` is dropped). A Vault/KMS binding implements the same
 one-method seam. Secrets are returned as `char[]` (wipeable) and never logged.
 
+## Runtime-mutable keys (retune without a restart)
+
+Keys marked **Mutable** can be retuned live through the operator control surface — no restart. Boot loads and
+validates the layered config once; a `MutableConfig` overlay then holds runtime overrides for the mutable keys,
+and the owning subsystem re-reads its setting on each change. This is the incident-response path: raise a rate
+limit under abuse, drop the admission cap under an OOM risk, then revert.
+
+- **Set:** `AdminControlApi.setConfig(session, key, value)` — operator-gated, validated the same way boot is
+  (an unknown key, a boot-only key, or a malformed value is rejected), applied live, and written to the admin
+  **audit log** (`config-set`). `resetConfig(session, key)` clears the override, reverting to the boot value.
+- **Read:** `configEntries(session)` returns each mutable key's effective value, its default, and whether it is
+  currently overridden.
+- **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`) and
+  `vellum.admission.max-concurrent` (the `LoadShedder`). A knob is live only when its subsystem was enabled at
+  boot (setting a rate limit does not *create* a limiter that was off at startup).
+- **Boot-only keys** (Mutable = no) reject a runtime `setConfig`; change them in config and restart.
+
 ## Keys
 
-| Key | Required | Default | Secret | Description |
-|---|---|---|---|---|
-| `vellum.db.url` | yes | — | no | JDBC URL of the shared store (omit for a standalone in-memory node) |
-| `vellum.db.user` | no | `sa` | no | Database username |
-| `vellum.db.password` | yes | — | yes | Database password |
-| `vellum.db.pool.size` | no | `10` | no | Max pooled connections on the fleet path (0 = unpooled) |
-| `vellum.repository.port` | no | `8080` | no | Client-facing repository HTTP(S) port (0 = ephemeral) |
-| `vellum.admin.port` | no | `8081` | no | Operator admin HTTP(S) port (0 = ephemeral) |
-| `vellum.worker.threads` | no | `16` | no | Repository-port request worker threads |
-| `vellum.request.timeout` | no | `30s` | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
-| `vellum.repository.tls.keystore` | no | — | no | Repository-port TLS keystore (PKCS#12); omit for plaintext |
-| `vellum.repository.tls.password` | no | — | yes | Repository-port TLS keystore password |
-| `vellum.admin.tls.keystore` | no | — | no | Admin-port TLS keystore (PKCS#12); omit for plaintext |
-| `vellum.admin.tls.password` | no | — | yes | Admin-port TLS keystore password |
-| `vellum.users` | no | `admin:admin` | no | Development auth: user:password[,user:password] (bind an IdP in production) |
-| `vellum.operators` | no | — | no | Usernames granted the operator role (default: the first user) |
-| `vellum.identity.max-commits` | no | — | no | Per-identity commit budget (omit for uncapped) |
-| `vellum.identity.max-operations` | no | — | no | Per-identity operation budget (omit for uncapped) |
-| `vellum.snapshot.interval` | no | `5` | no | Versions between full snapshots |
-| `vellum.cache.enabled` | no | `true` | no | Wrap the store with the snapshot cache (docs/snapshot-cache.md) |
-| `vellum.cache.budget` | no | `256MB` | no | Snapshot-cache byte budget; hot-reloadable at runtime |
-| `vellum.cache.disabled-tenants` | no | — | no | Tenants whose projects bypass the cache (plaintext opt-out) |
-| `vellum.cache.reuse-profiler.sample-rate` | no | `0` | no | Reuse-distance diagnostic sampling (0 = off, N = 1-in-N) |
-| `vellum.keyring.master` | yes | — | yes | Master key protecting the tenant keyring |
+| Key | Required | Default | Secret | Mutable | Description |
+|---|---|---|---|---|---|
+| `vellum.db.url` | yes | — | no | no | JDBC URL of the shared store (omit for a standalone in-memory node) |
+| `vellum.db.user` | no | `sa` | no | no | Database username |
+| `vellum.db.password` | yes | — | yes | no | Database password |
+| `vellum.db.pool.size` | no | `10` | no | no | Max pooled connections on the fleet path (0 = unpooled) |
+| `vellum.repository.port` | no | `8080` | no | no | Client-facing repository HTTP(S) port (0 = ephemeral) |
+| `vellum.admin.port` | no | `8081` | no | no | Operator admin HTTP(S) port (0 = ephemeral) |
+| `vellum.worker.threads` | no | `16` | no | no | Repository-port request worker threads |
+| `vellum.request.timeout` | no | `30s` | no | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
+| `vellum.repository.tls.keystore` | no | — | no | no | Repository-port TLS keystore (PKCS#12); omit for plaintext |
+| `vellum.repository.tls.password` | no | — | yes | no | Repository-port TLS keystore password |
+| `vellum.admin.tls.keystore` | no | — | no | no | Admin-port TLS keystore (PKCS#12); omit for plaintext |
+| `vellum.admin.tls.password` | no | — | yes | no | Admin-port TLS keystore password |
+| `vellum.users` | no | `admin:admin` | no | no | Development auth: user:password[,user:password] (bind an IdP in production) |
+| `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |
+| `vellum.identity.max-commits` | no | — | no | no | Per-identity commit budget (omit for uncapped) |
+| `vellum.identity.max-operations` | no | — | no | no | Per-identity operation budget (omit for uncapped) |
+| `vellum.ratelimit.max` | no | — | no | yes | Per-key request limit per window (omit to disable the rate limiter) |
+| `vellum.ratelimit.window` | no | `1s` | no | yes | Rate-limit window length (e.g. 1s, 500ms) |
+| `vellum.admission.max-concurrent` | no | — | no | yes | Max concurrent in-flight requests (omit to disable the load-shedder) |
+| `vellum.snapshot.interval` | no | `5` | no | no | Versions between full snapshots |
+| `vellum.cache.enabled` | no | `true` | no | no | Wrap the store with the snapshot cache (docs/snapshot-cache.md) |
+| `vellum.cache.budget` | no | `256MB` | no | no | Snapshot-cache byte budget; hot-reloadable at runtime |
+| `vellum.cache.disabled-tenants` | no | — | no | no | Tenants whose projects bypass the cache (plaintext opt-out) |
+| `vellum.cache.reuse-profiler.sample-rate` | no | `0` | no | no | Reuse-distance diagnostic sampling (0 = off, N = 1-in-N) |
+| `vellum.keyring.master` | yes | — | yes | no | Master key protecting the tenant keyring |
 
 ## Secret environment variables
 

@@ -125,18 +125,30 @@ public final class Config {
     /** Best-effort format check driven by the key name suffix — catches typos in numeric/duration values. */
     private void validateType(ConfigKey k, String value, List<String> problems) {
         try {
-            if (k.key().endsWith(".port") || k.key().endsWith(".interval") || k.key().endsWith(".sample-rate")
-                    || k.key().endsWith(".threads") || k.key().endsWith(".size")) {
-                asInt(k.key(), value);
-            } else if (k.key().endsWith("-commits") || k.key().endsWith("-operations")) {
-                asLong(k.key(), value);
-            } else if (k.key().endsWith(".timeout") || k.key().endsWith(".ttl") || k.key().endsWith(".window")) {
-                asDuration(k.key(), value);
-            } else if (k.key().endsWith(".budget")) {
-                asBytes(k.key(), value);
-            }
+            checkValue(k.key(), value);
         } catch (ConfigException e) {
             problems.add(e.getMessage());
+        }
+    }
+
+    /**
+     * Type-checks a single {@code (key, value)} by the key's naming convention, throwing {@link ConfigException}
+     * on a malformed value. Shared by boot validation and by {@code MutableConfig} so a runtime retune is
+     * validated the same way boot is.
+     */
+    public static void checkValue(String key, String value) {
+        if (key.endsWith(".port") || key.endsWith(".interval") || key.endsWith(".sample-rate")
+                || key.endsWith(".threads") || key.endsWith(".size") || key.endsWith(".max")
+                || key.endsWith("-concurrent")) {
+            asInt(key, value);
+        } else if (key.endsWith("-commits") || key.endsWith("-operations")) {
+            asLong(key, value);
+        } else if (key.endsWith(".timeout") || key.endsWith(".ttl") || key.endsWith(".window")) {
+            asDuration(key, value);
+        } else if (key.endsWith(".budget")) {
+            asBytes(key, value);
+        } else if (key.endsWith(".enabled")) {
+            asBoolean(key, value);
         }
     }
 

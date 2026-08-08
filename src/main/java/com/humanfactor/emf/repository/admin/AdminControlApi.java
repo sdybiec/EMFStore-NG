@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.audit.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
+import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.Role;
@@ -57,6 +58,7 @@ public final class AdminControlApi {
     private AdminEventBus events;       // null ⇒ no real-time push
     private final Map<String, CommitQuota> quotas = new ConcurrentHashMap<>(); // named commit quotas (reconcile)
     private AclStore acl;               // per-project role grants (ACL administration)
+    private MutableConfig runtimeConfig; // runtime-mutable config keys (retune without a restart)
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
@@ -153,6 +155,18 @@ public final class AdminControlApi {
         return this;
     }
 
+    /**
+     * Wires the runtime-mutable configuration (the {@code vellum.*} keys marked
+     * {@link com.humanfactor.emf.repository.config.ConfigKey#mutable() mutable}), so an operator can retune the
+     * incident-response knobs — the rate limiter, the admission cap — live through {@link #setConfig}. Absent
+     * it, the config commands are refused. The owning subsystems register as listeners on this same instance,
+     * so a set here reconfigures them at once.
+     */
+    public AdminControlApi withMutableConfig(MutableConfig runtimeConfig) {
+        this.runtimeConfig = runtimeConfig;
+        return this;
+    }
+
     /** Authorizes {@code sid} as a server operator or throws — for gating the SSE stream, which runs no command. */
     public void authorizeOperator(SessionId sid) {
         requireOperator(sid);
@@ -224,6 +238,31 @@ public final class AdminControlApi {
         require(snapshots, "snapshots").clear(projectId);
         record(s, "snapshot-interval-clear", projectId, "");
         emit("snapshot", "clear", projectId);
+    }
+
+    /** The runtime-mutable config keys with their effective values (operator only). */
+    public List<MutableConfig.Entry> configEntries(SessionId sid) {
+        requireOperator(sid);
+        return require(runtimeConfig, "runtime-config").mutableEntries();
+    }
+
+    /**
+     * Retunes a runtime-mutable config key live and reconfigures the owning subsystem (operator only, audited).
+     * Rejects an unknown key, a boot-only (non-mutable) key, or a malformed value — validated as boot would be.
+     */
+    public void setConfig(SessionId sid, String key, String value) {
+        Session s = requireOperator(sid);
+        require(runtimeConfig, "runtime-config").set(key, value);
+        record(s, "config-set", key, "value=" + value);
+        emit("config", "set", key);
+    }
+
+    /** Clears a config override, reverting the key to its boot value (operator only, audited). */
+    public void resetConfig(SessionId sid, String key) {
+        Session s = requireOperator(sid);
+        require(runtimeConfig, "runtime-config").reset(key);
+        record(s, "config-reset", key, "");
+        emit("config", "reset", key);
     }
 
     // ---- reads -----------------------------------------------------------------

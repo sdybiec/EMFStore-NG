@@ -79,6 +79,54 @@ class AdminControlApiTest {
     }
 
     @Test
+    void anOperatorRetunesRuntimeConfigLiveAndItIsGatedAndAudited() {
+        var boot = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
+                        com.humanfactor.emf.repository.config.VellumConfigKeys.RATE_LIMIT_MAX, "100",
+                        com.humanfactor.emf.repository.config.VellumConfigKeys.RATE_LIMIT_WINDOW, "1s")));
+        var runtime = new com.humanfactor.emf.repository.config.MutableConfig(
+                boot, com.humanfactor.emf.repository.config.VellumConfigKeys.SCHEMA);
+        var limiter = new com.humanfactor.emf.repository.protocol.RateLimiter(100, 1_000);
+        runtime.onChange((k, v) -> {
+            if (k.startsWith("vellum.ratelimit.")) {
+                limiter.reconfigure(
+                        runtime.getInt("vellum.ratelimit.max", limiter.maxPerWindow()),
+                        runtime.getDuration("vellum.ratelimit.window",
+                                java.time.Duration.ofMillis(limiter.windowMillis())).toMillis());
+            }
+        });
+        AdminControlApi cfgApi = new AdminControlApi(sessions, Set.of("op"), audit).withMutableConfig(runtime);
+
+        // A non-operator can neither read nor set runtime config.
+        assertThrows(AccessDeniedException.class, () -> cfgApi.setConfig(regularUser, "vellum.ratelimit.max", "5"));
+        assertThrows(AccessDeniedException.class, () -> cfgApi.configEntries(regularUser));
+
+        // The operator retunes it live — the wired limiter is reconfigured — and it is audited.
+        cfgApi.setConfig(operator, "vellum.ratelimit.max", "250");
+        assertEquals(250, limiter.maxPerWindow());
+        assertTrue(audit.events().stream()
+                .anyMatch(e -> e.action().equals("config-set") && e.actor().equals("op")));
+
+        // A boot-only key cannot be changed at runtime.
+        assertThrows(com.humanfactor.emf.repository.config.ConfigException.class,
+                () -> cfgApi.setConfig(operator, "vellum.repository.port", "9000"));
+
+        // The mutable keys are visible to the operator, and a reset reverts the live value.
+        assertTrue(cfgApi.configEntries(operator).stream()
+                .anyMatch(e -> e.key().equals("vellum.ratelimit.max")));
+        cfgApi.resetConfig(operator, "vellum.ratelimit.max");
+        assertEquals(100, limiter.maxPerWindow());
+    }
+
+    @Test
+    void configCommandsAreRefusedWhenNotWired() {
+        // The setUp api has no MutableConfig wired.
+        assertThrows(AdminNotConfiguredException.class,
+                () -> api.setConfig(operator, "vellum.ratelimit.max", "5"));
+        assertThrows(AdminNotConfiguredException.class, () -> api.configEntries(operator));
+    }
+
+    @Test
     void anOperatorCanDrainTheNodeAndItIsAudited() {
         api.drainNode(operator);
         assertTrue(health.draining());

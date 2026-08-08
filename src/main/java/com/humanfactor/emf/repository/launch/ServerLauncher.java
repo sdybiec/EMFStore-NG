@@ -13,8 +13,11 @@ import com.humanfactor.emf.repository.admin.job.JdbcJobStore;
 import com.humanfactor.emf.repository.admin.job.JobStore;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.config.ConfigSource;
+import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.config.SecretsProvider;
 import com.humanfactor.emf.repository.config.VellumConfigKeys;
+import com.humanfactor.emf.repository.protocol.LoadShedder;
+import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
@@ -101,7 +104,19 @@ public final class ServerLauncher {
             String adminTlsPassword,
             String repositoryTlsKeystore,
             String repositoryTlsPassword,
-            int jdbcPoolSize) {
+            int jdbcPoolSize,
+            Tuning tuning) {
+
+        /**
+         * The runtime-mutable overload knobs ({@code null} field ⇒ that protection is off). Seeded from
+         * {@code vellum.ratelimit.*} / {@code vellum.admission.*} and retunable live via the admin surface.
+         */
+        public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent) {
+            /** No overload protection wired. */
+            public static Tuning none() {
+                return new Tuning(null, 1_000, null);
+            }
+        }
 
         public Config {
             if (repositoryPort < 0 || adminPort < 0) {
@@ -124,6 +139,7 @@ public final class ServerLauncher {
             }
             users = Map.copyOf(users);
             operators = Set.copyOf(operators == null ? Set.of() : operators);
+            tuning = tuning == null ? Tuning.none() : tuning;
         }
 
         /** True when this node joins a shared-database fleet rather than running standalone in memory. */
@@ -172,6 +188,12 @@ public final class ServerLauncher {
             Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
                     ? Set.of(users.keySet().iterator().next())
                     : Set.of(operatorsRaw.split("\\s*,\\s*"));
+            Integer rateLimitMax = cfg.find(VellumConfigKeys.RATE_LIMIT_MAX).map(Integer::parseInt).orElse(null);
+            long rateLimitWindowMillis =
+                    cfg.getDuration(VellumConfigKeys.RATE_LIMIT_WINDOW, java.time.Duration.ofSeconds(1)).toMillis();
+            Integer admissionMaxConcurrent =
+                    cfg.find(VellumConfigKeys.ADMISSION_MAX_CONCURRENT).map(Integer::parseInt).orElse(null);
+            Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -188,7 +210,8 @@ public final class ServerLauncher {
                     secretOrPlain(cfg, VellumConfigKeys.ADMIN_TLS_PASSWORD),
                     cfg.find(VellumConfigKeys.REPOSITORY_TLS_KEYSTORE).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.REPOSITORY_TLS_PASSWORD),
-                    cfg.getInt(VellumConfigKeys.DB_POOL_SIZE, 10));
+                    cfg.getInt(VellumConfigKeys.DB_POOL_SIZE, 10),
+                    tuning);
         }
 
         /** A password read as a {@code SecretsProvider} secret when present, else as a plain config value. */
@@ -370,6 +393,15 @@ public final class ServerLauncher {
         // runs it), else this node's memory.
         JobStore jobs = ds != null ? new JdbcJobStore(ds) : new InMemoryJobStore();
 
+        // Overload protection (optional), retunable live: build the rate limiter and load-shedder from config,
+        // and register them on a MutableConfig so an operator can retune them through the admin surface.
+        Config.Tuning tuning = config.tuning();
+        RateLimiter rateLimiter = tuning.rateLimitMax() != null
+                ? new RateLimiter(tuning.rateLimitMax(), tuning.rateLimitWindowMillis()) : null;
+        LoadShedder loadShedder = tuning.admissionMaxConcurrent() != null
+                ? new LoadShedder(tuning.admissionMaxConcurrent()) : null;
+        MutableConfig runtimeConfig = runtimeConfig(tuning, rateLimiter, loadShedder);
+
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
                 .withHealth(health)
@@ -377,7 +409,8 @@ public final class ServerLauncher {
                 .withSnapshotPolicy(snapshots)
                 .withQuotas(secured.quotas())
                 .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)
-                .withEventBus(events);
+                .withEventBus(events)
+                .withMutableConfig(runtimeConfig);
         if (aclStore != null) {
             adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
         }
@@ -390,6 +423,12 @@ public final class ServerLauncher {
                 : new RepositoryHttpServer(secured, sessions, config.repositoryPort()))
                         .withHealth(health)
                         .withWorkerThreads(config.workerThreads());
+        if (rateLimiter != null) {
+            repository.withRateLimiter(rateLimiter);
+        }
+        if (loadShedder != null) {
+            repository.withLoadShedder(loadShedder);
+        }
         AdminHttpServer admin = config.isAdminTls()
                 ? new AdminHttpServer(adminApi, sessions, config.adminPort(),
                         tls(config.adminTlsKeystore(), config.adminTlsPassword()))
@@ -399,6 +438,42 @@ public final class ServerLauncher {
         admin.start();
         repository.start();
         return new Node(repository, admin, closers);
+    }
+
+    /**
+     * A {@link MutableConfig} seeded with the overload knobs' boot values, with the built rate limiter and
+     * load-shedder registered as listeners — so a {@code setConfig} on the admin surface retunes them live.
+     */
+    private static MutableConfig runtimeConfig(Config.Tuning tuning, RateLimiter rateLimiter, LoadShedder loadShedder) {
+        Map<String, String> seed = new LinkedHashMap<>();
+        if (tuning.rateLimitMax() != null) {
+            seed.put(VellumConfigKeys.RATE_LIMIT_MAX, String.valueOf(tuning.rateLimitMax()));
+            seed.put(VellumConfigKeys.RATE_LIMIT_WINDOW, tuning.rateLimitWindowMillis() + "ms");
+        }
+        if (tuning.admissionMaxConcurrent() != null) {
+            seed.put(VellumConfigKeys.ADMISSION_MAX_CONCURRENT, String.valueOf(tuning.admissionMaxConcurrent()));
+        }
+        MutableConfig runtime = new MutableConfig(
+                com.humanfactor.emf.repository.config.Config.of(ConfigSource.map(seed)), VellumConfigKeys.SCHEMA);
+        if (rateLimiter != null) {
+            runtime.onChange((key, value) -> {
+                if (key.startsWith("vellum.ratelimit.")) {
+                    rateLimiter.reconfigure(
+                            runtime.getInt(VellumConfigKeys.RATE_LIMIT_MAX, rateLimiter.maxPerWindow()),
+                            runtime.getDuration(VellumConfigKeys.RATE_LIMIT_WINDOW,
+                                    Duration.ofMillis(rateLimiter.windowMillis())).toMillis());
+                }
+            });
+        }
+        if (loadShedder != null) {
+            runtime.onChange((key, value) -> {
+                if (key.equals(VellumConfigKeys.ADMISSION_MAX_CONCURRENT)) {
+                    loadShedder.resize(runtime.getInt(
+                            VellumConfigKeys.ADMISSION_MAX_CONCURRENT, loadShedder.maxConcurrent()));
+                }
+            });
+        }
+        return runtime;
     }
 
     /** How long a borrow blocks for a pooled connection before failing when all are checked out. */

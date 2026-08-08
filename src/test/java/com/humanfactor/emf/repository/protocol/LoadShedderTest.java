@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,6 +44,23 @@ class LoadShedderTest {
         shedder.tryAcquire();
         shedder.tryAcquire();
         assertEquals(0.5, shedder.saturation());
+    }
+
+    @Test
+    void resizeRetunesTheCapLive() {
+        LoadShedder shedder = new LoadShedder(1);
+        assertTrue(shedder.tryAcquire());
+        assertFalse(shedder.tryAcquire(), "at the cap of 1");
+
+        shedder.resize(3); // operator raises the admission cap live
+        assertEquals(3, shedder.maxConcurrent());
+        assertTrue(shedder.tryAcquire(), "the raised cap admits more at once");
+        assertTrue(shedder.tryAcquire());
+        assertFalse(shedder.tryAcquire(), "now at the new cap of 3");
+
+        shedder.resize(1); // lower it: in-flight (3) drains naturally, nothing new admitted
+        assertFalse(shedder.tryAcquire());
+        assertThrows(IllegalArgumentException.class, () -> shedder.resize(0));
     }
 
     @Test

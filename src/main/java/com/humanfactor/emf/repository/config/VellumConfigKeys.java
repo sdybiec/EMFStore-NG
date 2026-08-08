@@ -38,6 +38,11 @@ public final class VellumConfigKeys {
     public static final String IDENTITY_MAX_COMMITS = "vellum.identity.max-commits";
     public static final String IDENTITY_MAX_OPERATIONS = "vellum.identity.max-operations";
 
+    // Overload protection (runtime-mutable — the incident-response knobs).
+    public static final String RATE_LIMIT_MAX = "vellum.ratelimit.max";
+    public static final String RATE_LIMIT_WINDOW = "vellum.ratelimit.window";
+    public static final String ADMISSION_MAX_CONCURRENT = "vellum.admission.max-concurrent";
+
     // Engine.
     public static final String SNAPSHOT_INTERVAL = "vellum.snapshot.interval";
 
@@ -68,6 +73,9 @@ public final class VellumConfigKeys {
             ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),
             ConfigKey.optional(IDENTITY_MAX_COMMITS, null, "Per-identity commit budget (omit for uncapped)"),
             ConfigKey.optional(IDENTITY_MAX_OPERATIONS, null, "Per-identity operation budget (omit for uncapped)"),
+            ConfigKey.mutableOptional(RATE_LIMIT_MAX, null, "Per-key request limit per window (omit to disable the rate limiter)"),
+            ConfigKey.mutableOptional(RATE_LIMIT_WINDOW, "1s", "Rate-limit window length (e.g. 1s, 500ms)"),
+            ConfigKey.mutableOptional(ADMISSION_MAX_CONCURRENT, null, "Max concurrent in-flight requests (omit to disable the load-shedder)"),
             ConfigKey.optional(SNAPSHOT_INTERVAL, "5", "Versions between full snapshots"),
             ConfigKey.optional(CACHE_ENABLED, "true", "Wrap the store with the snapshot cache (docs/snapshot-cache.md)"),
             ConfigKey.optional(CACHE_BUDGET, "256MB", "Snapshot-cache byte budget; hot-reloadable at runtime"),

@@ -21,13 +21,14 @@ public final class ConfigSchema {
 
     /** Renders the schema as a Markdown table — the single source for the config reference. */
     public String toMarkdown() {
-        StringBuilder sb = new StringBuilder("| Key | Required | Default | Secret | Description |\n");
-        sb.append("|---|---|---|---|---|\n");
+        StringBuilder sb = new StringBuilder("| Key | Required | Default | Secret | Mutable | Description |\n");
+        sb.append("|---|---|---|---|---|---|\n");
         for (ConfigKey k : keys) {
             sb.append("| `").append(k.key()).append("` | ")
                     .append(k.required() ? "yes" : "no").append(" | ")
                     .append(k.secret() ? "—" : (k.defaultValue() == null ? "—" : "`" + k.defaultValue() + "`"))
                     .append(" | ").append(k.secret() ? "yes" : "no")
+                    .append(" | ").append(k.mutable() ? "yes" : "no")
                     .append(" | ").append(k.description()).append(" |\n");
         }
         return sb.toString();

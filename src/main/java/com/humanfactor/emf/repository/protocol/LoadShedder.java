@@ -16,12 +16,24 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class LoadShedder {
 
-    private final int maxConcurrent;
+    private volatile int maxConcurrent;  // runtime-mutable (vellum.admission.max-concurrent)
     private final AtomicInteger inFlight = new AtomicInteger();
     private final AtomicLong shed = new AtomicLong();
     private final AtomicLong admitted = new AtomicLong();
 
     public LoadShedder(int maxConcurrent) {
+        if (maxConcurrent < 1) {
+            throw new IllegalArgumentException("maxConcurrent must be >= 1: " + maxConcurrent);
+        }
+        this.maxConcurrent = maxConcurrent;
+    }
+
+    /**
+     * Retunes the concurrency cap at runtime (an operator reacting to saturation or an OOM risk). Lowering it
+     * lets in-flight work above the new cap drain naturally — those releases are honored, and no new request is
+     * admitted until in-flight falls below the new cap; raising it admits more at once immediately.
+     */
+    public void resize(int maxConcurrent) {
         if (maxConcurrent < 1) {
             throw new IllegalArgumentException("maxConcurrent must be >= 1: " + maxConcurrent);
         }
