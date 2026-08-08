@@ -20,6 +20,7 @@ merge simply cannot happen.
 
 | You want to… | Read |
 |---|---|
+| Find your way around the docs | [**Documentation index & reading paths**](docs/README.md) |
 | Understand the design end to end | [**Specification**](docs/EMFStore-NG-Specification.md) |
 | See the diagrams | [`docs/diagrams/`](docs/diagrams/README.md) |
 | Track what's built | [Implementation Status](IMPLEMENTATION.md) |
