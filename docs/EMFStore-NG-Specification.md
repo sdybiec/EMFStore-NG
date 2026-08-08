@@ -1617,61 +1617,9 @@ bottlenecks*, the other *hunts races* — and they need opposite designs (determ
 single-thread timing vs adversarial multi-thread interleaving), so they are kept separate.
 
 The suite at a glance — every benchmark fed by the shared `GutenbergFixture`, grouped by the
-dimension it stresses (a rendered copy is in [`docs/diagrams`](../diagrams/benchmark-index.svg)):
+dimension it stresses:
 
-```mermaid
-graph TB
-    FX["GutenbergFixture · SYNTHETIC_SMALL · REAL_LARGE"]
-    FX --> ROW1
-    ROW1 ~~~ ROW2
-    ROW2 ~~~ ROW3
-
-    subgraph ROW1[" "]
-        direction LR
-        subgraph CLIENT["Client / offline"]
-            direction TB
-            L1["EndToEndScenario"]
-            L2["OfflineWorkflow"]
-            L3["LongDivergenceMerge"]
-            L4["HighLatencyTransport"]
-        end
-        subgraph SERVER["Server throughput & scale"]
-            direction TB
-            S1["SyncScenario"]
-            S2["CommitCeiling"]
-            S3["FleetThroughput"]
-            S4["NotificationFanout"]
-            S5["Deployment"]
-        end
-        subgraph STORAGE["Storage & tuning"]
-            direction TB
-            T1["SnapshotPolicyCurve"]
-            T2["CodecCipher"]
-            T3["HistorySoakRetention"]
-        end
-    end
-
-    subgraph ROW2[" "]
-        direction LR
-        subgraph CORRECT["Correctness (CI)"]
-            direction TB
-            C1["ConcurrencyInvariant"]
-        end
-        subgraph MEMORY["Memory"]
-            direction TB
-            M1["RetainedHeapByProvider"]
-            M2["TransientHeapConcurrency"]
-        end
-    end
-
-    subgraph ROW3[" "]
-        direction LR
-        PM(["PerformanceMetrics §13.3.1 — snapshot replay depth · commit & lock contention"])
-    end
-
-    classDef rowbox fill:none,stroke:none
-    class ROW1,ROW2,ROW3 rowbox
-```
+![Benchmark suite index — every benchmark grouped by dimension](diagrams/benchmark-index.svg)
 
 **Test data (`GutenbergFixture`).** Both draw on the real EMF Extended Library model at two
 scales, because the choice of data changes what the numbers reveal:
