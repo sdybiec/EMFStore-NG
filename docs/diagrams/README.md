@@ -6,6 +6,16 @@ from the spec's Mermaid blocks if the diagrams change. A few diagrams are source
 from the [design notes](../design/) instead of the spec — those are listed
 separately below.
 
+## Benchmark suite index
+
+The §14.9 performance & concurrency benchmarks at a glance, grouped by the dimension each
+stresses (full descriptions in
+[the spec](../EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)):
+
+![Benchmark suite index — every benchmark grouped by dimension](benchmark-index.svg)
+
+## Spec diagrams
+
 | Diagram | Spec section | Size (px) |
 |---------|--------------|-----------|
 | [architecture-overview.svg](architecture-overview.svg) | §3 Architecture Overview | 910 × 1386 |
