@@ -28,6 +28,12 @@ public final class VellumConfigKeys {
     // Engine.
     public static final String SNAPSHOT_INTERVAL = "vellum.snapshot.interval";
 
+    // Snapshot cache (the store↔engine middle tier; docs/snapshot-cache.md).
+    public static final String CACHE_ENABLED = "vellum.cache.enabled";
+    public static final String CACHE_BUDGET = "vellum.cache.budget";
+    public static final String CACHE_DISABLED_TENANTS = "vellum.cache.disabled-tenants";
+    public static final String CACHE_REUSE_PROFILER_SAMPLE_RATE = "vellum.cache.reuse-profiler.sample-rate";
+
     // Crypto.
     public static final String KEYRING_MASTER = "vellum.keyring.master";         // secret
 
@@ -41,5 +47,9 @@ public final class VellumConfigKeys {
             ConfigKey.secret(TLS_KEYSTORE_PASSWORD, "TLS keystore password"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Per-request timeout (e.g. 30s, 2m)"),
             ConfigKey.optional(SNAPSHOT_INTERVAL, "5", "Versions between full snapshots"),
+            ConfigKey.optional(CACHE_ENABLED, "true", "Wrap the store with the snapshot cache (docs/snapshot-cache.md)"),
+            ConfigKey.optional(CACHE_BUDGET, "256MB", "Snapshot-cache byte budget; hot-reloadable at runtime"),
+            ConfigKey.optional(CACHE_DISABLED_TENANTS, null, "Tenants whose projects bypass the cache (plaintext opt-out)"),
+            ConfigKey.optional(CACHE_REUSE_PROFILER_SAMPLE_RATE, "0", "Reuse-distance diagnostic sampling (0 = off, N = 1-in-N)"),
             ConfigKey.secret(KEYRING_MASTER, "Master key protecting the tenant keyring")));
 }

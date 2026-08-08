@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 public final class Config {
 
     private static final Pattern DURATION = Pattern.compile("(\\d+)(ms|s|m|h|d)");
+    private static final Pattern SIZE = Pattern.compile("(\\d+)\\s*(b|kb|mb|gb|tb)?", Pattern.CASE_INSENSITIVE);
 
     private final List<ConfigSource> sources;
     private final SecretsProvider secrets;
@@ -78,6 +79,11 @@ public final class Config {
         return find(key).map(v -> asDuration(key, v)).orElse(defaultValue);
     }
 
+    /** A byte size like {@code 512}, {@code 64KB}, {@code 256MB}, {@code 4GB} (binary units, 1KB = 1024 bytes). */
+    public long getBytes(String key, long defaultValue) {
+        return find(key).map(v -> asBytes(key, v)).orElse(defaultValue);
+    }
+
     /** Resolves a secret by name through the {@link SecretsProvider} — never from a config source. */
     public char[] secret(String name) {
         return secrets.require(name);
@@ -119,10 +125,12 @@ public final class Config {
     /** Best-effort format check driven by the key name suffix — catches typos in numeric/duration values. */
     private void validateType(ConfigKey k, String value, List<String> problems) {
         try {
-            if (k.key().endsWith(".port") || k.key().endsWith(".interval")) {
+            if (k.key().endsWith(".port") || k.key().endsWith(".interval") || k.key().endsWith(".sample-rate")) {
                 asInt(k.key(), value);
             } else if (k.key().endsWith(".timeout") || k.key().endsWith(".ttl") || k.key().endsWith(".window")) {
                 asDuration(k.key(), value);
+            } else if (k.key().endsWith(".budget")) {
+                asBytes(k.key(), value);
             }
         } catch (ConfigException e) {
             problems.add(e.getMessage());
@@ -156,6 +164,22 @@ public final class Config {
             return false;
         }
         throw new ConfigException("config " + key + " must be true or false, got '" + v + "'");
+    }
+
+    private static long asBytes(String key, String v) {
+        Matcher m = SIZE.matcher(v.trim());
+        if (!m.matches()) {
+            throw new ConfigException("config " + key + " must be a byte size like 256MB/4GB, got '" + v + "'");
+        }
+        long n = Long.parseLong(m.group(1));
+        String unit = m.group(2) == null ? "b" : m.group(2).toLowerCase();
+        return switch (unit) {
+            case "b" -> n;
+            case "kb" -> n * 1024L;
+            case "mb" -> n * 1024L * 1024L;
+            case "gb" -> n * 1024L * 1024L * 1024L;
+            default -> n * 1024L * 1024L * 1024L * 1024L;
+        };
     }
 
     private static Duration asDuration(String key, String v) {

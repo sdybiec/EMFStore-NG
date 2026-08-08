@@ -11,8 +11,23 @@ that diagnose it, and the per-tenant opt-out.
 
 ## Configuration options
 
-The cache is assembled at bootstrap by wiring; a deployment surfaces the knobs as its own config keys
-([config reference](config-reference.md)) that map to this wiring:
+The cache is a **config change**, not a code edit. The `vellum.cache.*` keys ([config
+reference](config-reference.md)) are read by `CachingProviderFactory`, which assembles the tier at bootstrap —
+enabling it, sizing the budget, opting tenants out, and attaching the diagnostic:
+
+```java
+// Config-driven (the ops path): the vellum.cache.* keys decide everything.
+var assembly = CachingProviderFactory.assemble(config, jdbcProvider, tenantOf);
+if (assembly.cache() != null)    metrics.trackSnapshotCache(assembly.cache()::stats);   // hit ratio + residency
+if (assembly.profiler() != null) metrics.trackReuseDistance(assembly.profiler());        // reuse-distance histogram
+PersistenceProvider store = assembly.provider(); // the raw delegate when vellum.cache.enabled=false
+```
+
+The factory reads `vellum.cache.enabled` (off ⇒ the raw store), `vellum.cache.budget` (the byte budget),
+`vellum.cache.disabled-tenants` (the per-tenant opt-out, resolved through the `tenantOf` mapping), and
+`vellum.cache.reuse-profiler.sample-rate` (>0 ⇒ attach the diagnostic). Under the covers it is still the same
+wiring, so a deployment that needs a different **engine** binds it directly (or passes a pre-built
+`SnapshotCache` to the factory's override overload):
 
 ```java
 BoundedSnapshotCache cache = new BoundedSnapshotCache(256L * 1024 * 1024); // 256 MB byte budget

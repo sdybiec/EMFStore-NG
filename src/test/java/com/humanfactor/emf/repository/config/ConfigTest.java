@@ -46,6 +46,35 @@ class ConfigTest {
     }
 
     @Test
+    void byteSizesParseWithBinaryUnits() {
+        Config config = Config.of(ConfigSource.map(Map.of(
+                "raw", "512", "kb", "64KB", "mb", "256MB", "gb", "4gb", "junk", "big")));
+
+        assertEquals(512L, config.getBytes("raw", 0));
+        assertEquals(64L * 1024, config.getBytes("kb", 0));
+        assertEquals(256L * 1024 * 1024, config.getBytes("mb", 0));
+        assertEquals(4L * 1024 * 1024 * 1024, config.getBytes("gb", 0)); // case-insensitive unit
+        assertEquals(7L, config.getBytes("missing", 7)); // default when absent
+
+        ConfigException bad = assertThrows(ConfigException.class, () -> config.getBytes("junk", 0));
+        assertTrue(bad.getMessage().contains("junk"));
+    }
+
+    @Test
+    void validateCatchesAMalformedByteBudget() {
+        Config config = Config.of(ConfigSource.map(Map.of(
+                        "vellum.db.url", "jdbc:h2:mem:x",
+                        "vellum.cache.budget", "enormous")))
+                .withSecrets(SecretsProvider.map(Map.of(
+                        "vellum.db.password", "p".toCharArray(),
+                        "vellum.tls.keystore.password", "p".toCharArray(),
+                        "vellum.keyring.master", "p".toCharArray())));
+
+        ConfigException e = assertThrows(ConfigException.class, () -> config.validate(VellumConfigKeys.SCHEMA));
+        assertTrue(e.getMessage().contains("vellum.cache.budget"), e.getMessage());
+    }
+
+    @Test
     void requireThrowsWhenAbsent() {
         Config config = Config.of(ConfigSource.map(Map.of()));
         ConfigException e = assertThrows(ConfigException.class, () -> config.require("vellum.db.url"));
