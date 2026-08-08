@@ -33,9 +33,15 @@ public interface SnapshotCache {
     /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
     Stats stats();
 
-    /** Cache statistics; {@link #hitRatio()} is the signal that drives budget sizing. */
-    record Stats(long hits, long misses, long evictions, long residentBytes, int entries) {
+    /**
+     * Cache statistics; {@link #hitRatio()} is the signal that drives budget sizing. Implements
+     * {@link com.humanfactor.emf.repository.observability.CacheStatsSource} so it can be exported through
+     * {@code PerformanceMetrics.trackSnapshotCache(() -> cache.stats())}.
+     */
+    record Stats(long hits, long misses, long evictions, long residentBytes, int entries)
+            implements com.humanfactor.emf.repository.observability.CacheStatsSource {
 
+        @Override
         public double hitRatio() {
             long total = hits + misses;
             return total == 0 ? 0.0 : (double) hits / total;

@@ -73,4 +73,30 @@ class PerformanceMetricsTest {
         assertTrue(text.contains("vellum_lock_acquires_rejected_total 1"), text);
         assertTrue(text.contains("vellum_lock_stale_breaks_total 1"), text);
     }
+
+    @Test void exportsSnapshotCacheFamiliesOnlyWhenTracked() {
+        PerformanceMetrics untracked = new PerformanceMetrics();
+        PrometheusExporter e0 = new PrometheusExporter();
+        untracked.export(e0);
+        assertTrue(!e0.expose().contains("vellum_snapshot_cache"), "no cache families until one is tracked");
+
+        PerformanceMetrics m = new PerformanceMetrics();
+        m.trackSnapshotCache(() -> new CacheStatsSource() {
+            @Override public long hits() { return 3; }
+            @Override public long misses() { return 1; }
+            @Override public long evictions() { return 2; }
+            @Override public long residentBytes() { return 4096; }
+            @Override public int entries() { return 5; }
+        });
+        PrometheusExporter exporter = new PrometheusExporter();
+        m.export(exporter);
+        String text = exporter.expose();
+
+        assertTrue(text.contains("# TYPE vellum_snapshot_cache_hit_ratio gauge"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_hits_total 3"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_misses_total 1"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_evictions_total 2"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_entries 5"), text);
+        assertTrue(text.contains("vellum_snapshot_cache_hit_ratio 0.75"), text); // 3 / (3 + 1)
+    }
 }

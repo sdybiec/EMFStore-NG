@@ -1093,6 +1093,20 @@ classDiagram
     note for DatabaseStore "Extension: relational/document DB for mining & queries"
 ```
 
+**Middle tier — snapshot cache.** A byte-backed store re-reads and re-decodes every version on each
+`resolve` / `getChanges` / `history`, so a `CachingPersistenceProvider` decorator sits between the
+versioning engine and the store, serving decoded versions from a `SnapshotCache` (an SPI; the default is a
+**size-weighted LRU with a byte budget** — the right knob given snapshot sizes vary ~45× across models). It
+is the missing middle between the two provider extremes: the in-memory provider keeps the whole history
+resident (heap grows with history), the database provider keeps nothing resident (a decode per read), and
+the cache keeps a **bounded hot set** — the store's flat baseline heap plus the working set. Correctness is
+free from the append-only model: a cached version is **never stale**, so the version id is a permanently
+valid key, eviction is purely for memory (never coherence), and a per-node cache needs no cross-node
+invalidation; sharing a cached version is safe because `resolve` reads `snapshot().state()`, which copies
+per call. A hot-head resolve is ~9× faster cached than raw JDBC (§14.9), and the cache's **hit ratio** and
+residency export through `PerformanceMetrics` (§13.3.1) as the signal for sizing the budget against the
+working set.
+
 ---
 
 ## 13. Operations & Administration

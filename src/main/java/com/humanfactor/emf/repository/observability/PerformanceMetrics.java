@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.observability;
 
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
 /**
  * A first slice of server performance-tuning metrics for operations teams (spec §13.3). It
@@ -20,6 +21,9 @@ import java.util.concurrent.atomic.LongAdder;
  *       and retries, so rejections are the "wait" driver), and how often a dead holder's stale lease had
  *       to be broken. Long holds or many stale breaks point at clients that lock too coarsely or crash
  *       mid-sync; a high reject ratio says the lease is a bottleneck.</li>
+ *   <li><b>Snapshot cache</b> (spec §12) — an optional, attached {@link CacheStatsSource}: hit ratio,
+ *       residency, and eviction rate. A hit ratio that stays low while residency pins at the budget means the
+ *       working set outgrew the cache — grow the budget or expect the store-read cost.</li>
  * </ul>
  *
  * <p>Thread-safe and cheap ({@link LongAdder}/{@link LongAccumulator}/{@link Histogram}); rendered onto
@@ -40,6 +44,8 @@ public final class PerformanceMetrics {
     private final LongAdder lockAcquiresRejected = new LongAdder();
     private final LongAdder lockStaleBreaks = new LongAdder();
 
+    private volatile Supplier<CacheStatsSource> snapshotCache; // optional (spec §12, §13.3.1)
+
     // ---- recording (called from the instrumented engine/service) ----
 
     public void recordResolveReplayDepth(int depth) {
@@ -59,6 +65,13 @@ public final class PerformanceMetrics {
     public void recordLockRejected() { lockAcquiresRejected.increment(); }
 
     public void recordLockStaleBreak() { lockStaleBreaks.increment(); }
+
+    /**
+     * Attaches a snapshot cache (spec §12) so its hit ratio and residency are exported on scrape. The source
+     * is pulled fresh at each {@link #export}, so pass a supplier over the live cache, e.g.
+     * {@code metrics.trackSnapshotCache(() -> cachingProvider.cache().stats())}.
+     */
+    public void trackSnapshotCache(Supplier<CacheStatsSource> source) { this.snapshotCache = source; }
 
     // ---- reads ----
 
@@ -110,5 +123,22 @@ public final class PerformanceMetrics {
                 lockAcquiresRejected());
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
+
+        Supplier<CacheStatsSource> cacheSource = snapshotCache;
+        CacheStatsSource cache = cacheSource == null ? null : cacheSource.get();
+        if (cache != null) {
+            exporter.counter("vellum_snapshot_cache_hits_total",
+                    "Snapshot-cache hits — a decoded version served from memory (spec §12)", cache.hits());
+            exporter.counter("vellum_snapshot_cache_misses_total",
+                    "Snapshot-cache misses — a version read and decoded from the store", cache.misses());
+            exporter.counter("vellum_snapshot_cache_evictions_total",
+                    "Snapshot-cache entries evicted to honor the byte budget", cache.evictions());
+            exporter.gauge("vellum_snapshot_cache_hit_ratio",
+                    "Snapshot-cache hit ratio — the signal that sizes the byte budget against the working set",
+                    cache.hitRatio());
+            exporter.gauge("vellum_snapshot_cache_resident_bytes",
+                    "Snapshot-cache resident weight", cache.residentBytes());
+            exporter.gauge("vellum_snapshot_cache_entries", "Snapshot-cache entry count", cache.entries());
+        }
     }
 }
