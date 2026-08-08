@@ -1,0 +1,117 @@
+package com.humanfactor.emf.repository.server.persistence;
+
+import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.codec.VersionCodec;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
+
+/**
+ * A {@link PersistenceProvider} decorator that serves {@link #version} reads through a {@link SnapshotCache}
+ * (spec §12, §14) — the missing middle between the versioning engine and a byte-backed store. Wrap a
+ * {@link JdbcPersistenceProvider} with it so a repeated {@code resolve}/{@code getChanges}/{@code history}
+ * hits decoded versions in memory instead of re-reading and re-decoding them from the datastore, recovering
+ * the in-memory provider's speed for the working set while keeping the store's flat baseline heap.
+ *
+ * <p>Only {@code version} (cache lookup, populate on miss) and {@code remove} (invalidate a pruned version)
+ * touch the cache; every other operation passes straight through. Invalidation on {@code append} is
+ * unnecessary — history is append-only, so a new version has a new id and never changes a cached one. On a
+ * miss the fetched version is weighed with {@code weightCodec} (its serialized size) so the cache's byte
+ * budget is honored; weighing runs on the miss path, which already pays a datastore read, so its cost is
+ * amortized against the I/O it will save on the next hit.
+ */
+public final class CachingPersistenceProvider implements PersistenceProvider {
+
+    private final PersistenceProvider delegate;
+    private final SnapshotCache cache;
+    private final VersionCodec weightCodec;
+
+    public CachingPersistenceProvider(PersistenceProvider delegate, SnapshotCache cache) {
+        this(delegate, cache, new BinaryVersionCodec());
+    }
+
+    /** Uses {@code weightCodec} to size cached versions (defaults to {@link BinaryVersionCodec}). */
+    public CachingPersistenceProvider(PersistenceProvider delegate, SnapshotCache cache, VersionCodec weightCodec) {
+        this.delegate = delegate;
+        this.cache = cache;
+        this.weightCodec = weightCodec;
+    }
+
+    /** The backing cache, for reading {@link SnapshotCache#stats()}. */
+    public SnapshotCache cache() {
+        return cache;
+    }
+
+    @Override
+    public Version version(String projectId, VersionId id) {
+        Version cached = cache.get(projectId, id);
+        if (cached != null) {
+            return cached;
+        }
+        Version fetched = delegate.version(projectId, id);
+        if (fetched != null) {
+            cache.put(projectId, id, fetched, weightCodec.encode(projectId, fetched).length);
+        }
+        return fetched;
+    }
+
+    @Override
+    public void remove(String projectId, VersionId id) {
+        delegate.remove(projectId, id);
+        cache.invalidate(projectId, id); // a pruned version must not linger in the cache
+    }
+
+    // ---- pass-through (no cached state to touch) ------------------------------
+
+    @Override
+    public boolean hasProject(String projectId) {
+        return delegate.hasProject(projectId);
+    }
+
+    @Override
+    public List<String> projectIds() {
+        return delegate.projectIds();
+    }
+
+    @Override
+    public void createProject(String projectId, Version root) {
+        delegate.createProject(projectId, root);
+    }
+
+    @Override
+    public void append(String projectId, Version version) {
+        delegate.append(projectId, version);
+    }
+
+    @Override
+    public List<Version> versions(String projectId) {
+        return delegate.versions(projectId);
+    }
+
+    @Override
+    public int versionCount(String projectId) {
+        return delegate.versionCount(projectId);
+    }
+
+    @Override
+    public List<Branch> branches(String projectId) {
+        return delegate.branches(projectId);
+    }
+
+    @Override
+    public Branch branch(String projectId, String name) {
+        return delegate.branch(projectId, name);
+    }
+
+    @Override
+    public void addBranch(String projectId, Branch branch) {
+        delegate.addBranch(projectId, branch);
+    }
+
+    @Override
+    public void setBranchHead(String projectId, String branchName, VersionId head) {
+        delegate.setBranchHead(projectId, branchName, head);
+    }
+}

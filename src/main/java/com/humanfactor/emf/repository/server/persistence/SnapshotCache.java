@@ -1,0 +1,44 @@
+package com.humanfactor.emf.repository.server.persistence;
+
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+/**
+ * The "missing middle" between the versioning engine and a byte-backed {@link PersistenceProvider}: a cache
+ * of decoded {@link Version}s, so a repeated {@code resolve}/{@code getChanges}/{@code history} does not
+ * re-read and re-decode the same versions from the datastore (spec §12, §14). It is an SPI — the default is
+ * {@link BoundedSnapshotCache} (a JDK-only, size-weighted LRU); a production deployment can bind a richer
+ * implementation (e.g. Caffeine) behind the same contract, injected into {@link CachingPersistenceProvider}.
+ *
+ * <p><b>Why caching versions is safe.</b> History is append-only, so a cached version is <em>never stale</em> —
+ * the {@link VersionId} key is permanently valid and eviction is purely for memory, never for coherence
+ * (which also makes a per-node cache coherent across a fleet with no invalidation). And sharing a decoded
+ * version is safe because {@code resolve} reads {@code snapshot().state()}, which deep-copies per call, so a
+ * cached snapshot is never mutated by replay.
+ *
+ * <p>Entries are weighed in bytes (the caller supplies each version's size) so a byte budget can bound memory
+ * despite snapshot sizes varying by ~45× between a small model and a 30k-element one.
+ */
+public interface SnapshotCache {
+
+    /** The cached version for {@code (projectId, id)}, or {@code null} on a miss (recorded in {@link #stats()}). */
+    Version get(String projectId, VersionId id);
+
+    /** Inserts a decoded version weighing {@code weightBytes}; may evict older entries to honor the budget. */
+    void put(String projectId, VersionId id, Version version, long weightBytes);
+
+    /** Evicts a single entry — used when a version is pruned by retention so the cache does not pin it. */
+    void invalidate(String projectId, VersionId id);
+
+    /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
+    Stats stats();
+
+    /** Cache statistics; {@link #hitRatio()} is the signal that drives budget sizing. */
+    record Stats(long hits, long misses, long evictions, long residentBytes, int entries) {
+
+        public double hitRatio() {
+            long total = hits + misses;
+            return total == 0 ? 0.0 : (double) hits / total;
+        }
+    }
+}
