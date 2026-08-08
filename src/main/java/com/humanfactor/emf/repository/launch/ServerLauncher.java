@@ -92,8 +92,9 @@ public final class ServerLauncher {
      * turns its port to HTTPS; null/blank leaves that port plaintext (loopback / development only). The two
      * ports take independent keystores — the repository port often faces clients with a public certificate
      * while the admin port uses an internal CA. {@code hessianPort} optionally exposes the legacy Hessian
-     * binary-RPC transport on an embedded Jetty server (negative ⇒ off, the default; reuses the repository-port
-     * TLS keystore) — an internal/trusted-network surface, since Hessian RPC carries no per-call authentication.
+     * binary-RPC transport on an embedded Jetty server (negative ⇒ off, the default) with its own independent
+     * {@code hessianTls*} keystore — an internal/trusted-network surface, since Hessian RPC carries no per-call
+     * authentication, so it typically presents an internal-CA certificate distinct from the client-facing one.
      */
     public record Config(
             int repositoryPort,
@@ -112,6 +113,8 @@ public final class ServerLauncher {
             String adminTlsPassword,
             String repositoryTlsKeystore,
             String repositoryTlsPassword,
+            String hessianTlsKeystore,
+            String hessianTlsPassword,
             int jdbcPoolSize,
             Tuning tuning) {
 
@@ -169,6 +172,11 @@ public final class ServerLauncher {
          */
         public boolean isHessian() {
             return hessianPort >= 0;
+        }
+
+        /** True when the Hessian port is configured for HTTPS (its own keystore is set). */
+        public boolean isHessianTls() {
+            return hessianTlsKeystore != null && !hessianTlsKeystore.isBlank();
         }
 
         /** True when the admin port is configured for HTTPS (a keystore is set). */
@@ -241,6 +249,8 @@ public final class ServerLauncher {
                     secretOrPlain(cfg, VellumConfigKeys.ADMIN_TLS_PASSWORD),
                     cfg.find(VellumConfigKeys.REPOSITORY_TLS_KEYSTORE).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.REPOSITORY_TLS_PASSWORD),
+                    cfg.find(VellumConfigKeys.HESSIAN_TLS_KEYSTORE).orElse(null),
+                    secretOrPlain(cfg, VellumConfigKeys.HESSIAN_TLS_PASSWORD),
                     cfg.getInt(VellumConfigKeys.DB_POOL_SIZE, 10),
                     tuning);
         }
@@ -524,12 +534,13 @@ public final class ServerLauncher {
         // Optional legacy Hessian binary-RPC transport on embedded Jetty (opt-in via vellum.hessian.port). It
         // serves the same in-process RepositoryService the JSON port fronts — and, being a SnapshotSource, also
         // its streaming-checkout route. Hessian RPC carries no per-call session, so this is an internal/trusted-
-        // network surface; it reuses the repository-port TLS keystore when one is configured.
+        // network surface; it presents its own vellum.hessian.tls.* keystore (an internal-CA cert, typically)
+        // when one is configured.
         int hessianPort = -1;
         if (config.isHessian()) {
-            JettyHessianServer hessian = config.isRepositoryTls()
+            JettyHessianServer hessian = config.isHessianTls()
                     ? new JettyHessianServer(repositoryService, config.hessianPort(),
-                            tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                            tls(config.hessianTlsKeystore(), config.hessianTlsPassword()))
                     : new JettyHessianServer(repositoryService, config.hessianPort());
             hessian.start();
             hessianPort = hessian.port();
@@ -666,7 +677,7 @@ public final class ServerLauncher {
                 : "standalone, in-memory";
         String hessian = config.isHessian()
                 ? String.format(", hessian :%d %s", node.hessianPort(),
-                        config.isRepositoryTls() ? "[TLS]" : "[plaintext]")
+                        config.isHessianTls() ? "[TLS]" : "[plaintext]")
                 : "";
         System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",

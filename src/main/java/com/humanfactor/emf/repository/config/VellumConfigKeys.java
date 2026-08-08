@@ -31,6 +31,8 @@ public final class VellumConfigKeys {
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
     public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";
     public static final String ADMIN_TLS_PASSWORD = "vellum.admin.tls.password";           // secret (optional)
+    public static final String HESSIAN_TLS_KEYSTORE = "vellum.hessian.tls.keystore";
+    public static final String HESSIAN_TLS_PASSWORD = "vellum.hessian.tls.password";       // secret (optional)
 
     // Authentication seam (development default; a real deployment binds an identity provider instead).
     public static final String USERS = "vellum.users";
@@ -75,6 +77,8 @@ public final class VellumConfigKeys {
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
             ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(ADMIN_TLS_PASSWORD, "Admin-port TLS keystore password"),
+            ConfigKey.optional(HESSIAN_TLS_KEYSTORE, null, "Hessian-port TLS keystore (PKCS#12); omit for plaintext"),
+            ConfigKey.optionalSecret(HESSIAN_TLS_PASSWORD, "Hessian-port TLS keystore password"),
             ConfigKey.optional(USERS, "admin:admin", "Development auth: user:password[,user:password] (bind an IdP in production)"),
             ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),
             ConfigKey.mutableOptional(IDENTITY_MAX_COMMITS, null, "Per-identity commit budget (omit for uncapped)"),

@@ -69,7 +69,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.db.pool.size` | no | `10` | no | no | Max pooled connections on the fleet path (0 = unpooled) |
 | `vellum.repository.port` | no | `8080` | no | no | Client-facing repository HTTP(S) port (0 = ephemeral) |
 | `vellum.admin.port` | no | `8081` | no | no | Operator admin HTTP(S) port (0 = ephemeral) |
-| `vellum.hessian.port` | no | ? | no | no | Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only) |
+| `vellum.hessian.port` | no | — | no | no | Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only) |
 | `vellum.worker.threads` | no | `16` | no | no | Repository-port request worker threads |
 | `vellum.http.provider` | no | `jdk` | no | no | HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12) |
 | `vellum.request.timeout` | no | `30s` | no | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
@@ -77,6 +77,8 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.repository.tls.password` | no | — | yes | no | Repository-port TLS keystore password |
 | `vellum.admin.tls.keystore` | no | — | no | no | Admin-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.admin.tls.password` | no | — | yes | no | Admin-port TLS keystore password |
+| `vellum.hessian.tls.keystore` | no | — | no | no | Hessian-port TLS keystore (PKCS#12); omit for plaintext |
+| `vellum.hessian.tls.password` | no | — | yes | no | Hessian-port TLS keystore password |
 | `vellum.users` | no | `admin:admin` | no | no | Development auth: user:password[,user:password] (bind an IdP in production) |
 | `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |
 | `vellum.identity.max-commits` | no | — | no | yes | Per-identity commit budget (omit for uncapped) |
@@ -100,8 +102,10 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.db.password` | `VELLUM_SECRET_DB_PASSWORD` |
 | `vellum.repository.tls.password` | `VELLUM_SECRET_REPOSITORY_TLS_PASSWORD` |
 | `vellum.admin.tls.password` | `VELLUM_SECRET_ADMIN_TLS_PASSWORD` |
+| `vellum.hessian.tls.password` | `VELLUM_SECRET_HESSIAN_TLS_PASSWORD` |
 | `vellum.keyring.master` | `VELLUM_SECRET_KEYRING_MASTER` |
 
-The two TLS keystore passwords are **optional** secrets — needed only when that port serves HTTPS. Each may
-also be supplied as a plain config value (`VELLUM_REPOSITORY_TLS_PASSWORD` / `VELLUM_ADMIN_TLS_PASSWORD`) for
-development; the `SecretsProvider` form above is preferred in production.
+The three TLS keystore passwords (repository, admin, Hessian) are **optional** secrets — needed only when that
+port serves HTTPS. Each may also be supplied as a plain config value (`VELLUM_REPOSITORY_TLS_PASSWORD` /
+`VELLUM_ADMIN_TLS_PASSWORD` / `VELLUM_HESSIAN_TLS_PASSWORD`) for development; the `SecretsProvider` form above is
+preferred in production.
