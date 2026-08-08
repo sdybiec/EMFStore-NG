@@ -46,6 +46,7 @@ import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
 
@@ -90,11 +91,14 @@ public final class ServerLauncher {
      * dimension uncapped; both null ⇒ the identity quota is off. Each {@code *TlsKeystore} (a PKCS#12 path)
      * turns its port to HTTPS; null/blank leaves that port plaintext (loopback / development only). The two
      * ports take independent keystores — the repository port often faces clients with a public certificate
-     * while the admin port uses an internal CA.
+     * while the admin port uses an internal CA. {@code hessianPort} optionally exposes the legacy Hessian
+     * binary-RPC transport on an embedded Jetty server (negative ⇒ off, the default; reuses the repository-port
+     * TLS keystore) — an internal/trusted-network surface, since Hessian RPC carries no per-call authentication.
      */
     public record Config(
             int repositoryPort,
             int adminPort,
+            int hessianPort,
             String jdbcUrl,
             String jdbcUser,
             String jdbcPassword,
@@ -130,6 +134,12 @@ public final class ServerLauncher {
             if (repositoryPort != 0 && repositoryPort == adminPort) {
                 throw new IllegalArgumentException("repository and admin ports must differ: " + repositoryPort);
             }
+            // The Hessian port is opt-in: a negative value disables it; 0 is an ephemeral bind; a fixed port
+            // must not collide with the other two.
+            if (hessianPort > 0 && (hessianPort == repositoryPort || hessianPort == adminPort)) {
+                throw new IllegalArgumentException("hessian port must differ from the repository and admin ports: "
+                        + hessianPort);
+            }
             if (users == null || users.isEmpty()) {
                 throw new IllegalArgumentException("at least one user must be configured");
             }
@@ -150,6 +160,15 @@ public final class ServerLauncher {
         /** True when this node joins a shared-database fleet rather than running standalone in memory. */
         public boolean isFleet() {
             return jdbcUrl != null && !jdbcUrl.isBlank();
+        }
+
+        /**
+         * True when the legacy Hessian binary-RPC port is enabled — a non-negative {@code vellum.hessian.port}
+         * ({@code 0} for an ephemeral bind, a positive value for a fixed one). A negative value (the default when
+         * the key is absent) leaves it off.
+         */
+        public boolean isHessian() {
+            return hessianPort >= 0;
         }
 
         /** True when the admin port is configured for HTTPS (a keystore is set). */
@@ -208,6 +227,7 @@ public final class ServerLauncher {
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
+                    cfg.getInt(VellumConfigKeys.HESSIAN_PORT, -1), // absent ⇒ off (opt-in, internal transport)
                     cfg.find(VellumConfigKeys.DB_URL).orElse(null),
                     cfg.find(VellumConfigKeys.DB_USER).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.DB_PASSWORD),
@@ -255,13 +275,15 @@ public final class ServerLauncher {
 
         private final int repositoryPort;
         private final int adminPort;
+        private final int hessianPort;
         private final List<Runnable> closers; // ordered: server stops first, then resource releases
         private final Object shutdown = new Object();
         private volatile boolean stopped;
 
-        private Node(int repositoryPort, int adminPort, List<Runnable> closers) {
+        private Node(int repositoryPort, int adminPort, int hessianPort, List<Runnable> closers) {
             this.repositoryPort = repositoryPort;
             this.adminPort = adminPort;
+            this.hessianPort = hessianPort;
             this.closers = closers;
         }
 
@@ -273,6 +295,11 @@ public final class ServerLauncher {
         /** The bound admin (operator) port. */
         public int adminPort() {
             return adminPort;
+        }
+
+        /** The bound Hessian RPC port, or {@code -1} when the Hessian transport is not enabled. */
+        public int hessianPort() {
+            return hessianPort;
         }
 
         /** Stops both ports and releases shared resources, in order; idempotent. */
@@ -493,8 +520,24 @@ public final class ServerLauncher {
             stops.add(admin::stop);       // stop the control surface first
             stops.add(repository::stop);  // then drain and stop client traffic
         }
+
+        // Optional legacy Hessian binary-RPC transport on embedded Jetty (opt-in via vellum.hessian.port). It
+        // serves the same in-process RepositoryService the JSON port fronts — and, being a SnapshotSource, also
+        // its streaming-checkout route. Hessian RPC carries no per-call session, so this is an internal/trusted-
+        // network surface; it reuses the repository-port TLS keystore when one is configured.
+        int hessianPort = -1;
+        if (config.isHessian()) {
+            JettyHessianServer hessian = config.isRepositoryTls()
+                    ? new JettyHessianServer(repositoryService, config.hessianPort(),
+                            tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                    : new JettyHessianServer(repositoryService, config.hessianPort());
+            hessian.start();
+            hessianPort = hessian.port();
+            stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
+        }
+
         stops.addAll(closers);
-        return new Node(repositoryPort, adminPort, stops);
+        return new Node(repositoryPort, adminPort, hessianPort, stops);
     }
 
     /**
@@ -621,10 +664,14 @@ public final class ServerLauncher {
                 ? "fleet, shared database" + (config.jdbcPoolSize() > 0
                         ? " (pool " + config.jdbcPoolSize() + ")" : " (unpooled)")
                 : "standalone, in-memory";
-        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s (%s)%n",
+        String hessian = config.isHessian()
+                ? String.format(", hessian :%d %s", node.hessianPort(),
+                        config.isRepositoryTls() ? "[TLS]" : "[plaintext]")
+                : "";
+        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                backend);
+                hessian, backend);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
     }

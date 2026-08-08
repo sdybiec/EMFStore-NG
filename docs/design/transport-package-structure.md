@@ -63,6 +63,13 @@ connector idle timeout), building the JDK servers **handler-only** — `Reposito
 `AdminHttpServer.handler(...)` route via `handle` but bind no socket and start no worker pool (`start()`/`port()`
 throw on them). So a deployment switches to the production provider with one config key, no code change and no
 stray sockets.
+
+The launcher can also expose the legacy **Hessian binary-RPC** transport as a third port, opt-in via
+**`vellum.hessian.port`** (absent ⇒ off; `0` for an ephemeral bind). When set it stands up a `JettyHessianServer`
+on the same in-process `RepositoryService` the JSON port fronts — and, since the service is a `SnapshotSource`,
+its streaming-checkout route too — reusing the repository-port TLS keystore. Hessian RPC carries no per-call
+session, so it is an internal/trusted-network surface, independent of the `vellum.http.provider` choice for the
+JSON ports (`Node.hessianPort()` reports the bound port, `-1` when off).
 | `transport.jetty` | 4 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), `JettyHttpServer` (server + TLS/rotation + per-connection timeout), and `JettyConnectors` (the shared HTTP/2 connector factory, also used by the Hessian Jetty servers); serves the same `handle(ServerExchange)` routing as the JDK default |
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 

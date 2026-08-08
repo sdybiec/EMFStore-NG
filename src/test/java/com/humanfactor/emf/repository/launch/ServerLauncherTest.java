@@ -6,6 +6,8 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
 import com.humanfactor.emf.repository.transport.http.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.Tls;
@@ -26,6 +28,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -213,7 +216,7 @@ class ServerLauncherTest {
     @Test
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
-        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10, null);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
@@ -264,7 +267,7 @@ class ServerLauncherTest {
     @Test
     void theAdminPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
-        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
                 keystore.toString(), "changeit", null, null, 10, null);
         assertTrue(cfg.isAdminTls());
@@ -287,7 +290,7 @@ class ServerLauncherTest {
     @Test
     void theRepositoryPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
-        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
                 null, null, keystore.toString(), "changeit", 10, null);
         assertTrue(cfg.isRepositoryTls());
@@ -312,7 +315,7 @@ class ServerLauncherTest {
     void theFleetPathRunsOveraPooledDatasourceItOwnsAndCloses() throws Exception {
         // A JDBC URL (not an injected DataSource) → the launcher builds and owns a PooledDataSource, exercised
         // end to end by the real JDBC stores on the commit path.
-        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0,
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1,
                 "jdbc:h2:mem:launcher-pool;DB_CLOSE_DELAY=-1", null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 3, null);
         assertTrue(cfg.isFleet());
@@ -409,7 +412,7 @@ class ServerLauncherTest {
     void aNodeBootsWithOverloadProtectionWiredAndServes() throws Exception {
         // A node launched with a rate limit + admission cap boots and serves (the limiter/shedder are attached
         // with headroom high enough not to interfere with a single client).
-        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10,
                 new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -420,10 +423,42 @@ class ServerLauncherTest {
         }
     }
 
+    @Test
+    void theHessianPortIsOffByDefaultAndReadFromConfig() {
+        assertFalse(standalone(null).isHessian(), "the legacy Hessian transport is opt-in — off by default");
+        ServerLauncher.Config on = ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_HESSIAN_PORT", "9100"));
+        assertTrue(on.isHessian());
+        assertEquals(9100, on.hessianPort());
+    }
+
+    @Test
+    void theLegacyHessianRpcPortServesTheSameRepositoryWhenEnabled() {
+        // vellum.hessian.port = 0 → an ephemeral Hessian RPC port on embedded Jetty, beside the JSON ports.
+        ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10, null);
+        assertTrue(cfg.isHessian());
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
+            assertTrue(node.hessianPort() > 0, "the Hessian RPC port is bound");
+            assertNotEquals(node.hessianPort(), node.repositoryPort());
+            assertNotEquals(node.hessianPort(), node.adminPort());
+
+            // Share over the JSON repository port...
+            RepositoryHttpClient repo = repoClient(node);
+            repo.login("admin", "admin");
+            VersionId v0 = repo.share("lib", library(), LOG);
+
+            // ...and read it back over the legacy Hessian RPC port — both front the one in-process service.
+            HessianRpcClient hessian = new HessianRpcClient(URI.create(
+                    "http://localhost:" + node.hessianPort() + JettyHessianServer.RPC_PATH));
+            assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT));
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
-        return new ServerLauncher.Config(0, 0, null, null, null,
+        return new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null, 10, null);
     }
 

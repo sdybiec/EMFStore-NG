@@ -23,6 +23,7 @@ public final class VellumConfigKeys {
     // Transport (two ports: the client-facing repository port and the operator admin port).
     public static final String REPOSITORY_PORT = "vellum.repository.port";
     public static final String ADMIN_PORT = "vellum.admin.port";
+    public static final String HESSIAN_PORT = "vellum.hessian.port";
     public static final String WORKER_THREADS = "vellum.worker.threads";
     public static final String HTTP_PROVIDER = "vellum.http.provider";
     public static final String REQUEST_TIMEOUT = "vellum.request.timeout";
@@ -66,6 +67,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(DB_POOL_SIZE, "10", "Max pooled connections on the fleet path (0 = unpooled)"),
             ConfigKey.optional(REPOSITORY_PORT, "8080", "Client-facing repository HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(ADMIN_PORT, "8081", "Operator admin HTTP(S) port (0 = ephemeral)"),
+            ConfigKey.optional(HESSIAN_PORT, null, "Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only)"),
             ConfigKey.optional(WORKER_THREADS, "16", "Repository-port request worker threads"),
             ConfigKey.optional(HTTP_PROVIDER, "jdk", "HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12)"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
