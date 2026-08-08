@@ -27,8 +27,18 @@ and used by both. That is the axis the split follows.
 
 | Package | Files | Concern |
 |---------|------:|---------|
-| `transport` (top) | 5 | shared wire primitives — `WireCodec` (domain ⇄ neutral map), `Json` (map ⇄ JSON), `VersionSummary` (a read DTO), `Tls` (keystore → `SSLContext`), `TransportException` |
-| `transport.http` | 9 | the `com.sun.net.httpserver` binding — `Admin`/`Repository`/`EditView` client+server pairs, plus the three HTTP-status exceptions they map (`NodeDrainingException` 503, `PayloadTooLargeException` 413, `RateLimitedException` 429) |
+| `transport` (top) | 6 | shared wire primitives — `WireCodec` (domain ⇄ neutral map), `Json` (map ⇄ JSON), `VersionSummary` (a read DTO), `Tls` (keystore → `SSLContext`), `TransportException`, and **`ServerExchange`** (the provider-neutral request/response seam) |
+| `transport.http` | 10 | the JSON binding — `Admin`/`Repository`/`EditView` client+server pairs, the three HTTP-status exceptions (`NodeDrainingException` 503, `PayloadTooLargeException` 413, `RateLimitedException` 429), and `JdkServerExchange` — the `com.sun.net.httpserver` binding of `ServerExchange`, the only class that touches the JDK HTTP API |
+
+### The HTTP-provider seam (`ServerExchange`)
+
+`RepositoryHttpServer` routes over `ServerExchange` — a transport-neutral view of one request/response
+(method, path, headers, a body stream, a response the handler commits) — via a public `handle(ServerExchange)`.
+The JDK `com.sun.net.httpserver` provider is one binding (`JdkServerExchange`); an embedded server (Jetty, …)
+is a sibling adapter that supplies its own `ServerExchange` and calls the same `handle`, so replacing the
+default provider is an adapter, not a rewrite of the routing/streaming/error logic. `ServerExchangeSeamTest`
+drives the handler with a pure in-memory exchange — no JDK HTTP types — to prove the decoupling. (`AdminHttpServer`
+and `EditViewHttpServer` still call `com.sun` directly; migrating them onto the seam is the same mechanical step.)
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 
 ## The dependency DAG — top ← http ← hessian

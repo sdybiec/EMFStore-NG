@@ -40,6 +40,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import com.humanfactor.emf.repository.transport.ServerExchange;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -333,27 +334,36 @@ public final class RepositoryHttpServer {
 
     // ---- dispatch --------------------------------------------------------------
 
+    /** The JDK-provider entry point registered with {@code createContext}; wraps the exchange and handles it. */
     private void dispatch(HttpExchange exchange) throws IOException {
+        handle(new JdkServerExchange(exchange));
+    }
+
+    /**
+     * The transport-neutral request entry point (production-readiness PROD-13): routes and serves one request
+     * over the {@link ServerExchange} seam, so any HTTP provider — the JDK default or an embedded server such
+     * as Jetty — drives the identical routing, streaming, and error handling by supplying its own
+     * {@link ServerExchange} binding.
+     */
+    public void handle(ServerExchange exchange) throws IOException {
         // Open a per-request correlation scope from the inbound header (a new id is minted if absent), so
         // every log line for this request — through the service and fleet coordination — carries one id.
         try (com.humanfactor.emf.repository.logging.CorrelationContext.Scope scope =
                      com.humanfactor.emf.repository.logging.CorrelationContext.begin(
-                             exchange.getRequestHeaders().getFirst(
-                                     com.humanfactor.emf.repository.logging.CorrelationContext.HEADER));
+                             exchange.requestHeader(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER));
              // Continue the distributed trace from the inbound W3C header (a new trace is minted if absent,
              // its id derived from the correlation id above), so server-side spans join the client's trace.
              com.humanfactor.emf.repository.tracing.TraceContext.Scope trace =
                      com.humanfactor.emf.repository.tracing.TraceContext.begin(
-                             exchange.getRequestHeaders().getFirst(
-                                     com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
+                             exchange.requestHeader(com.humanfactor.emf.repository.tracing.TraceContext.HEADER))) {
             dispatch0(exchange);
         }
     }
 
-    private void dispatch0(HttpExchange exchange) throws IOException {
+    private void dispatch0(ServerExchange exchange) throws IOException {
         try {
-            String method = exchange.getRequestMethod();
-            String[] path = exchange.getRequestURI().getPath().replaceAll("^/|/$", "").split("/");
+            String method = exchange.method();
+            String[] path = exchange.path().replaceAll("^/|/$", "").split("/");
 
             // Ops scrape endpoint (spec §13.3): unauthenticated, not rate-limited, not counted.
             if (method.equals("GET") && path.length == 1 && path[0].equals("metrics")) {
@@ -378,7 +388,7 @@ public final class RepositoryHttpServer {
             counters.recordRequest();
             if (rateLimiter != null && !rateLimiter.tryAcquire(rateLimitKey(exchange))) {
                 counters.recordRateLimited();
-                exchange.getResponseHeaders().set("Retry-After",
+                exchange.setResponseHeader("Retry-After",
                         String.valueOf(Math.max(1, rateLimiter.windowMillis() / 1000)));
                 respond(exchange, 429, Json.obj("error", "rate limit exceeded; retry later"));
                 return; // reject at the edge, before routing or authentication
@@ -387,12 +397,12 @@ public final class RepositoryHttpServer {
             // Concurrency load-shedding (PROD-14): cap total in-flight work regardless of caller, so a flood
             // cannot exhaust the worker pool. Shed fast with 503 rather than queue unbounded.
             if (loadShedder != null && !loadShedder.tryAcquire()) {
-                exchange.getResponseHeaders().set("Retry-After", "1");
+                exchange.setResponseHeader("Retry-After", "1");
                 respond(exchange, 503, Json.obj("error", "server overloaded; retry"));
                 return;
             }
             try {
-                Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+                Map<String, String> query = parseQuery(exchange.rawQuery());
                 Object result = route(exchange, method, path, query);
                 if (result != HANDLED) { // streaming handlers write their own response
                     respond(exchange, 200, result);
@@ -406,7 +416,7 @@ public final class RepositoryHttpServer {
             counters.recordError();
             String quotaScope = quotaScope(e);
             if (quotaScope != null) {
-                exchange.getResponseHeaders().set(QUOTA_SCOPE_HEADER, quotaScope);
+                exchange.setResponseHeader(QUOTA_SCOPE_HEADER, quotaScope);
             }
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
@@ -515,7 +525,7 @@ public final class RepositoryHttpServer {
         return Json.obj("ready", r.ready(), "state", r.state().name(), "checks", checks);
     }
 
-    private Object route(HttpExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
+    private Object route(ServerExchange ex, String method, String[] p, Map<String, String> q) throws IOException {
         // Drain gate (PROD-04): once the node is draining, refuse NEW commits (share / commit) with 503 so
         // the client retries elsewhere; reads and in-flight work are unaffected.
         if (health != null && health.draining() && isNewCommitRoute(method, p)) {
@@ -641,7 +651,7 @@ public final class RepositoryHttpServer {
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 
-    private Object commit(SessionId sid, String projectId, String branch, HttpExchange ex) throws IOException {
+    private Object commit(SessionId sid, String projectId, String branch, ServerExchange ex) throws IOException {
         Map<String, Object> body = body(ex);
         VersionId expectedBase = VersionId.of((String) body.get("expectedBase"));
         ChangePackage cp = WireCodec.decodeChangePackage(body.get("changePackage"));
@@ -657,12 +667,12 @@ public final class RepositoryHttpServer {
      * bounds memory against a hostile client; the body is fully drained before rejecting so the
      * client still receives a clean response.
      */
-    private Object commitStream(SessionId sid, String projectId, String branch, HttpExchange ex) throws IOException {
+    private Object commitStream(SessionId sid, String projectId, String branch, ServerExchange ex) throws IOException {
         VersionId expectedBase;
         LogMessage log;
         List<AbstractOperation> operations = new ArrayList<>();
         boolean overflow = false;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(ex.getRequestBody(), StandardCharsets.UTF_8))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(ex.requestBody(), StandardCharsets.UTF_8))) {
             String headerLine = nextNonBlank(reader);
             if (headerLine == null) {
                 throw new IllegalArgumentException("empty commit stream");
@@ -700,8 +710,8 @@ public final class RepositoryHttpServer {
     }
 
     /** The optional idempotency key (spec §14.3): a retry with the same key is de-duplicated. */
-    private CommitToken idempotencyToken(HttpExchange ex) {
-        String key = ex.getRequestHeaders().getFirst(IDEMPOTENCY_HEADER);
+    private CommitToken idempotencyToken(ServerExchange ex) {
+        String key = ex.requestHeader(IDEMPOTENCY_HEADER);
         return key == null || key.isEmpty() ? null : new CommitToken(key);
     }
 
@@ -734,11 +744,10 @@ public final class RepositoryHttpServer {
      * response so a large snapshot is never held as a single JSON string/tree. The checkout is
      * resolved before any bytes are sent, so authorization/lookup failures still respond cleanly.
      */
-    private void streamCheckout(HttpExchange ex, CheckoutResult r) throws IOException {
-        ex.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
-        ex.sendResponseHeaders(200, 0); // 0 ⇒ chunked transfer encoding, arbitrary length
+    private void streamCheckout(ServerExchange ex, CheckoutResult r) throws IOException {
+        ex.setResponseHeader("Content-Type", "application/x-ndjson; charset=utf-8");
         Project project = r.project();
-        try (OutputStream os = ex.getResponseBody()) {
+        try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             writeLine(os, Json.obj("version", r.version().value(), "branch", r.branch()));
             for (ModelElementId id : project.elementIds()) {
                 writeLine(os, WireCodec.encodeElement(project.element(id)));
@@ -757,26 +766,25 @@ public final class RepositoryHttpServer {
      * through a size-capped stream so an over-sized upload is rejected without buffering it. The
      * store is content-addressed, so upload is idempotent (identical content dedups to one blob).
      */
-    private Object putBlob(HttpExchange ex) throws IOException {
+    private Object putBlob(ServerExchange ex) throws IOException {
         try {
-            BlobRef ref = blobs.put(new CappedInputStream(ex.getRequestBody(), maxBlobBytes));
+            BlobRef ref = blobs.put(new CappedInputStream(ex.requestBody(), maxBlobBytes));
             return Json.obj("ref", ref.hash());
         } catch (PayloadTooLargeException tooBig) {
-            ex.getRequestBody().readAllBytes(); // drain the rest so the client's send completes cleanly
+            ex.requestBody().readAllBytes(); // drain the rest so the client's send completes cleanly
             throw tooBig;
         }
     }
 
     /** Streams a blob download out as raw bytes over a chunked response, or 404 if absent. */
-    private Object getBlob(HttpExchange ex, String hash) throws IOException {
+    private Object getBlob(ServerExchange ex, String hash) throws IOException {
         BlobRef ref = new BlobRef(hash);
         if (!blobs.contains(ref)) {
             respond(ex, 404, Json.obj("error", "no such blob: " + hash));
             return HANDLED;
         }
-        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
-        ex.sendResponseHeaders(200, 0); // chunked
-        try (InputStream in = blobs.open(ref); OutputStream os = ex.getResponseBody()) {
+        ex.setResponseHeader("Content-Type", "application/octet-stream");
+        try (InputStream in = blobs.open(ref); OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             in.transferTo(os);
         }
         return HANDLED;
@@ -815,41 +823,39 @@ public final class RepositoryHttpServer {
     // ---- HTTP plumbing ---------------------------------------------------------
 
     /** Rate-limit bucket: the session for authenticated calls, else the client IP (e.g. login). */
-    private static String rateLimitKey(HttpExchange ex) {
-        String session = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+    private static String rateLimitKey(ServerExchange ex) {
+        String session = ex.requestHeader(SESSION_HEADER);
         if (session != null && !session.isEmpty()) {
             return "session:" + session;
         }
-        InetSocketAddress remote = ex.getRemoteAddress();
-        return "ip:" + (remote == null || remote.getAddress() == null
-                ? "unknown" : remote.getAddress().getHostAddress());
+        String remote = ex.remoteAddress();
+        return "ip:" + (remote == null ? "unknown" : remote);
     }
 
-    private SessionId requireSession(HttpExchange ex) {
-        String value = ex.getRequestHeaders().getFirst(SESSION_HEADER);
+    private SessionId requireSession(ServerExchange ex) {
+        String value = ex.requestHeader(SESSION_HEADER);
         if (value == null || value.isEmpty()) {
             throw new AuthenticationException("missing " + SESSION_HEADER);
         }
         return new SessionId(value);
     }
 
-    private Map<String, Object> body(HttpExchange ex) throws IOException {
-        byte[] bytes = ex.getRequestBody().readAllBytes();
+    private Map<String, Object> body(ServerExchange ex) throws IOException {
+        byte[] bytes = ex.requestBody().readAllBytes();
         if (bytes.length == 0) {
             return Map.of();
         }
         return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
-    private void respond(HttpExchange ex, int status, Object body) throws IOException {
+    private void respond(ServerExchange ex, int status, Object body) throws IOException {
         respondText(ex, status, "application/json; charset=utf-8", Json.write(body));
     }
 
-    private void respondText(HttpExchange ex, int status, String contentType, String body) throws IOException {
+    private void respondText(ServerExchange ex, int status, String contentType, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", contentType);
-        ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream os = ex.getResponseBody()) {
+        ex.setResponseHeader("Content-Type", contentType);
+        try (OutputStream os = ex.beginResponse(status, bytes.length)) {
             os.write(bytes);
         }
     }
