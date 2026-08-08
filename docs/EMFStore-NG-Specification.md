@@ -1667,6 +1667,11 @@ metrics:
   interval), then runs the `RetentionExecutor` and measures the compaction cost, the storage it reclaims
   (~80%), and the safety invariant — the head resolves to the identical model over a structurally sound
   store, with the re-baseline snapped to a snapshot boundary (§6.2, §13.2).
+- `HighLatencyTransportBenchmarkTest` — offline-first behavior on a WAN: wraps the `RepositoryEndpoint` in a
+  decorator that sleeps one RTT per RPC and counts round-trips, then sweeps the RTT. Offline editing makes
+  zero round-trips (flat cost on any link), while sync-back scales as round-trips × RTT — commit is 1, update
+  2, sync 5 — so the number of round-trips per operation, not bandwidth, is what a high-latency link costs
+  (§7, §14.7). The round-trip counts are exact protocol invariants and are asserted.
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
