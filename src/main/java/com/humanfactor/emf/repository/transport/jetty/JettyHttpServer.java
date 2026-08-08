@@ -4,7 +4,10 @@ import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
 import com.humanfactor.emf.repository.transport.RequestHandler;
 import com.humanfactor.emf.repository.transport.TransportException;
 
+import org.eclipse.jetty.alpn.server.ALPNServerConnectionFactory;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
+import org.eclipse.jetty.http2.server.HTTP2CServerConnectionFactory;
+import org.eclipse.jetty.http2.server.HTTP2ServerConnectionFactory;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.SecureRequestCustomizer;
@@ -52,12 +55,21 @@ public final class JettyHttpServer {
     private JettyHttpServer(RequestHandler handler, int port, SslContextFactory.Server sslContextFactory) {
         this.server = new Server();
         HttpConfiguration httpConfig = new HttpConfiguration();
+        HttpConnectionFactory http11 = new HttpConnectionFactory(httpConfig);
         if (sslContextFactory != null) {
-            httpConfig.addCustomizer(new SecureRequestCustomizer());
-            this.connector = new ServerConnector(server,
-                    new SslConnectionFactory(sslContextFactory, "http/1.1"), new HttpConnectionFactory(httpConfig));
+            // HTTPS: ALPN negotiates HTTP/2 (h2) or HTTP/1.1 over one TLS connector, defaulting to HTTP/1.1.
+            SecureRequestCustomizer secure = new SecureRequestCustomizer();
+            secure.setSniHostCheck(false); // self-signed / IP hosts (dev, internal) — leaf validation still applies
+            httpConfig.addCustomizer(secure);
+            HTTP2ServerConnectionFactory h2 = new HTTP2ServerConnectionFactory(httpConfig);
+            ALPNServerConnectionFactory alpn = new ALPNServerConnectionFactory();
+            alpn.setDefaultProtocol(http11.getProtocol());
+            SslConnectionFactory ssl = new SslConnectionFactory(sslContextFactory, alpn.getProtocol());
+            this.connector = new ServerConnector(server, ssl, alpn, h2, http11);
         } else {
-            this.connector = new ServerConnector(server, new HttpConnectionFactory(httpConfig));
+            // Cleartext: HTTP/1.1 plus h2c (HTTP/2 over cleartext via upgrade or prior knowledge).
+            HTTP2CServerConnectionFactory h2c = new HTTP2CServerConnectionFactory(httpConfig);
+            this.connector = new ServerConnector(server, http11, h2c);
         }
         connector.setPort(port);
         server.addConnector(connector);

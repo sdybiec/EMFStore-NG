@@ -122,6 +122,28 @@ class JettyRepositoryTransportTest {
         }
     }
 
+    @Test
+    void negotiatesHttp2OverTls() throws Exception {
+        javax.net.ssl.SSLContext tls = com.humanfactor.emf.repository.transport.Tls.fromKeyStore(
+                java.nio.file.Path.of(getClass().getResource("/transport/vellum-test.p12").toURI()),
+                "changeit".toCharArray());
+        JettyHttpServer tlsServer = new JettyHttpServer(newRepoServer()::handle, 0, tls).start();
+        try {
+            HttpClient h2 = HttpClient.newBuilder()
+                    .sslContext(tls).version(HttpClient.Version.HTTP_2).build();
+            var request = java.net.http.HttpRequest.newBuilder(
+                    URI.create("https://localhost:" + tlsServer.port() + "/metrics")).GET().build();
+            var response = h2.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(200, response.statusCode());
+            assertEquals(HttpClient.Version.HTTP_2, response.version(), "ALPN negotiated HTTP/2 over TLS");
+            org.junit.jupiter.api.Assertions.assertTrue(
+                    response.body().contains("vellum_http_requests_total"), response.body());
+        } finally {
+            tlsServer.stop();
+        }
+    }
+
     private InMemoryProject book(String title) {
         InMemoryProject p = new InMemoryProject();
         ModelElement e = ModelElement.create(BOOK, "Book");

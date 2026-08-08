@@ -89,6 +89,27 @@
       <version>12.0.16</version>
       <scope>provided</scope>
     </dependency>
+    <!-- HTTP/2 for the embedded Jetty binding (JettyHttpServer): the h2/h2c server transport, plus ALPN
+         (jetty-alpn-server + the JDK ALPN provider) so a TLS connector negotiates h2 vs http/1.1. All
+         'provided' — pulled in only when a deployer opts into the Jetty HTTP/2 provider. -->
+    <dependency>
+      <groupId>org.eclipse.jetty.http2</groupId>
+      <artifactId>jetty-http2-server</artifactId>
+      <version>12.0.16</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-server</artifactId>
+      <version>12.0.16</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-java-server</artifactId>
+      <version>12.0.16</version>
+      <scope>provided</scope>
+    </dependency>
     <!-- Test-only JDBC driver to exercise the JdbcPersistenceProvider (§12 extension
          point); the provider itself depends only on java.sql, no vendor lock-in. -->
     <dependency>

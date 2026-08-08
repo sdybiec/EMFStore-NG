@@ -43,9 +43,11 @@ any handler path that touches `com.sun.net.httpserver`.
 
 The embedded **Jetty 12** binding (`transport.jetty`, `provided`/opt-in) is that second provider: `VellumServlet`
 adapts a servlet request/response into a `JettyServerExchange` and calls any server's `handle`, and
-`JettyHttpServer` stands up the `Server` + `ServerConnector` (HTTP/1.1, TLS via `SslContextFactory` with
-`ReloadableSslContext` hot-rotation, and a real per-connection idle timeout for `vellum.request.timeout` —
-retiring the JDK provider's process-global `sun.net.httpserver.maxReqTime`). `JettyRepositoryTransportTest`
+`JettyHttpServer` stands up the `Server` + `ServerConnector` with **HTTP/2** (h2 negotiated by ALPN over TLS,
+h2c over cleartext) alongside HTTP/1.1, TLS via `SslContextFactory` with `ReloadableSslContext` hot-rotation,
+and a real per-connection idle timeout for `vellum.request.timeout` — retiring the JDK provider's process-global
+`sun.net.httpserver.maxReqTime`. The HTTP/2 modules (`jetty-http2-server`, `jetty-alpn-server`,
+`jetty-alpn-java-server`) are `provided`, pulled in only when a deployer wires the Jetty provider. `JettyRepositoryTransportTest`
 drives the real `RepositoryHttpClient` — full session plus both streaming directions, plaintext and HTTPS —
 against a Jetty-hosted `handle`, proving the embedded server is a drop-in provider. The JDK server remains the
 zero-dependency default.
