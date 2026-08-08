@@ -52,6 +52,29 @@ its connector from one shared factory (`JettyConnectors`), so the legacy Hessian
 (`JettyHessianServer`, `TransformedHessianServer`) speak h2/h2c on the same terms. See the
 [config reference](config-reference.md) for the keys and the transport design note for the provider seam.
 
+## Legacy Hessian RPC port (optional)
+
+Beyond the two JSON ports, a node can expose the legacy **Hessian binary-RPC** transport on a third port for
+older clients (`RemoteRepositoryService` / `HessianRpcClient`). It is **opt-in and off by default** — set
+`vellum.hessian.port` to enable it:
+
+```sh
+VELLUM_HESSIAN_PORT=8090                 # a fixed port; omit the var to disable, 0 for an ephemeral one
+VELLUM_HESSIAN_TLS_KEYSTORE=/etc/vellum/hessian.p12   # its own keystore (see below)
+VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
+```
+
+- It runs on **embedded Jetty** regardless of `vellum.http.provider` (so it pulls in the same Jetty `provided`
+  dependencies), and speaks **HTTP/2** like the JSON ports. It fronts the *same* in-process repository the JSON
+  port serves, plus its streaming-checkout route.
+- It carries its **own TLS keystore** (`vellum.hessian.tls.keystore` / `vellum.hessian.tls.password`),
+  independent of the repository and admin keystores — typically an internal-CA certificate.
+- **Security posture:** Hessian RPC has **no per-call authentication** (the JSON port's session/ACL layer does
+  not apply), so it is an **internal/trusted-network surface only** — never expose it to untrusted clients or
+  the public internet. Bind it to an internal interface and gate it at the network layer. The port must differ
+  from the repository and admin ports (the launcher rejects a collision); `Node.hessianPort()` reports the
+  bound port (`-1` when disabled).
+
 ## Container image
 
 [`deploy/Dockerfile`](../deploy/Dockerfile) is a multi-stage, reproducible build:
