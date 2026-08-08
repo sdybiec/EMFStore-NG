@@ -43,6 +43,7 @@ public final class VellumConfigKeys {
     public static final String RATE_LIMIT_WINDOW = "vellum.ratelimit.window";
     public static final String ADMISSION_MAX_CONCURRENT = "vellum.admission.max-concurrent";
     public static final String LOG_LEVEL = "vellum.log.level";
+    public static final String TRACING_SAMPLE_RATE = "vellum.tracing.sample-rate";
 
     // Engine.
     public static final String SNAPSHOT_INTERVAL = "vellum.snapshot.interval";
@@ -78,6 +79,7 @@ public final class VellumConfigKeys {
             ConfigKey.mutableOptional(RATE_LIMIT_WINDOW, "1s", "Rate-limit window length (e.g. 1s, 500ms)"),
             ConfigKey.mutableOptional(ADMISSION_MAX_CONCURRENT, null, "Max concurrent in-flight requests (omit to disable the load-shedder)"),
             ConfigKey.mutableOptional(LOG_LEVEL, "INFO", "Root log level: TRACE/DEBUG/INFO/WARN/ERROR/OFF (Logback binding)"),
+            ConfigKey.mutableOptional(TRACING_SAMPLE_RATE, "0", "Trace sampling rate (0 = off, 1 = every trace, N = ~1-in-N)"),
             ConfigKey.optional(SNAPSHOT_INTERVAL, "5", "Versions between full snapshots"),
             ConfigKey.optional(CACHE_ENABLED, "true", "Wrap the store with the snapshot cache (docs/snapshot-cache.md)"),
             ConfigKey.optional(CACHE_BUDGET, "256MB", "Snapshot-cache byte budget; hot-reloadable at runtime"),

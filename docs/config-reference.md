@@ -41,10 +41,12 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
   mutable keys; `POST /admin/config/{key}` with body `{"value":"…"}` retunes one; `POST /admin/config/{key}/reset`
   reverts it. A boot-only or unknown key returns `400`, a non-operator `403`, and an unwired node `501`.
 - **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`),
-  `vellum.admission.max-concurrent` (the `LoadShedder`), and `vellum.log.level` (the root log level, applied to
-  a Logback binding). The overload knobs are live only when their subsystem was enabled at boot (setting a rate
-  limit does not *create* a limiter that was off at startup); `vellum.log.level` is always present. Applying a
-  log level is backend-specific and best-effort — it takes effect under the documented Logback binding.
+  `vellum.admission.max-concurrent` (the `LoadShedder`), `vellum.log.level` (the root log level, applied to a
+  Logback binding), and `vellum.tracing.sample-rate` (the `SamplingTracer` in front of the operation-latency
+  tracer). The overload knobs are live only when their subsystem was enabled at boot (setting a rate limit does
+  not *create* a limiter that was off at startup); `vellum.log.level` and `vellum.tracing.sample-rate` are
+  always present. Trace sampling is **head-based** — the rate gates whole traces (`0` off, `1` all, `N` ~1-in-N),
+  so a sampled trace is never missing spans; applying a log level is backend-specific and best-effort (Logback).
 - **Boot-only keys** (Mutable = no) reject a runtime `setConfig`; change them in config and restart.
 
 ## Keys
@@ -71,6 +73,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.ratelimit.window` | no | `1s` | no | yes | Rate-limit window length (e.g. 1s, 500ms) |
 | `vellum.admission.max-concurrent` | no | — | no | yes | Max concurrent in-flight requests (omit to disable the load-shedder) |
 | `vellum.log.level` | no | `INFO` | no | yes | Root log level: TRACE/DEBUG/INFO/WARN/ERROR/OFF (Logback binding) |
+| `vellum.tracing.sample-rate` | no | `0` | no | yes | Trace sampling rate (0 = off, 1 = every trace, N = ~1-in-N) |
 | `vellum.snapshot.interval` | no | `5` | no | no | Versions between full snapshots |
 | `vellum.cache.enabled` | no | `true` | no | no | Wrap the store with the snapshot cache (docs/snapshot-cache.md) |
 | `vellum.cache.budget` | no | `256MB` | no | no | Snapshot-cache byte budget; hot-reloadable at runtime |

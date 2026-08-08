@@ -362,12 +362,14 @@ class ServerLauncherTest {
                         "vellum.ratelimit.max", "200",
                         "vellum.ratelimit.window", "2s",
                         "vellum.admission.max-concurrent", "128",
-                        "vellum.log.level", "DEBUG")));
+                        "vellum.log.level", "DEBUG",
+                        "vellum.tracing.sample-rate", "10")));
         ServerLauncher.Config.Tuning t = ServerLauncher.Config.from(cfg).tuning();
         assertEquals(200, t.rateLimitMax());
         assertEquals(2_000, t.rateLimitWindowMillis());
         assertEquals(128, t.admissionMaxConcurrent());
         assertEquals("DEBUG", t.logLevel());
+        assertEquals(10, t.tracingSampleRate());
 
         // Absent, the protections are off (null caps); the window and log level carry their defaults.
         ServerLauncher.Config.Tuning off = ServerLauncher.Config
@@ -376,6 +378,7 @@ class ServerLauncherTest {
         assertNull(off.rateLimitMax());
         assertNull(off.admissionMaxConcurrent());
         assertEquals("INFO", off.logLevel());
+        assertEquals(0, off.tracingSampleRate()); // tracing off by default
     }
 
     @Test
@@ -384,7 +387,7 @@ class ServerLauncherTest {
         // with headroom high enough not to interfere with a single client).
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10,
-                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO"));
+                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin");

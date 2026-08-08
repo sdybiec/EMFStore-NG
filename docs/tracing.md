@@ -49,6 +49,18 @@ trace arrives, a new one is minted whose **trace id derives from the correlation
 `TracePropagationTest` proves this end to end: a client opening a trace sees that exact trace id continued on
 the server thread during the commit it drives.
 
+## Runtime sampling (an incident knob)
+
+[`SamplingTracer`](../src/main/java/com/humanfactor/emf/repository/tracing/SamplingTracer.java) wraps the wired
+tracer and samples **whole traces** at a runtime-mutable rate — `vellum.tracing.sample-rate` (`0` off, `1`
+every trace, `N` ~1-in-N), retunable live through the operator control surface (`POST /admin/config`, see
+[config-reference](config-reference.md)) with no restart. The decision is **head-based and coherent**:
+deterministic in the trace id, so every span of a trace shares it (a sampled trace is never missing spans), and
+an upstream `traceparent` with `sampled=0` is always honored. A dropped trace returns `Span.NOOP` — recording
+nothing, exactly like an unwired tracer. The launcher wires it in front of the `MetricsTracer` whose
+operation-latency histograms feed `/metrics`, so raising the rate captures a problem and lowering it spares the
+collector.
+
 ## Wiring an OpenTelemetry exporter
 
 A deployer bridges the seam to OpenTelemetry and exports to an OTLP collector. Sketch:

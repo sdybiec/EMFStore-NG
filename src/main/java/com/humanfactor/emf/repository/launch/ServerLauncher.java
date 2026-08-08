@@ -17,8 +17,10 @@ import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.config.SecretsProvider;
 import com.humanfactor.emf.repository.config.VellumConfigKeys;
 import com.humanfactor.emf.repository.logging.LogLevelController;
+import com.humanfactor.emf.repository.observability.MetricsTracer;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
+import com.humanfactor.emf.repository.tracing.SamplingTracer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
@@ -113,10 +115,10 @@ public final class ServerLauncher {
          * {@code vellum.ratelimit.*} / {@code vellum.admission.*} and retunable live via the admin surface.
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
-                             String logLevel) {
-            /** No overload protection wired; log level at the default. */
+                             String logLevel, int tracingSampleRate) {
+            /** No overload protection wired; log level at the default; tracing off. */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO");
+                return new Tuning(null, 1_000, null, "INFO", 0);
             }
         }
 
@@ -196,7 +198,9 @@ public final class ServerLauncher {
             Integer admissionMaxConcurrent =
                     cfg.find(VellumConfigKeys.ADMISSION_MAX_CONCURRENT).map(Integer::parseInt).orElse(null);
             String logLevel = cfg.get(VellumConfigKeys.LOG_LEVEL, "INFO");
-            Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel);
+            int tracingSampleRate = cfg.getInt(VellumConfigKeys.TRACING_SAMPLE_RATE, 0);
+            Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
+                    tracingSampleRate);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -369,6 +373,12 @@ public final class ServerLauncher {
             repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
         }
 
+        // Tracing: operation spans feed the /metrics latency histograms, gated by a runtime-mutable sampler
+        // (off by default — raise vellum.tracing.sample-rate live to capture a problem).
+        MetricsTracer metricsTracer = new MetricsTracer();
+        SamplingTracer tracer = new SamplingTracer(metricsTracer, config.tuning().tracingSampleRate());
+        repositoryService.withTracer(tracer);
+
         // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB).
         SecuredRepositoryService secured =
                 new SecuredRepositoryService(repositoryService, sessions, authorization);
@@ -403,7 +413,7 @@ public final class ServerLauncher {
                 ? new RateLimiter(tuning.rateLimitMax(), tuning.rateLimitWindowMillis()) : null;
         LoadShedder loadShedder = tuning.admissionMaxConcurrent() != null
                 ? new LoadShedder(tuning.admissionMaxConcurrent()) : null;
-        MutableConfig runtimeConfig = runtimeConfig(tuning, rateLimiter, loadShedder);
+        MutableConfig runtimeConfig = runtimeConfig(tuning, rateLimiter, loadShedder, tracer);
 
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
@@ -425,7 +435,8 @@ public final class ServerLauncher {
                         tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                 : new RepositoryHttpServer(secured, sessions, config.repositoryPort()))
                         .withHealth(health)
-                        .withWorkerThreads(config.workerThreads());
+                        .withWorkerThreads(config.workerThreads())
+                        .withMetricsTracer(metricsTracer); // export the sampled operation-latency histograms
         if (rateLimiter != null) {
             repository.withRateLimiter(rateLimiter);
         }
@@ -447,7 +458,8 @@ public final class ServerLauncher {
      * A {@link MutableConfig} seeded with the overload knobs' boot values, with the built rate limiter and
      * load-shedder registered as listeners — so a {@code setConfig} on the admin surface retunes them live.
      */
-    private static MutableConfig runtimeConfig(Config.Tuning tuning, RateLimiter rateLimiter, LoadShedder loadShedder) {
+    private static MutableConfig runtimeConfig(Config.Tuning tuning, RateLimiter rateLimiter, LoadShedder loadShedder,
+                                               SamplingTracer tracer) {
         Map<String, String> seed = new LinkedHashMap<>();
         if (tuning.rateLimitMax() != null) {
             seed.put(VellumConfigKeys.RATE_LIMIT_MAX, String.valueOf(tuning.rateLimitMax()));
@@ -457,8 +469,16 @@ public final class ServerLauncher {
             seed.put(VellumConfigKeys.ADMISSION_MAX_CONCURRENT, String.valueOf(tuning.admissionMaxConcurrent()));
         }
         seed.put(VellumConfigKeys.LOG_LEVEL, tuning.logLevel());
+        seed.put(VellumConfigKeys.TRACING_SAMPLE_RATE, String.valueOf(tuning.tracingSampleRate()));
         MutableConfig runtime = new MutableConfig(
                 com.humanfactor.emf.repository.config.Config.of(ConfigSource.map(seed)), VellumConfigKeys.SCHEMA);
+
+        // Trace sampling: retune the rate live (raise to capture a problem, drop to spare the collector).
+        runtime.onChange((key, value) -> {
+            if (key.equals(VellumConfigKeys.TRACING_SAMPLE_RATE)) {
+                tracer.setSampleRate(runtime.getInt(VellumConfigKeys.TRACING_SAMPLE_RATE, tracer.sampleRate()));
+            }
+        });
 
         // Root log level: apply the boot value now, and retune it live on change (the incident knob).
         LogLevelController logLevel = new LogLevelController(tuning.logLevel());
