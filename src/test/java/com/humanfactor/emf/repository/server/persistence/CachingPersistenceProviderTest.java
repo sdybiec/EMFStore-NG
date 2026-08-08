@@ -144,6 +144,29 @@ class CachingPersistenceProviderTest {
     }
 
     @Test
+    void perTenantPolicyBypassesTheCacheForOptedOutProjects() {
+        CountingProvider counting = new CountingProvider(new InMemoryPersistenceProvider());
+        CachingPersistenceProvider caching = new CachingPersistenceProvider(counting, new BoundedSnapshotCache(10_000_000))
+                .withCachePolicy(projectId -> projectId.equals("keep")); // "sensitive" tenant opts out
+        VersioningEngine engine = new VersioningEngine(caching, 1_000);
+        VersionId keepHead = engine.share("keep", book("a"), log).id();
+        VersionId sensHead = engine.share("sensitive", book("a"), log).id();
+
+        // The opted-out project is never cached: every read reaches the store, nothing is retained.
+        int before = counting.versionCalls.get();
+        caching.version("sensitive", sensHead);
+        caching.version("sensitive", sensHead);
+        assertEquals(2, counting.versionCalls.get() - before, "opted-out project bypasses the cache every time");
+        assertNull(caching.cache().get("sensitive", sensHead), "no plaintext version is retained for the opted-out tenant");
+
+        // The cached project behaves normally.
+        before = counting.versionCalls.get();
+        caching.version("keep", keepHead);
+        caching.version("keep", keepHead);
+        assertEquals(1, counting.versionCalls.get() - before, "cached project serves the repeat read from memory");
+    }
+
+    @Test
     void resolvesAreIndependentCopiesThroughTheCache() {
         Fixture f = seeded();
         VersionId head = f.engine.requireBranch("p", Branch.DEFAULT).head();

@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * A {@link PersistenceProvider} decorator that serves {@link #version} reads through a {@link SnapshotCache}
@@ -29,6 +30,7 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     private final SnapshotCache cache;
     private final VersionCodec weightCodec;
     private ReuseDistanceProfiler reuseProfiler; // optional diagnostic (spec §13.3.1)
+    private Predicate<String> cacheableProject = projectId -> true; // per-tenant toggle (default: cache all)
 
     public CachingPersistenceProvider(PersistenceProvider delegate, SnapshotCache cache) {
         this(delegate, cache, new BinaryVersionCodec());
@@ -55,8 +57,23 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         return this;
     }
 
+    /**
+     * Restricts caching to the projects the predicate accepts (default: all). Its versions decode to
+     * <em>plaintext</em> in the cache, so an <b>encryption-sensitive tenant</b> can opt out — a bypassed
+     * project reads straight through to the store on every access, keeping decoded state only for the
+     * transient life of a resolve. Compose it with the tenant mapping, e.g.
+     * {@code withCachePolicy(p -> !sensitiveTenants.contains(tenantOf.apply(p)))}.
+     */
+    public CachingPersistenceProvider withCachePolicy(Predicate<String> cacheableProject) {
+        this.cacheableProject = cacheableProject;
+        return this;
+    }
+
     @Override
     public Version version(String projectId, VersionId id) {
+        if (!cacheableProject.test(projectId)) {
+            return delegate.version(projectId, id); // opted-out tenant: no cache get/put, no plaintext residency
+        }
         Version cached = cache.get(projectId, id);
         if (cached != null) {
             if (reuseProfiler != null) {

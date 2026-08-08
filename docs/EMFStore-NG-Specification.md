@@ -1103,7 +1103,9 @@ the cache keeps a **bounded hot set** — the store's flat baseline heap plus th
 free from the append-only model: a cached version is **never stale**, so the version id is a permanently
 valid key, eviction is purely for memory (never coherence), and a per-node cache needs no cross-node
 invalidation; sharing a cached version is safe because `resolve` reads `snapshot().state()`, which copies
-per call. A hot-head resolve is ~9× faster cached than raw JDBC (§14.9), and the cache's **hit ratio** and
+per call. Because cached versions are **decoded (plaintext) in heap**, caching is togglable per project, so
+an **encryption-sensitive tenant can opt out** — its versions bypass the cache and keep decoded state only
+for a resolve's transient lifetime. A hot-head resolve is ~9× faster cached than raw JDBC (§14.9), and the cache's **hit ratio** and
 residency export through `PerformanceMetrics` (§13.3.1) as the signal for sizing the budget against the
 working set, and the budget is **resizable at runtime** (`resize` — shrinking evicts LRU-first to fit), so
 an operator retunes it from those signals without a restart. An optional **reuse-distance histogram** (weighted, bucketed relative to the budget, with a
