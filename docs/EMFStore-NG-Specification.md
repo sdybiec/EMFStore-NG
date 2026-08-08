@@ -1662,6 +1662,11 @@ metrics:
   the tax on commit throughput — negligible for typical counts, but material at large fleets (halving
   throughput near 10k), which is why the production binding offloads delivery to a WebSocket/SSE gateway
   (§14.5).
+- `HistorySoakRetentionBenchmarkTest` — the repository over its lifetime: grows one branch to many versions,
+  showing storage climbs ~linearly (snapshots dominating) while resolve stays flat (bounded by the snapshot
+  interval), then runs the `RetentionExecutor` and measures the compaction cost, the storage it reclaims
+  (~80%), and the safety invariant — the head resolves to the identical model over a structurally sound
+  store, with the re-baseline snapped to a snapshot boundary (§6.2, §13.2).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
