@@ -1656,6 +1656,12 @@ metrics:
   operation-based merge (`update` with a policy → `MERGED`). The span is built from a distinct feature per
   version so it grows linearly with divergence (asserted), showing sync-back cost tracks the span (incoming
   × local ops), not total model size (§7.2, §8).
+- `NotificationFanoutBenchmarkTest` — the live layer: one commit notifies every subscriber, and the
+  in-process transport dispatches synchronously on the commit thread, so fan-out is O(subscribers) inline
+  work. Sweeps the subscriber count and measures both the isolated fan-out cost (~flat per subscriber) and
+  the tax on commit throughput — negligible for typical counts, but material at large fleets (halving
+  throughput near 10k), which is why the production binding offloads delivery to a WebSocket/SSE gateway
+  (§14.5).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
