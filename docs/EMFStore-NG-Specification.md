@@ -1647,6 +1647,10 @@ metrics:
   contrasting a hot project (the per-project serialization ceiling, where more nodes add retry tax not
   capacity) against many projects (cross-project parallelism that scales) — the horizontal-scale headroom
   behind §7.1 / §14.8.
+- `CodecCipherBenchmarkTest` — storage-format and encryption-at-rest cost: the plaintext codecs
+  (Java-serialization vs binary — size and encode/decode throughput), the cipher suites (AES-GCM,
+  ChaCha20-Poly1305, hybrid, post-quantum — seal/open MB/s and per-record overhead), and the end-to-end
+  `EncryptingVersionCodec` overhead as the % paid to seal at the storage boundary (§12, §14.5, §14.6).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
