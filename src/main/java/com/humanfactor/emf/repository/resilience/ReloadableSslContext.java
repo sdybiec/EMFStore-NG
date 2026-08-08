@@ -5,6 +5,9 @@ import com.sun.net.httpserver.HttpsParameters;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * A hot-swappable {@link SSLContext} holder for <b>TLS certificate rotation without downtime</b>
@@ -16,6 +19,7 @@ import javax.net.ssl.SSLParameters;
 public final class ReloadableSslContext {
 
     private volatile SSLContext current;
+    private final List<Consumer<SSLContext>> listeners = new CopyOnWriteArrayList<>();
 
     public ReloadableSslContext(SSLContext initial) {
         if (initial == null) {
@@ -35,6 +39,18 @@ public final class ReloadableSslContext {
             throw new IllegalArgumentException("reloaded SSLContext must not be null");
         }
         this.current = next;
+        for (Consumer<SSLContext> listener : listeners) {
+            listener.accept(next); // let a non-JDK provider (Jetty's SslContextFactory) hot-swap its context too
+        }
+    }
+
+    /**
+     * Registers a listener invoked with the new context on each {@link #reload}. The JDK server reads the live
+     * context per-handshake via {@link #httpsConfigurator()} and needs no listener; a provider that caches its
+     * context (Jetty's {@code SslContextFactory}) registers here so rotation is automatic on it as well.
+     */
+    public void onReload(Consumer<SSLContext> listener) {
+        listeners.add(listener);
     }
 
     /**

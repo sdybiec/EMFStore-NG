@@ -39,8 +39,17 @@ is a sibling adapter that supplies its own `ServerExchange` and calls the same `
 default provider is an adapter, not a rewrite of the routing/streaming/error logic. `ServerExchangeSeamTest`
 drives the handlers with a pure in-memory exchange — no JDK HTTP types — to prove the decoupling. All three
 JSON servers (`Repository`, `Admin`, `EditView`) route over the seam; `JdkServerExchange` is the only class in
-any handler path that touches `com.sun.net.httpserver`, so an embedded-server (Jetty) binding is a single new
-adapter shared by all three.
+any handler path that touches `com.sun.net.httpserver`.
+
+The embedded **Jetty 12** binding (`transport.jetty`, `provided`/opt-in) is that second provider: `VellumServlet`
+adapts a servlet request/response into a `JettyServerExchange` and calls any server's `handle`, and
+`JettyHttpServer` stands up the `Server` + `ServerConnector` (HTTP/1.1, TLS via `SslContextFactory` with
+`ReloadableSslContext` hot-rotation, and a real per-connection idle timeout for `vellum.request.timeout` —
+retiring the JDK provider's process-global `sun.net.httpserver.maxReqTime`). `JettyRepositoryTransportTest`
+drives the real `RepositoryHttpClient` — full session plus both streaming directions, plaintext and HTTPS —
+against a Jetty-hosted `handle`, proving the embedded server is a drop-in provider. The JDK server remains the
+zero-dependency default.
+| `transport.jetty` | 3 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), and `JettyHttpServer` (connector + TLS/rotation + per-connection timeout); serves the same `handle(ServerExchange)` routing as the JDK default |
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 
 ## The dependency DAG — top ← http ← hessian
