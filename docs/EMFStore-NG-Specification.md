@@ -1648,6 +1648,7 @@ graph TB
             T1["SnapshotPolicyCurve"]
             T2["CodecCipher"]
             T3["HistorySoakRetention"]
+            T4["SnapshotCache"]
         end
     end
 
@@ -1742,6 +1743,10 @@ metrics:
   checkouts the current heap holds before OOM. Server memory under load scales with concurrent in-flight
   checkouts × model size — the knob a checkout semaphore / request admission must bound, and what streaming
   partitioned checkout (§14.4) relaxes (§6.2, §14).
+- `SnapshotCacheBenchmarkTest` — the payoff of the `CachingPersistenceProvider` (the cache "missing middle"
+  over a byte-backed store): a hot-head resolve is ~9× faster cached than raw JDBC (decode once vs every
+  time), and a budget sweep over a fixed working set shows the hit ratio climb (~0.03 → ~0.86) and resolve
+  time fall as the byte budget grows to hold the working set — the curve that sizes the cache (§12, §13.3.1).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
