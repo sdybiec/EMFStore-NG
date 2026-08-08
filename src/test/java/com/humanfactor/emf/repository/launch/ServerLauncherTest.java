@@ -86,6 +86,49 @@ class ServerLauncherTest {
     }
 
     @Test
+    void configIsBuiltFromTheValidatedSchemaKeys() {
+        // The launch config now flows through the documented, typed vellum.* keys (VellumConfigKeys) — the
+        // single source of truth — rather than ad-hoc env reads.
+        com.humanfactor.emf.repository.config.Config cfg = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
+                        "vellum.repository.port", "9000",
+                        "vellum.admin.port", "9001",
+                        "vellum.worker.threads", "8",
+                        "vellum.db.pool.size", "20",
+                        "vellum.identity.max-commits", "50",
+                        "vellum.users", "admin:secret,alice:pw",
+                        "vellum.operators", "admin",
+                        "vellum.repository.tls.keystore", "/etc/vellum/repo.p12")));
+
+        ServerLauncher.Config c = ServerLauncher.Config.from(cfg);
+        assertEquals(9000, c.repositoryPort());
+        assertEquals(9001, c.adminPort());
+        assertEquals(8, c.workerThreads());
+        assertEquals(20, c.jdbcPoolSize());
+        assertEquals(50L, c.identityMaxCommits());
+        assertNull(c.identityMaxOperations());
+        assertEquals(Set.of("admin"), c.operators());
+        assertEquals("/etc/vellum/repo.p12", c.repositoryTlsKeystore());
+        assertTrue(c.isRepositoryTls());
+    }
+
+    @Test
+    void passwordsResolveAsSecretsElsePlain() {
+        // Preferred: the SecretsProvider path (VELLUM_SECRET_DB_PASSWORD), so credentials stay out of config.
+        ServerLauncher.Config secret = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_USERS", "admin:pw", "VELLUM_DB_URL", "jdbc:h2:mem:x",
+                "VELLUM_SECRET_DB_PASSWORD", "s3cret"));
+        assertEquals("s3cret", secret.jdbcPassword());
+        assertEquals("jdbc:h2:mem:x", secret.jdbcUrl()); // canonical VELLUM_DB_URL mapping
+
+        // Fallback: a plain config value (dev / simple deployments).
+        ServerLauncher.Config plain = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_USERS", "admin:pw", "VELLUM_DB_URL", "jdbc:h2:mem:x",
+                "VELLUM_DB_PASSWORD", "plainpw"));
+        assertEquals("plainpw", plain.jdbcPassword());
+    }
+
+    @Test
     void bootsBothPortsAndEachServesItsTraffic() throws Exception {
         try (ServerLauncher.Node node = ServerLauncher.launch(standalone(null))) {
             assertTrue(node.repositoryPort() > 0 && node.adminPort() > 0);

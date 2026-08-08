@@ -122,14 +122,14 @@ class ConfigTest {
     void validateCatchesAMalformedNumericValue() {
         Config config = Config.of(ConfigSource.map(Map.of(
                         "vellum.db.url", "jdbc:h2:mem:x",
-                        "vellum.http.port", "not-a-port")))
+                        "vellum.repository.port", "not-a-port")))
                 .withSecrets(SecretsProvider.map(Map.of(
                         "vellum.db.password", "p".toCharArray(),
                         "vellum.tls.keystore.password", "p".toCharArray(),
                         "vellum.keyring.master", "p".toCharArray())));
 
         ConfigException e = assertThrows(ConfigException.class, () -> config.validate(VellumConfigKeys.SCHEMA));
-        assertTrue(e.getMessage().contains("vellum.http.port"));
+        assertTrue(e.getMessage().contains("vellum.repository.port"));
     }
 
     @Test

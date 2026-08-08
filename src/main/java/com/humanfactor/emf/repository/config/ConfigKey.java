@@ -21,4 +21,12 @@ public record ConfigKey(String key, boolean required, String defaultValue, boole
     public static ConfigKey secret(String key, String description) {
         return new ConfigKey(key, true, null, true, description);
     }
+
+    /**
+     * An optional secret — resolved via the {@link SecretsProvider} when present, but not required at boot
+     * (for a feature that may be off, e.g. a TLS keystore password only needed when that port serves HTTPS).
+     */
+    public static ConfigKey optionalSecret(String key, String description) {
+        return new ConfigKey(key, false, null, true, description);
+    }
 }

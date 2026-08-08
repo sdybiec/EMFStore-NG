@@ -125,8 +125,11 @@ public final class Config {
     /** Best-effort format check driven by the key name suffix — catches typos in numeric/duration values. */
     private void validateType(ConfigKey k, String value, List<String> problems) {
         try {
-            if (k.key().endsWith(".port") || k.key().endsWith(".interval") || k.key().endsWith(".sample-rate")) {
+            if (k.key().endsWith(".port") || k.key().endsWith(".interval") || k.key().endsWith(".sample-rate")
+                    || k.key().endsWith(".threads") || k.key().endsWith(".size")) {
                 asInt(k.key(), value);
+            } else if (k.key().endsWith("-commits") || k.key().endsWith("-operations")) {
+                asLong(k.key(), value);
             } else if (k.key().endsWith(".timeout") || k.key().endsWith(".ttl") || k.key().endsWith(".window")) {
                 asDuration(k.key(), value);
             } else if (k.key().endsWith(".budget")) {

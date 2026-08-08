@@ -12,6 +12,9 @@ import com.humanfactor.emf.repository.admin.audit.JdbcAuditLog;
 import com.humanfactor.emf.repository.admin.job.JdbcJobStore;
 import com.humanfactor.emf.repository.admin.job.JobStore;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
+import com.humanfactor.emf.repository.config.ConfigSource;
+import com.humanfactor.emf.repository.config.SecretsProvider;
+import com.humanfactor.emf.repository.config.VellumConfigKeys;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
@@ -42,6 +45,7 @@ import com.humanfactor.emf.repository.transport.Tls;
 import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -138,21 +142,13 @@ public final class ServerLauncher {
         }
 
         /**
-         * Reads a {@link Config} from environment variables, with development defaults:
-         * <ul>
-         *   <li>{@code VELLUM_REPOSITORY_PORT} (default 8080), {@code VELLUM_ADMIN_PORT} (default 8081)</li>
-         *   <li>{@code VELLUM_JDBC_URL} / {@code VELLUM_JDBC_USER} / {@code VELLUM_JDBC_PASSWORD} — omit for in-memory</li>
-         *   <li>{@code VELLUM_USERS} = {@code "admin:secret,alice:pw"} (default {@code "admin:admin"})</li>
-         *   <li>{@code VELLUM_OPERATORS} = {@code "admin,ops"} (default: the first user)</li>
-         *   <li>{@code VELLUM_IDENTITY_MAX_COMMITS} / {@code VELLUM_IDENTITY_MAX_OPERATIONS} — omit for off</li>
-         *   <li>{@code VELLUM_SNAPSHOT_INTERVAL} (default 5), {@code VELLUM_WORKER_THREADS} (default 16)</li>
-         *   <li>{@code VELLUM_ADMIN_TLS_KEYSTORE} / {@code VELLUM_ADMIN_TLS_PASSWORD} — a PKCS#12 keystore to
-         *       serve the admin port over HTTPS; omit for plaintext (loopback / development only)</li>
-         *   <li>{@code VELLUM_REPOSITORY_TLS_KEYSTORE} / {@code VELLUM_REPOSITORY_TLS_PASSWORD} — the same for
-         *       the client-facing repository port</li>
-         *   <li>{@code VELLUM_JDBC_POOL_SIZE} (default 10) — max pooled connections on the fleet path; 0 opens
-         *       a fresh connection per operation (unpooled)</li>
-         * </ul>
+         * Reads a {@link Config} from the environment through the validated, layered
+         * {@link com.humanfactor.emf.repository.config.Config} facade keyed by {@link VellumConfigKeys} — the
+         * single, documented source of truth ({@code docs/config-reference.md}). Every {@code vellum.*} key maps
+         * to its {@code VELLUM_*} environment variable ({@code vellum.repository.port} → {@code VELLUM_REPOSITORY_PORT});
+         * passwords additionally resolve through the {@code SecretsProvider} ({@code VELLUM_SECRET_DB_PASSWORD}).
+         * Development defaults ({@code admin:admin}, ports 8080/8081, standalone in-memory when no
+         * {@code vellum.db.url}) let it boot with no configuration.
          */
         public static Config fromEnvironment() {
             return fromEnvironment(System.getenv());
@@ -160,28 +156,44 @@ public final class ServerLauncher {
 
         /** As {@link #fromEnvironment()} but reading from an explicit map — the testable core. */
         public static Config fromEnvironment(Map<String, String> env) {
-            Map<String, String> users = parseUsers(env.getOrDefault("VELLUM_USERS", "admin:admin"));
-            String operatorsRaw = env.get("VELLUM_OPERATORS");
+            return from(com.humanfactor.emf.repository.config.Config.of(ConfigSource.env(env))
+                    .withSecrets(SecretsProvider.env(env)));
+        }
+
+        /**
+         * Builds a launch config from the validated {@link com.humanfactor.emf.repository.config.Config} — the
+         * production path, so ports, worker threads, pool size, quotas, and TLS are all typed, boot-validated
+         * {@code vellum.*} keys ({@link VellumConfigKeys}) rather than ad-hoc env reads. Passwords resolve as
+         * secrets when supplied that way, else as a plain config value (dev / simple deployments).
+         */
+        public static Config from(com.humanfactor.emf.repository.config.Config cfg) {
+            Map<String, String> users = parseUsers(cfg.get(VellumConfigKeys.USERS, "admin:admin"));
+            String operatorsRaw = cfg.find(VellumConfigKeys.OPERATORS).orElse(null);
             Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
                     ? Set.of(users.keySet().iterator().next())
                     : Set.of(operatorsRaw.split("\\s*,\\s*"));
             return new Config(
-                    intEnv(env, "VELLUM_REPOSITORY_PORT", 8080),
-                    intEnv(env, "VELLUM_ADMIN_PORT", 8081),
-                    env.get("VELLUM_JDBC_URL"),
-                    env.get("VELLUM_JDBC_USER"),
-                    env.get("VELLUM_JDBC_PASSWORD"),
+                    cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
+                    cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
+                    cfg.find(VellumConfigKeys.DB_URL).orElse(null),
+                    cfg.find(VellumConfigKeys.DB_USER).orElse(null),
+                    secretOrPlain(cfg, VellumConfigKeys.DB_PASSWORD),
                     users,
                     operators,
-                    longEnv(env, "VELLUM_IDENTITY_MAX_COMMITS"),
-                    longEnv(env, "VELLUM_IDENTITY_MAX_OPERATIONS"),
-                    intEnv(env, "VELLUM_SNAPSHOT_INTERVAL", 5),
-                    intEnv(env, "VELLUM_WORKER_THREADS", 16),
-                    env.get("VELLUM_ADMIN_TLS_KEYSTORE"),
-                    env.get("VELLUM_ADMIN_TLS_PASSWORD"),
-                    env.get("VELLUM_REPOSITORY_TLS_KEYSTORE"),
-                    env.get("VELLUM_REPOSITORY_TLS_PASSWORD"),
-                    intEnv(env, "VELLUM_JDBC_POOL_SIZE", 10));
+                    cfg.find(VellumConfigKeys.IDENTITY_MAX_COMMITS).map(Long::parseLong).orElse(null),
+                    cfg.find(VellumConfigKeys.IDENTITY_MAX_OPERATIONS).map(Long::parseLong).orElse(null),
+                    cfg.getInt(VellumConfigKeys.SNAPSHOT_INTERVAL, 5),
+                    cfg.getInt(VellumConfigKeys.WORKER_THREADS, 16),
+                    cfg.find(VellumConfigKeys.ADMIN_TLS_KEYSTORE).orElse(null),
+                    secretOrPlain(cfg, VellumConfigKeys.ADMIN_TLS_PASSWORD),
+                    cfg.find(VellumConfigKeys.REPOSITORY_TLS_KEYSTORE).orElse(null),
+                    secretOrPlain(cfg, VellumConfigKeys.REPOSITORY_TLS_PASSWORD),
+                    cfg.getInt(VellumConfigKeys.DB_POOL_SIZE, 10));
+        }
+
+        /** A password read as a {@code SecretsProvider} secret when present, else as a plain config value. */
+        private static String secretOrPlain(com.humanfactor.emf.repository.config.Config cfg, String key) {
+            return cfg.secrets().find(key).map(String::new).orElseGet(() -> cfg.find(key).orElse(null));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -197,16 +209,6 @@ public final class ServerLauncher {
                 users.put(pair.substring(0, colon), pair.substring(colon + 1));
             }
             return users;
-        }
-
-        private static int intEnv(Map<String, String> env, String key, int fallback) {
-            String v = env.get(key);
-            return v == null || v.isBlank() ? fallback : Integer.parseInt(v.trim());
-        }
-
-        private static Long longEnv(Map<String, String> env, String key) {
-            String v = env.get(key);
-            return v == null || v.isBlank() ? null : Long.parseLong(v.trim());
         }
     }
 
@@ -434,7 +436,14 @@ public final class ServerLauncher {
     }
 
     public static void main(String[] args) throws InterruptedException {
-        Config config = Config.fromEnvironment();
+        com.humanfactor.emf.repository.config.Config cfg = com.humanfactor.emf.repository.config.Config
+                .of(ConfigSource.env()).withSecrets(SecretsProvider.env());
+        // Server-side slow-client / slowloris backstop: apply vellum.request.timeout as the per-request
+        // receive/response deadline before any server is created (the JDK reads these once, process-wide).
+        Duration requestTimeout = cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, Duration.ofSeconds(30));
+        RepositoryHttpServer.tuneRequestProcessingLimits(requestTimeout, requestTimeout);
+
+        Config config = Config.from(cfg);
         Node node = launch(config);
         Runtime.getRuntime().addShutdownHook(new Thread(node::stop, "vellum-shutdown"));
         String backend = config.isFleet()

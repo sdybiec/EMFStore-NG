@@ -18,12 +18,25 @@ public final class VellumConfigKeys {
     public static final String DB_URL = "vellum.db.url";
     public static final String DB_USER = "vellum.db.user";
     public static final String DB_PASSWORD = "vellum.db.password";               // secret
+    public static final String DB_POOL_SIZE = "vellum.db.pool.size";
 
-    // Transport / TLS.
-    public static final String HTTP_PORT = "vellum.http.port";
-    public static final String TLS_KEYSTORE_PATH = "vellum.tls.keystore.path";
-    public static final String TLS_KEYSTORE_PASSWORD = "vellum.tls.keystore.password"; // secret
+    // Transport (two ports: the client-facing repository port and the operator admin port).
+    public static final String REPOSITORY_PORT = "vellum.repository.port";
+    public static final String ADMIN_PORT = "vellum.admin.port";
+    public static final String WORKER_THREADS = "vellum.worker.threads";
     public static final String REQUEST_TIMEOUT = "vellum.request.timeout";
+    public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
+    public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
+    public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";
+    public static final String ADMIN_TLS_PASSWORD = "vellum.admin.tls.password";           // secret (optional)
+
+    // Authentication seam (development default; a real deployment binds an identity provider instead).
+    public static final String USERS = "vellum.users";
+    public static final String OPERATORS = "vellum.operators";
+
+    // Quotas.
+    public static final String IDENTITY_MAX_COMMITS = "vellum.identity.max-commits";
+    public static final String IDENTITY_MAX_OPERATIONS = "vellum.identity.max-operations";
 
     // Engine.
     public static final String SNAPSHOT_INTERVAL = "vellum.snapshot.interval";
@@ -39,13 +52,22 @@ public final class VellumConfigKeys {
 
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
-            ConfigKey.required(DB_URL, "JDBC URL of the shared store"),
+            ConfigKey.required(DB_URL, "JDBC URL of the shared store (omit for a standalone in-memory node)"),
             ConfigKey.optional(DB_USER, "sa", "Database username"),
             ConfigKey.secret(DB_PASSWORD, "Database password"),
-            ConfigKey.optional(HTTP_PORT, "8443", "HTTPS listen port"),
-            ConfigKey.optional(TLS_KEYSTORE_PATH, null, "Path to the server TLS keystore (PKCS#12)"),
-            ConfigKey.secret(TLS_KEYSTORE_PASSWORD, "TLS keystore password"),
-            ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Per-request timeout (e.g. 30s, 2m)"),
+            ConfigKey.optional(DB_POOL_SIZE, "10", "Max pooled connections on the fleet path (0 = unpooled)"),
+            ConfigKey.optional(REPOSITORY_PORT, "8080", "Client-facing repository HTTP(S) port (0 = ephemeral)"),
+            ConfigKey.optional(ADMIN_PORT, "8081", "Operator admin HTTP(S) port (0 = ephemeral)"),
+            ConfigKey.optional(WORKER_THREADS, "16", "Repository-port request worker threads"),
+            ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
+            ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
+            ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
+            ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),
+            ConfigKey.optionalSecret(ADMIN_TLS_PASSWORD, "Admin-port TLS keystore password"),
+            ConfigKey.optional(USERS, "admin:admin", "Development auth: user:password[,user:password] (bind an IdP in production)"),
+            ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),
+            ConfigKey.optional(IDENTITY_MAX_COMMITS, null, "Per-identity commit budget (omit for uncapped)"),
+            ConfigKey.optional(IDENTITY_MAX_OPERATIONS, null, "Per-identity operation budget (omit for uncapped)"),
             ConfigKey.optional(SNAPSHOT_INTERVAL, "5", "Versions between full snapshots"),
             ConfigKey.optional(CACHE_ENABLED, "true", "Wrap the store with the snapshot cache (docs/snapshot-cache.md)"),
             ConfigKey.optional(CACHE_BUDGET, "256MB", "Snapshot-cache byte budget; hot-reloadable at runtime"),
