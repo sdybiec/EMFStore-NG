@@ -1643,6 +1643,10 @@ metrics:
 - `SyncScenarioBenchmarkTest` — server-side: large checkout, contended commit, secured-commit
   overhead, and operation-based merge cost.
 - `CommitCeilingBenchmarkTest` — the single-project sequential commit ceiling, for capacity planning.
+- `FleetThroughputBenchmarkTest` — commit throughput as the node fleet grows over one shared datastore,
+  contrasting a hot project (the per-project serialization ceiling, where more nodes add retry tax not
+  capacity) against many projects (cross-project parallelism that scales) — the horizontal-scale headroom
+  behind §7.1 / §14.8.
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
