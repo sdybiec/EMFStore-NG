@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 
 /**
  * The tutorial's encryption-at-rest story (spec §14.5): the Gutenberg libraries of two publisher tenants —
@@ -99,7 +100,7 @@ class PerTenantEncryptionAtRestSyncTest {
         Version v0 = service.share("penguin-library", library(), log);
         service.commit("penguin-library", Branch.DEFAULT, v0.id(), retitle("Grimms' Fairy Tales (annotated)"), log);
 
-        RepositoryService.CheckoutResult out = service.checkout("penguin-library");
+        CheckoutResult out = service.checkout("penguin-library");
         assertEquals("Grimms' Fairy Tales (annotated)", out.project().element(book).getAttribute("title"));
         assertEquals(2, service.getHistory("penguin-library", Branch.DEFAULT).size()); // v0 + one commit
 

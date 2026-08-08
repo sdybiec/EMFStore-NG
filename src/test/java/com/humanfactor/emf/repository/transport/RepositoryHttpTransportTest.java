@@ -20,10 +20,10 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -43,6 +43,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 /**
  * A real client↔server round trip for the JSON/HTTPS transport (spec §3.2, §14.7): a

@@ -14,8 +14,8 @@ import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
 import com.humanfactor.emf.repository.server.commit.JdbcCommitTokenStore;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
-import com.humanfactor.emf.repository.server.lock.LockUnavailableException;
+import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * A concurrency-invariant harness (spec §7, §14.3, §14.8): unlike the throughput benchmarks, this asserts

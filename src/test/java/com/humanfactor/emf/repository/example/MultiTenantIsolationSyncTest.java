@@ -31,6 +31,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 
 /**
  * The tutorial's multi-tenancy story (spec §13.2): one {@link SecuredRepositoryService} — a shared SaaS
@@ -160,7 +161,7 @@ class MultiTenantIsolationSyncTest {
         return new ChangePackage(List.of(new AttributeOperation(book, "title", null, title)), log);
     }
 
-    private String name(RepositoryService.CheckoutResult checkout) {
+    private String name(CheckoutResult checkout) {
         return (String) checkout.project().element(ModelElementId.fromString("library")).getAttribute("name");
     }
 }

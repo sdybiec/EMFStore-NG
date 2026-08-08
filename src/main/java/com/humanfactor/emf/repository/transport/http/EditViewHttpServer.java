@@ -14,7 +14,7 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.version.Branch;
 
 import com.humanfactor.emf.repository.transport.ServerExchange;

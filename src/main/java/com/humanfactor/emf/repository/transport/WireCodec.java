@@ -19,7 +19,7 @@ import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockToken;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

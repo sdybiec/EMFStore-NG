@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian;
 
 import com.humanfactor.emf.repository.transport.TransportException;
-import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 import com.caucho.hessian.io.SerializerFactory;
 import com.caucho.hessian.server.HessianSkeleton;

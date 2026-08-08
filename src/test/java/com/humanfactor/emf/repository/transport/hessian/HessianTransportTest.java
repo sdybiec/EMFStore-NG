@@ -13,9 +13,9 @@ import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 /**
  * A real client↔server round trip over the Hessian binary transport (spec §3.2, §14.7): a

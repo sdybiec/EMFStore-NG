@@ -3,8 +3,8 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.lock.LockStore;
-import com.humanfactor.emf.repository.server.lock.LockUnavailableException;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.api.LockToken;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;

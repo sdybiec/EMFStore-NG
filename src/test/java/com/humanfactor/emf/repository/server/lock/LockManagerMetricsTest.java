@@ -1,11 +1,12 @@
 package com.humanfactor.emf.repository.server.lock;
 
 import com.humanfactor.emf.repository.observability.PerformanceMetrics;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockToken;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 
 /** The sync-lock metrics slice (spec §13.3): grant/reject counts, hold time, and stale-lock breaks. */
 class LockManagerMetricsTest {

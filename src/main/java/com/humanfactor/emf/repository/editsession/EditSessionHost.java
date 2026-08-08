@@ -10,7 +10,7 @@ import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.security.SessionId;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 

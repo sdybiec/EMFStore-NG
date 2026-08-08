@@ -2,9 +2,9 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.server.RepositoryEndpoint;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;

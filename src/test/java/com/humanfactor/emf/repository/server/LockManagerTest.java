@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.server.lock.LockManager;
-import com.humanfactor.emf.repository.server.lock.LockUnavailableException;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.api.LockToken;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;

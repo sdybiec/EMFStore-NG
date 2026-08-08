@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.server.snapshot;
 
-import com.humanfactor.emf.repository.server.RepositoryEndpoint;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.VersionId;
 
 /**

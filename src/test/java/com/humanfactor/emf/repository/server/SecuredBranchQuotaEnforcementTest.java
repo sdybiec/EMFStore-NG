@@ -28,6 +28,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Per-branch quota enforced in the secured commit path (spec §13.2, §14.7): each branch of a project

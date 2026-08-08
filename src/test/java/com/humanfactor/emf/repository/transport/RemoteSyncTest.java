@@ -35,6 +35,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 /**
  * The full client sync protocol (spec §7) driven over the network unchanged: a

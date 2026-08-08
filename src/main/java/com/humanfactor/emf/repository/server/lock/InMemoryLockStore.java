@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.server.lock;
 
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockToken;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;

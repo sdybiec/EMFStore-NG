@@ -5,8 +5,16 @@
 at the top level · **Related:** [persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md),
 [history-audit-projection.md](history-audit-projection.md); spec §3 (service interface), §7 (optimistic
 commit), §12 (persistence seam), §13.2 (quotas), §14.7 (sessions). **Grounded in**
-`server/{RepositoryService,SecuredRepositoryService,VersioningEngine,RepositoryEndpoint,CommitRejectedException}.java`
-and the sub-packages `server/{quota,persistence,commit,codec,lock,snapshot,resolver}`.
+`server/{RepositoryService,SecuredRepositoryService,VersioningEngine}.java` and the sub-packages
+`server/{quota,persistence,commit,codec,lock,snapshot,resolver}`.
+
+> **Update — the contract slice moved out (ADR 0001, extraction #1).** The client↔server *contract* —
+> `RepositoryEndpoint`, `CommitRejectedException`, the checkout value type `CheckoutResult` (was nested in
+> `RepositoryService`), and the lock contract `LockToken`/`LockUnavailableException` (were nested in / beside
+> `LockManager`) — has been relocated to a neutral top-level **`api`** package so the client no longer imports
+> `server`. See [ADR 0001](../adr/0001-repository-module-split.md). The top of `server` now holds the
+> *implementations* of that contract; the paragraphs below predate the move and describe the interface/exception
+> as still living in `server`.
 
 ---
 

@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server;
+package com.humanfactor.emf.repository.api;
 
 import com.humanfactor.emf.repository.version.VersionId;
 

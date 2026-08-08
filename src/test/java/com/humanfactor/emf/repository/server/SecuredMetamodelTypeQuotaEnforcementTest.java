@@ -28,6 +28,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Per-metamodel-type quota enforced in the secured commit path (spec §4.1, §13.2, §14.7): each

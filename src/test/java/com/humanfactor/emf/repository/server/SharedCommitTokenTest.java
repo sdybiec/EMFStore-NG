@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Idempotent commit exactly-once across a fleet (spec §14.3): two {@link RepositoryService}s

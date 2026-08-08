@@ -8,7 +8,7 @@ import com.humanfactor.emf.repository.editsession.SessionEvent;
 import com.humanfactor.emf.repository.editsession.ViewCommand;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
-import com.humanfactor.emf.repository.server.CommitRejectedException;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.net.ssl.SSLContext;

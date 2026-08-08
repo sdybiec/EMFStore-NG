@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.commit.CommitCoordinator;
 import com.humanfactor.emf.repository.server.commit.CommitTokenStore;
 import com.humanfactor.emf.repository.server.commit.InMemoryCommitTokenStore;
@@ -16,7 +19,7 @@ import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.server.lock.LockManager.LockToken;
+import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -41,10 +44,6 @@ import java.util.List;
 public final class RepositoryService implements RepositoryEndpoint, SnapshotSource {
 
     private static final Logger LOG = LoggerFactory.getLogger(RepositoryService.class);
-
-    /** Result of a checkout: a materialized project at a given version/branch. */
-    public record CheckoutResult(Project project, VersionId version, String branch) {
-    }
 
     private final VersioningEngine engine;
     private LockManager locks = new LockManager();

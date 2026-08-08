@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.BeforeEach;
@@ -149,7 +149,7 @@ class SynchronizationControllerTest {
     @Test
     void aCommitDoesNotRewriteOrEmptyTheDurablePendingLog(@TempDir Path dir) {
         // A durable client with redundant pending — two sequential title sets that canonize to one.
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
         ApiChangeRecorder recB = new ApiChangeRecorder();
@@ -184,7 +184,7 @@ class SynchronizationControllerTest {
     @Test
     void canonizeOnCommitIsCorrectOnPendingRecoveredFromaGroupCommitLog(@TempDir Path dir) {
         // Record redundant pending under GROUP_COMMIT (no explicit flush): two sequential title sets.
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         VersionId base = co.version();
         ProjectSpace ps = new ProjectSpace(P, co.project(), base);
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
@@ -210,7 +210,7 @@ class SynchronizationControllerTest {
 
     @Test
     void aSuccessfulGroupCommitCommitDurablyClearsPending(@TempDir Path dir) {
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.GROUP_COMMIT);
         ApiChangeRecorder rec = new ApiChangeRecorder();
@@ -232,7 +232,7 @@ class SynchronizationControllerTest {
     @Test
     void aDurableTokenSurvivesRestartAndDeduplicatesaRetriedCommit(@TempDir Path dir) {
         // A durable client records an offline edit and reserves its commit token (write-ahead).
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         VersionId v0 = co.version();
         ProjectSpace ps = new ProjectSpace(P, co.project(), v0);
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
@@ -263,7 +263,7 @@ class SynchronizationControllerTest {
 
     @Test
     void eachCommittedBatchGetsaFreshToken(@TempDir Path dir) {
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
         ApiChangeRecorder rec = new ApiChangeRecorder();
@@ -284,7 +284,7 @@ class SynchronizationControllerTest {
 
     @Test
     void aLingeringTokenWithNoPendingIsNormalizedAwayOnRecovery(@TempDir Path dir) {
-        RepositoryService.CheckoutResult co = server.checkout(P);
+        CheckoutResult co = server.checkout(P);
         ProjectSpace ps = new ProjectSpace(P, co.project(), co.version());
         ps.enableDurability(dir, ProjectSpace.DurabilityMode.SYNC_EACH);
         ApiChangeRecorder rec = new ApiChangeRecorder();

@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * <b>Fleet throughput scaling</b> (spec §7.1, §14.8): the dimension the concurrency harness proves

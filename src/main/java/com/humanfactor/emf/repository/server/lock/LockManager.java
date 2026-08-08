@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.server.lock;
 
+import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.observability.PerformanceMetrics;
 
 import java.util.Map;
@@ -16,10 +18,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * deterministically testable.
  */
 public final class LockManager {
-
-    /** An opaque, ownable lock lease. */
-    public record LockToken(String projectId, String owner, long expiresAt, long id) {
-    }
 
     private static final long DEFAULT_LEASE_MILLIS = 30_000;
 

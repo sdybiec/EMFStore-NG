@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.server.RepositoryService.CheckoutResult;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
 import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
 import com.humanfactor.emf.repository.transport.http.AdminHttpClient;
