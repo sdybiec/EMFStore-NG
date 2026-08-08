@@ -45,4 +45,9 @@ public final class JdbcIdentityQuota implements IdentityQuota {
     public QuotaUsage reconcile(String identity) {
         return engine.reconcile(identity);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

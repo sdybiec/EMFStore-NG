@@ -13,4 +13,17 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
  * {@link SecuredRepositoryService#withTenantQuota}.
  */
 public interface IdentityQuota extends CommitQuota {
+
+    /** Sentinel disabling a dimension (no cap). */
+    long UNLIMITED = -1L;
+
+    /**
+     * Retunes the per-identity budget at runtime — an operator raising or lowering the cap live (through the
+     * mutable {@code vellum.identity.max-*} keys) without a restart. Applies to the next reservation; already
+     * confirmed usage is untouched, and a lowered cap simply rejects new commits until usage falls back under
+     * it. Optional — the default rejects it, so an implementation that cannot retune is explicit.
+     */
+    default void reconfigure(long maxCommits, long maxOperations) {
+        throw new UnsupportedOperationException("this IdentityQuota does not support runtime reconfigure");
+    }
 }

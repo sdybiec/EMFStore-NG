@@ -35,6 +35,24 @@ class InMemoryIdentityQuotaTest {
     }
 
     @Test
+    void reconfigureRetunesTheBudgetLive() {
+        InMemoryIdentityQuota quota = new InMemoryIdentityQuota(2, IdentityQuota.UNLIMITED); // 2 commits
+        quota.reserve("alice", 1).confirm();
+        quota.reserve("alice", 1).confirm();
+        assertThrows(IdentityQuotaExceededException.class, () -> quota.reserve("alice", 1)); // at the cap
+
+        quota.reconfigure(5, IdentityQuota.UNLIMITED); // operator raises the commit cap live
+        quota.reserve("alice", 1).confirm();
+        assertEquals(new QuotaUsage(3, 3), quota.usage("alice"));
+
+        quota.reconfigure(3, IdentityQuota.UNLIMITED); // lower it below current usage
+        assertThrows(IdentityQuotaExceededException.class, () -> quota.reserve("alice", 1)); // no new commits
+        assertEquals(new QuotaUsage(3, 3), quota.usage("alice"), "confirmed usage is untouched by a lowered cap");
+
+        assertThrows(IllegalArgumentException.class, () -> quota.reconfigure(-2, IdentityQuota.UNLIMITED));
+    }
+
+    @Test
     void anOverBudgetReservationIsRejected() {
         InMemoryIdentityQuota quota = InMemoryIdentityQuota.ofMaxOperations(5);
         quota.reserve("alice", 4).confirm();

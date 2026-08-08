@@ -119,6 +119,39 @@ class AdminControlApiTest {
     }
 
     @Test
+    void anOperatorRetunesTheIdentityBudgetLive() {
+        var quota = new com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota(
+                2, com.humanfactor.emf.repository.server.quota.IdentityQuota.UNLIMITED); // 2-commit cap
+        var boot = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(Map.of("vellum.identity.max-commits", "2")));
+        var runtime = new com.humanfactor.emf.repository.config.MutableConfig(
+                boot, com.humanfactor.emf.repository.config.VellumConfigKeys.SCHEMA);
+        runtime.onChange((k, v) -> {
+            if (k.startsWith("vellum.identity.max-")) {
+                long mc = runtime.find("vellum.identity.max-commits").map(Long::parseLong)
+                        .orElse(com.humanfactor.emf.repository.server.quota.IdentityQuota.UNLIMITED);
+                long mo = runtime.find("vellum.identity.max-operations").map(Long::parseLong)
+                        .orElse(com.humanfactor.emf.repository.server.quota.IdentityQuota.UNLIMITED);
+                quota.reconfigure(mc, mo);
+            }
+        });
+        AdminControlApi cfgApi = new AdminControlApi(sessions, Set.of("op"), audit).withMutableConfig(runtime);
+
+        // At the boot cap of 2: two commits, then rejected.
+        quota.reserve("alice", 1).confirm();
+        quota.reserve("alice", 1).confirm();
+        assertThrows(com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException.class,
+                () -> quota.reserve("alice", 1));
+
+        // The operator raises the budget live through the control surface → the quota admits more; audited.
+        cfgApi.setConfig(operator, "vellum.identity.max-commits", "5");
+        quota.reserve("alice", 1).confirm();
+        assertEquals(3, quota.usage("alice").commits());
+        assertTrue(audit.events().stream()
+                .anyMatch(e -> e.action().equals("config-set") && e.target().equals("vellum.identity.max-commits")));
+    }
+
+    @Test
     void configCommandsAreRefusedWhenNotWired() {
         // The setUp api has no MutableConfig wired.
         assertThrows(AdminNotConfiguredException.class,

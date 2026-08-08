@@ -379,11 +379,14 @@ public final class ServerLauncher {
         SamplingTracer tracer = new SamplingTracer(metricsTracer, config.tuning().tracingSampleRate());
         repositoryService.withTracer(tracer);
 
-        // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB).
+        // The secured service, with an optional identity budget (shared fleet-wide when backed by the DB;
+        // runtime-mutable through vellum.identity.max-* once wired).
         SecuredRepositoryService secured =
                 new SecuredRepositoryService(repositoryService, sessions, authorization);
-        if (config.identityMaxCommits() != null || config.identityMaxOperations() != null) {
-            secured.withIdentityQuota(identityQuota(ds, config));
+        IdentityQuota identityQuota = (config.identityMaxCommits() != null || config.identityMaxOperations() != null)
+                ? identityQuota(ds, config) : null;
+        if (identityQuota != null) {
+            secured.withIdentityQuota(identityQuota);
         }
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
@@ -413,7 +416,7 @@ public final class ServerLauncher {
                 ? new RateLimiter(tuning.rateLimitMax(), tuning.rateLimitWindowMillis()) : null;
         LoadShedder loadShedder = tuning.admissionMaxConcurrent() != null
                 ? new LoadShedder(tuning.admissionMaxConcurrent()) : null;
-        MutableConfig runtimeConfig = runtimeConfig(tuning, rateLimiter, loadShedder, tracer);
+        MutableConfig runtimeConfig = runtimeConfig(config, rateLimiter, loadShedder, tracer, identityQuota);
 
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
@@ -458,8 +461,9 @@ public final class ServerLauncher {
      * A {@link MutableConfig} seeded with the overload knobs' boot values, with the built rate limiter and
      * load-shedder registered as listeners — so a {@code setConfig} on the admin surface retunes them live.
      */
-    private static MutableConfig runtimeConfig(Config.Tuning tuning, RateLimiter rateLimiter, LoadShedder loadShedder,
-                                               SamplingTracer tracer) {
+    private static MutableConfig runtimeConfig(Config config, RateLimiter rateLimiter, LoadShedder loadShedder,
+                                               SamplingTracer tracer, IdentityQuota identityQuota) {
+        Config.Tuning tuning = config.tuning();
         Map<String, String> seed = new LinkedHashMap<>();
         if (tuning.rateLimitMax() != null) {
             seed.put(VellumConfigKeys.RATE_LIMIT_MAX, String.valueOf(tuning.rateLimitMax()));
@@ -468,10 +472,30 @@ public final class ServerLauncher {
         if (tuning.admissionMaxConcurrent() != null) {
             seed.put(VellumConfigKeys.ADMISSION_MAX_CONCURRENT, String.valueOf(tuning.admissionMaxConcurrent()));
         }
+        if (config.identityMaxCommits() != null) {
+            seed.put(VellumConfigKeys.IDENTITY_MAX_COMMITS, String.valueOf(config.identityMaxCommits()));
+        }
+        if (config.identityMaxOperations() != null) {
+            seed.put(VellumConfigKeys.IDENTITY_MAX_OPERATIONS, String.valueOf(config.identityMaxOperations()));
+        }
         seed.put(VellumConfigKeys.LOG_LEVEL, tuning.logLevel());
         seed.put(VellumConfigKeys.TRACING_SAMPLE_RATE, String.valueOf(tuning.tracingSampleRate()));
         MutableConfig runtime = new MutableConfig(
                 com.humanfactor.emf.repository.config.Config.of(ConfigSource.map(seed)), VellumConfigKeys.SCHEMA);
+
+        // Identity commit/operation budget: retune the cap live (only when a quota was wired at boot).
+        if (identityQuota != null) {
+            runtime.onChange((key, value) -> {
+                if (key.equals(VellumConfigKeys.IDENTITY_MAX_COMMITS)
+                        || key.equals(VellumConfigKeys.IDENTITY_MAX_OPERATIONS)) {
+                    long maxCommits = runtime.find(VellumConfigKeys.IDENTITY_MAX_COMMITS)
+                            .map(Long::parseLong).orElse(IdentityQuota.UNLIMITED);
+                    long maxOperations = runtime.find(VellumConfigKeys.IDENTITY_MAX_OPERATIONS)
+                            .map(Long::parseLong).orElse(IdentityQuota.UNLIMITED);
+                    identityQuota.reconfigure(maxCommits, maxOperations);
+                }
+            });
+        }
 
         // Trace sampling: retune the rate live (raise to capture a problem, drop to spare the collector).
         runtime.onChange((key, value) -> {

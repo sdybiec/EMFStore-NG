@@ -17,8 +17,8 @@ final class InMemoryKeyedQuota implements CommitQuota {
 
     static final long UNLIMITED = -1;
 
-    private final long maxCommits;
-    private final long maxOperations;
+    private volatile long maxCommits;      // runtime-mutable budget
+    private volatile long maxOperations;   // runtime-mutable budget
     private final String subjectNoun;
     private final Function<String, RuntimeException> onExceeded;
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
@@ -29,6 +29,19 @@ final class InMemoryKeyedQuota implements CommitQuota {
         this.maxOperations = maxOperations;
         this.subjectNoun = subjectNoun;
         this.onExceeded = onExceeded;
+    }
+
+    /**
+     * Retunes the budget at runtime (an operator raising or lowering a cap live). Applies to the next
+     * reservation — reservations already confirmed are untouched; a lowered cap simply rejects new commits until
+     * usage falls back under it. {@link #UNLIMITED} (-1) disables a dimension.
+     */
+    void reconfigure(long maxCommits, long maxOperations) {
+        if (maxCommits < UNLIMITED || maxOperations < UNLIMITED) {
+            throw new IllegalArgumentException("budget must be >= 0 or UNLIMITED (-1)");
+        }
+        this.maxCommits = maxCommits;
+        this.maxOperations = maxOperations;
     }
 
     @Override

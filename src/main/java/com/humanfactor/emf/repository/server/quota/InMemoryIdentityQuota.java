@@ -38,4 +38,9 @@ public final class InMemoryIdentityQuota implements IdentityQuota {
     public QuotaUsage usage(String identity) {
         return engine.usage(identity);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

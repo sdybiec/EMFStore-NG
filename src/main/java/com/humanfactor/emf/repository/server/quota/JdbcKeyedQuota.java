@@ -29,8 +29,8 @@ final class JdbcKeyedQuota implements CommitQuota {
     private static final int MAX_INSERT_RETRIES = 5;
 
     private final DataSource dataSource;
-    private final long maxCommits;
-    private final long maxOperations;
+    private volatile long maxCommits;      // runtime-mutable budget
+    private volatile long maxOperations;   // runtime-mutable budget
     private final String table;
     private final String subjectNoun;
     private final Function<String, RuntimeException> onExceeded;
@@ -45,6 +45,19 @@ final class JdbcKeyedQuota implements CommitQuota {
         this.onExceeded = onExceeded;
         exec("CREATE TABLE IF NOT EXISTS " + table + " (subject VARCHAR PRIMARY KEY, "
                 + "committed_commits BIGINT, committed_ops BIGINT, reserved_commits BIGINT, reserved_ops BIGINT)");
+    }
+
+    /**
+     * Retunes the budget at runtime. The cap is enforced in-process against these limits (only the usage counts
+     * live in the shared table), so this changes the ceiling this node applies to the next reservation; run it
+     * on every node to change the fleet-wide cap uniformly. {@link #UNLIMITED} (-1) disables a dimension.
+     */
+    void reconfigure(long maxCommits, long maxOperations) {
+        if (maxCommits < UNLIMITED || maxOperations < UNLIMITED) {
+            throw new IllegalArgumentException("budget must be >= 0 or UNLIMITED (-1)");
+        }
+        this.maxCommits = maxCommits;
+        this.maxOperations = maxOperations;
     }
 
     @Override
