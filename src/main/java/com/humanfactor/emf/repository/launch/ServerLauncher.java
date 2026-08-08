@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.config.ConfigSource;
 import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.config.SecretsProvider;
 import com.humanfactor.emf.repository.config.VellumConfigKeys;
+import com.humanfactor.emf.repository.logging.LogLevelController;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -111,10 +112,11 @@ public final class ServerLauncher {
          * The runtime-mutable overload knobs ({@code null} field ⇒ that protection is off). Seeded from
          * {@code vellum.ratelimit.*} / {@code vellum.admission.*} and retunable live via the admin surface.
          */
-        public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent) {
-            /** No overload protection wired. */
+        public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
+                             String logLevel) {
+            /** No overload protection wired; log level at the default. */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null);
+                return new Tuning(null, 1_000, null, "INFO");
             }
         }
 
@@ -193,7 +195,8 @@ public final class ServerLauncher {
                     cfg.getDuration(VellumConfigKeys.RATE_LIMIT_WINDOW, java.time.Duration.ofSeconds(1)).toMillis();
             Integer admissionMaxConcurrent =
                     cfg.find(VellumConfigKeys.ADMISSION_MAX_CONCURRENT).map(Integer::parseInt).orElse(null);
-            Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent);
+            String logLevel = cfg.get(VellumConfigKeys.LOG_LEVEL, "INFO");
+            Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -453,8 +456,17 @@ public final class ServerLauncher {
         if (tuning.admissionMaxConcurrent() != null) {
             seed.put(VellumConfigKeys.ADMISSION_MAX_CONCURRENT, String.valueOf(tuning.admissionMaxConcurrent()));
         }
+        seed.put(VellumConfigKeys.LOG_LEVEL, tuning.logLevel());
         MutableConfig runtime = new MutableConfig(
                 com.humanfactor.emf.repository.config.Config.of(ConfigSource.map(seed)), VellumConfigKeys.SCHEMA);
+
+        // Root log level: apply the boot value now, and retune it live on change (the incident knob).
+        LogLevelController logLevel = new LogLevelController(tuning.logLevel());
+        runtime.onChange((key, value) -> {
+            if (key.equals(VellumConfigKeys.LOG_LEVEL)) {
+                logLevel.setLevel(runtime.get(VellumConfigKeys.LOG_LEVEL, logLevel.level()));
+            }
+        });
         if (rateLimiter != null) {
             runtime.onChange((key, value) -> {
                 if (key.startsWith("vellum.ratelimit.")) {

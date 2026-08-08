@@ -40,9 +40,11 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 - **Over the admin HTTP port** (`AdminHttpClient` / the operator console): `GET /admin/config` lists the
   mutable keys; `POST /admin/config/{key}` with body `{"value":"…"}` retunes one; `POST /admin/config/{key}/reset`
   reverts it. A boot-only or unknown key returns `400`, a non-operator `403`, and an unwired node `501`.
-- **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`) and
-  `vellum.admission.max-concurrent` (the `LoadShedder`). A knob is live only when its subsystem was enabled at
-  boot (setting a rate limit does not *create* a limiter that was off at startup).
+- **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`),
+  `vellum.admission.max-concurrent` (the `LoadShedder`), and `vellum.log.level` (the root log level, applied to
+  a Logback binding). The overload knobs are live only when their subsystem was enabled at boot (setting a rate
+  limit does not *create* a limiter that was off at startup); `vellum.log.level` is always present. Applying a
+  log level is backend-specific and best-effort — it takes effect under the documented Logback binding.
 - **Boot-only keys** (Mutable = no) reject a runtime `setConfig`; change them in config and restart.
 
 ## Keys
@@ -68,6 +70,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.ratelimit.max` | no | — | no | yes | Per-key request limit per window (omit to disable the rate limiter) |
 | `vellum.ratelimit.window` | no | `1s` | no | yes | Rate-limit window length (e.g. 1s, 500ms) |
 | `vellum.admission.max-concurrent` | no | — | no | yes | Max concurrent in-flight requests (omit to disable the load-shedder) |
+| `vellum.log.level` | no | `INFO` | no | yes | Root log level: TRACE/DEBUG/INFO/WARN/ERROR/OFF (Logback binding) |
 | `vellum.snapshot.interval` | no | `5` | no | no | Versions between full snapshots |
 | `vellum.cache.enabled` | no | `true` | no | no | Wrap the store with the snapshot cache (docs/snapshot-cache.md) |
 | `vellum.cache.budget` | no | `256MB` | no | no | Snapshot-cache byte budget; hot-reloadable at runtime |

@@ -149,6 +149,17 @@ public final class Config {
             asBytes(key, value);
         } else if (key.endsWith(".enabled")) {
             asBoolean(key, value);
+        } else if (key.endsWith(".level")) {
+            asLogLevel(key, value);
+        }
+    }
+
+    private static final java.util.Set<String> LOG_LEVELS =
+            java.util.Set.of("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF");
+
+    private static void asLogLevel(String key, String v) {
+        if (!LOG_LEVELS.contains(v.trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw new ConfigException("config " + key + " must be one of " + LOG_LEVELS + ", got '" + v + "'");
         }
     }
 

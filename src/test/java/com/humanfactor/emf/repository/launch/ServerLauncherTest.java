@@ -361,18 +361,21 @@ class ServerLauncherTest {
                 com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
                         "vellum.ratelimit.max", "200",
                         "vellum.ratelimit.window", "2s",
-                        "vellum.admission.max-concurrent", "128")));
+                        "vellum.admission.max-concurrent", "128",
+                        "vellum.log.level", "DEBUG")));
         ServerLauncher.Config.Tuning t = ServerLauncher.Config.from(cfg).tuning();
         assertEquals(200, t.rateLimitMax());
         assertEquals(2_000, t.rateLimitWindowMillis());
         assertEquals(128, t.admissionMaxConcurrent());
+        assertEquals("DEBUG", t.logLevel());
 
-        // Absent, the protections are off (null caps); the window still carries its default.
+        // Absent, the protections are off (null caps); the window and log level carry their defaults.
         ServerLauncher.Config.Tuning off = ServerLauncher.Config
                 .from(com.humanfactor.emf.repository.config.Config.of(
                         com.humanfactor.emf.repository.config.ConfigSource.map(Map.of()))).tuning();
         assertNull(off.rateLimitMax());
         assertNull(off.admissionMaxConcurrent());
+        assertEquals("INFO", off.logLevel());
     }
 
     @Test
@@ -381,7 +384,7 @@ class ServerLauncherTest {
         // with headroom high enough not to interfere with a single client).
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, 10,
-                new ServerLauncher.Config.Tuning(1_000, 1_000, 100));
+                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO"));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin");

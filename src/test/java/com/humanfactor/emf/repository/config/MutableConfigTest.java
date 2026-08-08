@@ -71,6 +71,14 @@ class MutableConfigTest {
     }
 
     @Test
+    void logLevelIsMutableAndTypeValidated() {
+        MutableConfig cfg = runtime(Map.of(VellumConfigKeys.LOG_LEVEL, "INFO"));
+        cfg.set(VellumConfigKeys.LOG_LEVEL, "debug"); // accepted, normalized by the backend controller
+        assertEquals("debug", cfg.get(VellumConfigKeys.LOG_LEVEL, "INFO")); // stored verbatim; the controller normalizes
+        assertThrows(ConfigException.class, () -> cfg.set(VellumConfigKeys.LOG_LEVEL, "LOUD"));
+    }
+
+    @Test
     void mutableEntriesListsOnlyMutableKeysWithEffectiveValues() {
         MutableConfig cfg = runtime(Map.of(VellumConfigKeys.RATE_LIMIT_MAX, "100"));
         cfg.set(VellumConfigKeys.RATE_LIMIT_MAX, "300");
