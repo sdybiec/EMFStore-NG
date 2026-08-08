@@ -1651,6 +1651,11 @@ metrics:
   (Java-serialization vs binary — size and encode/decode throughput), the cipher suites (AES-GCM,
   ChaCha20-Poly1305, hybrid, post-quantum — seal/open MB/s and per-record overhead), and the end-to-end
   `EncryptingVersionCodec` overhead as the % paid to seal at the storage boundary (§12, §14.5, §14.6).
+- `LongDivergenceMergeBenchmarkTest` — the offline-for-a-long-time case: sweeps how far a client's base is
+  behind head and measures both sync-back paths — a clean catch-up (`update` → `UPDATED`) and an
+  operation-based merge (`update` with a policy → `MERGED`). The span is built from a distinct feature per
+  version so it grows linearly with divergence (asserted), showing sync-back cost tracks the span (incoming
+  × local ops), not total model size (§7.2, §8).
 
 **Concurrency-invariant harness** (`ConcurrencyInvariantTest`) asserts the §14.8 guarantees under
 many-thread, many-round interleaving, each server invariant run on **both** an in-memory single
