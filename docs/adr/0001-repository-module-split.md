@@ -1,0 +1,129 @@
+# ADR 0001 — Split the Vellum monolith into `core` / `client` / `server` modules
+
+- **Status:** Proposed
+- **Date:** 2026-08-08
+- **Deciders:** Vellum maintainers
+- **Related:** [vellum-offline-client.md § Appendix A](../design/vellum-offline-client.md) (the split-ready boundaries this
+  decision cashes in), [server-package-structure.md](../design/server-package-structure.md) (the service surface
+  clients call), [transport-package-structure.md](../design/transport-package-structure.md) (the `ServerExchange`
+  seam that already divides transport client/server/shared)
+
+---
+
+## Context
+
+Vellum ships as **one Maven module** (`com.humanfactor.emf:repository:0.1.0-SNAPSHOT`, `jar`, Java 17) that
+holds client, server, and shared code together. The offline client (`client.workspace.*`) was deliberately built
+"split-ready" per the offline-client design note (Appendix A.1, **Option C** — *single module now, boundaries
+drawn so a `repository-client` module falls out later*). We now want the project structure to reflect that
+dependency shape.
+
+Four facts frame the decision:
+
+1. **The internal DAG is already one-way and acyclic.** In main code `client → server` exists (5 files, ~10
+   imports) but `server → client` is **zero**. The domain cluster (`model`, `operation`, `change`, `version`,
+   `conflict`, `merge`, `protocol`, `config`, `crypto`, `event`, …) imports neither side. The module graph we
+   would enforce is essentially the graph we already have.
+
+2. **The core is already JDK-only.** Only SLF4J is compile-scoped; EMF, Hessian, servlet, and Jetty are all
+   `provided`, and EMF is confined to `emf/`+`tessera`+`cambium` rather than smeared through "common."
+
+3. **The one real coupling is the seam's location.** The client↔server contract — the `RepositoryEndpoint`
+   interface plus the exceptions/value types thrown across it — physically lives in the **`server`** package. So
+   today `client → transport → server` transitively drags the whole server in. The refactor is therefore
+   *"extract the contract to a neutral module,"* not *"untangle a knot."*
+
+4. **The payoff is a lean, separately-consumable client artifact.** After the split `repository-client` is
+   `core` + `java.net.http` (JDK) — no Jetty, servlet, JDBC, or Hessian on its POM. Downstream apps embedding the
+   offline SDK stop inheriting the server's dependency surface.
+
+## Decision
+
+Adopt a **multi-module Maven reactor** whose modules mirror the client/server/common dependency structure, and
+reach it through a **strangler sequence that keeps the full test suite green at every step** rather than a
+big-bang cut.
+
+### Target module set
+
+| Module | Contents | Depends on | Owns (provided) |
+|---|---|---|---|
+| **repository-core** | domain (`model`, `operation`, `change`, `version`, `conflict`, `merge`, `protocol`, `config`, `crypto`, `event`, `integrity`, `logging`, `resilience`), the **extracted contract slice** (`RepositoryEndpoint`, `CheckoutResult`, `CommitRejectedException`, `LockToken`/`LockUnavailableException`, `quota.*ExceededException`), transport **wire types** (`Json`, `WireCodec`, `Tls`, `ServerExchange`, `VersionSummary`, HTTP error types, Hessian codec support), `security` value-types + interfaces, shared `admin` DTOs, and the `editsession` view protocol | — (SLF4J only) | — |
+| **repository-client** | `client/*`, `client.workspace.*`, the transport **client stubs** (HTTP/JSON) | core | — (JDK `java.net.http`) |
+| **repository-server** | `server/*`, admin services, `gateway`, `launch`, `history`, `signing`, `governance`, `migration`, `cambium`, `tessera`, `partition`, `mining`, `blob`, `observability`, `tracing`, `chaos`, `validation`, transport **servers + `transport.jetty.*`**, `security` server impls, the `editsession` **host** | core | Jetty, servlet; JDBC drivers (test) |
+| **repository-emf** | `emf/` EMF adapter (and EMF-bound `tessera`/`cambium`) | core | EMF |
+| **repository-transport-hessian** *(optional)* | Hessian client + server wire binding | core (+ client/server as used) | Hessian |
+| **repository-cli** | CLI frontends | client | — |
+| **repository-integration-tests** | the cross-cutting suites that drive client **and** server in-process (`example/*`, transport round-trips, `ServerLauncherTest`, root e2e) | all of the above | — |
+
+Aggregated by a **parent POM** (dependency/plugin management — pinned surefire `3.2.5`, `maven.compiler.release=17`,
+`SOURCE_DATE_EPOCH`, the `ci`/`postgres-it` profiles) plus a published **BOM** so downstream pins one version.
+
+### The extractions that any split requires (option-independent, done *before* the reactor exists)
+
+These are the real work; each is a type **relocation**, not a redesign, because the offline-client discipline
+kept the couplings thin. Land each as its own green-at-each-step commit (`git mv`, so `blame` survives):
+
+1. **Contract slice → core.** Relocate `RepositoryEndpoint` + the exceptions/value types thrown across it out of
+   `server`. This single move unblocks the client and the client-side transport.
+2. **Split `transport` three ways** along the existing `ServerExchange` seam: client stubs → client, servers /
+   servlets / `transport.jetty.*` → server, wire types → core.
+3. **Decompose `editsession`.** Host → server, `EditViewProtocol`/`SessionEvent` → core; lift the
+   `ProjectSpace`/`ApiChangeRecorder` surface the host needs into core so it does not induce a `server → client`
+   cycle.
+4. **Split `security` by content:** value-types + strategy/store interfaces → core; `Jdbc*`/`Ldap*`/`Jndi*`
+   impls → server.
+5. **Move shared `admin` DTOs → core** (`Job`, `NodeHealth`/`HealthProbe`, `TenantStatus`,
+   `AdminNotConfiguredException`); admin services stay server.
+
+### Sequence
+
+1. **Enforce in place (A0).** Add an ArchUnit boundary test that fails the build if `client.*` imports `server.*`
+   internals or if the core packages import either side. This locks the invariant *before* the moves and catches
+   drift during them.
+2. **Extract the seams (1–5 above)** as package moves within the single module — suite stays green throughout.
+3. **Introduce the reactor:** carve `repository-core`, `-client`, `-server`, `-integration-tests`. With the DAG
+   already clean, this is mostly moving directories and writing POMs.
+4. **Refine to the full target:** peel `repository-emf`, `repository-transport-hessian`, `repository-cli`.
+
+## Options considered
+
+- **A0 — Enforce in place (ArchUnit / `module-info`), stay single-module.** Cheapest; delivers the *guarantee*
+  but not a separate client artifact or independent dependency surfaces. **Kept as step 1, not the end state.**
+- **A1 — Three modules (`core` ← `client`, `core` ← `server`).** The minimum that yields a publishable client
+  artifact. **Adopted as the intermediate milestone.**
+- **A2 — Finer split (core / client / server / emf / transport-hessian / cli / integration-tests).** Matches how
+  the `provided` dependencies cluster and the module cut the offline-client note already names (A.7). **Chosen as
+  the target end state.**
+- **A3 — JPMS `module-info.java` only, one jar.** Compile-enforced encapsulation without separate artifacts or
+  per-module versioning; can layer onto A1/A2 later. **Not chosen** — it gives encapsulation but not the
+  dependency-surface or independent-release payoff.
+- **Do nothing.** Rejected: the client SDK keeps advertising the server's `provided` dependency surface, and the
+  split-ready discipline slowly rots without a guard.
+
+## Consequences
+
+**Positive**
+- `repository-client` becomes `core` + JDK only — no Jetty/servlet/JDBC/Hessian on its POM.
+- `provided` dependencies each land in exactly one module, so "what pulls in Jetty/EMF" is legible from the graph.
+- The client↔server boundary is compiler-enforced, not convention; the offline-client Option-C bet is realized.
+- Per-module SBOMs give sharper provenance than one monolithic SBOM.
+
+**Negative / costs**
+- ~130+ cross-cutting tests (`example/` 51, `transport/` 42, launcher + root e2e) can't live in `core`, `client`,
+  or `server`; they need `repository-integration-tests`. This is the biggest practical friction.
+- More build ceremony: parent POM, BOM, reactor ordering, release choreography.
+- `cli` and `emf` straddle client+server and must be their own modules (or land in `-it`), never in `core`.
+
+**Neutral / watch-items**
+- `server` fan-in is wide (`history`, `integrity`, `migration`, `mining`, `gateway`, `signing`) but all
+  server-side — they stay together; don't mistake them for "common."
+- `merge`/`conflict` are consumed by client, not server — keep them in `core` to avoid duplicating server-side
+  3-way merge later.
+
+## References
+
+- Offline-client design note, Appendix A (A.1 Option C, A.4 dependency boundaries, A.7 the future module cut):
+  [`docs/design/vellum-offline-client.md`](../design/vellum-offline-client.md)
+- Service surface clients call: [`docs/design/server-package-structure.md`](../design/server-package-structure.md)
+- Transport client/server/shared seam: [`docs/design/transport-package-structure.md`](../design/transport-package-structure.md)
+- Build facts: [`pom.xml`](../../pom.xml) (single module; SLF4J compile-scoped; EMF/Hessian/servlet/Jetty `provided`)

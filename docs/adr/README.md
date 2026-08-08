@@ -1,0 +1,10 @@
+# Architecture Decision Records
+
+Short, numbered records of significant, hard-to-reverse decisions — one decision per file, in the form
+*context → decision → options considered → consequences*. They complement the [design notes](../design/README.md):
+a design note explains how a part is built and stays in step with the code; an ADR captures a crossroads and why
+one road was taken, and is **immutable once accepted** (supersede it with a new ADR rather than editing history).
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-repository-module-split.md) | Split the Vellum monolith into `core` / `client` / `server` modules | Proposed |

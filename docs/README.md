@@ -109,4 +109,5 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | Doc | What it covers |
 |---|---|
 | [design/README.md](design/README.md) | All design notes — package structure, client tiers, conflict detection, pub/sub, CQRS projection, migration story |
+| [adr/README.md](adr/README.md) | Architecture Decision Records — crossroads decisions and why one road was taken |
 | [diagrams/README.md](diagrams/README.md) | Every rendered diagram with its source `.mmd` and the spec section it appears in |
