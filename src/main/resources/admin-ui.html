@@ -183,6 +183,22 @@
         any reservation still held is then stale. Confirmed usage is untouched.</p>
     </section>
 
+    <!-- Runtime configuration (mutable knobs) -->
+    <section class="panel hidden" id="configPanel">
+      <h2>Runtime configuration</h2>
+      <div class="row" style="margin-bottom:10px">
+        <button onclick="loadConfig()">Refresh</button>
+        <span class="muted">Retune the mutable knobs live — applied at once, no restart.</span>
+      </div>
+      <div class="scroll"><table id="configTable">
+        <thead><tr><th>Key</th><th>Value</th><th>Default</th><th>New value</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="note">Each change applies immediately and is <strong>audited</strong>. A knob is live only when
+        its subsystem was enabled at boot; boot-only settings are not listed here (see the config reference
+        for what each key does).</p>
+    </section>
+
     <!-- ACL administration -->
     <section class="panel hidden" id="aclPanel">
       <h2>Project access (ACL)</h2>
@@ -366,6 +382,7 @@
         const subj = document.getElementById('quotaSubject').value.trim();
         if (subj && ev.target === sel + ':' + subj) lookupQuota();
       }
+      else if (ev.kind === 'config') loadConfig();
       else if (ev.kind === 'acl') {
         if (document.getElementById('aclProject').value.trim() === ev.target) listAcl();
       }
@@ -380,8 +397,8 @@
       document.getElementById('who').textContent = 'signed in as ' + r.json.username;
       document.getElementById('logoutBtn').classList.remove('hidden');
       document.getElementById('loginPanel').classList.add('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); refreshAudit(); subscribeEvents();
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'configPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      renderNodeSelect(); refreshNode(); refreshJobs(); loadQuotas(); loadConfig(); refreshAudit(); subscribeEvents();
     }
 
     function logout() {
@@ -391,7 +408,7 @@
       document.getElementById('who').textContent = '';
       document.getElementById('logoutBtn').classList.add('hidden');
       document.getElementById('loginPanel').classList.remove('hidden');
-      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'quotaPanel', 'configPanel', 'aclPanel', 'auditPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
     }
 
     async function refreshNode() {
@@ -554,6 +571,45 @@
       const rel = r.json.released || {};
       toast('reconciled — released ' + (rel.commits || 0) + ' commits, ' + (rel.operations || 0) + ' ops', 'good');
       lookupQuota();
+    }
+
+    // --- Runtime configuration (the mutable vellum.* knobs; applied live and audited). ---
+    async function loadConfig() {
+      const r = await api('/admin/config', 'GET');
+      if (r.status !== 200) { fail(r); return; }
+      const body = document.querySelector('#configTable tbody');
+      body.innerHTML = '';
+      const entries = r.json.entries || [];
+      if (entries.length === 0) { body.innerHTML = '<tr><td colspan="5" class="muted">no mutable config on this node</td></tr>'; return; }
+      for (const e of entries) {
+        const val = (e.value === null || e.value === undefined) ? '' : String(e.value);
+        const def = (e['default'] === null || e['default'] === undefined) ? '—' : String(e['default']);
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td class="mono">' + esc(e.key) + '</td>' +
+          '<td class="mono">' + esc(val) + (e.overridden ? ' <span class="chip warn">override</span>' : '') + '</td>' +
+          '<td class="mono muted">' + esc(def) + '</td><td></td><td></td>';
+        const input = document.createElement('input');
+        input.value = val; input.style.width = '110px'; input.title = e.description || '';
+        input.onkeydown = (ev) => { if (ev.key === 'Enter') setConfigRow(e.key, input.value); };
+        tr.children[3].appendChild(input);
+        const setBtn = document.createElement('button');
+        setBtn.textContent = 'Set'; setBtn.onclick = () => setConfigRow(e.key, input.value);
+        const resetBtn = document.createElement('button');
+        resetBtn.textContent = 'Reset'; resetBtn.disabled = !e.overridden;
+        resetBtn.onclick = () => resetConfigRow(e.key);
+        tr.children[4].appendChild(setBtn); tr.children[4].appendChild(resetBtn);
+        body.appendChild(tr);
+      }
+    }
+    async function setConfigRow(key, value) {
+      const r = await api('/admin/config/' + encodeURIComponent(key), 'POST', { value: String(value) });
+      if (r.status !== 200) { fail(r); return; }
+      toast('set ' + key + ' = ' + value, 'good'); loadConfig();
+    }
+    async function resetConfigRow(key) {
+      const r = await api('/admin/config/' + encodeURIComponent(key) + '/reset', 'POST');
+      if (r.status !== 200) { fail(r); return; }
+      toast('reset ' + key, 'good'); loadConfig();
     }
 
     // --- ACL administration (per-project role grants; fleet-wide over a shared ACL). ---
