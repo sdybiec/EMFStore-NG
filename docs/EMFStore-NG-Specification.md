@@ -1634,6 +1634,10 @@ metrics:
   `vellum_resolve_replay_depth`, and two-client contention (`staleBaseRejectionRatio`). On the
   real model the sweep shows ~15× faster head resolve under tight vs wide snapshotting — against
   ~1.1× on the 576-element synthetic, which is the reason to carry the large dataset.
+- `SnapshotPolicyCurveBenchmarkTest` — the operator's snapshot-interval tuning table: sweeps the
+  interval across a range and prints both halves of the tradeoff per interval — snapshots retained
+  and their serialized storage vs mean replay depth and the resolve time it drives — so the knee is
+  visible rather than a wide/tight binary (§6.2, §13.3.1).
 - `OfflineWorkflowBenchmarkTest` — the durable pending log (sync-each vs group-commit vs recover)
   and the offline-commit cycle in isolation (§14.2).
 - `SyncScenarioBenchmarkTest` — server-side: large checkout, contended commit, secured-commit
