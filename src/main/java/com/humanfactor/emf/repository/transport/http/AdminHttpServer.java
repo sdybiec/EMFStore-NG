@@ -289,6 +289,19 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "acl-revoke", "project", p[2], "username", p[3]);
                     }
                     break;
+                case "config":
+                    if (method.equals("GET") && p.length == 2) {
+                        return renderConfig(api.configEntries(sid));
+                    }
+                    if (method.equals("POST") && p.length == 3) {
+                        api.setConfig(sid, p[2], stringField(body(ex), "value"));
+                        return Json.obj("ok", true, "action", "config-set", "key", p[2]);
+                    }
+                    if (method.equals("POST") && p.length == 4 && p[3].equals("reset")) {
+                        api.resetConfig(sid, p[2]);
+                        return Json.obj("ok", true, "action", "config-reset", "key", p[2]);
+                    }
+                    break;
                 case "audit":
                     if (method.equals("GET") && p.length == 2) {
                         int limit = parseLimit(queryParam(ex, "limit"), 100);
@@ -400,6 +413,15 @@ public final class AdminHttpServer {
         return Json.obj("project", project, "grants", rows);
     }
 
+    private static Object renderConfig(List<com.humanfactor.emf.repository.config.MutableConfig.Entry> entries) {
+        List<Object> rows = new ArrayList<>();
+        for (com.humanfactor.emf.repository.config.MutableConfig.Entry e : entries) {
+            rows.add(Json.obj("key", e.key(), "value", e.value(), "default", e.defaultValue(),
+                    "overridden", e.overridden(), "description", e.description()));
+        }
+        return Json.obj("entries", rows);
+    }
+
     private static Object renderAudit(List<com.humanfactor.emf.repository.admin.audit.AuditEvent> events) {
         List<Object> rows = new ArrayList<>();
         for (com.humanfactor.emf.repository.admin.audit.AuditEvent e : events) {
@@ -488,6 +510,9 @@ public final class AdminHttpServer {
         if (e instanceof AdminNotConfiguredException) {
             return 501; // a command against a subsystem this deployment did not wire
         }
+        if (e instanceof com.humanfactor.emf.repository.config.ConfigException) {
+            return 400; // unknown key, a boot-only (non-mutable) key, or a malformed value
+        }
         if (e instanceof IllegalArgumentException) {
             return 400; // bad confirmation, no such tenant, unknown route
         }
@@ -514,6 +539,14 @@ public final class AdminHttpServer {
             throw new IllegalArgumentException("missing or non-numeric '" + key + "'");
         }
         return n.intValue();
+    }
+
+    private static String stringField(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (v == null) {
+            throw new IllegalArgumentException("missing '" + key + "'");
+        }
+        return String.valueOf(v);
     }
 
     private Map<String, Object> body(HttpExchange ex) throws IOException {

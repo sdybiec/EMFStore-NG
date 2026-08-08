@@ -98,6 +98,65 @@ class AdminHttpClientTest {
     }
 
     @Test
+    void runtimeConfigIsReadAndRetunedOverHttp() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw").addUser("user", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+        var boot = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(java.util.Map.of(
+                        "vellum.ratelimit.max", "100", "vellum.ratelimit.window", "1s")));
+        var runtime = new com.humanfactor.emf.repository.config.MutableConfig(
+                boot, com.humanfactor.emf.repository.config.VellumConfigKeys.SCHEMA);
+        var limiter = new com.humanfactor.emf.repository.protocol.RateLimiter(100, 1_000);
+        runtime.onChange((k, v) -> {
+            if (k.startsWith("vellum.ratelimit.")) {
+                limiter.reconfigure(runtime.getInt("vellum.ratelimit.max", limiter.maxPerWindow()),
+                        runtime.getDuration("vellum.ratelimit.window",
+                                java.time.Duration.ofMillis(limiter.windowMillis())).toMillis());
+            }
+        });
+        AdminControlApi cfgApi = new AdminControlApi(sessions, Set.of("op"), audit).withMutableConfig(runtime);
+        AdminHttpServer cfgServer = new AdminHttpServer(cfgApi, sessions, 0).start();
+        try {
+            AdminHttpClient op = new AdminHttpClient(
+                    URI.create("http://localhost:" + cfgServer.port()), HttpClient.newHttpClient());
+            op.login("op", "pw");
+
+            // Read the mutable keys.
+            assertTrue(op.configEntries().stream()
+                    .anyMatch(e -> e.key().equals("vellum.ratelimit.max") && e.value().equals("100")));
+
+            // Set over HTTP → the live limiter is reconfigured, audited server-side, and the override is visible.
+            op.setConfig("vellum.ratelimit.max", "250");
+            assertEquals(250, limiter.maxPerWindow());
+            assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("config-set")));
+            assertTrue(op.configEntries().stream().anyMatch(
+                    e -> e.key().equals("vellum.ratelimit.max") && e.overridden() && e.value().equals("250")));
+
+            // Reset reverts to the boot value.
+            op.resetConfig("vellum.ratelimit.max");
+            assertEquals(100, limiter.maxPerWindow());
+
+            // A boot-only key is rejected (400 → IllegalArgumentException); a non-operator is denied (403).
+            assertThrows(IllegalArgumentException.class, () -> op.setConfig("vellum.repository.port", "9000"));
+            AdminHttpClient user = new AdminHttpClient(
+                    URI.create("http://localhost:" + cfgServer.port()), HttpClient.newHttpClient());
+            user.login("user", "pw");
+            assertThrows(AccessDeniedException.class, () -> user.setConfig("vellum.ratelimit.max", "5"));
+        } finally {
+            cfgServer.stop();
+        }
+    }
+
+    @Test
+    void configCommandsAreRefusedWhenUnwiredOverHttp() {
+        // The setUp api wires no MutableConfig → 501 → AdminNotConfiguredException client-side.
+        client.login("op", "pw");
+        assertThrows(AdminNotConfiguredException.class, () -> client.configEntries());
+        assertThrows(AdminNotConfiguredException.class, () -> client.setConfig("vellum.ratelimit.max", "5"));
+    }
+
+    @Test
     void jobsDecodeAndCancel() {
         jobs.create(Job.pending("j1", "reencode", "tenant:acme", 10));
         client.login("op", "pw");

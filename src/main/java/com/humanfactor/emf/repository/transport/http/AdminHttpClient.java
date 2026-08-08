@@ -213,6 +213,28 @@ public final class AdminHttpClient {
         return events;
     }
 
+    /** The runtime-mutable config keys with their effective values, defaults, and override state (operator only). */
+    public List<com.humanfactor.emf.repository.config.MutableConfig.Entry> configEntries() {
+        List<com.humanfactor.emf.repository.config.MutableConfig.Entry> entries = new ArrayList<>();
+        for (Object o : asList(get("/admin/config").get("entries"))) {
+            Map<?, ?> e = (Map<?, ?>) o;
+            entries.add(new com.humanfactor.emf.repository.config.MutableConfig.Entry(
+                    (String) e.get("key"), (String) e.get("value"), (String) e.get("default"),
+                    Boolean.TRUE.equals(e.get("overridden")), (String) e.get("description")));
+        }
+        return entries;
+    }
+
+    /** Retunes a runtime-mutable config key live (operator only, audited server-side). */
+    public void setConfig(String key, String value) {
+        post("/admin/config/" + seg(key), Json.obj("value", value));
+    }
+
+    /** Clears a config override, reverting the key to its boot value. */
+    public void resetConfig(String key) {
+        post("/admin/config/" + seg(key) + "/reset", Map.of());
+    }
+
     /** Downloads a point-in-time archive of the whole durable store (a full data export). */
     public byte[] backupStore() {
         return sendBytes(HttpRequest.newBuilder(base.resolve("/admin/backup")).GET());

@@ -127,6 +127,19 @@ components:
               action: { type: string }
               target: { type: string }
               detail: { type: string }
+    ConfigEntries:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              value: { type: string }
+              default: { type: string }
+              overridden: { type: boolean }
+              description: { type: string }
 
 security:
   - sessionId: []
@@ -431,6 +444,63 @@ paths:
         - { name: username, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: Revoked., content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/config:
+    get:
+      summary: The runtime-mutable config keys with their effective values
+      description: >
+        Lists the vellum.* keys marked mutable (config-reference.md) — each with its effective value, default,
+        and whether it currently carries a runtime override. Operator-gated.
+      responses:
+        "200":
+          description: The mutable config entries.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConfigEntries' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/config/{key}:
+    post:
+      summary: Retune a runtime-mutable config key live (no restart)
+      description: >
+        Applies a new value to a mutable key and reconfigures the owning subsystem at once (e.g. the rate
+        limiter, the admission cap). Validated as boot is; operator-gated and audited (config-set). An unknown
+        key, a boot-only (non-mutable) key, or a malformed value is a 400.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: The mutable config key (e.g. vellum.ratelimit.max).
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { value: { type: string } }, required: [value] }
+      responses:
+        "200":
+          description: Applied.
+          content: { application/json: { schema: { type: object } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/config/{key}/reset:
+    post:
+      summary: Clear a config override, reverting the key to its boot value
+      description: Removes any runtime override for the key and reconfigures the subsystem. Operator-gated and audited (config-reset).
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: The mutable config key to revert.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Reverted.
+          content: { application/json: { schema: { type: object } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
 

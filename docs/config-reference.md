@@ -37,6 +37,9 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
   **audit log** (`config-set`). `resetConfig(session, key)` clears the override, reverting to the boot value.
 - **Read:** `configEntries(session)` returns each mutable key's effective value, its default, and whether it is
   currently overridden.
+- **Over the admin HTTP port** (`AdminHttpClient` / the operator console): `GET /admin/config` lists the
+  mutable keys; `POST /admin/config/{key}` with body `{"value":"…"}` retunes one; `POST /admin/config/{key}/reset`
+  reverts it. A boot-only or unknown key returns `400`, a non-operator `403`, and an unwired node `501`.
 - **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`) and
   `vellum.admission.max-concurrent` (the `LoadShedder`). A knob is live only when its subsystem was enabled at
   boot (setting a rate limit does not *create* a limiter that was off at startup).

@@ -158,6 +158,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
 | `GET /admin/quotas` · `GET /admin/quotas/{q}/{subject}` · `POST /admin/quotas/{q}/{subject}/reconcile` | list quotas · read a subject's usage · reclaim a leaked reservation |
 | `GET /admin/acl/{p}` · `GET /admin/acl/{p}/{u}` · `POST /admin/acl/{p}/{u}/{grant\|revoke}` | list grants · read a user's role · grant `{"role": "WRITER"}` / revoke |
+| `GET /admin/config` · `POST /admin/config/{key}` · `POST /admin/config/{key}/reset` | runtime-mutable config — list · retune `{"value": "…"}` / revert ([config reference](config-reference.md)) |
 | `GET /admin/audit?limit=N` | the durable admin-action trail, newest first (fleet-wide over a JDBC log) |
 | `GET /admin/backup` · `POST /admin/backup/verify` · `POST /admin/backup/restore?confirm=restore` | download an archive · verify an uploaded archive · restore into a fresh store |
 
