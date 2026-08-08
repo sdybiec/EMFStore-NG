@@ -1,0 +1,106 @@
+# Snapshot cache — operator guide
+
+The snapshot cache is the middle tier between the versioning engine and a byte-backed store (§12). A
+database-backed `PersistenceProvider` re-reads and re-decodes every version on each `resolve` /
+`getChanges` / `history`; the cache serves **decoded versions from memory** instead, so a hot-head resolve
+is ~9× faster than raw JDBC (§14.9). It is opt-in — wrap the store with a `CachingPersistenceProvider` —
+and bounded, so it keeps the store's flat baseline heap plus a hot working set, never the whole history.
+
+This note is the operator's view: the configuration options, how to size and retune the budget, the metrics
+that diagnose it, and the per-tenant opt-out.
+
+## Configuration options
+
+The cache is assembled at bootstrap by wiring; a deployment surfaces the knobs as its own config keys
+([config reference](config-reference.md)) that map to this wiring:
+
+```java
+BoundedSnapshotCache cache = new BoundedSnapshotCache(256L * 1024 * 1024); // 256 MB byte budget
+CachingPersistenceProvider store = new CachingPersistenceProvider(jdbcProvider, cache)
+        .withCachePolicy(p -> !sensitiveTenants.contains(tenantOf.apply(p)))  // per-tenant opt-out
+        .withReuseProfiler(new ReuseDistanceProfiler(256L*1024*1024, 8L*256*1024*1024, 16)); // optional diagnostic
+metrics.trackSnapshotCache(() -> cache.stats());   // export hit ratio + residency
+metrics.trackReuseDistance(profiler);              // export the reuse-distance histogram
+```
+
+| Option | Default | How set | Effect |
+|---|---|---|---|
+| **Enabled** (wrapping) | off (raw provider) | wrap with `CachingPersistenceProvider` | Turns the cache on; omit to run the store directly |
+| **Byte budget** | — (required) | `new BoundedSnapshotCache(bytes)`; **`resize(bytes)`** at runtime | The memory ceiling — how much of the working set fits |
+| **Eviction policy** | size-weighted LRU | the `SnapshotCache` SPI | Bind a frequency-aware impl (e.g. Caffeine W-TinyLFU) for skewed access |
+| **Weight codec** | `BinaryVersionCodec` | `new CachingPersistenceProvider(delegate, cache, codec)` | How versions are sized for the byte budget |
+| **Per-tenant toggle** | cache all | `withCachePolicy(Predicate<String>)` | Bypass the cache for opted-out (encryption-sensitive) projects |
+| **Reuse-distance profiler** | off | `withReuseProfiler(...)` + `trackReuseDistance(...)` | The thrash-vs-no-reuse diagnostic (below) |
+
+The byte budget is the primary knob. It is **hot-reloadable**: `cache.resize(newBytes)` retunes it live —
+shrinking evicts LRU-first to fit, growing admits more — so an operator can react to the signals without a
+restart. There is deliberately **no TTL** (versions are immutable, never stale) and **no entry-count cap**
+(the byte budget is the ceiling, correct given snapshot sizes vary ~45× across models).
+
+## Sizing the budget
+
+1. **Estimate the working set** = (active projects × their nearest-snapshot size) + recent-resolve churn.
+   Snapshot size ≈ `resident_bytes / entries` from a running server, or the codec/retained-heap benchmarks
+   offline (≈ encoded size — ~8 MB for a 30k-element model, ~175 KB for a small one).
+2. **Leave heap headroom.** The cache budget must coexist with the **transient per-checkout heap** (peak ≈
+   concurrent-checkouts × model-size, from `TransientHeapConcurrencyBenchmarkTest`) and GC headroom.
+   Over-budgeting the cache steals from that transient pool and *causes* OOM under load — so budget =
+   f(`-Xmx`, expected concurrency, model size), not "as large as possible."
+3. **Find the knee offline.** `SnapshotCacheBenchmarkTest`'s budget sweep prints hit ratio vs budget for a
+   representative model (thrash ~0.03 → ~0.86 once the working set is resident) — start the budget just above
+   that knee.
+
+## Metrics to watch
+
+All on `/metrics` once `trackSnapshotCache` / `trackReuseDistance` are wired:
+
+| Metric | Type | Use |
+|---|---|---|
+| `vellum_snapshot_cache_hit_ratio` | gauge | The headline — fraction served from memory |
+| `vellum_snapshot_cache_hits_total` / `_misses_total` | counters | `rate()` for hit/miss throughput |
+| `vellum_snapshot_cache_evictions_total` | counter | Eviction *rate* — the thrash indicator |
+| `vellum_snapshot_cache_resident_bytes` | gauge | Memory held; compare against the budget |
+| `vellum_snapshot_cache_entries` | gauge | Entry count; `resident/entries` = mean entry size |
+| `vellum_snapshot_cache_reuse_distance_bytes` | histogram | Reuse-distance distribution (sizing signal) |
+| `vellum_snapshot_cache_cold_accesses_total` | counter | Never-reused accesses (the no-reuse signal) |
+
+## Diagnostic runbook
+
+Read **hit ratio together with `resident_bytes` vs the budget** — that separates the two failure modes; the
+reuse-distance histogram then confirms it in one signal:
+
+| Symptom | Signals | Cause → action |
+|---|---|---|
+| Low hit ratio | `resident_bytes` pinned at budget **+** high `rate(evictions_total)` (≈ miss rate); reuse-distance mass in `(budget, 8×budget]` | **Undersized (thrash)** → grow the budget (`resize`) |
+| Low hit ratio | `resident_bytes` well below budget, few evictions; **cold bucket dominates** the reuse-distance histogram | **No reuse** (scan/mining workload) → the cache can't help; don't grow it, consider bypass |
+| Hit ratio rising after a deploy | short-lived | **Cold cache warming** → ignore; alert only on *sustained* low ratio |
+
+The reuse-distance histogram is the single-signal shortcut: **mass above the budget** ⇒ a bigger cache would
+help; a **dominant cold bucket** ⇒ no reuse to capture at any size. (It is a diagnostic with a
+synchronization cost — enable it temporarily, or sampled under load via the profiler's sample rate.)
+
+## Alerts & SLOs
+
+- **Page** on *sustained* `hit_ratio < threshold` **AND** `resident_bytes ≈ budget` (a genuine capacity
+  problem). A low ratio with `resident_bytes` *below* budget is a no-reuse workload, not a page.
+- **Warn** on `rate(evictions_total)` spikes — early thrash warning.
+- Cross-check checkout p99 (the `MetricsTracer` operation histograms, [SLOs](slos-and-alerting.md)) moving
+  inversely with `hit_ratio` to confirm the cache is on the critical path.
+
+## Per-tenant opt-out (encryption)
+
+Cached versions decode to **plaintext in heap**, extending the plaintext residency window. An
+encryption-sensitive tenant opts out with `withCachePolicy` — its projects bypass the cache entirely (no
+get, no put), keeping decoded state only for a resolve's transient lifetime, at the cost of a decode per
+read. Compose the predicate with the same tenant mapping the [encrypting codec](config-reference.md) uses:
+
+```java
+provider.withCachePolicy(p -> !sensitiveTenants.contains(tenantOf.apply(p)));
+```
+
+## Fleet notes
+
+The cache is **per-node** and coherent by construction — versions are immutable, so a cached entry is never
+stale and needs no cross-node invalidation. But each node warms its own hot set, so **route a project's
+clients with some stickiness** (session affinity by project) or every node caches everything: lower aggregate
+hit ratio and wasted memory. Without stickiness, expect lower per-node hit ratios and budget accordingly.

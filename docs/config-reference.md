@@ -32,6 +32,10 @@ one-method seam. Secrets are returned as `char[]` (wipeable) and never logged.
 | `vellum.tls.keystore.password` | yes | — | yes | TLS keystore password |
 | `vellum.request.timeout` | no | `30s` | no | Per-request timeout (e.g. 30s, 2m) |
 | `vellum.snapshot.interval` | no | `5` | no | Versions between full snapshots |
+| `vellum.cache.enabled` | no | `true` | no | Wrap the store with the snapshot cache ([guide](snapshot-cache.md)) |
+| `vellum.cache.budget` | no | `256MB` | no | Snapshot-cache byte budget; hot-reloadable at runtime |
+| `vellum.cache.disabled-tenants` | no | — | no | Tenants whose projects bypass the cache (plaintext opt-out) |
+| `vellum.cache.reuse-profiler.sample-rate` | no | `0` | no | Reuse-distance diagnostic sampling (0 = off, N = 1-in-N) |
 | `vellum.keyring.master` | yes | — | yes | Master key protecting the tenant keyring |
 
 ## Secret environment variables

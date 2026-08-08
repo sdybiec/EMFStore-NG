@@ -1111,7 +1111,9 @@ working set, and the budget is **resizable at runtime** (`resize` — shrinking 
 an operator retunes it from those signals without a restart. An optional **reuse-distance histogram** (weighted, bucketed relative to the budget, with a
 cold bucket for never-reused accesses) collapses the "is a low hit ratio a thrash or a no-reuse workload?"
 question into one distribution: mass just above the budget means a bigger cache would help; a dominant cold
-bucket means the workload has no reuse to capture and the cache cannot help at any size.
+bucket means the workload has no reuse to capture and the cache cannot help at any size. The operator's
+view — sizing, runtime retuning, the diagnostic runbook, and the per-tenant opt-out — is in
+[`docs/snapshot-cache.md`](snapshot-cache.md).
 
 ---
 
