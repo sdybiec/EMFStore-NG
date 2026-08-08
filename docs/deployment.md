@@ -15,6 +15,38 @@ the correlation/trace headers (PROD-03/07), the idempotency key (PROD-14.3), and
 so adding a route without documenting it fails the build. Generate client SDKs / rendered docs from the spec
 with any OpenAPI generator (`openapi-generator`, Redoc, Swagger UI).
 
+## HTTP server provider (JDK or Jetty)
+
+The HTTP transport runs on one of two interchangeable providers, chosen by `vellum.http.provider` — the same
+routing, streaming, TLS rotation, and app-layer protections (rate limiter, load-shedder, drain) on either; only
+the socket layer differs:
+
+- **`jdk`** (default) — the JDK's built-in `com.sun.net.httpserver`. Zero extra dependencies; fine for
+  development and low-traffic internal single nodes. HTTP/1.1 only, and its per-request deadline is a coarse
+  process-global (`sun.net.httpserver.maxReqTime`).
+- **`jetty`** — an embedded **Jetty 12** server, the production provider: **HTTP/2** (h2 negotiated by ALPN over
+  TLS, h2c over cleartext) alongside HTTP/1.1, a **real per-connection idle timeout** wired to
+  `vellum.request.timeout`, and TLS with **zero-downtime certificate rotation** (`ReloadableSslContext` →
+  Jetty `SslContextFactory`, PROD-12). The client-facing repository port and the operator admin port switch
+  together.
+
+Select it with one config key — no code change:
+
+```sh
+VELLUM_HTTP_PROVIDER=jetty
+```
+
+**Extra dependencies.** Like EMF / Hessian / the servlet API, Jetty is `provided` — the JDK-only core never
+pulls it in. A deployment choosing `jetty` adds these to the runtime classpath / image (all Jetty `12.0.16`):
+
+- `org.eclipse.jetty.ee10:jetty-ee10-servlet` — the Servlet 6 container;
+- `org.eclipse.jetty.http2:jetty-http2-server` — the HTTP/2 transport;
+- `org.eclipse.jetty:jetty-alpn-server` + `org.eclipse.jetty:jetty-alpn-java-server` — ALPN for h2 over TLS.
+
+Under Jetty the JDK servers are built *handler-only* (they route requests but bind no socket), so exactly one
+socket is opened per port. See the [config reference](config-reference.md) for the keys and the transport
+design note for the provider seam.
+
 ## Container image
 
 [`deploy/Dockerfile`](../deploy/Dockerfile) is a multi-stage, reproducible build:
@@ -63,6 +95,7 @@ helm install vellum deploy/helm/vellum \
 | Concern | Doc |
 |---|---|
 | Config & secrets | [config-reference.md](config-reference.md) |
+| HTTP provider seam (JDK / Jetty) | [design/transport-package-structure.md](design/transport-package-structure.md) |
 | Schema migrations | [schema-migrations.md](schema-migrations.md) |
 | Health / drain (probes) | [health-and-drain.md](health-and-drain.md) |
 | Logging / tracing / metrics | [logging.md](logging.md) · [tracing.md](tracing.md) · [slos-and-alerting.md](slos-and-alerting.md) |
