@@ -40,6 +40,8 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 - **Over the admin HTTP port** (`AdminHttpClient` / the operator console): `GET /admin/config` lists the
   mutable keys; `POST /admin/config/{key}` with body `{"value":"…"}` retunes one; `POST /admin/config/{key}/reset`
   reverts it. A boot-only or unknown key returns `400`, a non-operator `403`, and an unwired node `501`.
+- **From the operator CLI** ([`AdminCli`](admin-control.md)): `config` lists the mutable keys and their
+  effective values, `config-set <key> <value>` retunes one, `config-reset <key>` reverts it.
 - **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`),
   `vellum.admission.max-concurrent` (the `LoadShedder`), `vellum.identity.max-commits` /
   `vellum.identity.max-operations` (the per-identity `CommitQuota` budget), `vellum.log.level` (the root log

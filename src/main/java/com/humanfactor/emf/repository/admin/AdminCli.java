@@ -56,6 +56,9 @@ public final class AdminCli {
                 case "acl" -> acl(arg(t, 1));
                 case "acl-grant" -> aclGrant(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "acl-revoke" -> aclRevoke(arg(t, 1), arg(t, 2));
+                case "config" -> config();
+                case "config-set" -> { api.setConfig(require(), arg(t, 1), arg(t, 2)); yield "set " + t[1] + " = " + t[2]; }
+                case "config-reset" -> { api.resetConfig(require(), arg(t, 1)); yield "reset " + t[1]; }
                 case "audit" -> audit(t.length > 1 ? Integer.parseInt(t[1]) : 20);
                 case "backup" -> backup(arg(t, 1));
                 case "verify" -> verify(arg(t, 1));
@@ -77,6 +80,22 @@ public final class AdminCli {
     private String usage(String quota, String subject) {
         var u = api.quotaUsage(require(), quota, subject);
         return quota + " " + subject + ": commits=" + u.commits() + " ops=" + u.operations();
+    }
+
+    private String config() {
+        var entries = api.configEntries(require());
+        if (entries.isEmpty()) {
+            return "(no mutable config)";
+        }
+        StringBuilder b = new StringBuilder();
+        for (var e : entries) {
+            b.append(e.key()).append(" = ").append(e.value());
+            if (e.overridden()) {
+                b.append(" (overridden, default ").append(e.defaultValue()).append(')');
+            }
+            b.append('\n');
+        }
+        return b.toString().stripTrailing();
     }
 
     private String reconcile(String quota, String subject) {
@@ -177,7 +196,8 @@ public final class AdminCli {
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
                 + "  reconcile <quota> <subject> | acl <project> | acl-grant <project> <user> <role> |\n"
-                + "  acl-revoke <project> <user> | audit [n] | backup <file> | verify <file> | restore <file> | help";
+                + "  acl-revoke <project> <user> | config | config-set <key> <value> | config-reset <key> |\n"
+                + "  audit [n] | backup <file> | verify <file> | restore <file> | help";
     }
 
     private SessionId require() {

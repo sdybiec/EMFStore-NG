@@ -124,6 +124,15 @@ alice ADMIN
 bob WRITER
 > acl-revoke gutenberg bob
 revoked bob on gutenberg
+> config
+vellum.ratelimit.max = 100
+vellum.admission.max-concurrent = 256
+vellum.log.level = INFO
+vellum.tracing.sample-rate = 0
+> config-set vellum.log.level DEBUG
+set vellum.log.level = DEBUG
+> config-reset vellum.log.level
+reset vellum.log.level
 > audit 3
 1700000003000 alice acl-revoke gutenberg (bob)
 1700000002000 alice acl-grant gutenberg (bob=WRITER)

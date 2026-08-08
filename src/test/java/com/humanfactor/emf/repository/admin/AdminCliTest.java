@@ -62,6 +62,39 @@ class AdminCliTest {
     }
 
     @Test
+    void operatorListsSetsAndResetsRuntimeConfig() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw").addUser("user", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+        var boot = com.humanfactor.emf.repository.config.Config.of(
+                com.humanfactor.emf.repository.config.ConfigSource.map(java.util.Map.of("vellum.ratelimit.max", "100")));
+        var runtime = new com.humanfactor.emf.repository.config.MutableConfig(
+                boot, com.humanfactor.emf.repository.config.VellumConfigKeys.SCHEMA);
+        var limiter = new com.humanfactor.emf.repository.protocol.RateLimiter(100, 1_000);
+        runtime.onChange((k, v) -> {
+            if (k.startsWith("vellum.ratelimit.")) {
+                limiter.reconfigure(runtime.getInt("vellum.ratelimit.max", limiter.maxPerWindow()), 1_000);
+            }
+        });
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit).withMutableConfig(runtime);
+        AdminCli cfgCli = new AdminCli(api, sessions);
+
+        assertTrue(cfgCli.execute("config-set vellum.ratelimit.max 250").startsWith("denied"), "requires login");
+        cfgCli.execute("login op pw");
+
+        assertTrue(cfgCli.execute("config").contains("vellum.ratelimit.max = 100"));
+        assertEquals("set vellum.ratelimit.max = 250", cfgCli.execute("config-set vellum.ratelimit.max 250"));
+        assertEquals(250, limiter.maxPerWindow(), "the live limiter is retuned");
+        assertTrue(cfgCli.execute("config").contains("vellum.ratelimit.max = 250 (overridden"));
+
+        assertEquals("reset vellum.ratelimit.max", cfgCli.execute("config-reset vellum.ratelimit.max"));
+        assertEquals(100, limiter.maxPerWindow());
+
+        // A boot-only key is rejected with a readable error.
+        assertTrue(cfgCli.execute("config-set vellum.repository.port 9000").startsWith("error:"));
+    }
+
+    @Test
     void anOperatorDrainsTheNode() {
         assertTrue(cli.execute("login op pw").startsWith("logged in"));
         assertEquals("node draining", cli.execute("drain"));
