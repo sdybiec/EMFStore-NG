@@ -110,5 +110,7 @@ Start from the symptom, land on the seam, confirm with the signal:
   branching. (`staleBaseRejectionRatio`)
 - **Slow sync on a remote client** → round-trip tax; minimize round-trips, not bandwidth. (`HighLatencyTransport`)
 
-The per-subsystem runbooks resolve each: [snapshot-cache.md](snapshot-cache.md), [capacity.md](capacity.md),
-[slos-and-alerting.md](slos-and-alerting.md), [config-reference.md](config-reference.md).
+The full symptom → signal → fix router — with the discriminating signal for each multi-cause symptom — is in
+[diagnosing-performance.md](diagnosing-performance.md); the per-subsystem runbooks resolve each:
+[snapshot-cache.md](snapshot-cache.md), [capacity.md](capacity.md), [slos-and-alerting.md](slos-and-alerting.md),
+[config-reference.md](config-reference.md).
