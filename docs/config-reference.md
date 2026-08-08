@@ -42,6 +42,11 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
   reverts it. A boot-only or unknown key returns `400`, a non-operator `403`, and an unwired node `501`.
 - **From the operator CLI** ([`AdminCli`](admin-control.md)): `config` lists the mutable keys and their
   effective values, `config-set <key> <value>` retunes one, `config-reset <key>` reverts it.
+- **Quota budgets by dimension.** `vellum.identity.max-*` above drives the launcher-wired identity budget. The
+  other registered quota dimensions (tenant, project, branch, role) are retuned **by name** rather than by a
+  config key — `AdminControlApi.setQuotaBudget(quota, maxCommits, maxOperations)` / `POST
+  /admin/quotas/{q}/budget` / CLI `quota-budget <quota> <maxCommits> <maxOperations>` — since which of them a
+  deployment wires is a deployment choice, not a fixed key. `-1` leaves a dimension uncapped.
 - **Scope today:** `vellum.ratelimit.max` / `vellum.ratelimit.window` (the per-key `RateLimiter`),
   `vellum.admission.max-concurrent` (the `LoadShedder`), `vellum.identity.max-commits` /
   `vellum.identity.max-operations` (the per-identity `CommitQuota` budget), `vellum.log.level` (the root log

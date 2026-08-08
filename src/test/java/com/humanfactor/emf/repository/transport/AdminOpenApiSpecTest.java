@@ -33,6 +33,7 @@ class AdminOpenApiSpecTest {
             "/admin/quotas",
             "/admin/quotas/{quota}/{subject}",
             "/admin/quotas/{quota}/{subject}/reconcile",
+            "/admin/quotas/{quota}/budget",
             "/admin/acl/{project}",
             "/admin/acl/{project}/{username}",
             "/admin/acl/{project}/{username}/grant",

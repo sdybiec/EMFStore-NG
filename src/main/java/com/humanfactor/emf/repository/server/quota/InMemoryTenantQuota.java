@@ -38,4 +38,9 @@ public final class InMemoryTenantQuota implements CommitQuota {
     public QuotaUsage usage(String tenant) {
         return engine.usage(tenant);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

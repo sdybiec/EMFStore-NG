@@ -36,7 +36,8 @@ final class InMemoryKeyedQuota implements CommitQuota {
      * reservation — reservations already confirmed are untouched; a lowered cap simply rejects new commits until
      * usage falls back under it. {@link #UNLIMITED} (-1) disables a dimension.
      */
-    void reconfigure(long maxCommits, long maxOperations) {
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
         if (maxCommits < UNLIMITED || maxOperations < UNLIMITED) {
             throw new IllegalArgumentException("budget must be >= 0 or UNLIMITED (-1)");
         }

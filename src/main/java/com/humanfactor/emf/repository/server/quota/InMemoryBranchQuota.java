@@ -40,4 +40,9 @@ public final class InMemoryBranchQuota implements CommitQuota {
     public QuotaUsage usage(String branchKey) {
         return engine.usage(branchKey);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

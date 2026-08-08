@@ -39,4 +39,9 @@ public final class InMemoryProjectQuota implements CommitQuota {
     public QuotaUsage usage(String projectId) {
         return engine.usage(projectId);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

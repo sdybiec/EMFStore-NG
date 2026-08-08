@@ -47,4 +47,9 @@ public final class JdbcRoleQuota implements CommitQuota {
     public QuotaUsage reconcile(String role) {
         return engine.reconcile(role);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

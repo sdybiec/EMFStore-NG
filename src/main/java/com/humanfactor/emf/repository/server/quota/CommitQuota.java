@@ -17,6 +17,20 @@ package com.humanfactor.emf.repository.server.quota;
  */
 public interface CommitQuota {
 
+    /** Sentinel disabling a dimension (no cap). */
+    long UNLIMITED = -1L;
+
+    /**
+     * Retunes the budget at runtime — an operator raising or lowering the cap live (through the admin surface)
+     * without a restart. Applies to the next reservation; already confirmed usage is untouched, and a lowered
+     * cap simply rejects new commits until usage falls back under it. {@link #UNLIMITED} (-1) disables a
+     * dimension. Optional — the default rejects it, so a quota that cannot be retuned (e.g. a fixed window) is
+     * explicit.
+     */
+    default void reconfigure(long maxCommits, long maxOperations) {
+        throw new UnsupportedOperationException("this quota does not support runtime reconfigure");
+    }
+
     /**
      * Atomically reserves capacity for a pending commit of {@code operations} operations by
      * {@code subject}, throwing a quota-exceeded exception if it would exceed the budget. The

@@ -152,6 +152,35 @@ class AdminControlApiTest {
     }
 
     @Test
+    void anOperatorRetunesAnyRegisteredQuotaBudget() {
+        var tenant = new com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota(2,
+                com.humanfactor.emf.repository.server.quota.CommitQuota.UNLIMITED); // 2-commit cap
+        var fixed = new com.humanfactor.emf.repository.server.quota.UnlimitedCommitQuota(); // cannot reconfigure
+        AdminControlApi qApi = new AdminControlApi(sessions, Set.of("op"), audit)
+                .withQuotas(Map.of("tenant", tenant, "fixed", fixed));
+
+        // A non-operator cannot retune a budget.
+        assertThrows(AccessDeniedException.class, () -> qApi.setQuotaBudget(regularUser, "tenant", 5, -1));
+
+        // At the boot cap of 2: two commits, then rejected.
+        tenant.reserve("acme", 1).confirm();
+        tenant.reserve("acme", 1).confirm();
+        assertThrows(com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException.class,
+                () -> tenant.reserve("acme", 1));
+
+        // The operator raises the budget live → the quota admits more; audited.
+        qApi.setQuotaBudget(operator, "tenant", 5, -1);
+        tenant.reserve("acme", 1).confirm();
+        assertEquals(3, tenant.usage("acme").commits());
+        assertTrue(audit.events().stream()
+                .anyMatch(e -> e.action().equals("quota-budget-set") && e.target().equals("tenant")));
+
+        // An unregistered quota is not-configured; a quota that cannot be retuned is a bad request.
+        assertThrows(AdminNotConfiguredException.class, () -> qApi.setQuotaBudget(operator, "nope", 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> qApi.setQuotaBudget(operator, "fixed", 1, 1));
+    }
+
+    @Test
     void configCommandsAreRefusedWhenNotWired() {
         // The setUp api has no MutableConfig wired.
         assertThrows(AdminNotConfiguredException.class,

@@ -39,4 +39,9 @@ public final class InMemoryRoleQuota implements CommitQuota {
     public QuotaUsage usage(String role) {
         return engine.usage(role);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

@@ -117,6 +117,8 @@ identity tenant
 identity alice: commits=42 ops=1337
 > reconcile identity alice
 reconciled identity alice: released commits=1 ops=8
+> quota-budget tenant 100000 -1
+budget for tenant set: maxCommits=100000 maxOperations=-1
 > acl-grant gutenberg bob WRITER
 granted WRITER to bob on gutenberg
 > acl gutenberg
@@ -166,6 +168,7 @@ production) so the control surface is firewalled apart from the repository trans
 | `POST /admin/tenants/{t}/{suspend\|resume\|delete\|hold\|release}` | lifecycle + legal hold (delete carries `{"confirm": t}`) |
 | `GET /admin/snapshots/{p}` · `POST /admin/snapshots/{p}` · `POST /admin/snapshots/{p}/clear` | per-project snapshot interval — read / set override `{"interval": n}` / revert to default |
 | `GET /admin/quotas` · `GET /admin/quotas/{q}/{subject}` · `POST /admin/quotas/{q}/{subject}/reconcile` | list quotas · read a subject's usage · reclaim a leaked reservation |
+| `POST /admin/quotas/{q}/budget` | retune a quota's budget live — `{"maxCommits": n, "maxOperations": n}` (-1 = uncapped) |
 | `GET /admin/acl/{p}` · `GET /admin/acl/{p}/{u}` · `POST /admin/acl/{p}/{u}/{grant\|revoke}` | list grants · read a user's role · grant `{"role": "WRITER"}` / revoke |
 | `GET /admin/config` · `POST /admin/config/{key}` · `POST /admin/config/{key}/reset` | runtime-mutable config — list · retune `{"value": "…"}` / revert ([config reference](config-reference.md)) |
 | `GET /admin/audit?limit=N` | the durable admin-action trail, newest first (fleet-wide over a JDBC log) |

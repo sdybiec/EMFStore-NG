@@ -270,6 +270,11 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "quota-reconcile", "quota", p[2], "subject", p[3],
                                 "released", renderUsage(p[2], p[3], released));
                     }
+                    if (method.equals("POST") && p.length == 4 && p[3].equals("budget")) {
+                        Map<String, Object> body = body(ex);
+                        api.setQuotaBudget(sid, p[2], longField(body, "maxCommits"), longField(body, "maxOperations"));
+                        return Json.obj("ok", true, "action", "quota-budget-set", "quota", p[2]);
+                    }
                     break;
                 case "acl":
                     if (method.equals("GET") && p.length == 3) {
@@ -539,6 +544,14 @@ public final class AdminHttpServer {
             throw new IllegalArgumentException("missing or non-numeric '" + key + "'");
         }
         return n.intValue();
+    }
+
+    private static long longField(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (!(v instanceof Number n)) {
+            throw new IllegalArgumentException("missing or non-numeric '" + key + "'");
+        }
+        return n.longValue();
     }
 
     private static String stringField(Map<String, Object> body, String key) {

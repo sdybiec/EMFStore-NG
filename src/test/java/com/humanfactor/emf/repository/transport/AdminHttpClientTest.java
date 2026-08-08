@@ -149,6 +149,33 @@ class AdminHttpClientTest {
     }
 
     @Test
+    void quotaBudgetIsRetunedOverHttp() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+        var tenant = new com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota(
+                2, com.humanfactor.emf.repository.server.quota.CommitQuota.UNLIMITED);
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
+                .withQuotas(java.util.Map.of("tenant", tenant));
+        AdminHttpServer qServer = new AdminHttpServer(api, sessions, 0).start();
+        try {
+            AdminHttpClient op = new AdminHttpClient(
+                    URI.create("http://localhost:" + qServer.port()), HttpClient.newHttpClient());
+            op.login("op", "pw");
+
+            tenant.reserve("acme", 1).confirm();
+            tenant.reserve("acme", 1).confirm(); // at the cap of 2
+
+            op.setQuotaBudget("tenant", 5, -1); // raise the budget over HTTP
+            tenant.reserve("acme", 1).confirm();
+            assertEquals(3, tenant.usage("acme").commits());
+            assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("quota-budget-set")));
+        } finally {
+            qServer.stop();
+        }
+    }
+
+    @Test
     void configCommandsAreRefusedWhenUnwiredOverHttp() {
         // The setUp api wires no MutableConfig → 501 → AdminNotConfiguredException client-side.
         client.login("op", "pw");

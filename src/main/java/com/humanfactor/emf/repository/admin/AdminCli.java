@@ -53,6 +53,7 @@ public final class AdminCli {
                 case "quotas" -> String.join(" ", api.quotaNames(require()));
                 case "quota-usage" -> usage(arg(t, 1), arg(t, 2));
                 case "reconcile" -> reconcile(arg(t, 1), arg(t, 2));
+                case "quota-budget" -> quotaBudget(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "acl" -> acl(arg(t, 1));
                 case "acl-grant" -> aclGrant(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "acl-revoke" -> aclRevoke(arg(t, 1), arg(t, 2));
@@ -102,6 +103,11 @@ public final class AdminCli {
         var released = api.reconcileQuota(require(), quota, subject);
         return "reconciled " + quota + " " + subject + ": released commits="
                 + released.commits() + " ops=" + released.operations();
+    }
+
+    private String quotaBudget(String quota, String maxCommits, String maxOperations) {
+        api.setQuotaBudget(require(), quota, Long.parseLong(maxCommits), Long.parseLong(maxOperations));
+        return "budget for " + quota + " set: maxCommits=" + maxCommits + " maxOperations=" + maxOperations;
     }
 
     private String acl(String project) {
@@ -195,7 +201,8 @@ public final class AdminCli {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
-                + "  reconcile <quota> <subject> | acl <project> | acl-grant <project> <user> <role> |\n"
+                + "  reconcile <quota> <subject> | quota-budget <quota> <maxCommits> <maxOperations> |\n"
+                + "  acl <project> | acl-grant <project> <user> <role> |\n"
                 + "  acl-revoke <project> <user> | config | config-set <key> <value> | config-reset <key> |\n"
                 + "  audit [n] | backup <file> | verify <file> | restore <file> | help";
     }

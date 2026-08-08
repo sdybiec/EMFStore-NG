@@ -62,6 +62,27 @@ class AdminCliTest {
     }
 
     @Test
+    void operatorRetunesAQuotaBudget() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+        var tenant = new com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota(
+                2, com.humanfactor.emf.repository.server.quota.CommitQuota.UNLIMITED);
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit)
+                .withQuotas(java.util.Map.of("tenant", tenant));
+        AdminCli qCli = new AdminCli(api, sessions);
+
+        assertTrue(qCli.execute("quota-budget tenant 5 -1").startsWith("denied"), "requires login");
+        qCli.execute("login op pw");
+
+        tenant.reserve("acme", 1).confirm();
+        tenant.reserve("acme", 1).confirm();
+        assertTrue(qCli.execute("quota-budget tenant 5 -1").contains("maxCommits=5"));
+        tenant.reserve("acme", 1).confirm();
+        assertEquals(3, tenant.usage("acme").commits());
+    }
+
+    @Test
     void operatorListsSetsAndResetsRuntimeConfig() {
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw").addUser("user", "pw");
         SessionManager sessions = new SessionManager(users);

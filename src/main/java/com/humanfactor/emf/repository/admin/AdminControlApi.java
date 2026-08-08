@@ -393,6 +393,24 @@ public final class AdminControlApi {
     }
 
     /**
+     * Retunes a registered quota's budget live — the commit and operation caps for a whole dimension (identity,
+     * tenant, project, branch, role) — without a restart (operator only, audited). Use {@code -1} to leave a
+     * dimension uncapped. Throws if the named quota does not support runtime reconfigure (e.g. a fixed window).
+     * Applies to the next reservation; confirmed usage is untouched, and a lowered cap rejects new commits until
+     * usage falls back under it. On a fleet each node holds its own cap, so run this on every node.
+     */
+    public void setQuotaBudget(SessionId sid, String quota, long maxCommits, long maxOperations) {
+        Session s = requireOperator(sid);
+        try {
+            requireQuota(quota).reconfigure(maxCommits, maxOperations);
+        } catch (UnsupportedOperationException e) {
+            throw new IllegalArgumentException("quota '" + quota + "' does not support runtime budget changes");
+        }
+        record(s, "quota-budget-set", quota, "maxCommits=" + maxCommits + " maxOperations=" + maxOperations);
+        emit("quota", "budget", quota);
+    }
+
+    /**
      * Grants {@code username} a {@code role} on {@code projectId} (permission administration, spec §13.2),
      * replacing any existing grant. Fleet-wide when the wired {@link AclStore} is durable, and enforced on the
      * next commit. Operator-gated and audited.

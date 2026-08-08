@@ -46,4 +46,9 @@ public final class JdbcProjectQuota implements CommitQuota {
     public QuotaUsage reconcile(String projectId) {
         return engine.reconcile(projectId);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

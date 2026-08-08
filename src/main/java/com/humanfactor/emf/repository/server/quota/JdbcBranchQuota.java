@@ -48,4 +48,9 @@ public final class JdbcBranchQuota implements CommitQuota {
     public QuotaUsage reconcile(String branchKey) {
         return engine.reconcile(branchKey);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

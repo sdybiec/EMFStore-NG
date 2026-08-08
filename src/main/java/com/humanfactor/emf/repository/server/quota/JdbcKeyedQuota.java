@@ -52,7 +52,8 @@ final class JdbcKeyedQuota implements CommitQuota {
      * live in the shared table), so this changes the ceiling this node applies to the next reservation; run it
      * on every node to change the fleet-wide cap uniformly. {@link #UNLIMITED} (-1) disables a dimension.
      */
-    void reconfigure(long maxCommits, long maxOperations) {
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
         if (maxCommits < UNLIMITED || maxOperations < UNLIMITED) {
             throw new IllegalArgumentException("budget must be >= 0 or UNLIMITED (-1)");
         }

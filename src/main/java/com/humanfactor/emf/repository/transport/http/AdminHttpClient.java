@@ -172,6 +172,15 @@ public final class AdminHttpClient {
         return decodeUsage(released instanceof Map<?, ?> m ? castMap(m) : r);
     }
 
+    /**
+     * Retunes a registered quota's budget live — the commit / operation caps for a whole dimension (identity,
+     * tenant, project, branch, role). {@code -1} leaves a dimension uncapped. On a fleet each node holds its
+     * own cap, so run this against every node.
+     */
+    public void setQuotaBudget(String quota, long maxCommits, long maxOperations) {
+        post("/admin/quotas/" + seg(quota) + "/budget", Json.obj("maxCommits", maxCommits, "maxOperations", maxOperations));
+    }
+
     /** Every ACL grant on a project — {@code (username, role)}, sorted by username. */
     public List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> listAcl(String project) {
         List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> grants = new ArrayList<>();

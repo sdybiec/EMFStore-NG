@@ -46,4 +46,9 @@ public final class JdbcTenantQuota implements CommitQuota {
     public QuotaUsage reconcile(String tenant) {
         return engine.reconcile(tenant);
     }
+
+    @Override
+    public void reconfigure(long maxCommits, long maxOperations) {
+        engine.reconfigure(maxCommits, maxOperations);
+    }
 }

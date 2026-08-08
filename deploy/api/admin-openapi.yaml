@@ -384,6 +384,34 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
 
+  /admin/quotas/{quota}/budget:
+    post:
+      summary: Retune a quota's budget live (the commit / operation caps for a dimension)
+      description: >
+        Raises or lowers a registered quota's cumulative caps at runtime — no restart. Applies to the next
+        reservation; confirmed usage is untouched, and a lowered cap rejects new commits until usage falls back
+        under it. Use -1 to leave a dimension uncapped. Operator-gated and audited. A 400 if the named quota
+        does not support runtime reconfigure (e.g. a fixed window). On a fleet each node holds its own cap.
+      parameters:
+        - { name: quota, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                maxCommits: { type: integer, format: int64 }
+                maxOperations: { type: integer, format: int64 }
+              required: [maxCommits, maxOperations]
+      responses:
+        "200":
+          description: Applied.
+          content: { application/json: { schema: { type: object } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
   /admin/acl/{project}:
     get:
       summary: List a project's ACL grants
