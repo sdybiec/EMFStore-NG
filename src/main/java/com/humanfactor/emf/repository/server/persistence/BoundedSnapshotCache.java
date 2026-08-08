@@ -25,7 +25,7 @@ public final class BoundedSnapshotCache implements SnapshotCache {
     private record Entry(Version version, long weight) {
     }
 
-    private final long budgetBytes;
+    private long budgetBytes; // mutable via resize(), guarded by the monitor
     private final LinkedHashMap<Key, Entry> map = new LinkedHashMap<>(64, 0.75f, true); // access-ordered = LRU
     private long residentBytes;
     private long hits;
@@ -68,6 +68,20 @@ public final class BoundedSnapshotCache implements SnapshotCache {
         if (removed != null) {
             residentBytes -= removed.weight();
         }
+    }
+
+    @Override
+    public synchronized void resize(long newBudgetBytes) {
+        if (newBudgetBytes <= 0) {
+            throw new IllegalArgumentException("budgetBytes must be positive: " + newBudgetBytes);
+        }
+        budgetBytes = newBudgetBytes;
+        evictToBudget(); // shrink: drop LRU entries to fit the smaller budget; grow: nothing to evict
+    }
+
+    /** The current byte budget (for admin display / retune math). */
+    public synchronized long budgetBytes() {
+        return budgetBytes;
     }
 
     @Override

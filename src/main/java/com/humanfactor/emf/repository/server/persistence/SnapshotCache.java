@@ -30,6 +30,17 @@ public interface SnapshotCache {
     /** Evicts a single entry — used when a version is pruned by retention so the cache does not pin it. */
     void invalidate(String projectId, VersionId id);
 
+    /**
+     * Retunes the byte budget at runtime, so an operator can grow or shrink the cache from the hit-ratio /
+     * reuse-distance signals (spec §13.3.1) without a restart. Shrinking evicts LRU-first to fit; growing
+     * simply admits more. Optional — the default rejects it, so an implementation that cannot resize is
+     * explicit. (An attached {@link com.humanfactor.emf.repository.observability.ReuseDistanceProfiler}'s
+     * buckets are relative to the budget it was built with; recreate it after a large resize to rescale them.)
+     */
+    default void resize(long newBudgetBytes) {
+        throw new UnsupportedOperationException("this SnapshotCache does not support runtime resize");
+    }
+
     /** A point-in-time snapshot of cache statistics, for sizing against the working set (spec §13.3.1). */
     Stats stats();
 

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The JDK-only size-weighted LRU: hit/miss, byte-budget eviction, access-order recency, invalidation. */
 class BoundedSnapshotCacheTest {
@@ -121,5 +122,64 @@ class BoundedSnapshotCacheTest {
     @Test
     void budgetMustBePositive() {
         assertThrows(IllegalArgumentException.class, () -> new BoundedSnapshotCache(0));
+    }
+
+    @Test
+    void resizingSmallerEvictsLeastRecentlyUsedToFit() {
+        BoundedSnapshotCache cache = new BoundedSnapshotCache(1_000);
+        for (int i = 0; i < 8; i++) {
+            cache.put(P, id("k" + i), ver("k" + i), 100); // 800 resident, fits 1000
+        }
+        assertEquals(8, cache.stats().entries());
+
+        cache.resize(250); // hot-shrink
+
+        assertEquals(250, cache.budgetBytes());
+        assertTrue(cache.stats().residentBytes() <= 250, "resident weight now fits the smaller budget");
+        assertEquals(2, cache.stats().entries(), "only the two most-recently-used survive");
+        assertNotNull(cache.get(P, id("k7")), "the most-recently-used survives the shrink");
+        assertNull(cache.get(P, id("k0")), "an old entry is evicted by the shrink");
+    }
+
+    @Test
+    void resizingLargerAdmitsMoreWithoutEvicting() {
+        BoundedSnapshotCache cache = new BoundedSnapshotCache(250);
+        cache.put(P, id("a"), ver("a"), 100);
+        cache.put(P, id("b"), ver("b"), 100);
+
+        cache.resize(1_000); // hot-grow
+        cache.put(P, id("c"), ver("c"), 100);
+        cache.put(P, id("d"), ver("d"), 100);
+
+        assertEquals(1_000, cache.budgetBytes());
+        assertEquals(4, cache.stats().entries(), "the larger budget holds all four, no eviction");
+        assertEquals(0, cache.stats().evictions());
+    }
+
+    @Test
+    void growingLetsAPreviouslyOversizedEntryIn() {
+        BoundedSnapshotCache cache = new BoundedSnapshotCache(250);
+        cache.put(P, id("big"), ver("big"), 400); // rejected — bigger than the budget
+        assertNull(cache.get(P, id("big")));
+
+        cache.resize(1_000);
+        cache.put(P, id("big"), ver("big"), 400); // now it fits
+        assertNotNull(cache.get(P, id("big")));
+    }
+
+    @Test
+    void resizeRejectsNonPositive() {
+        assertThrows(IllegalArgumentException.class, () -> new BoundedSnapshotCache(1_000).resize(0));
+    }
+
+    @Test
+    void theSpiRejectsResizeByDefault() {
+        SnapshotCache noResize = new SnapshotCache() {
+            public com.humanfactor.emf.repository.version.Version get(String p, com.humanfactor.emf.repository.version.VersionId i) { return null; }
+            public void put(String p, com.humanfactor.emf.repository.version.VersionId i, com.humanfactor.emf.repository.version.Version v, long w) { }
+            public void invalidate(String p, com.humanfactor.emf.repository.version.VersionId i) { }
+            public Stats stats() { return new Stats(0, 0, 0, 0, 0); }
+        };
+        assertThrows(UnsupportedOperationException.class, () -> noResize.resize(1_000));
     }
 }
