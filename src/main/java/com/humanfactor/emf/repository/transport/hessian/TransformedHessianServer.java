@@ -1,16 +1,14 @@
 package com.humanfactor.emf.repository.transport.hessian;
 
 import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 
 import com.caucho.hessian.io.SerializerFactory;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
-import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.SslConnectionFactory;
-import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 import jakarta.servlet.http.HttpServlet;
 
@@ -76,15 +74,8 @@ public final class TransformedHessianServer {
         HttpServlet servlet = configuredServlet(endpoint);
 
         this.server = new Server();
-        if (tls != null) {
-            SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
-            sslContextFactory.setSslContext(tls);
-            this.connector = new ServerConnector(server,
-                    new SslConnectionFactory(sslContextFactory, "http/1.1"), new HttpConnectionFactory());
-        } else {
-            this.connector = new ServerConnector(server, new HttpConnectionFactory());
-        }
-        connector.setPort(port);
+        this.connector = JettyConnectors.http2Connector(
+                server, port, tls == null ? null : JettyConnectors.sslFactory(tls));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");

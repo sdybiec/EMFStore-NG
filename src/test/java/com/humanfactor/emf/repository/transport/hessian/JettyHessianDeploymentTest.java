@@ -119,4 +119,32 @@ class JettyHessianDeploymentTest {
         assertEquals(v1.id(), client.headOf("proj", Branch.DEFAULT));
         assertEquals(ops, client.getChanges("proj", base, v1.id()));
     }
+
+    @Test
+    void theCleartextConnectorNegotiatesHttp2OverH2c() throws Exception {
+        server = new JettyHessianServer(service, 0).start();
+        // The default HTTP/2 client upgrades the cleartext connection to h2c against Jetty's HTTP/2 connector —
+        // the same connector the JSON servers use, now shared by the Hessian binding.
+        HttpClient h2 = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).build();
+        var request = java.net.http.HttpRequest.newBuilder(
+                URI.create("http://localhost:" + server.port() + JettyHessianServer.RPC_PATH)).GET().build();
+        var response = h2.send(request, java.net.http.HttpResponse.BodyHandlers.discarding());
+
+        assertEquals(HttpClient.Version.HTTP_2, response.version(), "h2c negotiated over cleartext");
+    }
+
+    @Test
+    void theTlsConnectorNegotiatesHttp2ByAlpn() throws Exception {
+        SSLContext tls = Tls.fromKeyStore(
+                java.nio.file.Path.of(getClass().getResource("/transport/vellum-test.p12").toURI()),
+                "changeit".toCharArray());
+        server = new JettyHessianServer(service, 0, tls).start();
+
+        HttpClient h2 = HttpClient.newBuilder().sslContext(tls).version(HttpClient.Version.HTTP_2).build();
+        var request = java.net.http.HttpRequest.newBuilder(
+                URI.create("https://localhost:" + server.port() + JettyHessianServer.RPC_PATH)).GET().build();
+        var response = h2.send(request, java.net.http.HttpResponse.BodyHandlers.discarding());
+
+        assertEquals(HttpClient.Version.HTTP_2, response.version(), "ALPN negotiated HTTP/2 over TLS");
+    }
 }

@@ -1,15 +1,13 @@
 package com.humanfactor.emf.repository.transport.hessian;
 
 import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
 import com.humanfactor.emf.repository.server.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
-import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.SslConnectionFactory;
-import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 import javax.net.ssl.SSLContext;
 
@@ -20,9 +18,10 @@ import javax.net.ssl.SSLContext;
  * the JDK {@code com.sun.net.httpserver} ({@link HessianRpcServer}) also runs inside a real Servlet 6
  * container. This is the "stand it up on Jetty" deployment of the RPC prototype.
  *
- * <p>Like the JDK transports it serves over HTTPS when an {@link SSLContext} is supplied (a Jetty
- * {@link SslConnectionFactory} in front of HTTP/1.1) and plaintext otherwise, and it binds an
- * ephemeral port when constructed with {@code 0} ({@link #port()} reports the chosen one). Any
+ * <p>The connector is built by {@link JettyConnectors}, the same one the JSON servers use, so it speaks
+ * <b>HTTP/2</b> (h2 over TLS via ALPN, h2c over cleartext) alongside HTTP/1.1. It serves over HTTPS when an
+ * {@link SSLContext} is supplied and plaintext otherwise, and it binds an ephemeral port when constructed
+ * with {@code 0} ({@link #port()} reports the chosen one). Any
  * {@code RepositoryEndpoint} client — {@link HessianRpcClient} over its own HTTP stack, or over a
  * TLS {@code java.net.http.HttpClient} via {@link JavaNetHessianConnectionFactory} — drives it
  * unchanged.
@@ -45,15 +44,8 @@ public final class JettyHessianServer {
     /** Serves over HTTPS when {@code tls} is non-null (the production configuration), else plaintext. */
     public JettyHessianServer(RepositoryEndpoint endpoint, int port, SSLContext tls) {
         this.server = new Server();
-        if (tls != null) {
-            SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
-            sslContextFactory.setSslContext(tls);
-            this.connector = new ServerConnector(server,
-                    new SslConnectionFactory(sslContextFactory, "http/1.1"), new HttpConnectionFactory());
-        } else {
-            this.connector = new ServerConnector(server, new HttpConnectionFactory());
-        }
-        connector.setPort(port);
+        this.connector = JettyConnectors.http2Connector(
+                server, port, tls == null ? null : JettyConnectors.sslFactory(tls));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");

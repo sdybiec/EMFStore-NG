@@ -39,14 +39,30 @@ public final class EditViewHttpClient {
     private final URI base;
     private final HttpClient http;
     private volatile String sessionId;
+    private volatile HttpClient.Version lastResponseVersion; // the protocol the last call negotiated (h2 or 1.1)
 
     public EditViewHttpClient(URI baseUri, HttpClient http) {
         this.base = baseUri;
         this.http = http;
     }
 
+    /**
+     * A TLS client that <b>prefers HTTP/2</b>: it negotiates {@code h2} by ALPN against the Jetty provider and
+     * transparently falls back to HTTP/1.1 against the JDK provider — the view protocol returns the same
+     * snapshots either way. {@link #httpVersion()} reports what the last call negotiated.
+     */
     public static EditViewHttpClient https(URI baseUri, SSLContext tls) {
-        return new EditViewHttpClient(baseUri, HttpClient.newBuilder().sslContext(tls).build());
+        return new EditViewHttpClient(baseUri,
+                HttpClient.newBuilder().sslContext(tls).version(HttpClient.Version.HTTP_2).build());
+    }
+
+    /**
+     * The HTTP protocol version the most recent call negotiated ({@code HTTP_2} against an HTTP/2 server such as
+     * the Jetty provider, {@code HTTP_1_1} against the JDK provider), or {@code null} before any call. A
+     * diagnostic — the protocol never changes the returned snapshots.
+     */
+    public HttpClient.Version httpVersion() {
+        return lastResponseVersion;
     }
 
     public String sessionId() {
@@ -201,7 +217,9 @@ public final class EditViewHttpClient {
             builder.header(SESSION_HEADER, sessionId);
         }
         try {
-            return http.send(builder.build(), handler);
+            HttpResponse<T> resp = http.send(builder.build(), handler);
+            lastResponseVersion = resp.version();
+            return resp;
         } catch (HttpTimeoutException e) {
             throw new TransportException("edit-view request to " + base + " timed out", e);
         } catch (java.io.IOException e) {

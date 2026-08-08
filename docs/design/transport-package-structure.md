@@ -47,10 +47,15 @@ adapts a servlet request/response into a `JettyServerExchange` and calls any ser
 h2c over cleartext) alongside HTTP/1.1, TLS via `SslContextFactory` with `ReloadableSslContext` hot-rotation,
 and a real per-connection idle timeout for `vellum.request.timeout` — retiring the JDK provider's process-global
 `sun.net.httpserver.maxReqTime`. The HTTP/2 modules (`jetty-http2-server`, `jetty-alpn-server`,
-`jetty-alpn-java-server`) are `provided`, pulled in only when a deployer wires the Jetty provider. `JettyRepositoryTransportTest`
+`jetty-alpn-java-server`) are `provided`, pulled in only when a deployer wires the Jetty provider.
+**`JettyConnectors`** is the single place that builds that connector, so *every* embedded-Jetty binding speaks
+the same protocols — the JSON servers via `JettyHttpServer`, and the Hessian RPC servers
+(`hessian.JettyHessianServer` / `hessian.TransformedHessianServer`) which call `JettyConnectors` directly, so
+they too get HTTP/2 rather than the HTTP/1.1-only connector they built by hand before. `JettyRepositoryTransportTest`
 drives the real `RepositoryHttpClient` — full session plus both streaming directions, plaintext and HTTPS —
-against a Jetty-hosted `handle`, proving the embedded server is a drop-in provider. The JDK server remains the
-zero-dependency default.
+against a Jetty-hosted `handle`; `JettyEditViewTransportTest` does the same for the Tier B edit-view server; and
+`JettyHessianDeploymentTest` asserts h2c (cleartext) and h2 (ALPN over TLS) on the Hessian connector — proving
+the embedded server is a drop-in provider on every binding. The JDK server remains the zero-dependency default.
 
 `ServerLauncher` selects the provider with **`vellum.http.provider`** (`jdk` default, or `jetty`): under Jetty
 it hosts both the repository and admin ports on `JettyHttpServer` (with `vellum.request.timeout` as the
@@ -58,7 +63,7 @@ connector idle timeout), building the JDK servers **handler-only** — `Reposito
 `AdminHttpServer.handler(...)` route via `handle` but bind no socket and start no worker pool (`start()`/`port()`
 throw on them). So a deployment switches to the production provider with one config key, no code change and no
 stray sockets.
-| `transport.jetty` | 3 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), and `JettyHttpServer` (connector + TLS/rotation + per-connection timeout); serves the same `handle(ServerExchange)` routing as the JDK default |
+| `transport.jetty` | 4 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding of the JSON servers — `JettyServerExchange` (the `ServerExchange` over a servlet request/response), `VellumServlet` (wraps any `RequestHandler`), `JettyHttpServer` (server + TLS/rotation + per-connection timeout), and `JettyConnectors` (the shared HTTP/2 connector factory, also used by the Hessian Jetty servers); serves the same `handle(ServerExchange)` routing as the JDK default |
 | `transport.hessian` | 16 | the Hessian binary-RPC binding — the wire stack (`HessianWire`/`Frames`/`TypeAllowlist`/`DomainSerializerFactory`), the `Rpc` client/server, the Jetty/`Transformed`/`Vellum` servlets and connection factory, the `Hybrid` client/server, the `RemoteRepositoryService` client stub, and the `SnapshotStream` pair |
 
 ## The dependency DAG — top ← http ← hessian
@@ -72,6 +77,11 @@ The split holds because the bindings layer cleanly:
 - **`hessian` depends on the shared core and, at one point, on `http`** — `SnapshotStreamServlet` reuses
   `http.RepositoryHttpServer` for the byte-range snapshot route. That is a single directed `hessian → http`
   edge; `http` never reaches back, so there is **no package cycle**.
+- **`hessian` depends on `jetty`'s connector factory** — `JettyHessianServer` / `TransformedHessianServer`
+  call `jetty.JettyConnectors` for the shared HTTP/2 connector. `jetty` itself depends only on the shared core
+  (`RequestHandler`, `ServerExchange`) plus `resilience`, and hosts the JSON servers by the `handle` functional
+  reference rather than importing `http`. So `jetty` is a leaf of the binding layer; it never reaches back into
+  `http` or `hessian`, and the new `hessian → jetty` edge adds no cycle.
 
 `RemoteRepositoryService` looks like it straddles both — it is named the counterpart of
 `http.RepositoryHttpClient` — but that is a javadoc link, not a code edge: it is the Hessian client stub and

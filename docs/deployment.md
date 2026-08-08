@@ -46,7 +46,10 @@ pulls it in. A deployment choosing `jetty` adds these to the runtime classpath /
 Under Jetty the JDK servers are built *handler-only* (they route requests but bind no socket), so exactly one
 socket is opened per port. The `RepositoryHttpClient` **negotiates HTTP/2 transparently** — h2 over TLS (ALPN)
 or h2c over cleartext against the Jetty provider, falling back to HTTP/1.1 against the JDK provider; the wire
-protocol never changes the returned domain objects (`httpVersion()` reports what a call negotiated). See the
+protocol never changes the returned domain objects (`httpVersion()` reports what a call negotiated). The Tier B
+edit-view client does the same. HTTP/2 is not limited to the JSON transport: every embedded-Jetty binding builds
+its connector from one shared factory (`JettyConnectors`), so the legacy Hessian RPC deployments
+(`JettyHessianServer`, `TransformedHessianServer`) speak h2/h2c on the same terms. See the
 [config reference](config-reference.md) for the keys and the transport design note for the provider seam.
 
 ## Container image

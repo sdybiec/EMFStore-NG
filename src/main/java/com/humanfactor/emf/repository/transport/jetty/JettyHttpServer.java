@@ -4,16 +4,9 @@ import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
 import com.humanfactor.emf.repository.transport.RequestHandler;
 import com.humanfactor.emf.repository.transport.TransportException;
 
-import org.eclipse.jetty.alpn.server.ALPNServerConnectionFactory;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
-import org.eclipse.jetty.http2.server.HTTP2CServerConnectionFactory;
-import org.eclipse.jetty.http2.server.HTTP2ServerConnectionFactory;
-import org.eclipse.jetty.server.HttpConfiguration;
-import org.eclipse.jetty.server.HttpConnectionFactory;
-import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
-import org.eclipse.jetty.server.SslConnectionFactory;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 
 import javax.net.ssl.SSLContext;
@@ -27,10 +20,12 @@ import java.time.Duration;
  * error handling run on Jetty with none of the JDK provider's production limits — real per-connection timeouts,
  * proper TLS with rotation, and connector-level connection management.
  *
- * <p>Serves HTTPS when an {@link SSLContext} (or a {@link ReloadableSslContext}, for zero-downtime cert
- * rotation) is supplied — a Jetty {@link SslConnectionFactory} in front of HTTP/1.1 — and plaintext otherwise;
- * binds an ephemeral port when constructed with {@code 0} ({@link #port()} reports the chosen one). Jetty is a
- * {@code provided}, opt-in dependency: the JDK-only core never sees it unless a deployer wires this binding.
+ * <p>The connector comes from {@link JettyConnectors}, so every Jetty binding speaks the same protocols —
+ * <b>HTTP/2</b> (h2 over TLS via ALPN, h2c over cleartext) alongside HTTP/1.1. Serves HTTPS when an
+ * {@link SSLContext} (or a {@link ReloadableSslContext}, for zero-downtime cert rotation) is supplied and
+ * plaintext otherwise; binds an ephemeral port when constructed with {@code 0} ({@link #port()} reports the
+ * chosen one). Jetty is a {@code provided}, opt-in dependency: the JDK-only core never sees it unless a
+ * deployer wires this binding.
  */
 public final class JettyHttpServer {
 
@@ -54,24 +49,7 @@ public final class JettyHttpServer {
 
     private JettyHttpServer(RequestHandler handler, int port, SslContextFactory.Server sslContextFactory) {
         this.server = new Server();
-        HttpConfiguration httpConfig = new HttpConfiguration();
-        HttpConnectionFactory http11 = new HttpConnectionFactory(httpConfig);
-        if (sslContextFactory != null) {
-            // HTTPS: ALPN negotiates HTTP/2 (h2) or HTTP/1.1 over one TLS connector, defaulting to HTTP/1.1.
-            SecureRequestCustomizer secure = new SecureRequestCustomizer();
-            secure.setSniHostCheck(false); // self-signed / IP hosts (dev, internal) — leaf validation still applies
-            httpConfig.addCustomizer(secure);
-            HTTP2ServerConnectionFactory h2 = new HTTP2ServerConnectionFactory(httpConfig);
-            ALPNServerConnectionFactory alpn = new ALPNServerConnectionFactory();
-            alpn.setDefaultProtocol(http11.getProtocol());
-            SslConnectionFactory ssl = new SslConnectionFactory(sslContextFactory, alpn.getProtocol());
-            this.connector = new ServerConnector(server, ssl, alpn, h2, http11);
-        } else {
-            // Cleartext: HTTP/1.1 plus h2c (HTTP/2 over cleartext via upgrade or prior knowledge).
-            HTTP2CServerConnectionFactory h2c = new HTTP2CServerConnectionFactory(httpConfig);
-            this.connector = new ServerConnector(server, http11, h2c);
-        }
-        connector.setPort(port);
+        this.connector = JettyConnectors.http2Connector(server, port, sslContextFactory);
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");
@@ -113,9 +91,7 @@ public final class JettyHttpServer {
     }
 
     private static SslContextFactory.Server sslFactory(SSLContext tls) {
-        SslContextFactory.Server factory = new SslContextFactory.Server();
-        factory.setSslContext(tls);
-        return factory;
+        return JettyConnectors.sslFactory(tls);
     }
 
     private static SslContextFactory.Server reloadableFactory(ReloadableSslContext tls) {
