@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.server.SoftConflictService;
 
 class IntegrityTest {
 

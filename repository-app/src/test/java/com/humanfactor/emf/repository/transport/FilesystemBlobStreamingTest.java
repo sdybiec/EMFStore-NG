@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
-import com.humanfactor.emf.repository.blob.BlobRef;
+import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.blob.FilesystemBlobStore;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;

@@ -23,6 +23,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.server.SoftConflictService;
 
 /**
  * The server-side keyed-uniqueness net (spec §8.5): {@link KeyedUniquenessConstraint} flags duplicate keys in a

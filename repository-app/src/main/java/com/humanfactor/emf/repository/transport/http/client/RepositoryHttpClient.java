@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.blob.BlobRef;
+import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
@@ -26,7 +26,7 @@ import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.CheckoutResult;
-import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 

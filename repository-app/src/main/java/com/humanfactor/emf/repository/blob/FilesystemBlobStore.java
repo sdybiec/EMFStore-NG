@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Set;
 import java.util.stream.Stream;
+import com.humanfactor.emf.repository.api.BlobRef;
 
 /**
  * Filesystem-backed, content-addressed {@link BlobStore} (spec §14.6) — a streaming persistence

@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.integrity;
+package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.VersioningEngine;
@@ -9,6 +9,8 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.integrity.IntegrityChecker;
+import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 
 /**
  * Server-side model-integrity (soft-conflict) computation (spec §8.5). Because these

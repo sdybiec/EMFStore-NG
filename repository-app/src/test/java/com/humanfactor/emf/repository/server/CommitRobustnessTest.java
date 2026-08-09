@@ -12,7 +12,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.validation.ValidationException;
+import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import org.junit.jupiter.api.BeforeEach;

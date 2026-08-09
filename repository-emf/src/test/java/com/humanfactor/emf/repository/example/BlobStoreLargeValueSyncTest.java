@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.example;
 
-import com.humanfactor.emf.repository.blob.BlobRef;
+import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.blob.FilesystemBlobStore;
 import com.humanfactor.emf.repository.model.InMemoryProject;

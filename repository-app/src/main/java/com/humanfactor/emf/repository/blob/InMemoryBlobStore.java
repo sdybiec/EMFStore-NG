@@ -7,6 +7,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import com.humanfactor.emf.repository.api.BlobRef;
 
 /** In-memory, SHA-256 content-addressed {@link BlobStore} with dedup and GC (spec §14.6). */
 public final class InMemoryBlobStore implements BlobStore {
