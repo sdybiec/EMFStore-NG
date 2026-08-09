@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server.quota;
+package com.humanfactor.emf.repository.api.quota;
 
 /**
  * Thrown when a commit would exceed a <em>time-window</em> commit quota (spec §13.2, §14.7) — a cap

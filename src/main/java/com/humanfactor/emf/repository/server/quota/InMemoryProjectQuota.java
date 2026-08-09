@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server.quota;
+import com.humanfactor.emf.repository.api.quota.ProjectQuotaExceededException;
 
 /**
  * In-memory project-scoped {@link CommitQuota} (spec §13.2, §14.7): a single-node cap on the total

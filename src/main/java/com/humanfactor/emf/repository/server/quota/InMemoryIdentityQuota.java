@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server.quota;
+import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 
 /**
  * In-memory {@link IdentityQuota} (spec §13.2, §14.7): a single-node per-identity cap on total

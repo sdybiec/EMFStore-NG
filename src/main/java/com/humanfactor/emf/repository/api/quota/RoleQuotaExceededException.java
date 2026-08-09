@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server.quota;
+package com.humanfactor.emf.repository.api.quota;
 
 /**
  * Thrown when a commit would push a <em>role</em> past its {@link CommitQuota} budget (spec §10,

@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.server.quota;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 
 /**
  * In-memory time-window {@link CommitQuota} (spec §13.2, §14.7): a fixed-window throughput cap on

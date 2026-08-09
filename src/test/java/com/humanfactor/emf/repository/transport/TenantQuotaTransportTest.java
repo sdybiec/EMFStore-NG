@@ -14,14 +14,14 @@ import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
-import com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.InMemoryIdentityQuota;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.resolver.SingleTenantResolver;
-import com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 

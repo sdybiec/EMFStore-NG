@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
-import com.humanfactor.emf.repository.server.quota.BranchQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.JdbcBranchQuota;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
 import com.humanfactor.emf.repository.server.quota.JdbcProjectQuota;

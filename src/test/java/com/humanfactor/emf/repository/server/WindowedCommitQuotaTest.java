@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.quota.WindowedCommitQuota;
-import com.humanfactor.emf.repository.server.quota.WindowedQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicLong;

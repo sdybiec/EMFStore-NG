@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.server.quota;
+package com.humanfactor.emf.repository.api.quota;
 
 /**
  * Thrown when a commit would push a <em>tenant</em> past its aggregate {@link CommitQuota} budget

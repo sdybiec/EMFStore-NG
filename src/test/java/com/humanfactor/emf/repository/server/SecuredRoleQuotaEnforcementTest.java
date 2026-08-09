@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.server.resolver.AclRoleResolver;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryRoleQuota;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
-import com.humanfactor.emf.repository.server.quota.RoleQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.RoleQuotaExceededException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

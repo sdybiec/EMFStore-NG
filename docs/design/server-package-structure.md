@@ -12,9 +12,12 @@ commit), §12 (persistence seam), §13.2 (quotas), §14.7 (sessions). **Grounded
 > `RepositoryEndpoint`, `CommitRejectedException`, the checkout value type `CheckoutResult` (was nested in
 > `RepositoryService`), and the lock contract `LockToken`/`LockUnavailableException` (were nested in / beside
 > `LockManager`) — has been relocated to a neutral top-level **`api`** package so the client no longer imports
-> `server`. See [ADR 0001](../adr/0001-repository-module-split.md). The top of `server` now holds the
-> *implementations* of that contract; the paragraphs below predate the move and describe the interface/exception
-> as still living in `server`.
+> `server`. Extraction #1b additionally moved the eight `*QuotaExceededException` types out of `server.quota`
+> into **`api.quota`** — they are reconstructed by the transport client from an HTTP status, so they are contract,
+> not engine; `server.quota` keeps only the quota *engine* (the SPI + `InMemory`/`Jdbc` backends), which now
+> makes the JSON transport client fully server-free. See [ADR 0001](../adr/0001-repository-module-split.md). The
+> top of `server` now holds the *implementations* of that contract; the paragraphs below predate the move and
+> describe the interface/exception as still living in `server`.
 
 ---
 

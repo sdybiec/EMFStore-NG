@@ -18,7 +18,7 @@ import com.humanfactor.emf.repository.server.quota.InMemoryTenantQuota;
 import com.humanfactor.emf.repository.server.resolver.MapTenantResolver;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
-import com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 

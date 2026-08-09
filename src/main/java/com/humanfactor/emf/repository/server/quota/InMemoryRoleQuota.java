@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.server.resolver.RoleResolver;
+import com.humanfactor.emf.repository.api.quota.RoleQuotaExceededException;
 
 /**
  * In-memory role-scoped {@link CommitQuota} (spec §10, §13.2, §14.7): a single-node cap on the total

@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
 
 /**
  * Verifies {@link AdminControlApi} (production-readiness PROD-18): the operator auth tier gates every command,
@@ -140,7 +142,7 @@ class AdminControlApiTest {
         // At the boot cap of 2: two commits, then rejected.
         quota.reserve("alice", 1).confirm();
         quota.reserve("alice", 1).confirm();
-        assertThrows(com.humanfactor.emf.repository.server.quota.IdentityQuotaExceededException.class,
+        assertThrows(com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException.class,
                 () -> quota.reserve("alice", 1));
 
         // The operator raises the budget live through the control surface → the quota admits more; audited.
@@ -165,7 +167,7 @@ class AdminControlApiTest {
         // At the boot cap of 2: two commits, then rejected.
         tenant.reserve("acme", 1).confirm();
         tenant.reserve("acme", 1).confirm();
-        assertThrows(com.humanfactor.emf.repository.server.quota.TenantQuotaExceededException.class,
+        assertThrows(com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException.class,
                 () -> tenant.reserve("acme", 1));
 
         // The operator raises the budget live → the quota admits more; audited.

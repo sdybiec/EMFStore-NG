@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.server.resolver.RoleResolver;
 
 import javax.sql.DataSource;
+import com.humanfactor.emf.repository.api.quota.RoleQuotaExceededException;
 
 /**
  * Shared, database-backed role-scoped {@link CommitQuota} (spec §10, §13.2, §14.7) for horizontal

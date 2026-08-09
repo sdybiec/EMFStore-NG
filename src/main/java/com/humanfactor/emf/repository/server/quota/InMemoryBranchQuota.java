@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 
 /**
  * In-memory branch-scoped {@link CommitQuota} (spec §13.2, §14.7): a single-node cap on the total

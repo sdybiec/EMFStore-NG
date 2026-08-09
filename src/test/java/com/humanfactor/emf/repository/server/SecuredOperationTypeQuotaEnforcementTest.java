@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.quota.InMemoryOperationTypeQuota;
-import com.humanfactor.emf.repository.server.quota.OperationTypeQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.QuotaUsage;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
