@@ -9,3 +9,4 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 |-----|-------|--------|
 | [0001](0001-repository-module-split.md) | Split the Vellum monolith into `core` / `client` / `server` modules | Proposed |
 | [0002](0002-model-level-access-control.md) | Model-level access control over the project directory hierarchy | Proposed |
+| [0003](0003-local-credential-store.md) | Local username/password credential store (`local` auth provider) | Proposed |
