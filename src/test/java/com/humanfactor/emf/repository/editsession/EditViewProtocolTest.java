@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.editsession;
 
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol.ViewSnapshot;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
 import com.humanfactor.emf.repository.editsession.ViewCommand.AddReference;
 import com.humanfactor.emf.repository.editsession.ViewCommand.BeginGroup;
 import com.humanfactor.emf.repository.editsession.ViewCommand.Create;
@@ -36,6 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
 
 /**
  * Tier B, build-out step 3 — the thin browser-view protocol ({@link EditViewProtocol}, design note
@@ -62,7 +65,7 @@ class EditViewProtocolTest {
         AclAuthorizationStrategy acl = new AclAuthorizationStrategy();
         server = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()), sessions, acl);
-        protocol = new EditViewProtocol(new EditSessionHost(server, 8));
+        protocol = new EditViewProtocol(new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8));
 
         alice = sessions.login(new Credentials("alice", "pw")).id();
         bob = sessions.login(new Credentials("bob", "pw")).id();

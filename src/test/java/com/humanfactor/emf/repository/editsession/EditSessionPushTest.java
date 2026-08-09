@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.editsession;
 
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.EditSession.UpdateOutcome;
+import com.humanfactor.emf.repository.editsession.server.EditSession.UpdateOutcome;
 import com.humanfactor.emf.repository.editsession.SessionEvent.Kind;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -28,6 +28,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 /**
  * Tier B, build-out step 2 — the push channel (design note {@code docs/design/tier-b-buildout.md}). A
@@ -54,7 +57,7 @@ class EditSessionPushTest {
         InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
         server = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(transport), sessions, acl);
-        host = new EditSessionHost(server, 8).withNotifications(transport);
+        host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withNotifications(transport);
 
         alice = sessions.login(new Credentials("alice", "pw")).id();
         bob = sessions.login(new Credentials("bob", "pw")).id();

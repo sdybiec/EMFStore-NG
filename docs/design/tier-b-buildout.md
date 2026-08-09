@@ -1,5 +1,13 @@
 # Design note — Tier B build-out (server-hosted editing)
 
+> **Package note (ADR 0001, extraction #3).** The `editsession` package has since been decomposed for the module
+> split: the host, session, and view protocol (`EditSessionHost`, `EditSession`, `EditViewProtocol`) moved to
+> `editsession.server`; the wire vocabulary (`ViewCommand`, `SessionEvent`, `ViewSnapshot`) stays in the neutral
+> `editsession` core. The host no longer `new`s the client SDK directly — it obtains each session's
+> `ProjectSpace`/`ApiChangeRecorder` through the core `EditSessionSdkFactory` seam (implemented by
+> `client.ClientEditSessionSdkFactory`), so the server tier never depends on the client tier. Paths below name
+> the original flat package; the roles are unchanged.
+
 **Status:** **built** — steps 1–4 (the headless core) plus the concrete transport: `editsession/{EditSession,
 EditSessionHost}` hosts N server-side sessions in one JVM (open/reattach/close/idle-evict, isolated, capped via
 `protocol/LoadShedder` with backpressure metrics, drain-aware); each session pushes hints to a view

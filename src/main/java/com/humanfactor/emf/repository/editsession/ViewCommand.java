@@ -1,6 +1,5 @@
 package com.humanfactor.emf.repository.editsession;
 
-import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 
@@ -11,7 +10,7 @@ import java.util.Map;
 /**
  * One edit gesture sent by a Tier B browser view to its server-hosted session (spec §3.2, build-out step 3):
  * the <b>dispatch</b> half of the thin view protocol. A command carries no model — it names an element and a
- * change, and {@link #applyTo(ApiChangeRecorder)} routes it into the session's recorder, which mutates the
+ * change, and {@link #applyTo(SessionEditor)} routes it into the session's recorder, which mutates the
  * authoritative server-side model and records the operation. The view then re-renders that model (the view is a
  * view, never a second model). Each command is JSON-serializable ({@link #toJson()} / {@link #fromJson}) so the
  * concrete WebSocket/HTTP transport just moves bytes.
@@ -19,7 +18,7 @@ import java.util.Map;
 public interface ViewCommand {
 
     /** Routes this gesture into the session's editing API. */
-    void applyTo(ApiChangeRecorder recorder);
+    void applyTo(SessionEditor recorder);
 
     /** This command as a JSON-able map (a {@code "type"} discriminator plus its fields). */
     Map<String, Object> toJson();
@@ -47,7 +46,7 @@ public interface ViewCommand {
 
     /** Create an element of {@code eclass} with the given id. */
     record Create(String elementId, String eclass) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.create(ModelElement.create(ModelElementId.fromString(elementId), eclass));
         }
         @Override public Map<String, Object> toJson() {
@@ -57,7 +56,7 @@ public interface ViewCommand {
 
     /** Set (or clear, with a null value) a single attribute. */
     record SetAttribute(String elementId, String feature, Object value) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.setAttribute(ModelElementId.fromString(elementId), feature, value);
         }
         @Override public Map<String, Object> toJson() {
@@ -67,7 +66,7 @@ public interface ViewCommand {
 
     /** Set (or clear, with a null target) a single-valued reference. */
     record SetReference(String elementId, String feature, String target) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.setSingleReference(ModelElementId.fromString(elementId), feature,
                     target == null ? null : ModelElementId.fromString(target));
         }
@@ -78,7 +77,7 @@ public interface ViewCommand {
 
     /** Insert targets into a multi-valued reference at an index. */
     record AddReference(String elementId, String feature, int index, List<String> targets) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.addToReference(ModelElementId.fromString(elementId), feature, index,
                     targets.stream().map(ModelElementId::fromString).toList());
         }
@@ -90,7 +89,7 @@ public interface ViewCommand {
 
     /** Remove a target from a multi-valued reference. */
     record RemoveReference(String elementId, String feature, String target) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.removeFromReference(ModelElementId.fromString(elementId), feature, ModelElementId.fromString(target));
         }
         @Override public Map<String, Object> toJson() {
@@ -100,7 +99,7 @@ public interface ViewCommand {
 
     /** Move a target to a new index within a multi-valued reference. */
     record MoveReference(String elementId, String feature, String target, int index) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.moveReference(ModelElementId.fromString(elementId), feature, ModelElementId.fromString(target), index);
         }
         @Override public Map<String, Object> toJson() {
@@ -111,7 +110,7 @@ public interface ViewCommand {
 
     /** Delete an element (and its contents). */
     record Delete(String elementId) implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.delete(ModelElementId.fromString(elementId));
         }
         @Override public Map<String, Object> toJson() {
@@ -121,7 +120,7 @@ public interface ViewCommand {
 
     /** Open a composite boundary — edits until {@link EndGroup} form one undoable/commit group. */
     record BeginGroup() implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.beginComposite();
         }
         @Override public Map<String, Object> toJson() {
@@ -131,7 +130,7 @@ public interface ViewCommand {
 
     /** Close the innermost composite boundary. */
     record EndGroup() implements ViewCommand {
-        @Override public void applyTo(ApiChangeRecorder r) {
+        @Override public void applyTo(SessionEditor r) {
             r.endComposite();
         }
         @Override public Map<String, Object> toJson() {

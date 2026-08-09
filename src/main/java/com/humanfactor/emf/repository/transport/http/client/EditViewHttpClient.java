@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.transport.http.client;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol.ViewSnapshot;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
 import com.humanfactor.emf.repository.editsession.SessionEvent;
 import com.humanfactor.emf.repository.editsession.ViewCommand;
 import com.humanfactor.emf.repository.security.AccessDeniedException;

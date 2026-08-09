@@ -74,16 +74,38 @@ class ModuleBoundaryTest {
     }
 
     /**
-     * The server must not reach back into the client — the reverse edge that would create a module cycle
-     * (the risk ADR 0001 flags for {@code editsession}). Since extraction #2, {@code ..server..} also spans the
-     * transport servers ({@code transport.http.server.*}); none of them reach into any {@code ..client..} package.
-     * It holds today; this keeps it that way.
+     * The server must not reach back into the client — the reverse edge that would create a module cycle. ADR
+     * 0001 flagged {@code editsession} as the standing risk here: its host <em>constructs and drives</em> the
+     * client SDK ({@code ProjectSpace}/{@code ApiChangeRecorder}). Extraction #3 resolved it by lifting the
+     * surface the host needs into the neutral vocabulary ({@code editsession.SessionEditor}/
+     * {@code EditSessionSpace}) behind an {@code EditSessionSdkFactory} seam, so {@code ..server..} now also
+     * spans {@code editsession.server.*} (host + session + view protocol) and, like the transport servers
+     * ({@code transport.http.server.*}), none of them reach into any {@code ..client..} package. It holds today;
+     * this keeps it that way.
      */
     @Test
     void theServerDoesNotDependOnTheClient() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..server..")
                 .should().dependOnClassesThat().resideInAPackage("..client..");
+        rule.check(PRODUCTION);
+    }
+
+    /**
+     * The {@code editsession} view protocol is shared vocabulary a future {@code repository-core} owns — the wire
+     * commands/events/snapshot ({@code ViewCommand}, {@code SessionEvent}, {@code ViewSnapshot}) both transport
+     * tiers speak, plus the lifted SDK-surface interfaces ({@code SessionEditor}, {@code EditSessionSpace},
+     * {@code EditSessionSdkFactory}) the host binds to. Only its {@code editsession.server} sub-package (host,
+     * session, view protocol) is server-tier; the neutral remainder must depend on neither the client nor the
+     * server, exactly like {@code api}. This is what makes the host's move to {@code repository-server} above a
+     * clean cut rather than a cycle.
+     */
+    @Test
+    void theEditSessionViewProtocolStaysNeutral() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..editsession..")
+                .and().resideOutsideOfPackage("..editsession.server..")
+                .should().dependOnClassesThat().resideInAnyPackage("..client..", "..server..");
         rule.check(PRODUCTION);
     }
 }

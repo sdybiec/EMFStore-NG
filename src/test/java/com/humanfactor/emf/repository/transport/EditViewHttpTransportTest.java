@@ -3,10 +3,10 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.transport.http.client.EditViewHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.EditViewHttpServer;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
 import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol.ViewSnapshot;
+import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
 import com.humanfactor.emf.repository.editsession.SessionEvent;
 import com.humanfactor.emf.repository.editsession.ViewCommand.SetAttribute;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
 
 /**
  * A real client↔server round trip for the Tier B view transport ({@link EditViewHttpServer} +
@@ -65,7 +66,7 @@ class EditViewHttpTransportTest {
         InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
         server = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(transport), sessions, acl);
-        EditSessionHost host = new EditSessionHost(server, 8).withNotifications(transport);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withNotifications(transport);
         http = new EditViewHttpServer(new EditViewProtocol(host), sessions, 0).start();
 
         var alice = sessions.login(new Credentials("alice", "pw"));
@@ -155,7 +156,7 @@ class EditViewHttpTransportTest {
     void atCapacityTheServerReplies503() {
         // A one-session node: a second client's open is shed with 503 → EditSessionUnavailableException.
         EditViewHttpServer small = new EditViewHttpServer(
-                new EditViewProtocol(new EditSessionHost(server, 1)), sessions, 0).start();
+                new EditViewProtocol(new EditSessionHost(new ClientEditSessionSdkFactory(), server, 1)), sessions, 0).start();
         try {
             EditViewHttpClient a = new EditViewHttpClient(
                     URI.create("http://localhost:" + small.port()), HttpClient.newHttpClient());

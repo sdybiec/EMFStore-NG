@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.editsession;
 
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.EditSession.UpdateOutcome;
+import com.humanfactor.emf.repository.editsession.server.EditSession.UpdateOutcome;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -35,6 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 /**
  * Tier B, build-out step 1 — the headless {@link EditSessionHost} multiplex (design note
@@ -73,7 +76,7 @@ class EditSessionHostTest {
     @Test
     void sessionsOnDifferentProjectsAreIsolated() {
         server.share(alice, "docs", library("orig"), LOG);
-        EditSessionHost host = new EditSessionHost(server, 8);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8);
 
         EditSession a = host.open("a", alice, "lib");
         EditSession b = host.open("b", alice, "docs");
@@ -92,7 +95,7 @@ class EditSessionHostTest {
 
     @Test
     void concurrentSessionsCoordinateThroughTheRepository() throws Exception {
-        EditSessionHost host = new EditSessionHost(server, 8);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8);
         int n = 4;
         CyclicBarrier barrier = new CyclicBarrier(n);
         ExecutorService pool = Executors.newFixedThreadPool(n);
@@ -135,7 +138,7 @@ class EditSessionHostTest {
 
     @Test
     void theHostIsBoundedAndRefusesBeyondCapacityWhenNoneAreIdle() {
-        EditSessionHost host = new EditSessionHost(server, 2, 60_000, new AbortOnHardConflictPolicy(),
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 2, 60_000, new AbortOnHardConflictPolicy(),
                 System::currentTimeMillis);
         host.open("a", alice, "lib");
         host.open("b", alice, "lib");
@@ -147,7 +150,7 @@ class EditSessionHostTest {
     @Test
     void idleSessionsAreEvictedAndaTouchKeepsOneAlive() {
         AtomicLong now = new AtomicLong(0);
-        EditSessionHost host = new EditSessionHost(server, 2, 1_000, new AbortOnHardConflictPolicy(), now::get);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 2, 1_000, new AbortOnHardConflictPolicy(), now::get);
 
         host.open("a", alice, "lib"); // last access = 0
         host.open("b", alice, "lib");
@@ -167,7 +170,7 @@ class EditSessionHostTest {
 
     @Test
     void reattachReturnsTheSameSessionWithPendingIntact() {
-        EditSessionHost host = new EditSessionHost(server, 4);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 4);
         EditSession first = host.open("a", alice, "lib");
         first.editor().setAttribute(BOOK, "title", "dirty");
         assertTrue(first.hasPendingOperations());
@@ -180,7 +183,7 @@ class EditSessionHostTest {
 
     @Test
     void evictionDropsUncommittedEditsButKeepsCommittedState() {
-        EditSessionHost host = new EditSessionHost(server, 4);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 4);
         EditSession session = host.open("a", alice, "lib");
         session.editor().setAttribute(BOOK, "title", "dirty"); // never committed
         assertTrue(host.close("a"));
@@ -194,7 +197,7 @@ class EditSessionHostTest {
 
     @Test
     void aCommitInOneSessionIsVisibleToAnotherViaUpdate() {
-        EditSessionHost host = new EditSessionHost(server, 4);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 4);
         EditSession a = host.open("a", alice, "lib");
         EditSession b = host.open("b", bob, "lib");
 

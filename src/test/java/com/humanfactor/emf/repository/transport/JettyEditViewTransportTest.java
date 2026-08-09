@@ -4,9 +4,9 @@ import com.humanfactor.emf.repository.transport.http.client.EditViewHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.EditViewHttpServer;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.EditSessionHost;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol;
-import com.humanfactor.emf.repository.editsession.EditViewProtocol.ViewSnapshot;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
 import com.humanfactor.emf.repository.editsession.ViewCommand.SetAttribute;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -33,6 +33,7 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
 
 /**
  * The Tier B edit-view transport hosted on the embedded <b>Jetty 12</b> provider: the identical
@@ -57,7 +58,7 @@ class JettyEditViewTransportTest {
         InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
         SecuredRepositoryService secured = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(transport), sessions, acl);
-        EditSessionHost host = new EditSessionHost(secured, 8).withNotifications(transport);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), secured, 8).withNotifications(transport);
         editView = new EditViewHttpServer(new EditViewProtocol(host), sessions, 0);
 
         var alice = sessions.login(new Credentials("alice", "pw"));

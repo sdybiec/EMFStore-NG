@@ -1,6 +1,9 @@
-package com.humanfactor.emf.repository.editsession;
+package com.humanfactor.emf.repository.editsession.server;
 
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.editsession.SessionEvent;
+import com.humanfactor.emf.repository.editsession.ViewCommand;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -32,22 +35,6 @@ public final class EditViewProtocol {
 
     public EditViewProtocol(EditSessionHost host) {
         this.host = host;
-    }
-
-    /** A JSON-able render of a session: its key, base version, dirty flag, last update outcome, and the model. */
-    public record ViewSnapshot(String sessionKey, String baseVersion, boolean hasPending, String outcome,
-                               Map<String, Object> model) {
-        public Map<String, Object> toJson() {
-            Map<String, Object> json = new LinkedHashMap<>();
-            json.put("sessionKey", sessionKey);
-            json.put("baseVersion", baseVersion);
-            json.put("hasPending", hasPending);
-            if (outcome != null) {
-                json.put("outcome", outcome);
-            }
-            json.put("model", model);
-            return json;
-        }
     }
 
     /** Opens (or reattaches) the view's session on the default branch and returns its initial render. */

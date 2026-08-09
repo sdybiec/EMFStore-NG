@@ -28,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 /**
  * Tier B, build-out step 4 — fleet hardening ({@link EditSessionHost}, design note
@@ -57,7 +60,7 @@ class EditSessionFleetTest {
 
     @Test
     void sessionsAreCappedAndBackpressureIsReported() {
-        EditSessionHost host = new EditSessionHost(server, 2, 60_000, new AbortOnHardConflictPolicy(),
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 2, 60_000, new AbortOnHardConflictPolicy(),
                 System::currentTimeMillis);
 
         host.open("a", alice, "lib");
@@ -78,7 +81,7 @@ class EditSessionFleetTest {
     @Test
     void aDrainingNodeRefusesNewSessionsButStillReattachesExistingOnes() {
         NodeHealth health = new NodeHealth();
-        EditSessionHost host = new EditSessionHost(server, 8).withHealth(health);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withHealth(health);
         EditSession a = host.open("a", alice, "lib");
 
         health.beginDrain(); // new commits refused fleet-wide; new edit sessions should route elsewhere
@@ -90,7 +93,7 @@ class EditSessionFleetTest {
     @Test
     void drainCompletionHintsOpenViewsToRelocate() {
         NodeHealth health = new NodeHealth();
-        EditSessionHost host = new EditSessionHost(server, 8).withHealth(health);
+        EditSessionHost host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withHealth(health);
         List<SessionEvent> aEvents = collect(host.open("a", alice, "lib"));
         List<SessionEvent> bEvents = collect(host.open("b", alice, "lib"));
 
@@ -104,8 +107,8 @@ class EditSessionFleetTest {
     void aViewRelocatesToAnotherNodeByReplayingUncommittedEdits() {
         // Two hosts over one repository stand in for two fleet nodes.
         NodeHealth healthA = new NodeHealth();
-        EditSessionHost nodeA = new EditSessionHost(server, 8).withHealth(healthA);
-        EditSessionHost nodeB = new EditSessionHost(server, 8);
+        EditSessionHost nodeA = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withHealth(healthA);
+        EditSessionHost nodeB = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8);
 
         EditSession onA = nodeA.open("v", alice, "lib");
         onA.editor().setAttribute(BOOK, "title", "wip"); // uncommitted — lives only in node A's session

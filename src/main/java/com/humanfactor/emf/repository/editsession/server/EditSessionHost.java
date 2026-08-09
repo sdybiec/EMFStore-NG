@@ -1,8 +1,9 @@
-package com.humanfactor.emf.repository.editsession;
+package com.humanfactor.emf.repository.editsession.server;
 
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.client.ApiChangeRecorder;
-import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.editsession.EditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;
+import com.humanfactor.emf.repository.editsession.SessionEvent;
 import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
@@ -23,8 +24,9 @@ import java.util.function.LongSupplier;
 /**
  * Hosts many <b>server-side</b> {@link EditSession}s in one JVM — the Tier B multiplex (spec §3.2; design note
  * {@code docs/design/tier-b-buildout.md}, step 1). Each session is an independent Client Core SDK instance
- * checked out for one client; the host owns their lifecycle: <b>open</b> (checkout + install a fresh
- * {@link ProjectSpace}/{@link ApiChangeRecorder}), <b>reattach</b> (a returning client gets its session back
+ * checked out for one client; the host owns their lifecycle: <b>open</b> (checkout + a fresh SDK instance
+ * ({@code ProjectSpace}/{@code ApiChangeRecorder}) from the {@link EditSessionSdkFactory}), <b>reattach</b> (a
+ * returning client gets its session back
  * with pending edits intact), <b>close</b>, and idle <b>eviction</b>. Sessions are <b>isolated</b> (no shared
  * mutable SDK state — each owns its own model copy and pending list) and <b>bounded</b> ({@code maxSessions}
  * per node), the memory-and-concurrency cap the tier needs.
@@ -38,6 +40,7 @@ public final class EditSessionHost {
 
     private static final long DEFAULT_IDLE_TIMEOUT_MILLIS = 30 * 60 * 1000L; // 30 minutes
 
+    private final EditSessionSdkFactory sdkFactory;
     private final SecuredRepositoryService server;
     private final int maxSessions;
     private final long idleTimeoutMillis;
@@ -50,16 +53,17 @@ public final class EditSessionHost {
     private volatile NotificationTransport notifications; // null ⇒ no remote-commit hints
     private volatile NodeHealth health;                   // null ⇒ no drain integration
 
-    public EditSessionHost(SecuredRepositoryService server, int maxSessions) {
-        this(server, maxSessions, DEFAULT_IDLE_TIMEOUT_MILLIS, new AbortOnHardConflictPolicy(),
+    public EditSessionHost(EditSessionSdkFactory sdkFactory, SecuredRepositoryService server, int maxSessions) {
+        this(sdkFactory, server, maxSessions, DEFAULT_IDLE_TIMEOUT_MILLIS, new AbortOnHardConflictPolicy(),
                 System::currentTimeMillis);
     }
 
-    public EditSessionHost(SecuredRepositoryService server, int maxSessions, long idleTimeoutMillis,
-                           HeadlessMergePolicy mergePolicy, LongSupplier clock) {
+    public EditSessionHost(EditSessionSdkFactory sdkFactory, SecuredRepositoryService server, int maxSessions,
+                           long idleTimeoutMillis, HeadlessMergePolicy mergePolicy, LongSupplier clock) {
         if (maxSessions < 1) {
             throw new IllegalArgumentException("maxSessions must be >= 1: " + maxSessions);
         }
+        this.sdkFactory = sdkFactory;
         this.server = server;
         this.maxSessions = maxSessions;
         this.idleTimeoutMillis = idleTimeoutMillis;
@@ -122,10 +126,8 @@ public final class EditSessionHost {
         }
         try {
             CheckoutResult checkout = server.checkout(auth, projectId, branch);
-            ProjectSpace space = new ProjectSpace(projectId, checkout.project(), checkout.version());
-            ApiChangeRecorder recorder = new ApiChangeRecorder();
-            recorder.install(space);
-            EditSession session = new EditSession(key, auth, projectId, branch, server, space, recorder,
+            EditSessionSdkFactory.Sdk sdk = sdkFactory.open(projectId, checkout.project(), checkout.version());
+            EditSession session = new EditSession(key, auth, projectId, branch, server, sdk,
                     new Merger(), mergePolicy, clock);
             sessions.put(key, session);
             subscribeToProject(projectId);

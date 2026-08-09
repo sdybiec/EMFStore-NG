@@ -1,9 +1,11 @@
-package com.humanfactor.emf.repository.editsession;
+package com.humanfactor.emf.repository.editsession.server;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.client.ApiChangeRecorder;
-import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.editsession.EditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.EditSessionSpace;
+import com.humanfactor.emf.repository.editsession.SessionEditor;
+import com.humanfactor.emf.repository.editsession.SessionEvent;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
@@ -22,8 +24,9 @@ import java.util.function.LongSupplier;
 
 /**
  * One <b>server-hosted</b> editing session for a Tier B client (spec §3.2): the same Client Core SDK a Tier A
- * client runs locally — a {@link ProjectSpace} (checked-out model + pending list + base version), a
- * {@link ApiChangeRecorder} installed into it, and a {@link Merger} — but hosted next to the versioning engine
+ * client runs locally — a {@link EditSessionSpace} (checked-out model + pending list + base version, backed by
+ * the client SDK's {@code ProjectSpace}), a {@link SessionEditor} ({@code ApiChangeRecorder}) installed into it,
+ * and a {@link Merger} — but hosted next to the versioning engine
  * and owned by the {@link EditSessionHost}. The browser is a view; edits arrive through {@link #editor()}, and
  * {@link #commit}/{@link #update} drive the same secured service a Tier A client would call remotely.
  *
@@ -50,8 +53,9 @@ public final class EditSession {
     private final String projectId;
     private final String branch;
     private final SecuredRepositoryService server;
-    private final ProjectSpace projectSpace;
-    private final ApiChangeRecorder recorder;
+    private final EditSessionSdkFactory.Sdk sdk;
+    private final EditSessionSpace projectSpace;
+    private final SessionEditor recorder;
     private final Merger merger;
     private final HeadlessMergePolicy mergePolicy;
     private final LongSupplier clock;
@@ -62,20 +66,21 @@ public final class EditSession {
     private volatile boolean applyingRemote;   // suppresses EDITED while an update re-records merged operations
 
     EditSession(String key, SessionId auth, String projectId, String branch, SecuredRepositoryService server,
-                ProjectSpace projectSpace, ApiChangeRecorder recorder, Merger merger,
+                EditSessionSdkFactory.Sdk sdk, Merger merger,
                 HeadlessMergePolicy mergePolicy, LongSupplier clock) {
         this.key = key;
         this.auth = auth;
         this.projectId = projectId;
         this.branch = branch;
         this.server = server;
-        this.projectSpace = projectSpace;
-        this.recorder = recorder;
+        this.sdk = sdk;
+        this.projectSpace = sdk.space();
+        this.recorder = sdk.editor();
         this.merger = merger;
         this.mergePolicy = mergePolicy;
         this.clock = clock;
         this.lastAccess = clock.getAsLong();
-        projectSpace.onChange(this::onLocalChange); // recorded edits become EDITED view hints
+        this.projectSpace.onChange(this::onLocalChange); // recorded edits become EDITED view hints
     }
 
     /** A subscription to a session's view stream; {@link #close()} stops delivery. */
@@ -115,7 +120,7 @@ public final class EditSession {
     }
 
     /** The editing API: create/set/delete calls mutate the model and record the matching operations. */
-    public ApiChangeRecorder editor() {
+    public SessionEditor editor() {
         touch();
         return recorder;
     }
@@ -234,7 +239,7 @@ public final class EditSession {
 
     /** Releases the session's SDK resources; uncommitted edits are discarded (no offline). */
     void dispose() {
-        recorder.uninstall();
+        sdk.dispose();
         viewListeners.clear();
     }
 }

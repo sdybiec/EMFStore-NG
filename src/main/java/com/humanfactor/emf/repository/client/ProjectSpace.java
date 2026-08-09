@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import com.humanfactor.emf.repository.editsession.EditSessionSpace;
 
 /**
  * Client-side handle for one shared/checked-out project (spec §3.1): the local model
@@ -26,7 +27,7 @@ import java.util.List;
  * <p>When durability is enabled (spec §14.2) the pending list is mirrored to a
  * crash-recoverable {@link DurablePendingLog}, so offline work survives a restart.
  */
-public final class ProjectSpace {
+public final class ProjectSpace implements EditSessionSpace {
 
     private final String projectId;
     private final Project project;

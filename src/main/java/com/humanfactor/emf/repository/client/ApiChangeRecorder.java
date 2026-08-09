@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.List;
+import com.humanfactor.emf.repository.editsession.SessionEditor;
 
 /**
  * Default, metamodel-agnostic {@link ChangeRecorder}: edits go through this API, which
@@ -22,7 +23,7 @@ import java.util.List;
  * automatically from EMF notifications; this class makes the mechanism explicit and
  * unit-testable without an EMF runtime.
  */
-public final class ApiChangeRecorder implements ChangeRecorder {
+public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
 
     private ProjectSpace projectSpace;
 

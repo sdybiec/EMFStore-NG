@@ -67,9 +67,16 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
    `server`. This single move unblocks the client and the client-side transport.
 2. **Split `transport` three ways** along the existing `ServerExchange` seam: client stubs → client, servers /
    servlets / `transport.jetty.*` → server, wire types → core.
-3. **Decompose `editsession`.** Host → server, `EditViewProtocol`/`SessionEvent` → core; lift the
-   `ProjectSpace`/`ApiChangeRecorder` surface the host needs into core so it does not induce a `server → client`
-   cycle.
+3. **Decompose `editsession`.** *(Landed — `editsession.server` + `ModuleBoundaryTest.theEditSessionViewProtocolStaysNeutral`.)*
+   The package straddled all three tiers, so it split three ways: the **host** (`EditSessionHost`, `EditSession`,
+   and — since it drives the host — `EditViewProtocol`) → `editsession.server`; the **wire vocabulary** both
+   transport tiers speak (`ViewCommand`, `SessionEvent`, `ViewSnapshot`, extracted out of `EditViewProtocol`, and
+   `EditSessionUnavailableException`) → the neutral `editsession` core. The `server → client` cycle the host
+   would induce (it *constructs and drives* `ProjectSpace`/`ApiChangeRecorder`) was broken by lifting just the
+   surface it needs into core interfaces (`SessionEditor`, `EditSessionSpace`) behind an `EditSessionSdkFactory`
+   construction seam; the client SDK implements them (`ClientEditSessionSdkFactory`) and the composition root
+   wires it in. (The original plan said "`EditViewProtocol` → core"; implementation showed it is host-driving, so
+   only its wire DTOs are core.)
 4. **Split `security` by content:** value-types + strategy/store interfaces → core; `Jdbc*`/`Ldap*`/`Jndi*`
    impls → server.
 5. **Move shared `admin` DTOs → core** (`Job`, `NodeHealth`/`HealthProbe`, `TenantStatus`,
