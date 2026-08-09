@@ -456,10 +456,14 @@ class ServerLauncherTest {
         ServerLauncher.Config local = ServerLauncher.Config.fromEnvironment(Map.of(
                 "VELLUM_AUTH_PROVIDER", "local",
                 "VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS", "310000",
-                "VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME", "root"));
+                "VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME", "root",
+                "VELLUM_AUTH_LOCAL_MAX_LOGIN_FAILURES", "5",
+                "VELLUM_AUTH_LOCAL_MIN_PASSWORD_LENGTH", "12"));
         assertEquals(ServerLauncher.Config.Auth.Provider.LOCAL, local.auth().provider());
         assertEquals(310000, local.auth().localIterations());
         assertEquals("root", local.auth().localBootstrapUsername());
+        assertEquals(5, local.auth().localMaxLoginFailures());
+        assertEquals(12, local.auth().localMinPasswordLength());
     }
 
     @Test

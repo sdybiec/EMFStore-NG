@@ -27,9 +27,13 @@ import com.humanfactor.emf.repository.security.AuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.BasicPasswordPolicy;
 import com.humanfactor.emf.repository.security.CredentialStore;
 import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
+import com.humanfactor.emf.repository.security.InMemoryLoginThrottle;
+import com.humanfactor.emf.repository.security.LoginThrottle;
 import com.humanfactor.emf.repository.security.PasswordHasher;
+import com.humanfactor.emf.repository.security.PasswordPolicy;
 import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
 import com.humanfactor.emf.repository.security.StoredCredential;
 import com.humanfactor.emf.repository.security.server.HttpJwkSource;
@@ -202,7 +206,8 @@ public final class ServerLauncher {
         public record Auth(Provider provider, String ldapUrl, String ldapDnPattern,
                            String oidcIssuer, String oidcAudience, String oidcJwksUri, String oidcUsernameClaim,
                            int localIterations, String localPepper, String localBootstrapUsername,
-                           String localBootstrapPassword) {
+                           String localBootstrapPassword, int localMaxLoginFailures, int localLockoutSeconds,
+                           int localMinPasswordLength, String localPasswordDenylist) {
 
             /** The built-in authentication providers selectable through {@code vellum.auth.provider}. */
             public enum Provider { MEMORY, LDAP, OIDC, LOCAL }
@@ -238,16 +243,27 @@ public final class ServerLauncher {
                                 "vellum.auth.oidc.jwks-uri is required when vellum.auth.provider=oidc");
                     }
                 }
-                if (provider == Provider.LOCAL && localIterations < MIN_PBKDF2_ITERATIONS) {
-                    throw new IllegalArgumentException(
-                            "vellum.auth.local.pbkdf2-iterations must be >= " + MIN_PBKDF2_ITERATIONS
-                                    + " when vellum.auth.provider=local: " + localIterations);
+                if (provider == Provider.LOCAL) {
+                    if (localIterations < MIN_PBKDF2_ITERATIONS) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.local.pbkdf2-iterations must be >= " + MIN_PBKDF2_ITERATIONS
+                                        + " when vellum.auth.provider=local: " + localIterations);
+                    }
+                    if (localMaxLoginFailures < 0) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.local.max-login-failures must be >= 0: " + localMaxLoginFailures);
+                    }
+                    if (localMinPasswordLength < 0) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.local.min-password-length must be >= 0: " + localMinPasswordLength);
+                    }
                 }
             }
 
             /** The development default: authenticate against the in-memory {@code vellum.users} map. */
             public static Auth memory() {
-                return new Auth(Provider.MEMORY, null, null, null, null, null, null, 0, null, null, null);
+                return new Auth(Provider.MEMORY, null, null, null, null, null, null, 0, null, null, null,
+                        0, 60, 0, null);
             }
         }
 
@@ -378,7 +394,11 @@ public final class ServerLauncher {
                     cfg.getInt(VellumConfigKeys.AUTH_LOCAL_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_ITERATIONS),
                     secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_PEPPER),
                     cfg.find(VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_USERNAME).orElse(null),
-                    secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_PASSWORD));
+                    secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_PASSWORD),
+                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_MAX_LOGIN_FAILURES, 0),
+                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_LOCKOUT_SECONDS, 60),
+                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_MIN_PASSWORD_LENGTH, 0),
+                    cfg.find(VellumConfigKeys.AUTH_LOCAL_PASSWORD_DENYLIST).orElse(null));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -597,8 +617,10 @@ public final class ServerLauncher {
         }
         if (local != null) {
             // The operator user-lifecycle surface over the SAME credential store the login path verifies, with
-            // session revocation bound to this node's SessionManager (fleet-wide over a shared session store).
-            adminApi.withLocalUsers(new LocalUserAdmin(local.store(), local.hasher(), sessions::revokeUser));
+            // session revocation bound to this node's SessionManager (fleet-wide over a shared session store) and
+            // the SAME password policy the provider enforces on login-time rehashes.
+            adminApi.withLocalUsers(new LocalUserAdmin(
+                    local.store(), local.hasher(), sessions::revokeUser, local.policy()));
         }
 
         // The HTTP provider (production-readiness PROD-13): the JDK com.sun.net.httpserver default, or the
@@ -733,18 +755,41 @@ public final class ServerLauncher {
         };
     }
 
-    /** The {@code local} provider's shared pieces: the credential store and hasher back both login and user-admin. */
-    private record LocalComponents(CredentialStore store, PasswordHasher hasher, AuthenticationStrategy strategy) {
+    /** Base lockout window cap for the {@code local} provider's failed-login backoff. */
+    private static final long LOCKOUT_MAX_MILLIS = 900_000; // 15 minutes
+
+    /** The {@code local} provider's shared pieces: the store/hasher back both login and user-admin; the policy gates new passwords. */
+    private record LocalComponents(CredentialStore store, PasswordHasher hasher, AuthenticationStrategy strategy,
+                                   PasswordPolicy policy) {
     }
 
-    /** Builds the {@code local} provider: a PBKDF2 hasher (+ optional pepper), a credential store, and a one-time admin seed. */
+    /** Builds the {@code local} provider: a PBKDF2 hasher (+ optional pepper), a credential store, a one-time admin seed, and Phase-3 protections. */
     private static LocalComponents localComponents(Config.Auth auth, DataSource ds) {
         byte[] pepper = auth.localPepper() == null
                 ? new byte[0] : auth.localPepper().getBytes(StandardCharsets.UTF_8);
         PasswordHasher hasher = new Pbkdf2PasswordHasher(auth.localIterations(), pepper);
         CredentialStore store = ds != null ? new JdbcCredentialStore(ds) : new InMemoryCredentialStore();
         bootstrapAdmin(auth, store, hasher);
-        return new LocalComponents(store, hasher, new LocalPasswordAuthenticationStrategy(store, hasher));
+
+        LoginThrottle throttle = auth.localMaxLoginFailures() > 0
+                ? new InMemoryLoginThrottle(auth.localMaxLoginFailures(), auth.localLockoutSeconds() * 1000L,
+                        LOCKOUT_MAX_MILLIS, System::currentTimeMillis)
+                : LoginThrottle.NONE;
+        PasswordPolicy policy = passwordPolicy(auth);
+        return new LocalComponents(store, hasher,
+                new LocalPasswordAuthenticationStrategy(store, hasher, throttle), policy);
+    }
+
+    /** The {@code local} provider's password policy (a length floor + optional deny list), or NONE when unconfigured. */
+    private static PasswordPolicy passwordPolicy(Config.Auth auth) {
+        String denyRaw = auth.localPasswordDenylist();
+        java.util.Set<String> denied = denyRaw == null || denyRaw.isBlank()
+                ? java.util.Set.of()
+                : java.util.Set.of(denyRaw.split("\\s*,\\s*"));
+        if (auth.localMinPasswordLength() <= 0 && denied.isEmpty()) {
+            return PasswordPolicy.NONE;
+        }
+        return new BasicPasswordPolicy(auth.localMinPasswordLength(), denied);
     }
 
     /** Seeds the configured bootstrap admin once, only when both username and password are set and the user is absent. */

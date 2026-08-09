@@ -1,6 +1,6 @@
 # ADR 0003 — Local username/password credential store (`local` auth provider)
 
-- **Status:** Accepted — Phase 1 & Phase 2 implemented (Phase 3 pending)
+- **Status:** Accepted — implemented (Phases 1–3)
 - **Date:** 2026-08-09
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `security` core/server split and the pluggable
@@ -99,8 +99,11 @@ node authenticates against the same store, as sessions and ACLs already are. Col
 > Phase 2 landed the operator user-lifecycle surface (`LocalUserAdmin` behind `AdminControlApi`'s operator gate +
 > audit, exposed on `AdminHttpServer` `/admin/users*` and `AdminHttpClient`): create / reset / enable-disable /
 > delete / list, self-service change-password, and **session revocation** on any credential change
-> (`SessionStore.deleteByUser` → `SessionManager.revokeUser`, fleet-wide). Phase 3 (lockout/backoff + password
-> policy) is pending.
+> (`SessionStore.deleteByUser` → `SessionManager.revokeUser`, fleet-wide). Phase 3 landed opt-in account protection
+> — a `LoginThrottle` seam with an `InMemoryLoginThrottle` (exponential backoff, wired into the strategy) and a
+> `PasswordPolicy` seam with `BasicPasswordPolicy` (length floor + deny list, enforced in `LocalUserAdmin`), both
+> off by default and configured via `vellum.auth.local.*`. The lockout throttle is per-node; a fleet-shared JDBC
+> `LoginThrottle` (so backoff can't be reset by rotating nodes) is the natural follow-on behind the same seam.
 
 ### 4. Selection, coexistence, and the fate of `memory`
 

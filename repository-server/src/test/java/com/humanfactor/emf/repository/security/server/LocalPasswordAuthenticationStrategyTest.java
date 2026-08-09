@@ -4,12 +4,15 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.CredentialStore;
 import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
+import com.humanfactor.emf.repository.security.InMemoryLoginThrottle;
 import com.humanfactor.emf.repository.security.PasswordHasher;
 import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
 import com.humanfactor.emf.repository.security.StoredCredential;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -64,6 +67,26 @@ class LocalPasswordAuthenticationStrategyTest {
     void aBlankUsernameOrEmptyPasswordIsRejected() {
         assertThrows(AuthenticationException.class, () -> authenticate("", "s3cret"));
         assertThrows(AuthenticationException.class, () -> authenticate("alice", ""));
+    }
+
+    @Test
+    void repeatedFailuresLockTheAccountEvenForTheCorrectPasswordUntilTheWindowElapses() {
+        AtomicLong clock = new AtomicLong(0);
+        var throttle = new InMemoryLoginThrottle(3, 1_000, 8_000, clock::get);
+        var throttled = new LocalPasswordAuthenticationStrategy(store, hasher, throttle);
+
+        for (int i = 0; i < 3; i++) {
+            assertThrows(AuthenticationException.class,
+                    () -> throttled.authenticate(new Credentials("alice", "wrong")));
+        }
+        // Now locked: even the CORRECT password is refused while the window is open.
+        AuthenticationException locked = assertThrows(AuthenticationException.class,
+                () -> throttled.authenticate(new Credentials("alice", "s3cret")));
+        assertTrue(locked.getMessage().contains("locked"), locked.getMessage());
+
+        // After the window elapses the correct password works again, and success clears the count.
+        clock.set(1_000);
+        assertEquals("alice", throttled.authenticate(new Credentials("alice", "s3cret")));
     }
 
     @Test

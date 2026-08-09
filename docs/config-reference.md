@@ -90,6 +90,10 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.auth.local.pepper` | no | — | no | no | Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore |
 | `vellum.auth.local.bootstrap-username` | no | — | no | no | If set with a bootstrap password, seeds this admin user into the local store once when absent |
 | `vellum.auth.local.bootstrap-password` | no | — | no | no | Bootstrap admin password for the local provider (prefer VELLUM_SECRET_*); used only to seed a missing bootstrap user |
+| `vellum.auth.local.max-login-failures` | no | `0` | no | no | Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout |
+| `vellum.auth.local.lockout-seconds` | no | `60` | no | no | Base lockout window (seconds) for the local provider's failed-login backoff; doubles per further failure up to a cap |
+| `vellum.auth.local.min-password-length` | no | `0` | no | no | Minimum length the local provider requires of new passwords; 0 disables the length check |
+| `vellum.auth.local.password-denylist` | no | — | no | no | Comma-separated passwords the local provider rejects (breached/common); matched case-insensitively |
 | `vellum.users` | no | `admin:admin` | no | no | memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production) |
 | `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |
 | `vellum.identity.max-commits` | no | — | no | yes | Per-identity commit budget (omit for uncapped) |

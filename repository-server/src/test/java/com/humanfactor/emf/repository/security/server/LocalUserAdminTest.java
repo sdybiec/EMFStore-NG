@@ -2,8 +2,12 @@ package com.humanfactor.emf.repository.security.server;
 
 import com.humanfactor.emf.repository.api.admin.UserAccount;
 import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.BasicPasswordPolicy;
 import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
 import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
+import com.humanfactor.emf.repository.security.WeakPasswordException;
+
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,6 +103,23 @@ class LocalUserAdminTest {
         admin.delete("alice");
         assertTrue(store.find("alice").isEmpty());
         assertEquals(List.of("alice"), revoked);
+    }
+
+    @Test
+    void aConfiguredPolicyRejectsWeakPasswordsOnCreateChangeAndReset() {
+        var strict = new LocalUserAdmin(store, hasher, revoked::add,
+                new BasicPasswordPolicy(8, Set.of("password")));
+
+        assertThrows(WeakPasswordException.class, () -> strict.create("alice", "short".toCharArray()));
+        assertThrows(WeakPasswordException.class, () -> strict.create("alice", "password".toCharArray()));
+        assertTrue(store.find("alice").isEmpty(), "a rejected create stores nothing");
+
+        strict.create("alice", "long-enough".toCharArray());
+        assertThrows(WeakPasswordException.class, () -> strict.resetPassword("alice", "weak".toCharArray()));
+        assertThrows(WeakPasswordException.class,
+                () -> strict.changePassword("alice", "long-enough".toCharArray(), "weak".toCharArray()));
+        // The good original password survives the rejected changes.
+        assertTrue(hasher.verify("long-enough".toCharArray(), store.find("alice").orElseThrow().verifier()));
     }
 
     @Test

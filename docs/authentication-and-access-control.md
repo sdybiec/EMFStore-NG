@@ -123,6 +123,10 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 | `vellum.auth.local.pepper` / `VELLUM_AUTH_LOCAL_PEPPER` | — | Optional server-wide pepper HMAC'd into `local` hashes — prefer `VELLUM_SECRET_*`; kept out of the datastore. |
 | `vellum.auth.local.bootstrap-username` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME` | — | With a bootstrap password, seeds this admin into the `local` store once when absent. |
 | `vellum.auth.local.bootstrap-password` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD` | — | Bootstrap admin password — prefer `VELLUM_SECRET_*`; used only to seed a missing bootstrap user. |
+| `vellum.auth.local.max-login-failures` / `VELLUM_AUTH_LOCAL_MAX_LOGIN_FAILURES` | `0` | Failed logins before lockout with exponential backoff; `0` disables it. |
+| `vellum.auth.local.lockout-seconds` / `VELLUM_AUTH_LOCAL_LOCKOUT_SECONDS` | `60` | Base lockout window; doubles per further failure up to a cap. |
+| `vellum.auth.local.min-password-length` / `VELLUM_AUTH_LOCAL_MIN_PASSWORD_LENGTH` | `0` | Minimum length required of new passwords; `0` disables the check. |
+| `vellum.auth.local.password-denylist` / `VELLUM_AUTH_LOCAL_PASSWORD_DENYLIST` | — | Comma-separated passwords to reject (breached/common), case-insensitive. |
 | `vellum.users` / `VELLUM_USERS` | `admin:admin` | `memory`-provider credentials: `user:pass,user:pass,…` — seeds the in-memory `AuthenticationStrategy`. |
 | `vellum.operators` / `VELLUM_OPERATORS` | first user | Usernames granted the **server-operator** role (comma-separated). |
 | `vellum.db.url` / `VELLUM_DB_URL` | — | A JDBC URL switches the node to **fleet mode**: sessions **and** ACLs move to the shared database (`JdbcSessionStore`, `JdbcAclStore`), so a login or grant on one node is honored on every node. |
@@ -161,7 +165,10 @@ balancer share one consistent authz state.
   **User lifecycle** is managed on the operator tier (`AdminControlApi` / `AdminHttpServer`, audited): create,
   reset password, enable/disable, delete, list — plus **self-service change-password** — and any change that could
   strand a session (a password change/reset, a disable, a delete) **revokes that user's sessions** through the
-  shared `SessionStore` (fleet-wide). Account lockout/backoff and password policy are the remaining later phase.
+  shared `SessionStore` (fleet-wide). **Account protection** is opt-in: a failed-login **lockout with exponential
+  backoff** (`vellum.auth.local.max-login-failures`, keyed per-username) and a **password policy** (a length floor
+  + optional breached/common deny list, `vellum.auth.local.min-password-length` / `-password-denylist`), both off
+  by default.
 
 Each provider's required keys are validated at boot — an `ldap` provider with no URL or a DN pattern missing
 `{0}`, an `oidc` provider with no issuer/audience/JWKS URI, or a `local` provider with a work factor below the
@@ -246,7 +253,13 @@ VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS="600000"             # work factor; raising 
 VELLUM_SECRET_VELLUM_AUTH_LOCAL_PEPPER="<server-secret>"  # optional pepper, HMAC'd in; never stored beside the hash
 VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME="root"              # seed one admin once, when absent…
 VELLUM_SECRET_VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD="<pw>" # …password via a secret, not plain config
+VELLUM_AUTH_LOCAL_MAX_LOGIN_FAILURES="5"                 # opt-in: lock after 5 failures (exponential backoff)
+VELLUM_AUTH_LOCAL_MIN_PASSWORD_LENGTH="10"               # opt-in: reject new passwords shorter than 10
+VELLUM_AUTH_LOCAL_PASSWORD_DENYLIST="password,123456789" # opt-in: reject these (breached/common), case-insensitive
 VELLUM_OPERATORS="root"
+# Operators manage users on the admin port (AdminHttpClient / /admin/users*): create, reset, enable/disable,
+# delete, list — and any user can change their own password (/admin/users/self-password). A password change,
+# reset, disable, or delete revokes that user's sessions.
 # The client presents the username/password on login exactly as with the memory provider:
 #   client.login("root", "<pw>")
 # → ServerLauncher verifies against the salted PBKDF2 verifier; a below-target verifier is rehashed on success.
@@ -328,13 +341,19 @@ Key posture points for review:
   **removes all of that user's sessions** from the (shared) `SessionStore` — immediate and fleet-wide — so an
   outstanding token cannot outlive the credential it was issued against. Self-service change logs the user out
   everywhere, and every operator user-admin action is audited on the operator tier.
+- **Brute force is throttled, weak passwords are refused** (opt-in). With `vellum.auth.local.max-login-failures`
+  set, repeated failures lock the account with **exponential backoff** — chosen over a permanent hard lock, which
+  would let an attacker deny a victim service. With a password policy set, new passwords must clear a length floor
+  and an optional deny list (NIST 800-63B: length + breach screening, *not* forced composition/rotation). The
+  current lockout is per-node — a fleet-shared throttle is a JDBC binding behind the same seam.
 
 Known gaps worth tracking (honest, not hidden):
 
 - Config-selectable auth ships **`memory`, `ldap`, `oidc`, and `local`**; `oidc` covers RSA-/ECDSA-/EdDSA-signed
   JWTs, and `local` covers Vellum's own PBKDF2-hashed username/password store with an audited operator-tier user
-  lifecycle + self-service change (**account lockout/backoff and password policy are the remaining phase** per ADR
-  0003). Opaque (non-JWT) tokens, ROPC/token-exchange
+  lifecycle, self-service change, and opt-in lockout/backoff + password policy (**ADR 0003 fully implemented; the
+  lockout throttle is per-node, a fleet-shared JDBC binding being the natural follow-on**). Opaque (non-JWT)
+  tokens, ROPC/token-exchange
   flows, and header-trust proxies still require composing the node yourself (see
   [External identity providers](#external-identity-providers--config-selectable-ldap-oidc-local)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
@@ -361,6 +380,8 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 | Operator user-admin: gating, audit, not-configured, self-service change | `admin.AdminControlApiTest` | `repository-server` |
 | Session revocation by user (in-memory + JDBC) | `security.SessionRevocationTest`, `security.server.JdbcSessionRevocationTest` | `repository-core` / `-server` |
 | Operator user-admin end-to-end over HTTP (create/reset/disable/self-change → revoke) | `it.transport.AdminUserManagementHttpTest` | `repository-integration-tests` |
+| Failed-login lockout with exponential backoff | `security.InMemoryLoginThrottleTest`, `security.server.LocalPasswordAuthenticationStrategyTest` | `repository-core` / `-server` |
+| Password policy: length floor + case-insensitive deny list | `security.BasicPasswordPolicyTest`, `security.server.LocalUserAdminTest` | `repository-core` / `-server` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |
 | Fleet-wide ACL store | `security.server.JdbcAclStoreTest` | `repository-server` |

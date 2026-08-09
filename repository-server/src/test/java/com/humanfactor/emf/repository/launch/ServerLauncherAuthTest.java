@@ -280,6 +280,41 @@ class ServerLauncherAuthTest {
     }
 
     @Test
+    void localPhase3ProtectionKeysParse() {
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.max-login-failures", "5",
+                "vellum.auth.local.lockout-seconds", "120",
+                "vellum.auth.local.min-password-length", "12",
+                "vellum.auth.local.password-denylist", "password, hunter2"));
+        assertEquals(5, config.auth().localMaxLoginFailures());
+        assertEquals(120, config.auth().localLockoutSeconds());
+        assertEquals(12, config.auth().localMinPasswordLength());
+        assertEquals("password, hunter2", config.auth().localPasswordDenylist());
+    }
+
+    @Test
+    void localLockoutRefusesEvenACorrectPasswordAfterTooManyFailures() {
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.max-login-failures", "2",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+
+        // Two failures reach the threshold and lock the account (base window is 60s — still open during the test).
+        for (int i = 0; i < 2; i++) {
+            assertThrows(AuthenticationException.class,
+                    () -> strategy.authenticate(new Credentials("root", "wrong")));
+        }
+        AuthenticationException locked = assertThrows(AuthenticationException.class,
+                () -> strategy.authenticate(new Credentials("root", "hunter2")));
+        assertTrue(locked.getMessage().contains("locked"), locked.getMessage());
+    }
+
+    @Test
     void localWithTooLowAWorkFactorFailsAtBoot() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> config(Map.of(
