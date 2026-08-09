@@ -27,13 +27,14 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P6 (spec §9): the sealed, portable export bundle and the import trust boundary. */
 class WorkspaceExchangeTest {
 
     private final Map<String, RepositoryService> servers = new HashMap<>();
     private final ConnectionProvider provider =
-            (server, session) -> ServerConnection.inProcess(servers.get(server.id()));
+            (server, session) -> InProcessServerConnection.of(servers.get(server.id()));
 
     /** Seed a workspace with one committed project holding a Fiction/Grimm structure. */
     private void seed(Path root) {

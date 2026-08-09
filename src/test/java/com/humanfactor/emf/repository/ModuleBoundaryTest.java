@@ -27,19 +27,15 @@ class ModuleBoundaryTest {
 
     /**
      * The client SDK must not reach into the server — the edge that would make {@code repository-client}
-     * unbuildable without {@code repository-server}. One tracked residual remains (ADR 0001): the embedded /
-     * test wiring {@code ServerConnection.inProcess(RepositoryService)} still binds to the concrete service; the
-     * ADR defers relocating that into {@code cli/}. That one class is excluded here so the rule guards everything
-     * else and names precisely what is left to remove — when the residual is gone, drop the exclusion.
+     * unbuildable without {@code repository-server}. This now holds with no exceptions: the last residual, the
+     * in-process {@code ServerConnection} binding onto a concrete {@code RepositoryService}, was relocated to
+     * {@code cli.InProcessServerConnection} (ADR 0001), so the client SDK imports only the neutral {@code api}
+     * contract and the (server-free) transport clients.
      */
     @Test
     void theClientDoesNotDependOnTheServer() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..client..")
-                // Exclude ServerConnection AND its nested classes (the anonymous in-process endpoint the
-                // inProcess(RepositoryService) factory returns lives in ServerConnection$1).
-                .and().haveNameNotMatching(
-                        "com\\.humanfactor\\.emf\\.repository\\.client\\.workspace\\.ServerConnection(\\$.*)?")
                 .should().dependOnClassesThat().resideInAPackage("..server..");
         rule.check(PRODUCTION);
     }

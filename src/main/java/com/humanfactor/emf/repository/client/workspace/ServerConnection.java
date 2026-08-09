@@ -3,7 +3,6 @@ package com.humanfactor.emf.repository.client.workspace;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -12,7 +11,9 @@ import com.humanfactor.emf.repository.version.VersionId;
 /**
  * The client-side capability to reach one server (spec §4.3): the {@link RepositoryEndpoint} the
  * {@code SynchronizationController} drives for sync, plus the checkout/share operations that live
- * outside that interface. Bindings for in-process and HTTP servers are provided as factories.
+ * outside that interface. The HTTP binding is a factory here (the JSON transport client is server-free); the
+ * in-process binding onto a concrete {@code RepositoryService} lives in {@code cli.InProcessServerConnection}
+ * so this client SDK type never imports {@code server} (ADR 0001).
  */
 public interface ServerConnection {
 
@@ -24,17 +25,6 @@ public interface ServerConnection {
 
     /** Publish a new project, returning its root version (spec §6.1). */
     VersionId share(String projectId, Project initial, LogMessage log);
-
-    /** Binding over an in-process {@link RepositoryService} — tests and embedded use. */
-    static ServerConnection inProcess(RepositoryService service) {
-        return new ServerConnection() {
-            @Override public RepositoryEndpoint endpoint() { return service; }
-            @Override public CheckoutResult checkout(String projectId) { return service.checkout(projectId); }
-            @Override public VersionId share(String projectId, Project initial, LogMessage log) {
-                return service.share(projectId, initial, log).id();
-            }
-        };
-    }
 
     /** Binding over a session-carrying {@link RepositoryHttpClient} (spec §13.6). */
     static ServerConnection http(RepositoryHttpClient client) {

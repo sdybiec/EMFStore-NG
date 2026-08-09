@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P3 (spec §16): the workspace wires a SynchronizationController per handle and routes sync. */
 class WorkspaceSdkTest {
@@ -27,7 +28,7 @@ class WorkspaceSdkTest {
 
     private final Map<String, RepositoryService> servers = new HashMap<>();
     private final ConnectionProvider provider =
-            (server, session) -> ServerConnection.inProcess(servers.get(server.id()));
+            (server, session) -> InProcessServerConnection.of(servers.get(server.id()));
 
     private RepositoryService newServer(String id) {
         RepositoryService s = new RepositoryService(new InMemoryPersistenceProvider());

@@ -17,6 +17,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** §8 follow-on: the conflict surface wired through the SDK and CLI between two clients. */
 class ConflictSurfaceSdkTest {
@@ -25,7 +26,7 @@ class ConflictSurfaceSdkTest {
 
     private final Map<String, RepositoryService> servers = new HashMap<>();
     private final ConnectionProvider provider =
-            (server, session) -> ServerConnection.inProcess(servers.get(server.id()));
+            (server, session) -> InProcessServerConnection.of(servers.get(server.id()));
 
     private static InMemoryProject book(String title) {
         InMemoryProject p = new InMemoryProject();

@@ -11,13 +11,14 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P5 (spec §12): the scriptable CLI over the WorkspaceSdk — end-to-end and durable across restart. */
 class WorkspaceCliTest {
 
     private final Map<String, RepositoryService> servers = new HashMap<>();
     private final ConnectionProvider provider =
-            (server, session) -> ServerConnection.inProcess(servers.get(server.id()));
+            (server, session) -> InProcessServerConnection.of(servers.get(server.id()));
 
     private WorkspaceCli cli(Path root) {
         servers.putIfAbsent("s1", new RepositoryService(new InMemoryPersistenceProvider()));
