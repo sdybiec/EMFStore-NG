@@ -1,0 +1,268 @@
+# Vellum Workbench — Drill-down: Scaffolding & Shell (M0, M1)
+
+- **Status:** Draft
+- **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§3, §4.1, §5, M0, M1)
+- **Grounded in:** the client SDK workspace layer —
+  `client/workspace/{Workspace,WorkspaceLocator,WorkspaceStore,ProjectSpaceHandle}`,
+  `client/workspace/directory/DirectoryFacade` (+ `DirNode`/`NodeKind`), `client/ProjectSpace`; the reactor
+  `pom.xml` (Java 17); packaging mechanics shared with
+  [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) (M11).
+
+The two foundation milestones. **M0** stands up the first Tycho/OSGi module so an *empty* product launches. **M1**
+lays the **workbench shell** — advisors, the Modeling perspective, the workspace model, and the Model Explorer —
+that every later milestone (M2–M10) plugs into. Nothing here touches the server or the wire.
+
+---
+
+## 1. Scope split
+
+| | M0 · Scaffolding | M1 · Workbench shell |
+|---|---|---|
+| **Goal** | an empty product launches on the dev platform | a usable, persistent workbench with a live navigator |
+| **Deliver** | reactor module, 5 bundle skeletons, `.target`, p2-wrap of client+emf, feature + `.product`, branding | advisors, Modeling perspective, workspace model over the SDK, Model Explorer, extension seams, persistence |
+| **Server** | none | none |
+| **Exit** | `New → Vellum Workbench` opens an empty branded window | import a local `.ecore`, see it in the navigator, restart and it is still there |
+
+M0 is the subset of the M11 packaging story needed to *run*; M11 later adds cross-platform export, the test
+matrix, and provenance. This drill-down does not re-specify Tycho — it references M11 and focuses on the module
+skeleton and the shell.
+
+## 2. M0 — bundle skeleton & wiring
+
+Five OSGi bundles (parent §3), each with `MANIFEST.MF` + `build.properties`; `app` also carries `plugin.xml` and
+the `.product`. Dependencies are **manifest-declared** (`Require-Bundle` / `Import-Package`), mirroring the Maven
+layering.
+
+```mermaid
+flowchart TD
+  subgraph vellum["Vellum bundles (Tycho eclipse-plugin)"]
+    app["com.vellum.workbench.app<br/>product · advisors · perspectives · branding"]
+    ui["com.vellum.workbench.ui<br/>views · editors · dialogs · wizards"]
+    coreB["com.vellum.workbench.core<br/>workspace model · session mgr · local-server ctl (no SWT)"]
+    dev["com.vellum.workbench.dev<br/>developer perspective · diagnostics"]
+    emfui["com.vellum.workbench.emf<br/>reflective editor glue · onboarding"]
+  end
+  app --> ui --> coreB
+  dev --> coreB
+  emfui --> ui
+  coreB --> clientB["repository-client (p2-wrapped bundle)"]
+  emfui --> emfB["repository-emf (p2-wrapped) + org.eclipse.emf.edit.ui"]
+  ui --> eclipseB["org.eclipse.ui · workbench · ui.views.properties"]
+```
+
+- **`core` stays SWT-free** so the workspace model, session manager, and local-server controller (M3) are
+  headless-unit-testable and reusable outside the UI.
+- `repository-client` / `repository-emf` arrive as **bundles** via the p2 wrap (M11 §3) — `core`/`emf` just
+  `Require-Bundle` them.
+- Version ranges are pinned against the `.target`, not floating.
+
+## 3. M0 — target platform
+
+A single pinned `.target` file drives reproducible resolution (M11 §3, §9):
+
+```text
+com.vellum.workbench.target  (.target file)
+  - Eclipse release p2 repo         (fixed release URL + version)   // org.eclipse.ui, workbench, ...
+  - EMF + EMF.Edit(.ui) p2 repo     (fixed EMF version)             // reflective editors, item providers
+  - Vellum p2 repo                  (built from the reactor jars)   // repository-client, repository-emf
+// every bundle resolves ONLY against this target — no floating "latest"
+```
+
+- Referenced by the parent reactor so `mvn verify` resolves the same set the IDE does.
+- The Vellum p2 repo is produced by the M11 p2-wrap step; M0 consumes it.
+
+## 4. M0 — product & branding
+
+```text
+com.vellum.workbench.product  (.product, feature-based → the M11 feature)
+  id            = com.vellum.workbench.product
+  application   = org.eclipse.ui.ide.workbench (or a custom application id)
+  defaultPerspective = com.vellum.workbench.perspective.modeling   // M1 delivers it
+  branding      : name "Vellum Workbench", splash, window icons, about text
+  vmArgs/programArgs, -Dosgi.instance.area for the workspace location (§8)
+```
+
+```text
+class WorkbenchApplication implements IApplication:              // com.vellum.workbench.app
+    start(context):
+        display = PlatformUI.createDisplay()
+        code = PlatformUI.createAndRunWorkbench(display, new WorkbenchAdvisor())   // §5
+        return code == RESTART ? EXIT_RESTART : EXIT_OK
+```
+
+- **M0 exit:** with a stub perspective (empty layout) the product launches and shows a branded, empty window. M1
+  replaces the stub with the real Modeling perspective and its parts.
+
+## 5. M1 — advisors
+
+Three standard RCP advisors compose the shell; keep them thin — behavior lives in views/handlers.
+
+```text
+class WorkbenchAdvisor extends WorkbenchAdvisor:
+    getInitialWindowPerspectiveId() = "…perspective.modeling"
+    initialize(cfg): cfg.setSaveAndRestore(true)                  // persist window + editor state
+    postStartup(): WorkspaceModel.INSTANCE.restore()             // §6, §8 — reload servers + project handles
+
+class WorkbenchWindowAdvisor extends WorkbenchWindowAdvisor:
+    preWindowOpen(): show menu + status bar; set initial size/title "Vellum Workbench"
+    createActionBarAdvisor(...) = new ActionBarAdvisor(...)
+
+class ActionBarAdvisor extends ActionBarAdvisor:
+    makeActions(): register retargetable commands (share, checkout, commit, update, …)  // handlers land per-milestone
+    fillMenuBar/fillCoolBar(): File · Edit · Vellum · Window · Help
+```
+
+- Actions are **declared** here but their handlers are contributed by later milestones (M4/M5/M6…), so the shell
+  never needs editing when a sync feature lands.
+
+## 6. M1 — workspace model over the SDK
+
+The RCP model is a **thin projection** over the existing SDK workspace layer — it adds UI state (selection,
+dirty, decoration) and events, not a second source of truth.
+
+```mermaid
+classDiagram
+  class WorkspaceModel {
+    +servers: ServerInfo[*]
+    +projects: ProjectNode[*]
+    +restore() void
+    +persist() void
+    +addListener(WorkspaceListener) void
+  }
+  class ProjectNode {
+    +handle: ProjectSpaceHandle
+    +state: LOCAL | SHARED | CHECKED_OUT
+    +projectSpace: ProjectSpace
+    +dir: DirectoryFacade
+    +dirty: bool
+  }
+  class SdkWorkspace {
+    +projectSpaces(): ProjectSpaceHandle[*]
+    +servers(): ServerInfo[*]
+    +open(handle): ProjectSpace
+  }
+  WorkspaceModel --> SdkWorkspace : wraps client/workspace/Workspace
+  WorkspaceModel o-- ProjectNode
+  ProjectNode --> DirectoryFacade : list/tree(path) → DirNode
+  ProjectNode --> ProjectSpace
+```
+
+```text
+// com.vellum.workbench.core — no SWT
+class WorkspaceModel:                                            // singleton, event source
+    locator = WorkspaceLocator.atRoot(instanceArea())           // Eclipse -Dosgi.instance.area (§8)
+    restore():
+        sdk = locator.locate()                                   // WorkspaceStore.load() — existing SPI
+        for h in sdk.projectSpaces(): projects += ProjectNode(h, open lazily)
+        servers = sdk.servers(); fire(WORKSPACE_LOADED)
+    persist(): locator.persist(toSdkWorkspace())                 // WorkspaceStore.persist()
+    open(node): node.projectSpace ??= locator.open(node.handle)  // lazy; installs recorder (M2) on first open
+```
+
+- **Reuses the SDK's `WorkspaceStore` persistence SPI** and `WorkspaceLocator` (already present) — the RCP layer
+  adds no new on-disk format, only the Eclipse instance-area location and change events for the views.
+- `ProjectNode.state` maps 1:1 to `ProjectSpaceHandle` origin (LOCAL / SHARED / CHECKED_OUT), the same states M4
+  transitions.
+
+## 7. M1 — Model Explorer
+
+A lazy `TreeViewer` over `DirectoryFacade`; the one navigator every milestone contributes context actions to.
+
+```text
+class ModelExplorerView extends ViewPart:                        // com.vellum.workbench.ui
+    contentProvider:
+        roots()          = WorkspaceModel.projects
+        children(node)   = node is ProjectNode ? dir.list("/")        // DirNode[*]
+                         : node is DirNode(FOLDER) ? dir.list(node.path)
+                         : []                                          // MODEL/FILE are leaves
+    labelProvider:  icon by NodeKind (FOLDER/MODEL/FILE) + project state
+    decorator:      dirty badge (uncommitted), state badge (LOCAL/SHARED/CHECKED_OUT), not-yet-uploaded (M9)
+    selection → Properties view; double-click MODEL → open reflective editor (M2)
+    context menu = a declared menu contribution filled by later milestones (share/checkout/commit/…)
+    refresh on WorkspaceModel events (WORKSPACE_LOADED, node dirty, structure change)
+```
+
+- **Content pulls straight from `DirectoryFacade.list/tree`** (`DirNode{id,name,kind,path}`) — no shadow tree.
+- The context menu is a **stable extension surface**: M4 adds Share/Checkout, M5 Commit/Update, M8 Permissions,
+  M9 Attach — none of them edit the view.
+
+## 8. M1 — persistence & lifecycle
+
+```mermaid
+sequenceDiagram
+  participant P as Platform
+  participant WA as WorkbenchAdvisor
+  participant WM as WorkspaceModel
+  participant L as WorkspaceLocator
+  participant ST as WorkspaceStore (SDK SPI)
+  participant NAV as Model Explorer
+  P->>WA: postStartup
+  WA->>WM: restore()
+  WM->>L: locate()
+  L->>ST: load()
+  ST-->>WM: servers + project handles
+  WM-->>NAV: WORKSPACE_LOADED → populate tree
+  Note over WM: project spaces opened lazily on first expand/open
+  P->>WA: preShutdown
+  WA->>WM: persist()
+  WM->>L: persist(workspace)
+  L->>ST: persist() + checkpoint open spaces
+```
+
+- **Location:** the Eclipse **instance area** (`-Dosgi.instance.area`) is the workspace root; `WorkspaceLocator`
+  writes per-project state dirs under it (`WorkspaceStore.projectDir`), so uncommitted work survives restart.
+- **Save/restore:** `setSaveAndRestore(true)` keeps open editors/perspective; `WorkspaceModel.persist()` keeps the
+  Vellum-side handles, sessions, and pending change packages.
+- **Offline-first:** none of this needs a server — a first-time user can model locally, quit, and resume before
+  ever sharing.
+
+## 9. M1 — extension seams (so later milestones don't touch the shell)
+
+| Seam | Mechanism | Filled by |
+|---|---|---|
+| Navigator actions | declared context-menu contribution on the Model Explorer | M4/M5/M8/M9 |
+| Auxiliary custom views | `com.vellum.workbench.customView` extension point (parent §10, §12) | M10 + contributed views |
+| Editors | editor extension keyed by model type; default reflective editor | M2 |
+| Perspectives | `org.eclipse.ui.perspectives` | M1 (Modeling), M10 (Developer) |
+| Commands/handlers | retargetable commands declared in the shell, handlers per feature | M4–M9 |
+
+Designing these seams in M1 is what keeps every later milestone **additive**.
+
+## 10. Edge cases
+
+| Case | Handling |
+|---|---|
+| First launch, empty instance area | `WorkspaceStore.load()` returns an empty `Workspace`; navigator shows an empty-state hint. |
+| Corrupt/partial workspace state | load skips unreadable handles with a logged warning; the rest restore. |
+| Project space referenced but data missing | node shows an error decoration; offer Remove (detach) — no crash. |
+| Metamodel for a stored model absent | node lists but the editor prompts *Import Ecore* (M2 handoff) on open. |
+| Two windows | single `WorkspaceModel` (per instance area); views share it; Eclipse already single-instances the area. |
+
+## 11. Testing (M0, M1)
+
+- **M0 (smoke):** the product launches headlessly to the empty perspective; the `.target` resolves with no
+  floating versions; bundles satisfy their `Require-Bundle` against the target.
+- **M1 headless (unit):** `WorkspaceModel.restore/persist` round-trips servers + handles via a fake
+  `WorkspaceStore`; lazy `open()` opens a `ProjectSpace` once; events fire on load/dirty. (SWT-free `core`.)
+- **M1 UI (SWTBot, M11 tier):** import a local `.ecore` → node appears; expand folders (lazy content) → models;
+  select → Properties populates; restart → tree restored.
+
+## 12. Steps feeding M0 & M1
+
+**M0**
+1. **Reactor module** `repository-rcp` (Tycho) + the pinned **`.target`** (Eclipse + EMF + Vellum p2 from M11 §3).
+2. **Bundle skeletons** — five `MANIFEST.MF`/`build.properties`; manifest-declared dependency wiring.
+3. **Product + branding** — `.product`, `WorkbenchApplication`, splash/icons; **stub perspective** so it launches.
+
+**M1**
+4. **Advisors** — `WorkbenchAdvisor`/`WindowAdvisor`/`ActionBarAdvisor`; declare retargetable commands.
+5. **Modeling perspective** (`IPerspectiveFactory`) — navigator left, editor area top-right, auxiliary bottom-right
+   (parent §4.1), with placeholders for later views.
+6. **Workspace model** over the SDK (`core`, SWT-free) + **persistence** via `WorkspaceLocator`/`WorkspaceStore`
+   at the instance area; headless tests.
+7. **Model Explorer** — lazy tree over `DirectoryFacade`, decorations, selection→Properties, empty context menu.
+8. **Extension seams** — customView point, editor/handler/command declarations — then the SWTBot smoke test.
+
+Steps 1–3 give a launchable empty product (M0 exit); 4–8 give a persistent, navigable shell (M1 exit) that M2
+(onboarding) and M3 (local server) build on directly. M0/M1 are the head of the critical path
+(M0 → M1 → M3 → M4 → M5 → M6 → M11) and introduce no server or wire change.

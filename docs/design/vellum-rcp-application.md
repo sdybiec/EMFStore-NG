@@ -570,6 +570,11 @@ prerequisites.
   `repository-emf` jars. Exit: empty product launches.
 - **M3** — the local-server controller (spawn/health/stop) is the riskiest infra; land it early behind the
   Repositories view so every later sync milestone has a server to talk to.
+
+> **Detailed drill-down for M0 & M1:** [vellum-rcp-scaffolding-and-shell.md](vellum-rcp-scaffolding-and-shell.md)
+> (the five OSGi bundle skeletons + pinned `.target`, product/branding so an empty product launches; then the
+> advisors, Modeling perspective, the workspace model wrapping the SDK `Workspace`/`WorkspaceStore`, the lazy
+> Model Explorer over `DirectoryFacade`, and the extension seams that keep M2–M10 additive).
 - **M8** — implement §8 in `repository-server` + client SDK first (with tests in `repository-integration-tests`),
   then the Permissions dialog.
 - **M11** — cross-platform product export, SWTBot UI suite, and an end-to-end integration test that drives the full
