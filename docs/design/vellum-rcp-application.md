@@ -131,6 +131,9 @@ Adds three diagnostic parts (persona #2). Same navigator/editors; auxiliary area
 | **Sync Trace** | Timeline/log of login · share · checkout · commit · update · conflict · merge, with timings and server responses. |
 | **Server Status** (read-only) | Health, quotas, sessions for the configured server (from the admin surface, read-only). |
 
+> **Detailed drill-down for M10:** [vellum-rcp-developer-perspective.md](vellum-rcp-developer-perspective.md) (the
+> three diagnostic views over existing read surfaces + a client `DiagnosticsRecorder`, and `traceId` correlation).
+
 ---
 
 ## 5. Domain / workspace model
