@@ -5,14 +5,24 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.humanfactor.emf</groupId>
-  <artifactId>repository</artifactId>
+  <artifactId>repository-parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
-  <packaging>jar</packaging>
+  <packaging>pom</packaging>
 
-  <name>Vellum</name>
+  <name>Vellum (reactor parent)</name>
   <description>Vellum — an operation-based, offline-capable version control repository for
     EMF models (system codename EMFStore-NG). Brand on top, com.humanfactor.emf.repository
-    library identity underneath. See docs/EMFStore-NG-Specification.md.</description>
+    library identity underneath. See docs/EMFStore-NG-Specification.md.
+
+    Reactor parent (ADR 0001): manages dependency/plugin versions and aggregates the modules.
+    The client/server/core boundaries are already ArchUnit-proven (ModuleBoundaryTest); this
+    scaffold peels the clean leaves first — repository-cli here — with the core/client/server
+    bulk held in repository-app until subsequent passes carve it apart.</description>
+
+  <modules>
+    <module>repository-app</module>
+    <module>repository-cli</module>
+  </modules>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -21,155 +31,137 @@
     <surefire.version>3.2.5</surefire.version>
   </properties>
 
-  <dependencies>
-    <!-- Logging facade (production-readiness PROD-03). Only the SLF4J API is compiled in; a deployer
-         supplies a binding (e.g. logback-classic) plus src/main/resources/logback.xml for JSON output,
-         exactly as the EMF/Hessian bindings are 'provided'. Absent a binding, SLF4J is a no-op. -->
-    <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>slf4j-api</artifactId>
-      <version>2.0.16</version>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter</artifactId>
-      <version>${junit.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <!-- Architecture-boundary tests (ModuleBoundaryTest) — guards the client/server/api module
-         seams ADR 0001 will turn into a Maven reactor. Test-only; never on the production classpath. -->
-    <dependency>
-      <groupId>com.tngtech.archunit</groupId>
-      <artifactId>archunit</artifactId>
-      <version>1.3.0</version>
-      <scope>test</scope>
-    </dependency>
-    <!-- EMF binding (the emf/ package only). 'provided' keeps the Eclipse-free core
-         free of a transitive EMF dependency; consumers opt in by supplying EMF. -->
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
-      <version>2.16.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.ecore</artifactId>
-      <version>2.28.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.common</artifactId>
-      <version>2.28.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <!-- EMF.Edit (EditingDomain, Commands, CommandStack, item providers) for the client tutorial's
-         do/undo editing story. 'provided', like the rest of EMF: the core never needs it. -->
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.edit</artifactId>
-      <version>2.16.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <!-- Hessian binary transport binding (the transport/Hessian* classes only). 'provided'
-         keeps the JDK-only core free of a transitive Hessian dependency; a deployer opts into
-         the binary transport by supplying Hessian, exactly as the EMF binding opts in EMF. -->
-    <dependency>
-      <groupId>com.caucho</groupId>
-      <artifactId>hessian</artifactId>
-      <version>4.0.66</version>
-      <scope>provided</scope>
-    </dependency>
-    <!-- Jakarta servlet deployment of the Hessian RPC endpoint (transport/JettyHessianServer +
-         VellumHessianServlet only). Both 'provided': the JDK-only core never sees a servlet API or a
-         container, and a deployer opts into the Jakarta/Jetty deployment exactly as EMF and Hessian
-         are opted in. jetty-ee10-servlet is the Jetty 12 EE10 (Servlet 6 / jakarta.servlet) container. -->
-    <dependency>
-      <groupId>jakarta.servlet</groupId>
-      <artifactId>jakarta.servlet-api</artifactId>
-      <version>6.0.0</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty.ee10</groupId>
-      <artifactId>jetty-ee10-servlet</artifactId>
-      <version>12.0.16</version>
-      <scope>provided</scope>
-    </dependency>
-    <!-- HTTP/2 for the embedded Jetty binding (JettyHttpServer): the h2/h2c server transport, plus ALPN
-         (jetty-alpn-server + the JDK ALPN provider) so a TLS connector negotiates h2 vs http/1.1. All
-         'provided' — pulled in only when a deployer opts into the Jetty HTTP/2 provider. -->
-    <dependency>
-      <groupId>org.eclipse.jetty.http2</groupId>
-      <artifactId>jetty-http2-server</artifactId>
-      <version>12.0.16</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-alpn-server</artifactId>
-      <version>12.0.16</version>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-alpn-java-server</artifactId>
-      <version>12.0.16</version>
-      <scope>provided</scope>
-    </dependency>
-    <!-- Test-only JDBC driver to exercise the JdbcPersistenceProvider (§12 extension
-         point); the provider itself depends only on java.sql, no vendor lock-in. -->
-    <dependency>
-      <groupId>com.h2database</groupId>
-      <artifactId>h2</artifactId>
-      <version>2.2.224</version>
-      <scope>test</scope>
-    </dependency>
-    <!-- Test-only Eclipse Transformer: the transform-proof test drives it (embedded, no System.exit)
-         to port the Caucho hessian jar javax.servlet -> jakarta.servlet, proving Caucho's own
-         HessianServlet re-namespaces cleanly for those who prefer subclassing it over the skeleton. -->
-    <dependency>
-      <groupId>org.eclipse.transformer</groupId>
-      <artifactId>org.eclipse.transformer.cli</artifactId>
-      <version>0.5.0</version>
-      <scope>test</scope>
-      <exclusions>
-        <!-- The transformer CLI drags in a stale slf4j-simple 1.7.x binding, incompatible with our
-             slf4j-api 2.0; on the classpath it only prints a "bindings targeting 1.7.x … ignored"
-             warning on every test run. Exclude it — tests run against the NOP provider (a deployer
-             supplies the real binding), exactly the intended no-binding behavior. -->
-        <exclusion>
-          <groupId>org.slf4j</groupId>
-          <artifactId>slf4j-simple</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <!-- Test-only embedded LDAP server (UnboundID InMemoryDirectoryServer) to exercise
-         the JndiDirectoryBinder / LdapAuthenticationStrategy against a real directory over
-         the wire; the production binding itself depends only on JDK javax.naming. -->
-    <dependency>
-      <groupId>com.unboundid</groupId>
-      <artifactId>unboundid-ldapsdk</artifactId>
-      <version>7.0.1</version>
-      <scope>test</scope>
-    </dependency>
-  </dependencies>
+  <dependencyManagement>
+    <dependencies>
+      <!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-app</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <!-- Logging facade (PROD-03). Only the SLF4J API is compiled in; a deployer supplies a binding. -->
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-api</artifactId>
+        <version>2.0.16</version>
+      </dependency>
+
+      <!-- EMF binding (the emf/ package only). 'provided' keeps the Eclipse-free core free of a
+           transitive EMF dependency; consumers opt in by supplying EMF. -->
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
+        <version>2.16.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.ecore</artifactId>
+        <version>2.28.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.common</artifactId>
+        <version>2.28.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.edit</artifactId>
+        <version>2.16.0</version>
+      </dependency>
+
+      <!-- Hessian binary transport binding (the transport/hessian classes only). 'provided'. -->
+      <dependency>
+        <groupId>com.caucho</groupId>
+        <artifactId>hessian</artifactId>
+        <version>4.0.66</version>
+      </dependency>
+
+      <!-- Jakarta servlet + Jetty 12 (EE10) deployment of the servers. All 'provided'. -->
+      <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.0.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.jetty.ee10</groupId>
+        <artifactId>jetty-ee10-servlet</artifactId>
+        <version>12.0.16</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.jetty.http2</groupId>
+        <artifactId>jetty-http2-server</artifactId>
+        <version>12.0.16</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.jetty</groupId>
+        <artifactId>jetty-alpn-server</artifactId>
+        <version>12.0.16</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.jetty</groupId>
+        <artifactId>jetty-alpn-java-server</artifactId>
+        <version>12.0.16</version>
+      </dependency>
+
+      <!-- Test-scoped libraries. -->
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter</artifactId>
+        <version>${junit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.tngtech.archunit</groupId>
+        <artifactId>archunit</artifactId>
+        <version>1.3.0</version>
+      </dependency>
+      <dependency>
+        <groupId>com.h2database</groupId>
+        <artifactId>h2</artifactId>
+        <version>2.2.224</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.transformer</groupId>
+        <artifactId>org.eclipse.transformer.cli</artifactId>
+        <version>0.5.0</version>
+        <exclusions>
+          <!-- The transformer CLI drags in a stale slf4j-simple 1.7.x binding; exclude it so tests
+               run against the NOP provider (the intended no-binding behavior). -->
+          <exclusion>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+          </exclusion>
+        </exclusions>
+      </dependency>
+      <dependency>
+        <groupId>com.unboundid</groupId>
+        <artifactId>unboundid-ldapsdk</artifactId>
+        <version>7.0.1</version>
+      </dependency>
+      <dependency>
+        <groupId>org.postgresql</groupId>
+        <artifactId>postgresql</artifactId>
+        <version>42.7.4</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <build>
-    <plugins>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <version>${surefire.version}</version>
-      </plugin>
-    </plugins>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>${surefire.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
   </build>
 
   <profiles>
-    <!-- Supply-chain assurance (production-readiness PROD-17), CI-only. Inactive by default so the offline
-         `mvn -o` build never needs to resolve these plugins; the supply-chain workflow activates it with
-         `-Pci` (where network is available) to emit a CycloneDX SBOM at target/bom.json per build. -->
+    <!-- Supply-chain assurance (PROD-17), CI-only. Inactive by default so the offline `mvn -o` build never
+         resolves these plugins; the supply-chain workflow activates it with `-Pci` (where network is
+         available) to emit one aggregate CycloneDX SBOM at target/bom.json for the reactor. -->
     <profile>
       <id>ci</id>
       <build>
@@ -189,24 +181,6 @@
           </plugin>
         </plugins>
       </build>
-    </profile>
-
-    <!-- PostgreSQL integration tests. Inactive by default so the offline `mvn -o` build never resolves the
-         driver; activate with `-Ppostgres-it` (where the network can fetch it) to put the PostgreSQL JDBC
-         driver on the test classpath. PostgresStoreIntegrationTest still self-skips unless POSTGRES_URL is set,
-         so the profile alone touches no database. Run it, e.g.:
-           POSTGRES_URL=jdbc:postgresql://localhost:5432/vellum POSTGRES_USER=vellum POSTGRES_PASSWORD=... \
-             mvn -Ppostgres-it test -Dtest=PostgresStoreIntegrationTest -->
-    <profile>
-      <id>postgres-it</id>
-      <dependencies>
-        <dependency>
-          <groupId>org.postgresql</groupId>
-          <artifactId>postgresql</artifactId>
-          <version>42.7.4</version>
-          <scope>test</scope>
-        </dependency>
-      </dependencies>
     </profile>
   </profiles>
 </project>

@@ -41,7 +41,7 @@ class OpenApiSpecTest {
 
     @Test
     void everyServerRouteIsDocumented() throws Exception {
-        String spec = Files.readString(Path.of("deploy/api/openapi.yaml"));
+        String spec = Files.readString(com.humanfactor.emf.repository.TestRepoRoot.get().resolve("deploy/api/openapi.yaml"));
         assertTrue(spec.startsWith("openapi: 3"), "not an OpenAPI 3 document");
         for (String route : ROUTES) {
             // Each path key appears as "  <route>:" under paths:.
@@ -53,7 +53,7 @@ class OpenApiSpecTest {
     @Test
     void documentsTheErrorStatusMap() throws Exception {
         // The client reconstructs typed exceptions from these statuses; the spec must show them.
-        String spec = Files.readString(Path.of("deploy/api/openapi.yaml"));
+        String spec = Files.readString(com.humanfactor.emf.repository.TestRepoRoot.get().resolve("deploy/api/openapi.yaml"));
         for (String status : List.of("401", "402", "403", "409", "413", "422", "423", "429", "503")) {
             assertTrue(spec.contains("\"" + status + "\""), "OpenAPI spec does not document HTTP " + status);
         }

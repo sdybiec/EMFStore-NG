@@ -16,7 +16,7 @@ class SupplyChainConfigTest {
 
     @Test
     void ciWorkflowDeclaresSbomScanAndSign() throws Exception {
-        String wf = Files.readString(Path.of(".github/workflows/supply-chain.yml"));
+        String wf = Files.readString(TestRepoRoot.get().resolve(".github/workflows/supply-chain.yml"));
         assertTrue(wf.contains("cyclonedx:makeAggregateBom"), "workflow must generate an SBOM");
         assertTrue(wf.contains("trivy") || wf.contains("Trivy"), "workflow must run a vulnerability scan");
         assertTrue(wf.contains("exit-code: \"1\""), "the vuln scan must GATE the build (fail on findings)");
@@ -26,7 +26,7 @@ class SupplyChainConfigTest {
 
     @Test
     void pomHasTheCiOnlySbomProfileButNotInTheDefaultBuild() throws Exception {
-        String pom = Files.readString(Path.of("pom.xml"));
+        String pom = Files.readString(TestRepoRoot.get().resolve("pom.xml"));
         assertTrue(pom.contains("<id>ci</id>"), "POM must declare the CI profile");
         assertTrue(pom.contains("cyclonedx-maven-plugin"), "CI profile must build the SBOM");
 

@@ -48,7 +48,7 @@ class AdminOpenApiSpecTest {
 
     @Test
     void everyAdminRouteIsDocumented() throws Exception {
-        String spec = Files.readString(Path.of("deploy/api/admin-openapi.yaml"));
+        String spec = Files.readString(com.humanfactor.emf.repository.TestRepoRoot.get().resolve("deploy/api/admin-openapi.yaml"));
         assertTrue(spec.startsWith("openapi: 3"), "not an OpenAPI 3 document");
         assertTrue(spec.contains("\n  /:"), "the console route (GET /) must be documented");
         for (String route : ROUTES) {
@@ -59,7 +59,7 @@ class AdminOpenApiSpecTest {
 
     @Test
     void documentsTheOperatorStatusMap() throws Exception {
-        String spec = Files.readString(Path.of("deploy/api/admin-openapi.yaml"));
+        String spec = Files.readString(com.humanfactor.emf.repository.TestRepoRoot.get().resolve("deploy/api/admin-openapi.yaml"));
         for (String status : List.of("401", "403", "409", "400", "501")) {
             assertTrue(spec.contains("'" + status + "'") || spec.contains("\"" + status + "\""),
                     "admin OpenAPI spec does not document HTTP " + status);

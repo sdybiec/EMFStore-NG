@@ -104,6 +104,21 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
    already clean, this is mostly moving directories and writing POMs.
 4. **Refine to the full target:** peel `repository-emf`, `repository-transport-hessian`, `repository-cli`.
 
+> **Scaffold landed (steps 3–4, leaf-first).** The reactor now exists: a parent aggregator POM
+> (`repository-parent`, packaging `pom`) manages every dependency/plugin version and aggregates the modules;
+> the whole codebase moved under **`repository-app`** (the temporary core+client+server bulk, keeping the
+> ArchUnit `ModuleBoundaryTest` intact); and the first clean leaf **`repository-cli`** is peeled off, depending
+> only on `repository-app`. Rather than the big-bang 4-way cut, we peel leaves first (green at each step). Two
+> findings from doing it: (a) the CLI's `InProcessServerConnection` legitimately bridges client + server, so six
+> CLI-driving tests moved to `repository-cli`'s test tree (they'd cycle if left in `app`); (b) three repo-shape
+> tests (`SupplyChainConfigTest`, the OpenAPI spec tests) read repo-root files by relative path — under the
+> reactor each module runs from its own directory, so a `TestRepoRoot` helper resolves the root via `.git`.
+> **Deferred:** `repository-emf` ({`emf`,`tessera`,`cambium`}) is blocked on a shared test fixture —
+> `GutenbergFixture` builds via EMF yet is consumed by ~9 `admin`/`client`/`server` tests, so peeling `emf`
+> first needs that fixture decoupled (a plain-model builder for the non-EMF consumers). The core/client/server
+> carve-out of `repository-app`, `repository-transport-hessian`, and `repository-integration-tests` are the
+> remaining passes.
+
 ## Options considered
 
 - **A0 — Enforce in place (ArchUnit / `module-info`), stay single-module.** Cheapest; delivers the *guarantee*
