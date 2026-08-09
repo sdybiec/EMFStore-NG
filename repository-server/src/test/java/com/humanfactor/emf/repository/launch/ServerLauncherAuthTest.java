@@ -5,8 +5,11 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.AuthenticationStrategy;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.TestJwts;
 
+import com.sun.net.httpserver.HttpServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.InMemoryListenerConfig;
@@ -14,6 +17,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,8 +41,12 @@ class ServerLauncherAuthTest {
     private static final String BASE_DN = "dc=example,dc=com";
     private static final String DN_PATTERN = "uid={0},ou=people,dc=example,dc=com";
 
+    private static final String OIDC_ISSUER = "https://idp.example.com/realms/vellum";
+    private static final String OIDC_AUDIENCE = "vellum";
+
     private InMemoryDirectoryServer ldap;
     private String ldapUrl;
+    private HttpServer jwksServer;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -57,6 +68,23 @@ class ServerLauncherAuthTest {
         if (ldap != null) {
             ldap.shutDown(true);
         }
+        if (jwksServer != null) {
+            jwksServer.stop(0);
+        }
+    }
+
+    /** Starts a loopback JWKS endpoint publishing {@code kid}'s public key, and returns its URI. */
+    private String startJwks(String kid, KeyPair keyPair) throws Exception {
+        jwksServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        byte[] body = TestJwts.jwksJson(kid, keyPair).getBytes(StandardCharsets.UTF_8);
+        jwksServer.createContext("/jwks", exchange -> {
+            exchange.sendResponseHeaders(200, body.length);
+            try (var os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        jwksServer.start();
+        return "http://localhost:" + jwksServer.getAddress().getPort() + "/jwks";
     }
 
     private static ServerLauncher.Config config(Map<String, String> values) {
@@ -91,6 +119,75 @@ class ServerLauncherAuthTest {
         assertEquals("alice", strategy.authenticate(new Credentials("alice", "s3cret-alice")));
         assertThrows(AuthenticationException.class,
                 () -> strategy.authenticate(new Credentials("alice", "wrong")));
+    }
+
+    @Test
+    void oidcConfigSelectsTheJwtBearerStrategy() {
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "oidc",
+                "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                "vellum.auth.oidc.audience", OIDC_AUDIENCE,
+                "vellum.auth.oidc.jwks-uri", "https://idp.example.com/jwks",
+                "vellum.auth.oidc.username-claim", "email"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.OIDC, config.auth().provider());
+        assertEquals(OIDC_ISSUER, config.auth().oidcIssuer());
+        assertEquals("email", config.auth().oidcUsernameClaim());
+        assertInstanceOf(JwtBearerAuthenticationStrategy.class, ServerLauncher.authenticationStrategy(config));
+    }
+
+    @Test
+    void oidcProviderVerifiesATokenAgainstTheConfiguredJwks() throws Exception {
+        KeyPair keyPair = TestJwts.rsaKeyPair();
+        String jwksUri = startJwks("k1", keyPair);
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "oidc",
+                "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                "vellum.auth.oidc.audience", OIDC_AUDIENCE,
+                "vellum.auth.oidc.jwks-uri", jwksUri));
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", OIDC_ISSUER);
+        claims.put("aud", OIDC_AUDIENCE);
+        claims.put("sub", "alice-sub");
+        claims.put("preferred_username", "alice");
+        claims.put("exp", System.currentTimeMillis() / 1000 + 3600);
+        String token = TestJwts.mint("k1", keyPair.getPrivate(), claims);
+
+        // End to end: the config-selected strategy fetches the served JWKS and verifies a real RS256 token.
+        assertEquals("alice", strategy.authenticate(new Credentials("", token)));
+        assertThrows(AuthenticationException.class,
+                () -> strategy.authenticate(new Credentials("", token + "tampered")));
+    }
+
+    @Test
+    void oidcWithoutIssuerFailsAtBoot() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> config(Map.of(
+                        "vellum.auth.provider", "oidc",
+                        "vellum.auth.oidc.audience", OIDC_AUDIENCE,
+                        "vellum.auth.oidc.jwks-uri", "https://idp.example.com/jwks")));
+        assertTrue(e.getMessage().contains("vellum.auth.oidc.issuer"), e.getMessage());
+    }
+
+    @Test
+    void oidcWithoutAudienceFailsAtBoot() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> config(Map.of(
+                        "vellum.auth.provider", "oidc",
+                        "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                        "vellum.auth.oidc.jwks-uri", "https://idp.example.com/jwks")));
+        assertTrue(e.getMessage().contains("vellum.auth.oidc.audience"), e.getMessage());
+    }
+
+    @Test
+    void oidcWithoutJwksUriFailsAtBoot() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> config(Map.of(
+                        "vellum.auth.provider", "oidc",
+                        "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                        "vellum.auth.oidc.audience", OIDC_AUDIENCE)));
+        assertTrue(e.getMessage().contains("vellum.auth.oidc.jwks-uri"), e.getMessage());
     }
 
     @Test

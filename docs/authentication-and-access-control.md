@@ -23,7 +23,7 @@ Access control is two independent, pluggable layers behind small SPIs in `reposi
 
 | Layer | SPI | Question it answers | Default | Production option |
 |---|---|---|---|---|
-| **Authentication** | `AuthenticationStrategy` | Are these credentials valid, and for whom? | `InMemoryAuthenticationStrategy` (a `username → password` map) | `LdapAuthenticationStrategy` (LDAP search-then-bind) |
+| **Authentication** | `AuthenticationStrategy` | Are these credentials valid, and for whom? | `InMemoryAuthenticationStrategy` (a `username → password` map) | `LdapAuthenticationStrategy` (LDAP bind) or `JwtBearerAuthenticationStrategy` (OIDC/JWT) |
 | **Sessions** | `SessionStore` (via `SessionManager`) | Is this an unexpired, known session? | `InMemorySessionStore` (single node) | `JdbcSessionStore` (shared across a fleet) |
 | **Authorization** | `AuthorizationStrategy` / `AclStore` | May this user take this action on this project? | `AclAuthorizationStrategy` + `InMemoryAclStore` | `JdbcAclStore` (shared ACL across a fleet) |
 
@@ -115,6 +115,10 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 | `vellum.auth.provider` / `VELLUM_AUTH_PROVIDER` | `memory` | Selects the authentication provider: `memory` (the `vellum.users` map) or `ldap` (bind against a directory). |
 | `vellum.auth.ldap.url` / `VELLUM_AUTH_LDAP_URL` | — | LDAP(S) provider URL — **required** when `vellum.auth.provider=ldap` (e.g. `ldaps://ldap.corp:636`). |
 | `vellum.auth.ldap.dn-pattern` / `VELLUM_AUTH_LDAP_DN_PATTERN` | — | Bind-DN pattern with `{0}` for the username — **required** for `ldap` (e.g. `uid={0},ou=people,dc=corp`). |
+| `vellum.auth.oidc.issuer` / `VELLUM_AUTH_OIDC_ISSUER` | — | Expected token `iss` — **required** for `oidc` (e.g. `https://idp.corp/realms/vellum`). |
+| `vellum.auth.oidc.audience` / `VELLUM_AUTH_OIDC_AUDIENCE` | — | Expected token `aud` — **required** for `oidc`. |
+| `vellum.auth.oidc.jwks-uri` / `VELLUM_AUTH_OIDC_JWKS_URI` | — | JWKS URI whose RSA keys verify token signatures — **required** for `oidc`. |
+| `vellum.auth.oidc.username-claim` / `VELLUM_AUTH_OIDC_USERNAME_CLAIM` | `preferred_username` | Token claim taken as the principal (falls back to `sub`). |
 | `vellum.users` / `VELLUM_USERS` | `admin:admin` | `memory`-provider credentials: `user:pass,user:pass,…` — seeds the in-memory `AuthenticationStrategy`. |
 | `vellum.operators` / `VELLUM_OPERATORS` | first user | Usernames granted the **server-operator** role (comma-separated). |
 | `vellum.db.url` / `VELLUM_DB_URL` | — | A JDBC URL switches the node to **fleet mode**: sessions **and** ACLs move to the shared database (`JdbcSessionStore`, `JdbcAclStore`), so a login or grant on one node is honored on every node. |
@@ -128,23 +132,34 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 identity-bearing store (sessions, ACLs, quotas) lives in the shared DB, and many launched nodes behind a load
 balancer share one consistent authz state.
 
-### External identity providers — LDAP is config-selectable
+### External identity providers — config-selectable (LDAP, OIDC)
 
-`ServerLauncher` selects the authentication provider from **`vellum.auth.provider`**: `memory` (the default,
-username→password from `vellum.users`) or **`ldap`**, which binds each login against a directory with
-`LdapAuthenticationStrategy` over `JndiDirectoryBinder`. Setting `vellum.auth.provider=ldap` plus
-`vellum.auth.ldap.url` and `vellum.auth.ldap.dn-pattern` is all it takes — **no composition-root Java**
-(see [recipe 4](#4-ldap-authentication-config-only)). The `ldap` keys are validated at boot: an LDAP provider
-with no URL, no DN pattern, or a pattern missing the `{0}` placeholder fails fast rather than at the first login.
+`ServerLauncher` selects the authentication provider from **`vellum.auth.provider`**, all through configuration —
+**no composition-root Java**:
 
-The **authorization** backend is independently pluggable through the `launch(Config, DataSource, AuthorizationStrategy)`
+- **`memory`** (default) — username→password from `vellum.users`.
+- **`ldap`** — binds each login against a directory with `LdapAuthenticationStrategy` over `JndiDirectoryBinder`;
+  needs `vellum.auth.ldap.url` and `vellum.auth.ldap.dn-pattern` (see [recipe 4](#4-ldap-authentication-config-only)).
+- **`oidc`** — verifies an IdP-issued **JWT bearer token offline** with `JwtBearerAuthenticationStrategy`: the
+  client presents the token, and Vellum checks its RS256 signature against the IdP's JWKS
+  (`vellum.auth.oidc.jwks-uri`, fetched and cached), then the `iss`/`aud`/`exp` claims, and takes the principal
+  from `vellum.auth.oidc.username-claim` (default `preferred_username`, falling back to `sub`). Vellum never sees
+  the user's password — the IdP already authenticated them (see [recipe 5](#5-oidc--jwt-bearer-tokens-config-only)).
+
+Each provider's required keys are validated at boot — an `ldap` provider with no URL or a DN pattern missing
+`{0}`, or an `oidc` provider with no issuer/audience/JWKS URI, fails fast rather than at the first login. The
+**authorization** backend is independently pluggable through the `launch(Config, DataSource, AuthorizationStrategy)`
 overload (e.g. LDAP-group- or policy-service-based authz).
 
-**Still a composition-root concern:** a provider Vellum doesn't ship — OIDC/JWT, a header-trust proxy, a bespoke
-IdP. There is no `oidc` value for `vellum.auth.provider`; supply your own `AuthenticationStrategy` at the
-composition root (see [Extending](#extending-authentication-and-authorization)). Both shipped providers live in
-`repository-server`, so the launcher selects them directly; a provider packaged in another module would register
-through its own SPI, as the Hessian transport does (ADR 0001).
+**Scope of `oidc`:** RS256/384/512 (RSA) token signatures — the ubiquitous OIDC default; EC (`ES*`) tokens are
+not accepted. It verifies tokens the client already holds (no ROPC/password grant, no token exchange), so Vellum
+stays out of the password path.
+
+**Still a composition-root concern:** a provider Vellum doesn't ship — a header-trust reverse proxy, an EC-signed
+or opaque-token IdP, a bespoke scheme. Supply your own `AuthenticationStrategy` at the composition root (see
+[Extending](#extending-authentication-and-authorization)). All shipped providers live in `repository-server`, so
+the launcher selects them directly; a provider packaged in another module would register through its own SPI, as
+the Hessian transport does (ADR 0001).
 
 ---
 
@@ -190,12 +205,27 @@ VELLUM_OPERATORS="alice,bob"                                 # operator tier is 
 #   anonymous-bind hole is closed up front. Combine with recipe 2 for shared sessions across a fleet.
 ```
 
-### 5. A provider Vellum doesn't ship (OIDC / custom) — composition root
+### 5. OIDC / JWT bearer tokens (config only)
+
+```bash
+VELLUM_AUTH_PROVIDER="oidc"
+VELLUM_AUTH_OIDC_ISSUER="https://idp.corp/realms/vellum"                              # expected iss
+VELLUM_AUTH_OIDC_AUDIENCE="vellum"                                                    # expected aud
+VELLUM_AUTH_OIDC_JWKS_URI="https://idp.corp/realms/vellum/protocol/openid-connect/certs"
+VELLUM_AUTH_OIDC_USERNAME_CLAIM="preferred_username"                                  # optional; falls back to sub
+VELLUM_OPERATORS="alice,bob"                                                          # operator tier = token principals
+# The client obtains a token from the IdP out-of-band and presents it as the password:
+#   client.login("", "<id_or_access_token>")
+# → ServerLauncher verifies the RS256 signature against the cached JWKS, then iss/aud/exp, offline.
+```
+
+### 6. A provider Vellum doesn't ship (custom) — composition root
 
 ```java
-// No vellum.auth.provider value selects OIDC; supply your own AuthenticationStrategy and assemble the node.
-AuthenticationStrategy oidc = new MyOidcAuthenticationStrategy(issuer, audience);   // your implementation
-SessionManager sessions = new SessionManager(oidc, new JdbcSessionStore(dataSource));
+// For a scheme with no vellum.auth.provider value (header-trust proxy, EC-signed/opaque tokens, …):
+// supply your own AuthenticationStrategy and assemble the node.
+AuthenticationStrategy custom = new MyAuthenticationStrategy(/* … */);   // your implementation
+SessionManager sessions = new SessionManager(custom, new JdbcSessionStore(dataSource));
 AuthorizationStrategy acl = new AclAuthorizationStrategy(new JdbcAclStore(dataSource));
 SecuredRepositoryService service = new SecuredRepositoryService(repositoryService, sessions, acl);
 // … then mount `service` behind the HTTP transport as ServerLauncher does.
@@ -209,9 +239,10 @@ All four seams are interfaces in `repository-core.security`; you provide an impl
 composition root. None of them require touching the server internals.
 
 - **`AuthenticationStrategy`** — `String authenticate(Credentials)`: return the username or throw
-  `AuthenticationException`. This is where an OIDC/JWT verifier, a header-trust proxy integration, or a bespoke
-  IdP plugs in. For LDAP, reuse `LdapAuthenticationStrategy` and supply a `DirectoryBinder` (the production one
-  is `JndiDirectoryBinder`; substitute a fake in tests).
+  `AuthenticationException`. LDAP (`LdapAuthenticationStrategy` + a `DirectoryBinder`) and OIDC/JWT
+  (`JwtBearerAuthenticationStrategy` + a `JwkSource`) already implement it and are config-selectable; a
+  header-trust proxy or a bespoke IdP plugs in here. Both shipped strategies factor their one external touch out
+  behind a seam (`DirectoryBinder` / `JwkSource`), so the token/DN policy is unit-testable without a live server.
 - **`AuthorizationStrategy`** — `void authorize(Session, projectId, Action)`: throw `AccessDeniedException` to
   deny. Swap the whole model (e.g. group-based or attribute-based) here; pass it via
   `ServerLauncher.launch(config, ds, authorization)`.
@@ -248,11 +279,16 @@ Key posture points for review:
   individually on the operator tier.
 - **Sessions expire** (30-min default lease) and are validated on every call — a leaked token is bounded in time,
   and revocation is immediate in fleet mode (delete from the shared `SessionStore`).
+- **OIDC tokens are verified offline.** Under the `oidc` provider a login carries an IdP-issued JWT; Vellum checks
+  its RS256 signature against the cached JWKS, then `iss`/`aud`/`exp` — no per-login IdP round trip, and Vellum
+  never handles the user's password. A leaked token is bounded by its own `exp` *and* Vellum's session TTL. The
+  empty-token and `none`-alg cases are rejected up front.
 
 Known gaps worth tracking (honest, not hidden):
 
-- Config-selectable auth ships **`memory` and `ldap`** only; any other provider (OIDC/JWT, custom) still requires
-  composing the node yourself (see [External identity providers](#external-identity-providers--ldap-is-config-selectable)).
+- Config-selectable auth ships **`memory`, `ldap`, and `oidc`**; `oidc` covers RSA-signed (RS256/384/512) JWT
+  bearer tokens — EC (`ES*`) or opaque tokens, ROPC/token-exchange flows, and header-trust proxies still require
+  composing the node yourself (see [External identity providers](#external-identity-providers--config-selectable-ldap-oidc)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
   if you need one).
 - The Hessian port trades authentication for a trusted-network assumption — that assumption must hold operationally.
@@ -267,7 +303,9 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 |---|---|---|
 | End-to-end authN → session → per-action authZ, with denials | `example.SecurityAndAuthorizationSyncTest` | `repository-integration-tests` |
 | Shared sessions across a fleet | `example.SharedSessionAndQuotaSyncTest` | `repository-integration-tests` |
-| Config selects the IdP (`memory`/`ldap`), incl. a real LDAP bind + boot validation | `launch.ServerLauncherAuthTest` | `repository-server` |
+| Config selects the IdP (`memory`/`ldap`/`oidc`), incl. real LDAP bind + OIDC token verify + boot validation | `launch.ServerLauncherAuthTest` | `repository-server` |
+| OIDC JWT verification: signature, `iss`/`aud`/`exp`, principal, alg/kid rejects | `security.server.JwtBearerAuthenticationStrategyTest` | `repository-server` |
+| JWKS fetch/cache/rotation over real HTTP | `security.server.HttpJwkSourceTest` | `repository-server` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |
 | Fleet-wide ACL store | `security.server.JdbcAclStoreTest` | `repository-server` |

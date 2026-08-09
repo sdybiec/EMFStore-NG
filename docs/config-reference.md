@@ -79,9 +79,13 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.admin.tls.password` | no | — | yes | no | Admin-port TLS keystore password |
 | `vellum.hessian.tls.keystore` | no | — | no | no | Hessian-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.hessian.tls.password` | no | — | yes | no | Hessian-port TLS keystore password |
-| `vellum.auth.provider` | no | `memory` | no | no | Authentication provider: memory (the vellum.users map) or ldap (bind against a directory) |
+| `vellum.auth.provider` | no | `memory` | no | no | Authentication provider: memory (the vellum.users map), ldap (bind against a directory), or oidc (verify OIDC/JWT bearer tokens) |
 | `vellum.auth.ldap.url` | no | — | no | no | LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636) |
 | `vellum.auth.ldap.dn-pattern` | no | — | no | no | LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com) |
+| `vellum.auth.oidc.issuer` | no | — | no | no | OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum) |
+| `vellum.auth.oidc.audience` | no | — | no | no | Expected token audience (aud), required when vellum.auth.provider=oidc |
+| `vellum.auth.oidc.jwks-uri` | no | — | no | no | JWKS URI whose RSA keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs) |
+| `vellum.auth.oidc.username-claim` | no | `preferred_username` | no | no | Token claim used as the principal under the oidc provider (falls back to sub) |
 | `vellum.users` | no | `admin:admin` | no | no | memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production) |
 | `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |
 | `vellum.identity.max-commits` | no | — | no | yes | Per-identity commit budget (omit for uncapped) |

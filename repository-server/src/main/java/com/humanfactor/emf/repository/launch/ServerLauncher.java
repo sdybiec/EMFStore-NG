@@ -27,9 +27,11 @@ import com.humanfactor.emf.repository.security.AuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.HttpJwkSource;
 import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.server.JndiDirectoryBinder;
+import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
@@ -56,6 +58,7 @@ import com.humanfactor.emf.repository.transport.Tls;
 import javax.net.ssl.SSLContext;
 import java.util.ServiceLoader;
 import javax.sql.DataSource;
+import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -90,8 +93,9 @@ public final class ServerLauncher {
     /**
      * One node's launch configuration. {@code jdbcUrl} null/blank selects the in-memory single-node build;
      * otherwise its driver must be on the classpath. {@code auth} selects the authentication provider (spec §10):
-     * the built-in {@code users} map (username → password, the development default) or a directory bind — a real
-     * deployment sets {@code vellum.auth.provider=ldap} rather than composing the node by hand. {@code operators}
+     * the built-in {@code users} map (username → password, the development default), a directory bind, or OIDC
+     * bearer-token verification — a real deployment sets {@code vellum.auth.provider=ldap} or {@code =oidc} rather
+     * than composing the node by hand. {@code operators}
      * names the usernames granted the server-operator role. A null quota cap leaves that
      * dimension uncapped; both null ⇒ the identity quota is off. Each {@code *TlsKeystore} (a PKCS#12 path)
      * turns its port to HTTPS; null/blank leaves that port plaintext (loopback / development only). The two
@@ -172,16 +176,20 @@ public final class ServerLauncher {
          * authenticates against the built-in {@link Config#users() users} map — the development default;
          * {@code LDAP} binds each login against a directory through
          * {@link com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy LdapAuthenticationStrategy}
-         * over {@link com.humanfactor.emf.repository.security.server.JndiDirectoryBinder JndiDirectoryBinder}.
-         * For {@code LDAP} the provider URL and a DN pattern (carrying the {@code {0}} username placeholder) are
-         * required and validated here, so a misconfiguration fails at boot rather than at the first login. A
-         * provider shipped in another module would plug in through its own SPI, as the Hessian transport does
-         * (ADR&nbsp;0001); the two providers that ship in this module are selected directly.
+         * over {@link com.humanfactor.emf.repository.security.server.JndiDirectoryBinder JndiDirectoryBinder};
+         * {@code OIDC} verifies an identity-provider-issued JWT bearer token offline through
+         * {@link com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy JwtBearerAuthenticationStrategy}
+         * against the IdP's JWKS ({@link com.humanfactor.emf.repository.security.server.HttpJwkSource HttpJwkSource}).
+         * Each provider's required keys ({@code ldap*}: URL + {@code {0}} DN pattern; {@code oidc*}: issuer,
+         * audience, JWKS URI) are validated here, so a misconfiguration fails at boot rather than at the first
+         * login. All three ship in this module and are selected directly; a provider shipped in another module
+         * would plug in through its own SPI, as the Hessian transport does (ADR&nbsp;0001).
          */
-        public record Auth(Provider provider, String ldapUrl, String ldapDnPattern) {
+        public record Auth(Provider provider, String ldapUrl, String ldapDnPattern,
+                           String oidcIssuer, String oidcAudience, String oidcJwksUri, String oidcUsernameClaim) {
 
             /** The built-in authentication providers selectable through {@code vellum.auth.provider}. */
-            public enum Provider { MEMORY, LDAP }
+            public enum Provider { MEMORY, LDAP, OIDC }
 
             public Auth {
                 provider = provider == null ? Provider.MEMORY : provider;
@@ -200,11 +208,25 @@ public final class ServerLauncher {
                                         + ldapDnPattern);
                     }
                 }
+                if (provider == Provider.OIDC) {
+                    if (oidcIssuer == null || oidcIssuer.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.oidc.issuer is required when vellum.auth.provider=oidc");
+                    }
+                    if (oidcAudience == null || oidcAudience.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.oidc.audience is required when vellum.auth.provider=oidc");
+                    }
+                    if (oidcJwksUri == null || oidcJwksUri.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.oidc.jwks-uri is required when vellum.auth.provider=oidc");
+                    }
+                }
             }
 
             /** The development default: authenticate against the in-memory {@code vellum.users} map. */
             public static Auth memory() {
-                return new Auth(Provider.MEMORY, null, null);
+                return new Auth(Provider.MEMORY, null, null, null, null, null, null);
             }
         }
 
@@ -320,12 +342,17 @@ public final class ServerLauncher {
             Auth.Provider provider = switch (raw.toLowerCase(java.util.Locale.ROOT)) {
                 case "memory" -> Auth.Provider.MEMORY;
                 case "ldap" -> Auth.Provider.LDAP;
+                case "oidc" -> Auth.Provider.OIDC;
                 default -> throw new IllegalArgumentException(
-                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory' or 'ldap')");
+                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory', 'ldap', or 'oidc')");
             };
             return new Auth(provider,
                     cfg.find(VellumConfigKeys.AUTH_LDAP_URL).orElse(null),
-                    cfg.find(VellumConfigKeys.AUTH_LDAP_DN_PATTERN).orElse(null));
+                    cfg.find(VellumConfigKeys.AUTH_LDAP_DN_PATTERN).orElse(null),
+                    cfg.find(VellumConfigKeys.AUTH_OIDC_ISSUER).orElse(null),
+                    cfg.find(VellumConfigKeys.AUTH_OIDC_AUDIENCE).orElse(null),
+                    cfg.find(VellumConfigKeys.AUTH_OIDC_JWKS_URI).orElse(null),
+                    cfg.find(VellumConfigKeys.AUTH_OIDC_USERNAME_CLAIM).orElse(null));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -628,13 +655,17 @@ public final class ServerLauncher {
                                 + "EmbeddedServerProvider is on the classpath — add repository-transport-hessian"));
     }
 
+    /** Clock-skew leeway applied to a bearer token's {@code exp}/{@code nbf} under the {@code oidc} provider. */
+    private static final long OIDC_CLOCK_SKEW_MILLIS = 60_000;
+
     /**
      * The authentication strategy selected by {@code vellum.auth.provider} (spec §10): the built-in
-     * {@code vellum.users} map ({@code memory}, the development default) or a directory bind ({@code ldap}) via
-     * {@link LdapAuthenticationStrategy} over a {@link JndiDirectoryBinder}. Both shipped strategies live in this
-     * module, so the launcher selects them directly; a provider packaged in another module would plug in through
-     * its own SPI, as the Hessian transport does (ADR&nbsp;0001). The {@code vellum.auth.ldap.*} values were
-     * already validated when the {@link Config.Auth} was built.
+     * {@code vellum.users} map ({@code memory}, the development default), a directory bind ({@code ldap}) via
+     * {@link LdapAuthenticationStrategy} over a {@link JndiDirectoryBinder}, or OIDC bearer-token verification
+     * ({@code oidc}) via {@link JwtBearerAuthenticationStrategy} against the IdP's JWKS ({@link HttpJwkSource}).
+     * All three shipped strategies live in this module, so the launcher selects them directly; a provider
+     * packaged in another module would plug in through its own SPI, as the Hessian transport does (ADR&nbsp;0001).
+     * Each provider's {@code vellum.auth.*} values were already validated when the {@link Config.Auth} was built.
      */
     static AuthenticationStrategy authenticationStrategy(Config config) {
         Config.Auth auth = config.auth();
@@ -646,6 +677,10 @@ public final class ServerLauncher {
             }
             case LDAP -> new LdapAuthenticationStrategy(
                     auth.ldapDnPattern(), new JndiDirectoryBinder(auth.ldapUrl()));
+            case OIDC -> new JwtBearerAuthenticationStrategy(
+                    auth.oidcIssuer(), auth.oidcAudience(), auth.oidcUsernameClaim(),
+                    new HttpJwkSource(URI.create(auth.oidcJwksUri())),
+                    System::currentTimeMillis, OIDC_CLOCK_SKEW_MILLIS);
         };
     }
 

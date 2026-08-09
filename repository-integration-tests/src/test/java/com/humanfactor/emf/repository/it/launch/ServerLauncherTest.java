@@ -442,6 +442,16 @@ class ServerLauncherTest {
         assertEquals(ServerLauncher.Config.Auth.Provider.LDAP, ldap.auth().provider());
         assertEquals("ldaps://ldap.corp:636", ldap.auth().ldapUrl());
         assertEquals("uid={0},ou=people,dc=corp", ldap.auth().ldapDnPattern());
+
+        ServerLauncher.Config oidc = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_AUTH_PROVIDER", "oidc",
+                "VELLUM_AUTH_OIDC_ISSUER", "https://idp.corp/realms/vellum",
+                "VELLUM_AUTH_OIDC_AUDIENCE", "vellum",
+                "VELLUM_AUTH_OIDC_JWKS_URI", "https://idp.corp/realms/vellum/protocol/openid-connect/certs"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.OIDC, oidc.auth().provider());
+        assertEquals("https://idp.corp/realms/vellum", oidc.auth().oidcIssuer());
+        assertEquals("vellum", oidc.auth().oidcAudience());
+        assertEquals("https://idp.corp/realms/vellum/protocol/openid-connect/certs", oidc.auth().oidcJwksUri());
     }
 
     @Test

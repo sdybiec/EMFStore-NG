@@ -1,0 +1,148 @@
+package com.humanfactor.emf.repository.security.server;
+
+import com.humanfactor.emf.repository.transport.Json;
+
+import java.io.IOException;
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.LongSupplier;
+
+/**
+ * The production {@link JwkSource}: fetches and caches an identity provider's JWKS (JSON Web Key Set) over HTTP,
+ * building a {@link PublicKey} for each RSA key so {@link JwtBearerAuthenticationStrategy} can verify token
+ * signatures without a per-login round trip. No external dependency — {@code java.net.http} and
+ * {@code java.security} ship with the JRE, and the JSON is parsed by the transport's dependency-free
+ * {@link Json} reader.
+ *
+ * <p><b>Caching &amp; rotation.</b> The key set is cached for a TTL (default five minutes). A lookup for a
+ * {@code kid} not in the cache forces one refresh — the standard way to pick up a key the IdP has rotated in —
+ * but that forced refresh is coalesced by a short minimum interval so a flood of tokens bearing an unknown
+ * {@code kid} cannot turn into a fetch storm against the IdP. Refreshes are single-flighted under a lock; the
+ * hot read path is a volatile snapshot with no locking.
+ *
+ * <p>Only RSA keys ({@code "kty":"RSA"}) are materialized, matching the RSA signature family the strategy
+ * verifies; other key types in the set are skipped rather than failing the whole fetch. A non-200 response or a
+ * transport error surfaces as an {@link IllegalStateException} (an infrastructure failure, never a silent empty
+ * key set that would reject every token as unauthenticated). Point it at an {@code https://} JWKS URI.
+ */
+public final class HttpJwkSource implements JwkSource {
+
+    private static final long DEFAULT_TTL_MILLIS = 300_000;      // 5 minutes
+    private static final long DEFAULT_MIN_REFETCH_MILLIS = 10_000; // coalesce unknown-kid refreshes
+    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(5);
+
+    private final URI jwksUri;
+    private final HttpClient http;
+    private final long ttlMillis;
+    private final long minRefetchMillis;
+    private final LongSupplier clockMillis;
+
+    private volatile Map<String, PublicKey> cache = Map.of();
+    private volatile long lastFetchMillis = Long.MIN_VALUE;
+
+    /** Production: a JDK HTTP client with a five-minute key TTL and the system clock. */
+    public HttpJwkSource(URI jwksUri) {
+        this(jwksUri, HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build(),
+                DEFAULT_TTL_MILLIS, DEFAULT_MIN_REFETCH_MILLIS, System::currentTimeMillis);
+    }
+
+    /** Testable core: an injected client, TTL, minimum refetch interval, and clock. */
+    HttpJwkSource(URI jwksUri, HttpClient http, long ttlMillis, long minRefetchMillis, LongSupplier clockMillis) {
+        this.jwksUri = jwksUri;
+        this.http = http;
+        this.ttlMillis = ttlMillis;
+        this.minRefetchMillis = minRefetchMillis;
+        this.clockMillis = clockMillis;
+    }
+
+    @Override
+    public PublicKey findKey(String kid) {
+        Map<String, PublicKey> keys = fresh() ? cache : refresh(false);
+        PublicKey key = keys.get(kid);
+        if (key == null) {
+            keys = refresh(true); // unknown kid — the IdP may have rotated; try once more (rate-limited)
+            key = keys.get(kid);
+        }
+        return key;
+    }
+
+    private boolean fresh() {
+        return lastFetchMillis != Long.MIN_VALUE && clockMillis.getAsLong() - lastFetchMillis < ttlMillis;
+    }
+
+    /**
+     * Returns a current key set, fetching if needed. {@code forced} handles the unknown-{@code kid} retry: it
+     * refetches even within the TTL, but not more often than {@code minRefetchMillis}, so an unknown-kid flood
+     * coalesces into at most one fetch per interval.
+     */
+    private synchronized Map<String, PublicKey> refresh(boolean forced) {
+        long now = clockMillis.getAsLong();
+        boolean cold = lastFetchMillis == Long.MIN_VALUE;
+        boolean stale = cold || now - lastFetchMillis >= ttlMillis;
+        boolean allowedForced = forced && !cold && now - lastFetchMillis >= minRefetchMillis;
+        if (!stale && !allowedForced) {
+            return cache; // another thread refreshed, or the forced retry is rate-limited
+        }
+        Map<String, PublicKey> parsed = fetchAndParse();
+        cache = parsed;
+        lastFetchMillis = now;
+        return parsed;
+    }
+
+    private Map<String, PublicKey> fetchAndParse() {
+        String body;
+        try {
+            HttpResponse<String> response = http.send(
+                    HttpRequest.newBuilder(jwksUri).GET().timeout(HTTP_TIMEOUT).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("JWKS fetch " + jwksUri + " returned HTTP " + response.statusCode());
+            }
+            body = response.body();
+        } catch (IOException e) {
+            throw new IllegalStateException("JWKS fetch failed: " + jwksUri, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("JWKS fetch interrupted: " + jwksUri, e);
+        }
+        return parseKeys(body);
+    }
+
+    private static Map<String, PublicKey> parseKeys(String json) {
+        Map<String, Object> root = Json.parseObject(json);
+        if (!(root.get("keys") instanceof List<?> keys)) {
+            throw new IllegalStateException("JWKS response has no 'keys' array");
+        }
+        Map<String, PublicKey> out = new HashMap<>();
+        for (Object entry : keys) {
+            if (!(entry instanceof Map<?, ?> jwk) || !"RSA".equals(jwk.get("kty"))) {
+                continue; // RSA family only; skip other key types rather than fail the set
+            }
+            String kid = jwk.get("kid") instanceof String s ? s : "";
+            try {
+                BigInteger modulus = base64UrlUint((String) jwk.get("n"));
+                BigInteger exponent = base64UrlUint((String) jwk.get("e"));
+                out.put(kid, KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent)));
+            } catch (RuntimeException | java.security.GeneralSecurityException malformed) {
+                // Skip a single malformed key rather than reject the whole key set.
+            }
+        }
+        return Map.copyOf(out);
+    }
+
+    /** Decodes a base64url big-endian unsigned integer (a JWK {@code n}/{@code e} member). */
+    private static BigInteger base64UrlUint(String value) {
+        return new BigInteger(1, Base64.getUrlDecoder().decode(value));
+    }
+}
