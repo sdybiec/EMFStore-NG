@@ -23,11 +23,14 @@ import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.tracing.SamplingTracer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
+import com.humanfactor.emf.repository.security.AuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
+import com.humanfactor.emf.repository.security.server.JndiDirectoryBinder;
+import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
@@ -86,9 +89,10 @@ public final class ServerLauncher {
 
     /**
      * One node's launch configuration. {@code jdbcUrl} null/blank selects the in-memory single-node build;
-     * otherwise its driver must be on the classpath. {@code users} is the authentication seam (username →
-     * password) — a real deployment swaps the {@link InMemoryAuthenticationStrategy} for its identity provider;
-     * {@code operators} names the usernames granted the server-operator role. A null quota cap leaves that
+     * otherwise its driver must be on the classpath. {@code auth} selects the authentication provider (spec §10):
+     * the built-in {@code users} map (username → password, the development default) or a directory bind — a real
+     * deployment sets {@code vellum.auth.provider=ldap} rather than composing the node by hand. {@code operators}
+     * names the usernames granted the server-operator role. A null quota cap leaves that
      * dimension uncapped; both null ⇒ the identity quota is off. Each {@code *TlsKeystore} (a PKCS#12 path)
      * turns its port to HTTPS; null/blank leaves that port plaintext (loopback / development only). The two
      * ports take independent keystores — the repository port often faces clients with a public certificate
@@ -106,6 +110,7 @@ public final class ServerLauncher {
             String jdbcPassword,
             Map<String, String> users,
             Set<String> operators,
+            Auth auth,
             Long identityMaxCommits,
             Long identityMaxOperations,
             int snapshotInterval,
@@ -158,7 +163,49 @@ public final class ServerLauncher {
             }
             users = Map.copyOf(users);
             operators = Set.copyOf(operators == null ? Set.of() : operators);
+            auth = auth == null ? Auth.memory() : auth;
             tuning = tuning == null ? Tuning.none() : tuning;
+        }
+
+        /**
+         * The authentication provider selection (spec §10), seeded from {@code vellum.auth.*}. {@code MEMORY}
+         * authenticates against the built-in {@link Config#users() users} map — the development default;
+         * {@code LDAP} binds each login against a directory through
+         * {@link com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy LdapAuthenticationStrategy}
+         * over {@link com.humanfactor.emf.repository.security.server.JndiDirectoryBinder JndiDirectoryBinder}.
+         * For {@code LDAP} the provider URL and a DN pattern (carrying the {@code {0}} username placeholder) are
+         * required and validated here, so a misconfiguration fails at boot rather than at the first login. A
+         * provider shipped in another module would plug in through its own SPI, as the Hessian transport does
+         * (ADR&nbsp;0001); the two providers that ship in this module are selected directly.
+         */
+        public record Auth(Provider provider, String ldapUrl, String ldapDnPattern) {
+
+            /** The built-in authentication providers selectable through {@code vellum.auth.provider}. */
+            public enum Provider { MEMORY, LDAP }
+
+            public Auth {
+                provider = provider == null ? Provider.MEMORY : provider;
+                if (provider == Provider.LDAP) {
+                    if (ldapUrl == null || ldapUrl.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.ldap.url is required when vellum.auth.provider=ldap");
+                    }
+                    if (ldapDnPattern == null || ldapDnPattern.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.ldap.dn-pattern is required when vellum.auth.provider=ldap");
+                    }
+                    if (!ldapDnPattern.contains("{0}")) {
+                        throw new IllegalArgumentException(
+                                "vellum.auth.ldap.dn-pattern must contain the {0} username placeholder: "
+                                        + ldapDnPattern);
+                    }
+                }
+            }
+
+            /** The development default: authenticate against the in-memory {@code vellum.users} map. */
+            public static Auth memory() {
+                return new Auth(Provider.MEMORY, null, null);
+            }
         }
 
         /** True when this node joins a shared-database fleet rather than running standalone in memory. */
@@ -221,6 +268,7 @@ public final class ServerLauncher {
             Set<String> operators = operatorsRaw == null || operatorsRaw.isBlank()
                     ? Set.of(users.keySet().iterator().next())
                     : Set.of(operatorsRaw.split("\\s*,\\s*"));
+            Auth auth = parseAuth(cfg);
             Integer rateLimitMax = cfg.find(VellumConfigKeys.RATE_LIMIT_MAX).map(Integer::parseInt).orElse(null);
             long rateLimitWindowMillis =
                     cfg.getDuration(VellumConfigKeys.RATE_LIMIT_WINDOW, java.time.Duration.ofSeconds(1)).toMillis();
@@ -242,6 +290,7 @@ public final class ServerLauncher {
                     secretOrPlain(cfg, VellumConfigKeys.DB_PASSWORD),
                     users,
                     operators,
+                    auth,
                     cfg.find(VellumConfigKeys.IDENTITY_MAX_COMMITS).map(Long::parseLong).orElse(null),
                     cfg.find(VellumConfigKeys.IDENTITY_MAX_OPERATIONS).map(Long::parseLong).orElse(null),
                     cfg.getInt(VellumConfigKeys.SNAPSHOT_INTERVAL, 5),
@@ -259,6 +308,24 @@ public final class ServerLauncher {
         /** A password read as a {@code SecretsProvider} secret when present, else as a plain config value. */
         private static String secretOrPlain(com.humanfactor.emf.repository.config.Config cfg, String key) {
             return cfg.secrets().find(key).map(String::new).orElseGet(() -> cfg.find(key).orElse(null));
+        }
+
+        /**
+         * Resolves the {@link Auth} provider selection from {@code vellum.auth.provider} (default {@code memory})
+         * and, for {@code ldap}, the {@code vellum.auth.ldap.*} keys. An unrecognized provider name fails here
+         * with a clear message; the {@code ldap} keys are then validated by {@link Auth}.
+         */
+        private static Auth parseAuth(com.humanfactor.emf.repository.config.Config cfg) {
+            String raw = cfg.get(VellumConfigKeys.AUTH_PROVIDER, "memory").trim();
+            Auth.Provider provider = switch (raw.toLowerCase(java.util.Locale.ROOT)) {
+                case "memory" -> Auth.Provider.MEMORY;
+                case "ldap" -> Auth.Provider.LDAP;
+                default -> throw new IllegalArgumentException(
+                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory' or 'ldap')");
+            };
+            return new Auth(provider,
+                    cfg.find(VellumConfigKeys.AUTH_LDAP_URL).orElse(null),
+                    cfg.find(VellumConfigKeys.AUTH_LDAP_DN_PATTERN).orElse(null));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -394,9 +461,9 @@ public final class ServerLauncher {
             closers.add(() -> closeQuietly(closeable)); // the launcher built the pool; close it on shutdown
         }
 
-        // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node).
-        InMemoryAuthenticationStrategy auth = new InMemoryAuthenticationStrategy();
-        config.users().forEach(auth::addUser);
+        // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node). The
+        // strategy is selected by vellum.auth.provider — the in-memory user map or a directory bind.
+        AuthenticationStrategy auth = authenticationStrategy(config);
         SessionManager sessions = ds != null
                 ? new SessionManager(auth, new JdbcSessionStore(ds))
                 : new SessionManager(auth);
@@ -559,6 +626,27 @@ public final class ServerLauncher {
                 .orElseThrow(() -> new IllegalStateException(
                         "an embedded transport port is configured (e.g. vellum.hessian.port) but no "
                                 + "EmbeddedServerProvider is on the classpath — add repository-transport-hessian"));
+    }
+
+    /**
+     * The authentication strategy selected by {@code vellum.auth.provider} (spec §10): the built-in
+     * {@code vellum.users} map ({@code memory}, the development default) or a directory bind ({@code ldap}) via
+     * {@link LdapAuthenticationStrategy} over a {@link JndiDirectoryBinder}. Both shipped strategies live in this
+     * module, so the launcher selects them directly; a provider packaged in another module would plug in through
+     * its own SPI, as the Hessian transport does (ADR&nbsp;0001). The {@code vellum.auth.ldap.*} values were
+     * already validated when the {@link Config.Auth} was built.
+     */
+    static AuthenticationStrategy authenticationStrategy(Config config) {
+        Config.Auth auth = config.auth();
+        return switch (auth.provider()) {
+            case MEMORY -> {
+                InMemoryAuthenticationStrategy memory = new InMemoryAuthenticationStrategy();
+                config.users().forEach(memory::addUser);
+                yield memory;
+            }
+            case LDAP -> new LdapAuthenticationStrategy(
+                    auth.ldapDnPattern(), new JndiDirectoryBinder(auth.ldapUrl()));
+        };
     }
 
     /**

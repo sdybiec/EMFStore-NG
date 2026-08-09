@@ -34,7 +34,11 @@ public final class VellumConfigKeys {
     public static final String HESSIAN_TLS_KEYSTORE = "vellum.hessian.tls.keystore";
     public static final String HESSIAN_TLS_PASSWORD = "vellum.hessian.tls.password";       // secret (optional)
 
-    // Authentication seam (development default; a real deployment binds an identity provider instead).
+    // Authentication seam. vellum.auth.provider selects the identity provider: the built-in vellum.users map
+    // (memory, the development default) or a directory bind (ldap), which additionally reads the two ldap keys.
+    public static final String AUTH_PROVIDER = "vellum.auth.provider";
+    public static final String AUTH_LDAP_URL = "vellum.auth.ldap.url";
+    public static final String AUTH_LDAP_DN_PATTERN = "vellum.auth.ldap.dn-pattern";
     public static final String USERS = "vellum.users";
     public static final String OPERATORS = "vellum.operators";
 
@@ -79,7 +83,10 @@ public final class VellumConfigKeys {
             ConfigKey.optionalSecret(ADMIN_TLS_PASSWORD, "Admin-port TLS keystore password"),
             ConfigKey.optional(HESSIAN_TLS_KEYSTORE, null, "Hessian-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(HESSIAN_TLS_PASSWORD, "Hessian-port TLS keystore password"),
-            ConfigKey.optional(USERS, "admin:admin", "Development auth: user:password[,user:password] (bind an IdP in production)"),
+            ConfigKey.optional(AUTH_PROVIDER, "memory", "Authentication provider: memory (the vellum.users map) or ldap (bind against a directory)"),
+            ConfigKey.optional(AUTH_LDAP_URL, null, "LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636)"),
+            ConfigKey.optional(AUTH_LDAP_DN_PATTERN, null, "LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com)"),
+            ConfigKey.optional(USERS, "admin:admin", "memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production)"),
             ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),
             ConfigKey.mutableOptional(IDENTITY_MAX_COMMITS, null, "Per-identity commit budget (omit for uncapped)"),
             ConfigKey.mutableOptional(IDENTITY_MAX_OPERATIONS, null, "Per-identity operation budget (omit for uncapped)"),

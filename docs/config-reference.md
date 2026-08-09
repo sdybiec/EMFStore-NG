@@ -79,7 +79,10 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.admin.tls.password` | no | — | yes | no | Admin-port TLS keystore password |
 | `vellum.hessian.tls.keystore` | no | — | no | no | Hessian-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.hessian.tls.password` | no | — | yes | no | Hessian-port TLS keystore password |
-| `vellum.users` | no | `admin:admin` | no | no | Development auth: user:password[,user:password] (bind an IdP in production) |
+| `vellum.auth.provider` | no | `memory` | no | no | Authentication provider: memory (the vellum.users map) or ldap (bind against a directory) |
+| `vellum.auth.ldap.url` | no | — | no | no | LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636) |
+| `vellum.auth.ldap.dn-pattern` | no | — | no | no | LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com) |
+| `vellum.users` | no | `admin:admin` | no | no | memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production) |
 | `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |
 | `vellum.identity.max-commits` | no | — | no | yes | Per-identity commit budget (omit for uncapped) |
 | `vellum.identity.max-operations` | no | — | no | yes | Per-identity operation budget (omit for uncapped) |

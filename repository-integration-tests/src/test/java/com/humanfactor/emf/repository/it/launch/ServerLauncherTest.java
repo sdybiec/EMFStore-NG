@@ -219,7 +219,8 @@ class ServerLauncherTest {
     void anOperatorGrantOnTheAdminPortEnablesaClientOnTheRepositoryPort() throws Exception {
         // admin is the operator + project owner; bob is an ordinary user with no grant.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
-                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), null, null, 5, 4, null, null, null, null, null, null, 10, null);
+                Map.of("admin", "admin", "bob", "pw"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, null);
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient owner = repoClient(node);
             owner.login("admin", "admin");
@@ -270,7 +271,7 @@ class ServerLauncherTest {
     void theAdminPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4,
                 keystore.toString(), "changeit", null, null, null, null, 10, null);
         assertTrue(cfg.isAdminTls());
 
@@ -293,7 +294,7 @@ class ServerLauncherTest {
     void theRepositoryPortServesHttpsWhenaKeystoreIsConfigured() throws Exception {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4,
                 null, null, keystore.toString(), "changeit", null, null, 10, null);
         assertTrue(cfg.isRepositoryTls());
 
@@ -319,7 +320,8 @@ class ServerLauncherTest {
         // end to end by the real JDBC stores on the commit path.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1,
                 "jdbc:h2:mem:launcher-pool;DB_CLOSE_DELAY=-1", null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, null, null, 3, null);
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 3, null);
         assertTrue(cfg.isFleet());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -415,7 +417,8 @@ class ServerLauncherTest {
         // A node launched with a rate limit + admission cap boots and serves (the limiter/shedder are attached
         // with headroom high enough not to interfere with a single client).
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, null, null, 10,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10,
                 new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
@@ -423,6 +426,22 @@ class ServerLauncherTest {
             VersionId v0 = repo.share("lib", library(), LOG);
             assertEquals(v0, repo.checkout("lib", Branch.DEFAULT).version());
         }
+    }
+
+    @Test
+    void theAuthProviderDefaultsToMemoryAndIsSelectableThroughConfig() {
+        // memory is the default; the whole IdP selection now flows through vellum.auth.* (VELLUM_AUTH_*) —
+        // no composition-root Java to bind a directory.
+        ServerLauncher.Config memory = ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.MEMORY, memory.auth().provider());
+
+        ServerLauncher.Config ldap = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_AUTH_PROVIDER", "ldap",
+                "VELLUM_AUTH_LDAP_URL", "ldaps://ldap.corp:636",
+                "VELLUM_AUTH_LDAP_DN_PATTERN", "uid={0},ou=people,dc=corp"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.LDAP, ldap.auth().provider());
+        assertEquals("ldaps://ldap.corp:636", ldap.auth().ldapUrl());
+        assertEquals("uid={0},ou=people,dc=corp", ldap.auth().ldapDnPattern());
     }
 
     @Test
@@ -437,7 +456,8 @@ class ServerLauncherTest {
     void theLegacyHessianRpcPortServesTheSameRepositoryWhenEnabled() {
         // vellum.hessian.port = 0 → an ephemeral Hessian RPC port on embedded Jetty, beside the JSON ports.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4, null, null, null, null, null, null, 10, null);
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, null);
         assertTrue(cfg.isHessian());
 
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
@@ -462,7 +482,7 @@ class ServerLauncherTest {
         Path keystore = Path.of(getClass().getResource("/transport/vellum-test.p12").toURI());
         // The Hessian port carries its own TLS keystore, independent of the (here plaintext) JSON ports.
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), null, null, 5, 4,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4,
                 null, null, null, null, keystore.toString(), "changeit", 10, null);
         assertTrue(cfg.isHessianTls());
         assertFalse(cfg.isRepositoryTls(), "the Hessian keystore does not turn on repository-port TLS");
@@ -486,7 +506,8 @@ class ServerLauncherTest {
 
     private static ServerLauncher.Config standalone(Long identityMaxCommits) {
         return new ServerLauncher.Config(0, 0, -1, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), identityMaxCommits, null, 5, 4, null, null, null, null, null, null, 10, null);
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                identityMaxCommits, null, 5, 4, null, null, null, null, null, null, 10, null);
     }
 
     private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
