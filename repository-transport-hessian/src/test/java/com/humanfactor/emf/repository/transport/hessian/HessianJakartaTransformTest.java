@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport;
+package com.humanfactor.emf.repository.transport.hessian;
 
 import com.caucho.hessian.server.HessianSkeleton;
 
@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>This is the transform half of the "transformer + Jetty 12" deployment story. Note it is the path
  * you take only if you insist on subclassing Caucho's servlet; the {@linkplain JettyHessianDeploymentTest
- * actual deployment} needs no transform, because {@link VellumHessianServlet} wraps the
+ * actual deployment} needs no transform, because {@link com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet VellumHessianServlet} wraps the
  * servlet-agnostic {@link HessianSkeleton} and is Jakarta-native to begin with.
  */
 class HessianJakartaTransformTest {
