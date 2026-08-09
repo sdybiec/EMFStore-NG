@@ -5,6 +5,8 @@
 - **Audience:** Vellum maintainers, RCP contributors
 - **Related:** [ADR 0001](../adr/0001-repository-module-split.md) (client/server/emf module split this app consumes),
   [authentication-and-access-control.md](../authentication-and-access-control.md) (auth providers, ACL)
+- **Index:** [vellum-rcp-index.md](vellum-rcp-index.md) — this spec plus every per-milestone drill-down and the
+  consolidated list of server/wire extensions.
 
 ---
 
