@@ -11,11 +11,11 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Commit-under-lock in a single distributed critical section (spec §7.1, §14.8): two

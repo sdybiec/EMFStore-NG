@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -18,7 +19,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol;
 
 /**
  * The client that bootstraps a fresh workspace from a {@link SnapshotStreamServlet} (spec §3.2): a

@@ -10,16 +10,17 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
-import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,9 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
-import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
-import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 /**
  * Tier B, build-out step 4 — fleet hardening ({@link EditSessionHost}, design note

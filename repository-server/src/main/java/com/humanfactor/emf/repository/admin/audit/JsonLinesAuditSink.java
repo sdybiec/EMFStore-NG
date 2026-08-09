@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin.audit;
 
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+
 import java.io.BufferedWriter;
 import java.io.Closeable;
 import java.io.IOException;
@@ -9,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * An {@link AuditSink} that appends each event as one line of JSON (NDJSON) — the format log

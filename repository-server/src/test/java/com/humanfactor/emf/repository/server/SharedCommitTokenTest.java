@@ -13,11 +13,11 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Idempotent commit exactly-once across a fleet (spec §14.3): two {@link RepositoryService}s

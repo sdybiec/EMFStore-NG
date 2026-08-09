@@ -28,13 +28,12 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 import javax.net.ssl.SSLContext;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -43,7 +42,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
 /**
  * A real client↔server round trip for the JSON/HTTPS transport (spec §3.2, §14.7): a

@@ -18,10 +18,10 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
 
 /**
  * Time-window quota enforced in the secured commit path (spec §13.2, §14.7): the repository accepts

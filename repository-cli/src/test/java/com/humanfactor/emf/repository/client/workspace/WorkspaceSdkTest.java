@@ -11,15 +11,15 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P3 (spec §16): the workspace wires a SynchronizationController per handle and routes sync. */
 class WorkspaceSdkTest {

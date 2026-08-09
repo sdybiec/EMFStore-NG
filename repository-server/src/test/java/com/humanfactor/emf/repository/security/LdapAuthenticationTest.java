@@ -1,14 +1,14 @@
 package com.humanfactor.emf.repository.security;
 
-import org.junit.jupiter.api.Test;
+import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 
+import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 
 /**
  * The LDAP production authentication binding (spec §10): authenticates by binding to the

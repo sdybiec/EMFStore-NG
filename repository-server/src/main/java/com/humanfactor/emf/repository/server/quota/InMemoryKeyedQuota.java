@@ -1,9 +1,10 @@
 package com.humanfactor.emf.repository.server.quota;
 
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The in-memory reservation engine shared by the identity- and tenant-scoped commit quotas

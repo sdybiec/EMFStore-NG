@@ -20,7 +20,6 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
-import com.humanfactor.emf.repository.operation.ReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;

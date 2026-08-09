@@ -10,14 +10,14 @@ import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProv
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
-import org.junit.jupiter.api.Test;
+import com.humanfactor.emf.repository.server.SoftConflictService;
 
+import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.server.SoftConflictService;
 
 class IntegrityTest {
 

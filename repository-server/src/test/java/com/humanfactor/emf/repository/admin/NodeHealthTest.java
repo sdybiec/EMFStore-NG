@@ -2,17 +2,17 @@ package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.admin.health.HealthProbe;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import org.junit.jupiter.api.Test;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
 
+import org.junit.jupiter.api.Test;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.admin.NodeState;
-import com.humanfactor.emf.repository.api.admin.NodeReadiness;
-import com.humanfactor.emf.repository.api.admin.ProbeResult;
 
 /**
  * Unit coverage for {@link NodeHealth} + {@link HealthProbe} (production-readiness PROD-04): liveness vs

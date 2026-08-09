@@ -1,8 +1,9 @@
 package com.humanfactor.emf.repository.admin.audit;
 
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+
 import java.util.ArrayList;
 import java.util.List;
-import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /** Append-only, queryable audit log of privileged actions (spec §13.5). */
 public interface AuditLog {

@@ -1,6 +1,5 @@
 package com.humanfactor.emf.repository.example;
 
-import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Reservation;
 import com.humanfactor.emf.repository.conflict.ReservationConflictDetector;

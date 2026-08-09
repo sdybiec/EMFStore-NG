@@ -1,8 +1,9 @@
 package com.humanfactor.emf.repository.server.quota;
 
-import javax.sql.DataSource;
 import com.humanfactor.emf.repository.api.quota.MetamodelTypeQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+
+import javax.sql.DataSource;
 
 /**
  * Shared, database-backed per-metamodel-type {@link CommitQuota} (spec §4.1, §13.2, §14.7) for

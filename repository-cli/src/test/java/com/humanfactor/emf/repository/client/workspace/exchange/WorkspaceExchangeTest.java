@@ -1,7 +1,6 @@
 package com.humanfactor.emf.repository.client.workspace.exchange;
 
 import com.humanfactor.emf.repository.client.workspace.ConnectionProvider;
-import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.client.workspace.Workspace;
@@ -12,9 +11,10 @@ import com.humanfactor.emf.repository.protocol.FormatVersion;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P6 (spec §9): the sealed, portable export bundle and the import trust boundary. */
 class WorkspaceExchangeTest {

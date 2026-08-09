@@ -15,12 +15,11 @@ import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 
 import org.h2.jdbcx.JdbcDataSource;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -35,7 +34,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.CheckoutResult;
 
 /**
  * The tutorial's encryption-at-rest story (spec §14.5): the Gutenberg libraries of two publisher tenants —

@@ -7,11 +7,11 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.api.ValidationException;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import com.humanfactor.emf.repository.api.ValidationException;
 
 /**
  * Trust-boundary validation of a client change package before it is appended (spec §14.1).

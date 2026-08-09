@@ -11,10 +11,13 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.transport.Tls;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
+import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
-
 import javax.net.ssl.SSLContext;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -30,11 +33,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.admin.Job;
-import com.humanfactor.emf.repository.api.admin.NodeState;
-import com.humanfactor.emf.repository.api.admin.NodeReadiness;
-import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
-import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 
 /**
  * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its

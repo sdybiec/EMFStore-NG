@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.editsession.EditSessionSpace;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,7 +15,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import com.humanfactor.emf.repository.editsession.EditSessionSpace;
 
 /**
  * Client-side handle for one shared/checked-out project (spec §3.1): the local model

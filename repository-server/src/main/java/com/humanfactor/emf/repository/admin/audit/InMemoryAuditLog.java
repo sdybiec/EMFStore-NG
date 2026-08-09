@@ -1,9 +1,10 @@
 package com.humanfactor.emf.repository.admin.audit;
 
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /** In-memory append-only {@link AuditLog}. */
 public final class InMemoryAuditLog implements AuditLog {

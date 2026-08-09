@@ -2,16 +2,16 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.cli.InProcessServerConnection;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 
 /** P5 (spec §12): the scriptable CLI over the WorkspaceSdk — end-to-end and durable across restart. */
 class WorkspaceCliTest {

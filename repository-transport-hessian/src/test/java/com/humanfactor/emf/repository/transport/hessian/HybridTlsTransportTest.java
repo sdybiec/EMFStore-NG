@@ -13,13 +13,13 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient;
+import com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer;
 
 import javax.net.ssl.SSLContext;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,8 +27,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient;
-import com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer;
 
 /**
  * The hybrid transport over TLS (spec §14.7): a {@link HybridRepositoryServer} bound over HTTPS

@@ -11,7 +11,6 @@ import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
-import com.humanfactor.emf.repository.version.VersionId;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;

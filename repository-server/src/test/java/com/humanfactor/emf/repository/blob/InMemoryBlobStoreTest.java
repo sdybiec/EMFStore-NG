@@ -1,7 +1,8 @@
 package com.humanfactor.emf.repository.blob;
 
-import org.junit.jupiter.api.Test;
+import com.humanfactor.emf.repository.api.BlobRef;
 
+import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
@@ -9,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.BlobRef;
 
 class InMemoryBlobStoreTest {
 

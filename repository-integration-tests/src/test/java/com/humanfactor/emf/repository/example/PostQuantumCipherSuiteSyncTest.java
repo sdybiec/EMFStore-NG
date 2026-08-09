@@ -8,7 +8,6 @@ import com.humanfactor.emf.repository.crypto.ChaCha20Poly1305PayloadCipher;
 import com.humanfactor.emf.repository.crypto.CipherException;
 import com.humanfactor.emf.repository.crypto.HybridPayloadCipher;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
-import com.humanfactor.emf.repository.crypto.PayloadCipher;
 import com.humanfactor.emf.repository.crypto.PostQuantumCipherSuite;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;

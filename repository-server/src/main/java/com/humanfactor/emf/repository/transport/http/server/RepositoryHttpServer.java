@@ -38,15 +38,17 @@ import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
-
 import com.humanfactor.emf.repository.transport.ServerExchange;
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
-
 import javax.net.ssl.SSLContext;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,10 +68,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
-import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
-import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
-import com.humanfactor.emf.repository.api.admin.NodeReadiness;
-import com.humanfactor.emf.repository.api.admin.ProbeResult;
 
 /**
  * The JSON/HTTP(S) transport endpoint (spec §3.2, §14.7): binds a {@link SecuredRepositoryService}

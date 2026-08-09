@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.blob;
 
+import com.humanfactor.emf.repository.api.BlobRef;
+
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -7,7 +9,6 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import com.humanfactor.emf.repository.api.BlobRef;
 
 /** In-memory, SHA-256 content-addressed {@link BlobStore} with dedup and GC (spec §14.6). */
 public final class InMemoryBlobStore implements BlobStore {

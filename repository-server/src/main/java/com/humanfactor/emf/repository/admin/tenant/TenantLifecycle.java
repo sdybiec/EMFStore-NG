@@ -5,10 +5,10 @@ import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.crypto.EscrowVault;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import com.humanfactor.emf.repository.api.admin.TenantStatus;
 
 /**
  * First-class tenant lifecycle (production-readiness PROD-10): provision, suspend/resume, and <b>delete via

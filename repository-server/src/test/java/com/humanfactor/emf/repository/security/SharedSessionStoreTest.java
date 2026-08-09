@@ -1,15 +1,15 @@
 package com.humanfactor.emf.repository.security;
 
+import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
+
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
 
 /**
  * Horizontal scale: two {@link SessionManager}s standing in for two stateless server nodes share

@@ -6,6 +6,8 @@ import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -18,8 +20,6 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import com.humanfactor.emf.repository.api.backup.IntegrityReport;
-import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 /**
  * Point-in-time backup and restore of a {@link PersistenceProvider} (production-readiness PROD-05). Writes

@@ -8,14 +8,14 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import org.junit.jupiter.api.Test;
+import com.humanfactor.emf.repository.api.ValidationException;
 
+import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.api.ValidationException;
 
 class CommitValidatorTest {
 

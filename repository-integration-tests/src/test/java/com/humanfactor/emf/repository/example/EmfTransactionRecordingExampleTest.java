@@ -6,7 +6,6 @@ import com.humanfactor.emf.repository.emf.TransactionalChangeRecorder;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 
 import org.eclipse.emf.common.notify.Notification;

@@ -1,13 +1,14 @@
 package com.humanfactor.emf.repository.security.server;
 
+import com.humanfactor.emf.repository.security.Session;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.security.SessionStore;
+
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import com.humanfactor.emf.repository.security.Session;
-import com.humanfactor.emf.repository.security.SessionId;
-import com.humanfactor.emf.repository.security.SessionStore;
 
 /**
  * Shared, database-backed {@link SessionStore} (spec §14.7) for horizontal scale: all server

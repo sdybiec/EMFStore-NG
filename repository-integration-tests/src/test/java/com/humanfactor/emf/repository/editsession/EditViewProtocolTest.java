@@ -25,10 +25,12 @@ import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProv
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.transport.WireCodec;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 
@@ -36,9 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
-import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
-import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
 
 /**
  * Tier B, build-out step 3 — the thin browser-view protocol ({@link EditViewProtocol}, design note

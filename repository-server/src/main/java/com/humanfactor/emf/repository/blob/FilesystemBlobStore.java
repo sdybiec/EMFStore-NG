@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.blob;
 
+import com.humanfactor.emf.repository.api.BlobRef;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,7 +18,6 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Set;
 import java.util.stream.Stream;
-import com.humanfactor.emf.repository.api.BlobRef;
 
 /**
  * Filesystem-backed, content-addressed {@link BlobStore} (spec §14.6) — a streaming persistence

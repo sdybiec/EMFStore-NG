@@ -17,7 +17,6 @@ import java.util.List;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.DESCRIPTION;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.NAME;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.TEST_ELEMENT;
-import static com.humanfactor.emf.repository.harvest.HarvestSupport.apply;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.el;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;

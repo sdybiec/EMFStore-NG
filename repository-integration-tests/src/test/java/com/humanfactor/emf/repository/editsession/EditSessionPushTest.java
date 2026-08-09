@@ -17,10 +17,12 @@ import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProv
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,9 +30,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
-import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
-import com.humanfactor.emf.repository.editsession.server.EditSession;
 
 /**
  * Tier B, build-out step 2 — the push channel (design note {@code docs/design/tier-b-buildout.md}). A

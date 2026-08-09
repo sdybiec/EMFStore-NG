@@ -14,9 +14,10 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.HessianWire;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 import com.caucho.hessian.io.SerializerFactory;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,8 +26,6 @@ import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.hessian.HessianWire;
-import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 /**
  * The remote repository client stub over the Hessian binary transport (spec §3.2, §14.7): the binary

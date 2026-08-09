@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.NAME;
-import static com.humanfactor.emf.repository.harvest.HarvestSupport.TEST_ELEMENT;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.id;
 import static com.humanfactor.emf.repository.harvest.HarvestSupport.project;
 import static org.junit.jupiter.api.Assertions.assertEquals;

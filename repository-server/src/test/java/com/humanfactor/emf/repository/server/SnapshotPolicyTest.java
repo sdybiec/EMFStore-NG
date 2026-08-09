@@ -10,7 +10,6 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
-import com.humanfactor.emf.repository.version.VersionId;
 
 import org.junit.jupiter.api.Test;
 

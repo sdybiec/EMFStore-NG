@@ -2,17 +2,16 @@ package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 import com.caucho.hessian.io.SerializerFactory;
 import com.caucho.hessian.server.HessianSkeleton;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * A prototype <em>RPC</em> Hessian endpoint (spec §3.2) — the interface-dispatch alternative to the

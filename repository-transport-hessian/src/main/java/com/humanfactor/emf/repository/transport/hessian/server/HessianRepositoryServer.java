@@ -2,8 +2,6 @@ package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
-import com.humanfactor.emf.repository.change.ChangePackage;
-import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
@@ -13,19 +11,18 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.HessianWire;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 import com.caucho.hessian.io.SerializerFactory;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.hessian.HessianWire;
-import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 /**
  * The Hessian binary transport endpoint (spec §3.2, §14.7) — the binary binding the JSON/HTTPS

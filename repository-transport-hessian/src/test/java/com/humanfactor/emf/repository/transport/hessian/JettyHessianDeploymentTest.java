@@ -18,21 +18,19 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 
 import javax.net.ssl.SSLContext;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 
 /**
  * The Hessian RPC endpoint <em>stood up on a real Jetty 12</em> ({@code jakarta.servlet}) container

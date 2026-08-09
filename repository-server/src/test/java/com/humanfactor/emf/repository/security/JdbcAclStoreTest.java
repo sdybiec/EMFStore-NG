@@ -1,16 +1,16 @@
 package com.humanfactor.emf.repository.security;
 
+import com.humanfactor.emf.repository.security.server.JdbcAclStore;
+
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 
 /**
  * The shared, database-backed ACL (spec §10, §14.7): two {@link AclAuthorizationStrategy} instances standing

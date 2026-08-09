@@ -12,6 +12,9 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 import com.caucho.hessian.io.SerializerFactory;
 import com.caucho.hessian.server.HessianSkeleton;
@@ -19,9 +22,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
-
 import javax.net.ssl.SSLContext;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,9 +31,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
-import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
-import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * The hybrid Hessian transport endpoint (spec §3.2, §14.7): one server, one port, two protocols

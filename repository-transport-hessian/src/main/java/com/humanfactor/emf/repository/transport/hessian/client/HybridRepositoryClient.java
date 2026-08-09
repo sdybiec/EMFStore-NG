@@ -13,11 +13,11 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 import com.caucho.hessian.io.SerializerFactory;
-
 import javax.net.ssl.SSLContext;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -29,8 +29,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
-import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 /**
  * The hybrid Hessian transport client (spec §3.2, §14.7): a {@link RepositoryEndpoint} that routes

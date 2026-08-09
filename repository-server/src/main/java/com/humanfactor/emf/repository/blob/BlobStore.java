@@ -1,11 +1,12 @@
 package com.humanfactor.emf.repository.blob;
 
+import com.humanfactor.emf.repository.api.BlobRef;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Set;
-import com.humanfactor.emf.repository.api.BlobRef;
 
 /**
  * Content-addressed store for large attribute/attachment values (spec §14.6). Blobs are

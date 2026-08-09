@@ -1,8 +1,9 @@
 package com.humanfactor.emf.repository.blob;
 
+import com.humanfactor.emf.repository.api.BlobRef;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.BlobRef;
 
 /**
  * The filesystem-backed, content-addressed {@link BlobStore} (spec §14.6): a streaming persistence

@@ -29,9 +29,11 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
+import com.humanfactor.emf.repository.transport.http.RateLimitedException;
 
 import javax.net.ssl.SSLContext;
-
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,9 +52,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
-import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
-import com.humanfactor.emf.repository.transport.http.RateLimitedException;
 
 /**
  * The remote repository client (spec §3.2): drives a {@link com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer RepositoryHttpServer} over

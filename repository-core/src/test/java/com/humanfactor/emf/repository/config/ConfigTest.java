@@ -3,7 +3,6 @@ package com.humanfactor.emf.repository.config;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 

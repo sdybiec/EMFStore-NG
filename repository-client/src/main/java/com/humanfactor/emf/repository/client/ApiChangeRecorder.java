@@ -9,9 +9,9 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.editsession.SessionEditor;
 
 import java.util.List;
-import com.humanfactor.emf.repository.editsession.SessionEditor;
 
 /**
  * Default, metamodel-agnostic {@link ChangeRecorder}: edits go through this API, which

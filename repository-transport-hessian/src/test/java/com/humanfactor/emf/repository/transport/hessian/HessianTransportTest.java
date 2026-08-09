@@ -20,11 +20,13 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.io.Serializable;
 import java.net.URI;
 import java.time.Instant;
@@ -34,9 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
-import com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer;
 
 /**
  * A real client↔server round trip over the Hessian binary transport (spec §3.2, §14.7): a

@@ -11,17 +11,15 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.humanfactor.emf.repository.api.backup.IntegrityReport;
-import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 /**
  * Unit coverage for {@link IntegrityVerifier} (production-readiness PROD-05): a sound store passes, and the

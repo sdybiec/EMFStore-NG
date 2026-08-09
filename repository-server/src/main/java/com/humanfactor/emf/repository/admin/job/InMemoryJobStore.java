@@ -1,11 +1,12 @@
 package com.humanfactor.emf.repository.admin.job;
 
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.humanfactor.emf.repository.api.admin.Job;
-import com.humanfactor.emf.repository.api.admin.JobStatus;
 
 /**
  * Single-JVM reference {@link JobStore}. All mutations are synchronized so the {@link #claim} lease is a real
