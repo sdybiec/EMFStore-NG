@@ -31,12 +31,12 @@ class ModuleBoundaryTest {
      * ({@code client.*}) and, since extraction #2 split the transport package, the JSON transport client stubs
      * ({@code transport.http.client.*}).
      *
-     * <p>One tracked residual (ADR 0001): {@code AdminHttpClient} still reconstructs server-owned admin DTOs
-     * ({@code server.quota.QuotaUsage}, {@code server.codec.IntegrityVerifier.Report}/{@code .Problem}, and the
-     * {@code admin.*} status/job DTOs) from operator responses. Relocating those DTOs to a neutral package is the
-     * next extraction (the "admin/DTO slice", ADR Blocker 4); {@code AdminHttpClient} is excluded here until then
-     * so the rule guards everything else — {@code RepositoryHttpClient} and {@code EditViewHttpClient} are already
-     * server-free.
+     * <p>One tracked residual (ADR 0001, the in-progress "admin/DTO slice"): {@code AdminHttpClient} still
+     * reconstructs server-owned DTOs from operator responses. {@code QuotaUsage} has been relocated to
+     * {@code api.quota}; what remains is {@code server.codec.IntegrityVerifier.Report}/{@code .Problem} (nested in
+     * the verifier engine) and the {@code admin.*} status/job DTOs. {@code AdminHttpClient} stays excluded until
+     * those move, so the rule guards everything else — {@code RepositoryHttpClient} and {@code EditViewHttpClient}
+     * are already server-free.
      */
     @Test
     void theClientDoesNotDependOnTheServer() {

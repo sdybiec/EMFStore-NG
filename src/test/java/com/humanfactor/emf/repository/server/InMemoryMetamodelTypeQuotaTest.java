@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.InMemoryMetamodelTypeQuota;
 import com.humanfactor.emf.repository.api.quota.MetamodelTypeQuotaExceededException;
-import com.humanfactor.emf.repository.server.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

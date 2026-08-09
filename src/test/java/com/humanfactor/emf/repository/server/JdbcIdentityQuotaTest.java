@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
-import com.humanfactor.emf.repository.server.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

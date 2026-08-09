@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * In-memory tenant-scoped {@link CommitQuota} (spec §13.2, §14.7): a single-node aggregate cap on

@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server.quota;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * A cumulative, subject-keyed commit budget (spec §13.2, §14.7): a lifetime cap on how much a

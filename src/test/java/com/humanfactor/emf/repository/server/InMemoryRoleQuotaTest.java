@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.InMemoryRoleQuota;
-import com.humanfactor.emf.repository.server.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.api.quota.RoleQuotaExceededException;
 import org.junit.jupiter.api.Test;
 

@@ -39,6 +39,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The operator admin HTTP endpoint (production-readiness PROD-18 follow-on; design note
@@ -437,7 +438,7 @@ public final class AdminHttpServer {
     }
 
     private static Object renderUsage(String quota, String subject,
-            com.humanfactor.emf.repository.server.quota.QuotaUsage u) {
+            com.humanfactor.emf.repository.api.quota.QuotaUsage u) {
         return Json.obj("quota", quota, "subject", subject, "commits", u.commits(), "operations", u.operations());
     }
 

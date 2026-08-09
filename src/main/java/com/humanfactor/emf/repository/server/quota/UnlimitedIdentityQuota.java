@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.server.quota;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The no-op {@link IdentityQuota} default (spec §13.2): every reservation succeeds and nothing is

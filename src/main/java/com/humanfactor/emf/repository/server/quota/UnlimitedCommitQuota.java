@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The no-op {@link CommitQuota} default (spec §13.2): every reservation succeeds and nothing is

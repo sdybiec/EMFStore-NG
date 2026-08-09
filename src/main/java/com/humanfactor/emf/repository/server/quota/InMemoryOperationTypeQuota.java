@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.quota;
 import com.humanfactor.emf.repository.api.quota.OperationTypeQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * In-memory per-operation-type {@link CommitQuota} (spec §4.2, §13.2, §14.7): a single-node cap on

@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.util.Calendar;
 import java.util.TimeZone;
 import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * Shared, database-backed time-window {@link CommitQuota} (spec §13.2, §14.7) for horizontal scale:

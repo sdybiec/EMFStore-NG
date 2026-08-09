@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.function.Function;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The shared, database-backed reservation engine behind the identity- and tenant-scoped commit

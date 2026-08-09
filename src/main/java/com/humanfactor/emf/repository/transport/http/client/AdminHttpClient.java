@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 
 /**
  * The remote operator-console client: drives an {@link com.humanfactor.emf.repository.transport.http.server.AdminHttpServer AdminHttpServer} over JSON/HTTP(S) and returns the same
@@ -157,7 +158,7 @@ public final class AdminHttpClient {
     }
 
     /** A subject's confirmed usage under a named quota. */
-    public com.humanfactor.emf.repository.server.quota.QuotaUsage quotaUsage(String quota, String subject) {
+    public com.humanfactor.emf.repository.api.quota.QuotaUsage quotaUsage(String quota, String subject) {
         return decodeUsage(get("/admin/quotas/" + seg(quota) + "/" + seg(subject)));
     }
 
@@ -166,7 +167,7 @@ public final class AdminHttpClient {
      * capacity reclaimed. Only run once the subject has no commit in flight — any reservation still held is
      * then stale from a node that died mid-commit.
      */
-    public com.humanfactor.emf.repository.server.quota.QuotaUsage reconcileQuota(String quota, String subject) {
+    public com.humanfactor.emf.repository.api.quota.QuotaUsage reconcileQuota(String quota, String subject) {
         Map<String, Object> r = post("/admin/quotas/" + seg(quota) + "/" + seg(subject) + "/reconcile", Map.of());
         Object released = r.get("released");
         return decodeUsage(released instanceof Map<?, ?> m ? castMap(m) : r);
@@ -286,8 +287,8 @@ public final class AdminHttpClient {
                 NodeHealth.State.valueOf((String) resp.get("state")), List.copyOf(checks));
     }
 
-    private static com.humanfactor.emf.repository.server.quota.QuotaUsage decodeUsage(Map<String, Object> r) {
-        return new com.humanfactor.emf.repository.server.quota.QuotaUsage(
+    private static com.humanfactor.emf.repository.api.quota.QuotaUsage decodeUsage(Map<String, Object> r) {
+        return new com.humanfactor.emf.repository.api.quota.QuotaUsage(
                 longOf(r.get("commits")), longOf(r.get("operations")));
     }
 

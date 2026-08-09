@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.server.resolver.TenantResolver;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.server.quota.OperationClassifier;
-import com.humanfactor.emf.repository.server.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.quota.UnlimitedCommitQuota;
 import com.humanfactor.emf.repository.server.quota.UnlimitedIdentityQuota;
 import com.humanfactor.emf.repository.change.ChangePackage;
