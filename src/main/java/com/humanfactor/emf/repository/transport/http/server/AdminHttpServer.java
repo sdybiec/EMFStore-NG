@@ -40,6 +40,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 
 /**
  * The operator admin HTTP endpoint (production-readiness PROD-18 follow-on; design note
@@ -493,7 +494,7 @@ public final class AdminHttpServer {
         }
     }
 
-    private static Object renderReport(com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report report) {
+    private static Object renderReport(com.humanfactor.emf.repository.api.backup.IntegrityReport report) {
         List<Object> problems = new ArrayList<>();
         report.problems().forEach(pr -> problems.add(Json.obj("project", pr.projectId(), "detail", pr.detail())));
         return Json.obj("ok", report.ok(), "problems", problems);

@@ -18,6 +18,8 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 /**
  * Point-in-time backup and restore of a {@link PersistenceProvider} (production-readiness PROD-05). Writes
@@ -139,8 +141,8 @@ public final class StoreBackup {
      * failure (e.g. a missing key) surfaces as a problem, not an exception, so one bad project doesn't hide
      * the rest.
      */
-    public IntegrityVerifier.Report verify(InputStream in) {
-        List<IntegrityVerifier.Problem> problems = new ArrayList<>();
+    public IntegrityReport verify(InputStream in) {
+        List<IntegrityProblem> problems = new ArrayList<>();
         DataInputStream d = new DataInputStream(new BufferedInputStream(in));
         try {
             readHeader(d);
@@ -156,7 +158,7 @@ public final class StoreBackup {
                     try {
                         decoded.add(codec.decode(projectId, bytes));
                     } catch (RuntimeException e) {
-                        problems.add(new IntegrityVerifier.Problem(projectId,
+                        problems.add(new IntegrityProblem(projectId,
                                 "version " + v + " failed to decode: " + e.getClass().getSimpleName()
                                         + " (missing tenant key?)"));
                     }
@@ -172,7 +174,7 @@ public final class StoreBackup {
         } catch (IOException e) {
             throw new UncheckedIOException("archive verification failed", e);
         }
-        return new IntegrityVerifier.Report(List.copyOf(problems));
+        return new IntegrityReport(List.copyOf(problems));
     }
 
     private static void readHeader(DataInputStream d) throws IOException {

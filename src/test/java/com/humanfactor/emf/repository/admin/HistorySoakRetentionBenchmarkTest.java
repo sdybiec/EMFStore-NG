@@ -26,6 +26,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 
 /**
  * <b>Long-history soak &amp; retention/compaction</b> (spec §6.2, §13.2): a repository accumulates versions
@@ -118,7 +119,7 @@ class HistorySoakRetentionBenchmarkTest {
         Project stateAfter = engine.resolve("h", head);
         assertEquals(titleBefore, stateAfter.element(bookId).getAttribute("title"), "head state must survive prune");
         assertEquals(elementsBefore, elementCount(stateAfter), "head element count must survive prune");
-        IntegrityVerifier.Report integrity = new IntegrityVerifier(store).verify();
+        IntegrityReport integrity = new IntegrityVerifier(store).verify();
         assertTrue(integrity.ok(), "the pruned store must stay structurally sound: " + integrity.problems());
         assertTrue(report.total() > 0, "retention should prune old interior history");
 

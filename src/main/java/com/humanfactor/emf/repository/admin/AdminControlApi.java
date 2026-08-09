@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 
 /**
  * The operator control surface (production-readiness PROD-18): the read + privileged-command API that ties
@@ -191,7 +192,7 @@ public final class AdminControlApi {
      * Verifies an archive is intact and restorable <i>without</i> mutating any store (an operator read): decodes
      * every version and checks each project's chain, returning the problems found (empty ⇒ sound).
      */
-    public IntegrityVerifier.Report verifyBackup(SessionId sid, InputStream archive) {
+    public IntegrityReport verifyBackup(SessionId sid, InputStream archive) {
         requireOperator(sid);
         return require(backup, "backup").verify(archive);
     }

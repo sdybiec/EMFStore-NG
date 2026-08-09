@@ -31,19 +31,18 @@ class ModuleBoundaryTest {
      * ({@code client.*}) and, since extraction #2 split the transport package, the JSON transport client stubs
      * ({@code transport.http.client.*}).
      *
-     * <p>One tracked residual (ADR 0001, the in-progress "admin/DTO slice"): {@code AdminHttpClient} still
-     * reconstructs server-owned DTOs from operator responses. {@code QuotaUsage} has been relocated to
-     * {@code api.quota}; what remains is {@code server.codec.IntegrityVerifier.Report}/{@code .Problem} (nested in
-     * the verifier engine) and the {@code admin.*} status/job DTOs. {@code AdminHttpClient} stays excluded until
-     * those move, so the rule guards everything else — {@code RepositoryHttpClient} and {@code EditViewHttpClient}
-     * are already server-free.
+     * <p>This holds with no exceptions: the admin/DTO slice relocated the server-owned DTOs the transport clients
+     * reconstruct — {@code QuotaUsage} to {@code api.quota}, and {@code IntegrityReport}/{@code IntegrityProblem}
+     * (once nested in {@code server.codec.IntegrityVerifier}) to {@code api.backup} — so {@code AdminHttpClient}
+     * no longer imports any {@code server} package. ({@code AdminHttpClient} still reconstructs the {@code admin.*}
+     * status/job DTOs — server-side, but in the {@code admin} package rather than under {@code ..server..}, so this
+     * rule does not catch them. Relocating those to {@code api.admin} is the remaining step of the admin/DTO slice,
+     * after which a {@code client ⇏ admin} rule closes that edge too.)
      */
     @Test
     void theClientDoesNotDependOnTheServer() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..client..")
-                .and().haveNameNotMatching(
-                        "com\\.humanfactor\\.emf\\.repository\\.transport\\.http\\.client\\.AdminHttpClient(\\$.*)?")
                 .should().dependOnClassesThat().resideInAPackage("..server..");
         rule.check(PRODUCTION);
     }

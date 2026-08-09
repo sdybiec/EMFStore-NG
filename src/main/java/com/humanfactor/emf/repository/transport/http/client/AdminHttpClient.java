@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 /**
  * The remote operator-console client: drives an {@link com.humanfactor.emf.repository.transport.http.server.AdminHttpServer AdminHttpServer} over JSON/HTTP(S) and returns the same
@@ -251,17 +253,17 @@ public final class AdminHttpClient {
     }
 
     /** Verifies an archive server-side without mutating any store; returns the integrity report. */
-    public com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report verifyBackup(byte[] archive) {
+    public com.humanfactor.emf.repository.api.backup.IntegrityReport verifyBackup(byte[] archive) {
         Map<String, Object> r = send(HttpRequest.newBuilder(base.resolve("/admin/backup/verify"))
                 .header("Content-Type", "application/octet-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(archive)));
-        List<com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Problem> problems = new ArrayList<>();
+        List<com.humanfactor.emf.repository.api.backup.IntegrityProblem> problems = new ArrayList<>();
         for (Object o : asList(r.get("problems"))) {
             Map<?, ?> pr = (Map<?, ?>) o;
-            problems.add(new com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Problem(
+            problems.add(new com.humanfactor.emf.repository.api.backup.IntegrityProblem(
                     (String) pr.get("project"), (String) pr.get("detail")));
         }
-        return new com.humanfactor.emf.repository.server.codec.IntegrityVerifier.Report(List.copyOf(problems));
+        return new com.humanfactor.emf.repository.api.backup.IntegrityReport(List.copyOf(problems));
     }
 
     /**

@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 
 /**
  * The full disaster-recovery drill (production-readiness PROD-05): restore a tenant's <b>data and its
@@ -114,7 +115,7 @@ class KeyDisasterRecoveryDrillTest {
                 () -> backupNoKeys.restore(new ByteArrayInputStream(bytes), new InMemoryPersistenceProvider()));
 
         // ...and non-destructive verification reports the loss as a problem rather than throwing.
-        IntegrityVerifier.Report withoutKeys = backupNoKeys.verify(new ByteArrayInputStream(bytes));
+        IntegrityReport withoutKeys = backupNoKeys.verify(new ByteArrayInputStream(bytes));
         assertFalse(withoutKeys.ok());
         assertTrue(withoutKeys.problems().stream().anyMatch(p -> p.detail().contains("missing tenant key")));
 

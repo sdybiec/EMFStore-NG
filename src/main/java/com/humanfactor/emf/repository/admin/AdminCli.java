@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 
 /**
  * A headless operator CLI over the {@link AdminControlApi} (production-readiness PROD-18). {@link #execute(String)}
@@ -158,7 +159,7 @@ public final class AdminCli {
     }
 
     private String verify(String file) throws IOException {
-        IntegrityVerifier.Report report;
+        IntegrityReport report;
         try (InputStream in = Files.newInputStream(Path.of(file))) {
             report = api.verifyBackup(require(), in);
         }

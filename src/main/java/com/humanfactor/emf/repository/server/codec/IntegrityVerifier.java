@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.server.codec;
 
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.version.Branch;
@@ -25,17 +27,6 @@ import java.util.Set;
  */
 public final class IntegrityVerifier {
 
-    /** One integrity failure: which project, and what is wrong. */
-    public record Problem(String projectId, String detail) {
-    }
-
-    /** The outcome of a scan: the problems found, {@link #ok()} iff none. */
-    public record Report(List<Problem> problems) {
-        public boolean ok() {
-            return problems.isEmpty();
-        }
-    }
-
     private final PersistenceProvider store;
 
     public IntegrityVerifier(PersistenceProvider store) {
@@ -43,14 +34,14 @@ public final class IntegrityVerifier {
     }
 
     /** Scans every project in the store and returns all integrity problems (empty ⇒ sound). */
-    public Report verify() {
-        List<Problem> problems = new ArrayList<>();
+    public IntegrityReport verify() {
+        List<IntegrityProblem> problems = new ArrayList<>();
         for (String projectId : store.projectIds()) {
             List<Version> versions = store.versions(projectId);
             problems.addAll(checkChain(projectId, versions));
             problems.addAll(checkBranches(projectId, versions));
         }
-        return new Report(List.copyOf(problems));
+        return new IntegrityReport(List.copyOf(problems));
     }
 
     /**
@@ -58,18 +49,18 @@ public final class IntegrityVerifier {
      * every {@code previous()}/{@code mergedFrom()} pointer resolves within the set, and every {@code next()}
      * child exists. Static and store-free so both the live scan and the archive verifier share one rule set.
      */
-    public static List<Problem> checkChain(String projectId, List<Version> versions) {
-        List<Problem> problems = new ArrayList<>();
+    public static List<IntegrityProblem> checkChain(String projectId, List<Version> versions) {
+        List<IntegrityProblem> problems = new ArrayList<>();
         Map<VersionId, Version> byId = new HashMap<>();
         Set<Integer> sequences = new HashSet<>();
         int roots = 0;
 
         for (Version v : versions) {
             if (byId.put(v.id(), v) != null) {
-                problems.add(new Problem(projectId, "duplicate version id: " + v.id().value()));
+                problems.add(new IntegrityProblem(projectId, "duplicate version id: " + v.id().value()));
             }
             if (!sequences.add(v.sequence())) {
-                problems.add(new Problem(projectId, "duplicate sequence " + v.sequence()
+                problems.add(new IntegrityProblem(projectId, "duplicate sequence " + v.sequence()
                         + " at version " + v.id().value()));
             }
         }
@@ -82,35 +73,35 @@ public final class IntegrityVerifier {
             if (v.previous() == null || (!predecessorPresent && v.hasSnapshot())) {
                 roots++;
             } else if (!predecessorPresent) {
-                problems.add(new Problem(projectId, "version " + v.id().value()
+                problems.add(new IntegrityProblem(projectId, "version " + v.id().value()
                         + " has a dangling previous: " + v.previous().value()));
             }
             if (v.mergedFrom() != null && !byId.containsKey(v.mergedFrom())) {
-                problems.add(new Problem(projectId, "version " + v.id().value()
+                problems.add(new IntegrityProblem(projectId, "version " + v.id().value()
                         + " has a dangling merge parent: " + v.mergedFrom().value()));
             }
             for (VersionId child : v.next()) {
                 if (!byId.containsKey(child)) {
-                    problems.add(new Problem(projectId, "version " + v.id().value()
+                    problems.add(new IntegrityProblem(projectId, "version " + v.id().value()
                             + " links a missing child: " + child.value()));
                 }
             }
         }
         if (roots != 1) {
-            problems.add(new Problem(projectId, "expected exactly one root version, found " + roots));
+            problems.add(new IntegrityProblem(projectId, "expected exactly one root version, found " + roots));
         }
         return problems;
     }
 
-    private List<Problem> checkBranches(String projectId, List<Version> versions) {
-        List<Problem> problems = new ArrayList<>();
+    private List<IntegrityProblem> checkBranches(String projectId, List<Version> versions) {
+        List<IntegrityProblem> problems = new ArrayList<>();
         Set<VersionId> ids = new HashSet<>();
         for (Version v : versions) {
             ids.add(v.id());
         }
         for (Branch b : store.branches(projectId)) {
             if (!ids.contains(b.head())) {
-                problems.add(new Problem(projectId, "branch '" + b.name() + "' head points at a missing version: "
+                problems.add(new IntegrityProblem(projectId, "branch '" + b.name() + "' head points at a missing version: "
                         + b.head().value()));
             }
         }

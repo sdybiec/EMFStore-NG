@@ -15,7 +15,9 @@ commit), §12 (persistence seam), §13.2 (quotas), §14.7 (sessions). **Grounded
 > `server`. Extraction #1b moved the eight `*QuotaExceededException` types out of `server.quota` into
 > **`api.quota`** (they are reconstructed by the transport client from an HTTP status, so they are contract, not
 > engine), and the admin/DTO slice then moved the `QuotaUsage` value type there too. `server.quota` keeps only
-> the quota *engine* (the SPI + `InMemory`/`Jdbc` backends). See
+> the quota *engine* (the SPI + `InMemory`/`Jdbc` backends). The same slice promoted the verification DTOs nested
+> in `server.codec.IntegrityVerifier` — `Report`/`Problem` — to top-level **`api.backup`** types
+> (`IntegrityReport`/`IntegrityProblem`); the verifier *engine* stays in `server.codec`. See
 > [ADR 0001](../adr/0001-repository-module-split.md). The
 > top of `server` now holds the *implementations* of that contract; the paragraphs below predate the move and
 > describe the interface/exception as still living in `server`.

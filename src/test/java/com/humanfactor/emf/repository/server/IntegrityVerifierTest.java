@@ -20,6 +20,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
 
 /**
  * Unit coverage for {@link IntegrityVerifier} (production-readiness PROD-05): a sound store passes, and the
@@ -54,7 +56,7 @@ class IntegrityVerifierTest {
     @Test
     void twoRootsAreFlagged() {
         List<Version> versions = List.of(version("a", 0, null), version("b", 0, null));
-        List<IntegrityVerifier.Problem> problems = IntegrityVerifier.checkChain("lib", versions);
+        List<IntegrityProblem> problems = IntegrityVerifier.checkChain("lib", versions);
         assertTrue(problems.stream().anyMatch(p -> p.detail().contains("exactly one root")));
     }
 
@@ -62,7 +64,7 @@ class IntegrityVerifierTest {
     void aDanglingPreviousIsFlagged() {
         // v1 claims a parent 'ghost' that is not in the set.
         List<Version> versions = List.of(version("v0", 0, null), version("v1", 1, "ghost"));
-        List<IntegrityVerifier.Problem> problems = IntegrityVerifier.checkChain("lib", versions);
+        List<IntegrityProblem> problems = IntegrityVerifier.checkChain("lib", versions);
         assertFalse(problems.isEmpty());
         assertTrue(problems.stream().anyMatch(p -> p.detail().contains("dangling previous")));
     }
@@ -70,7 +72,7 @@ class IntegrityVerifierTest {
     @Test
     void duplicateSequencesAreFlagged() {
         List<Version> versions = List.of(version("v0", 0, null), version("v1", 0, "v0"));
-        List<IntegrityVerifier.Problem> problems = IntegrityVerifier.checkChain("lib", versions);
+        List<IntegrityProblem> problems = IntegrityVerifier.checkChain("lib", versions);
         assertTrue(problems.stream().anyMatch(p -> p.detail().contains("duplicate sequence")));
     }
 
@@ -82,7 +84,7 @@ class IntegrityVerifierTest {
         // Corrupt: point a new branch head at a version that was never stored.
         store.addBranch("lib", new Branch("rogue", VersionId.of("nope")));
 
-        IntegrityVerifier.Report report = new IntegrityVerifier(store).verify();
+        IntegrityReport report = new IntegrityVerifier(store).verify();
         assertFalse(report.ok());
         assertTrue(report.problems().stream().anyMatch(p -> p.detail().contains("rogue")));
     }
