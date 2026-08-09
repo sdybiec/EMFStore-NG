@@ -36,6 +36,14 @@
       <version>${junit.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- Architecture-boundary tests (ModuleBoundaryTest) — guards the client/server/api module
+         seams ADR 0001 will turn into a Maven reactor. Test-only; never on the production classpath. -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <version>1.3.0</version>
+      <scope>test</scope>
+    </dependency>
     <!-- EMF binding (the emf/ package only). 'provided' keeps the Eclipse-free core
          free of a transitive EMF dependency; consumers opt in by supplying EMF. -->
     <dependency>
