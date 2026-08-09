@@ -84,7 +84,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.auth.ldap.dn-pattern` | no | — | no | no | LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com) |
 | `vellum.auth.oidc.issuer` | no | — | no | no | OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum) |
 | `vellum.auth.oidc.audience` | no | — | no | no | Expected token audience (aud), required when vellum.auth.provider=oidc |
-| `vellum.auth.oidc.jwks-uri` | no | — | no | no | JWKS URI whose RSA keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs) |
+| `vellum.auth.oidc.jwks-uri` | no | — | no | no | JWKS URI whose RSA/EC keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs) |
 | `vellum.auth.oidc.username-claim` | no | `preferred_username` | no | no | Token claim used as the principal under the oidc provider (falls back to sub) |
 | `vellum.users` | no | `admin:admin` | no | no | memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production) |
 | `vellum.operators` | no | — | no | no | Usernames granted the operator role (default: the first user) |

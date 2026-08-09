@@ -78,6 +78,27 @@ class HttpJwkSourceTest {
     }
 
     @Test
+    void fetchesAnEcKeyThatVerifiesAnEs256Signature() throws Exception {
+        KeyPair keyPair = TestJwts.ecKeyPair("P-256");
+        URI uri = serveJwks(new AtomicReference<>(TestJwts.ecJwksJson("ec1", "P-256", keyPair)), new AtomicInteger());
+        HttpJwkSource source = new HttpJwkSource(uri, HttpClient.newHttpClient(), TTL, MIN_REFETCH, () -> 0L);
+
+        PublicKey key = source.findKey("ec1");
+        assertNotNull(key);
+
+        byte[] message = "hello".getBytes(StandardCharsets.UTF_8);
+        Signature signer = Signature.getInstance("SHA256withECDSAinP1363Format");
+        signer.initSign(keyPair.getPrivate());
+        signer.update(message);
+        byte[] signature = signer.sign();
+
+        Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
+        verifier.initVerify(key);
+        verifier.update(message);
+        assertTrue(verifier.verify(signature), "the fetched EC key verifies a P1363 ECDSA signature");
+    }
+
+    @Test
     void cachesWithinTheTtlAndRefetchesAfterItExpires() throws Exception {
         KeyPair keyPair = TestJwts.rsaKeyPair();
         AtomicInteger hits = new AtomicInteger();

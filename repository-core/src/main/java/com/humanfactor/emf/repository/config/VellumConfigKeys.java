@@ -93,7 +93,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(AUTH_LDAP_DN_PATTERN, null, "LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com)"),
             ConfigKey.optional(AUTH_OIDC_ISSUER, null, "OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum)"),
             ConfigKey.optional(AUTH_OIDC_AUDIENCE, null, "Expected token audience (aud), required when vellum.auth.provider=oidc"),
-            ConfigKey.optional(AUTH_OIDC_JWKS_URI, null, "JWKS URI whose RSA keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs)"),
+            ConfigKey.optional(AUTH_OIDC_JWKS_URI, null, "JWKS URI whose RSA/EC keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs)"),
             ConfigKey.optional(AUTH_OIDC_USERNAME_CLAIM, "preferred_username", "Token claim used as the principal under the oidc provider (falls back to sub)"),
             ConfigKey.optional(USERS, "admin:admin", "memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production)"),
             ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),

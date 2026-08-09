@@ -9,7 +9,9 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECGenParameterSpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -27,6 +29,13 @@ public final class TestJwts {
     public static KeyPair rsaKeyPair() throws GeneralSecurityException {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
+
+    /** An EC key pair on a JWK named curve ({@code P-256}/{@code P-384}/{@code P-521}). */
+    public static KeyPair ecKeyPair(String jwkCurve) throws GeneralSecurityException {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec(stdCurve(jwkCurve)));
         return generator.generateKeyPair();
     }
 
@@ -51,12 +60,73 @@ public final class TestJwts {
         }
     }
 
+    /** Mints an {@code ES*} JWT (raw {@code R||S} JOSE signature) over the claims, signed by an EC key. */
+    public static String mintEc(String kid, String alg, PrivateKey key, Map<String, Object> claims) {
+        String header = b64(Json.write(Json.obj("alg", alg, "typ", "JWT", "kid", kid)));
+        String payload = b64(Json.write(claims));
+        String signingInput = header + "." + payload;
+        try {
+            Signature signer = Signature.getInstance(p1363(alg));
+            signer.initSign(key);
+            signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+            String signature = Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign());
+            return signingInput + "." + signature;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Renders a JWKS document exposing the key pair's public RSA key under {@code kid}. */
     public static String jwksJson(String kid, KeyPair keyPair) {
         RSAPublicKey pub = (RSAPublicKey) keyPair.getPublic();
         return Json.write(Json.obj("keys", List.of(Json.obj(
                 "kty", "RSA", "use", "sig", "alg", "RS256", "kid", kid,
                 "n", b64(pub.getModulus()), "e", b64(pub.getPublicExponent())))));
+    }
+
+    /** Renders a JWKS document exposing the key pair's public EC key (curve {@code jwkCurve}) under {@code kid}. */
+    public static String ecJwksJson(String kid, String jwkCurve, KeyPair keyPair) {
+        ECPublicKey pub = (ECPublicKey) keyPair.getPublic();
+        int fieldBytes = switch (jwkCurve) {
+            case "P-256" -> 32;
+            case "P-384" -> 48;
+            case "P-521" -> 66;
+            default -> throw new IllegalArgumentException(jwkCurve);
+        };
+        return Json.write(Json.obj("keys", List.of(Json.obj(
+                "kty", "EC", "use", "sig", "crv", jwkCurve, "kid", kid,
+                "x", b64Fixed(pub.getW().getAffineX(), fieldBytes),
+                "y", b64Fixed(pub.getW().getAffineY(), fieldBytes)))));
+    }
+
+    private static String stdCurve(String jwkCurve) {
+        return switch (jwkCurve) {
+            case "P-256" -> "secp256r1";
+            case "P-384" -> "secp384r1";
+            case "P-521" -> "secp521r1";
+            default -> throw new IllegalArgumentException(jwkCurve);
+        };
+    }
+
+    private static String p1363(String alg) {
+        return switch (alg) {
+            case "ES256" -> "SHA256withECDSAinP1363Format";
+            case "ES384" -> "SHA384withECDSAinP1363Format";
+            case "ES512" -> "SHA512withECDSAinP1363Format";
+            default -> throw new IllegalArgumentException("not an ES* alg: " + alg);
+        };
+    }
+
+    /** Base64url-encodes an EC coordinate as a fixed {@code length}-byte big-endian field element. */
+    private static String b64Fixed(BigInteger value, int length) {
+        byte[] raw = value.toByteArray();
+        byte[] fixed = new byte[length];
+        if (raw.length >= length) {
+            System.arraycopy(raw, raw.length - length, fixed, 0, length); // drop any leading sign/zero bytes
+        } else {
+            System.arraycopy(raw, 0, fixed, length - raw.length, raw.length); // left-pad with zeros
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(fixed);
     }
 
     private static String b64(String value) {

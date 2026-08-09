@@ -8,8 +8,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.AlgorithmParameters;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPoint;
+import java.security.spec.ECPublicKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.util.Base64;
@@ -31,10 +37,11 @@ import java.util.function.LongSupplier;
  * {@code kid} cannot turn into a fetch storm against the IdP. Refreshes are single-flighted under a lock; the
  * hot read path is a volatile snapshot with no locking.
  *
- * <p>Only RSA keys ({@code "kty":"RSA"}) are materialized, matching the RSA signature family the strategy
- * verifies; other key types in the set are skipped rather than failing the whole fetch. A non-200 response or a
- * transport error surfaces as an {@link IllegalStateException} (an infrastructure failure, never a silent empty
- * key set that would reject every token as unauthenticated). Point it at an {@code https://} JWKS URI.
+ * <p>RSA ({@code "kty":"RSA"}) and EC ({@code "kty":"EC"}, curves P-256/P-384/P-521) keys are materialized,
+ * matching the signature families the strategy verifies; other key types or curves in the set are skipped rather
+ * than failing the whole fetch. A non-200 response or a transport error surfaces as an
+ * {@link IllegalStateException} (an infrastructure failure, never a silent empty key set that would reject every
+ * token as unauthenticated). Point it at an {@code https://} JWKS URI.
  */
 public final class HttpJwkSource implements JwkSource {
 
@@ -126,22 +133,51 @@ public final class HttpJwkSource implements JwkSource {
         }
         Map<String, PublicKey> out = new HashMap<>();
         for (Object entry : keys) {
-            if (!(entry instanceof Map<?, ?> jwk) || !"RSA".equals(jwk.get("kty"))) {
-                continue; // RSA family only; skip other key types rather than fail the set
+            if (!(entry instanceof Map<?, ?> jwk)) {
+                continue;
             }
             String kid = jwk.get("kid") instanceof String s ? s : "";
             try {
-                BigInteger modulus = base64UrlUint((String) jwk.get("n"));
-                BigInteger exponent = base64UrlUint((String) jwk.get("e"));
-                out.put(kid, KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent)));
-            } catch (RuntimeException | java.security.GeneralSecurityException malformed) {
+                PublicKey key = buildKey(jwk);
+                if (key != null) {
+                    out.put(kid, key);
+                }
+            } catch (RuntimeException | GeneralSecurityException malformed) {
                 // Skip a single malformed key rather than reject the whole key set.
             }
         }
         return Map.copyOf(out);
     }
 
-    /** Decodes a base64url big-endian unsigned integer (a JWK {@code n}/{@code e} member). */
+    /** Materializes a supported JWK (RSA, or EC on a named curve), or {@code null} for an unsupported type. */
+    private static PublicKey buildKey(Map<?, ?> jwk) throws GeneralSecurityException {
+        String kty = jwk.get("kty") instanceof String s ? s : "";
+        return switch (kty) {
+            case "RSA" -> KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(
+                    base64UrlUint((String) jwk.get("n")), base64UrlUint((String) jwk.get("e"))));
+            case "EC" -> ecKey(jwk);
+            default -> null; // skip an unsupported key type rather than fail the set
+        };
+    }
+
+    private static PublicKey ecKey(Map<?, ?> jwk) throws GeneralSecurityException {
+        String stdCurve = switch (jwk.get("crv") instanceof String s ? s : "") {
+            case "P-256" -> "secp256r1";
+            case "P-384" -> "secp384r1";
+            case "P-521" -> "secp521r1";
+            default -> null;
+        };
+        if (stdCurve == null) {
+            return null; // skip an unsupported curve
+        }
+        AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
+        params.init(new ECGenParameterSpec(stdCurve));
+        ECParameterSpec ecSpec = params.getParameterSpec(ECParameterSpec.class);
+        ECPoint w = new ECPoint(base64UrlUint((String) jwk.get("x")), base64UrlUint((String) jwk.get("y")));
+        return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(w, ecSpec));
+    }
+
+    /** Decodes a base64url big-endian unsigned integer (a JWK {@code n}/{@code e}/{@code x}/{@code y} member). */
     private static BigInteger base64UrlUint(String value) {
         return new BigInteger(1, Base64.getUrlDecoder().decode(value));
     }

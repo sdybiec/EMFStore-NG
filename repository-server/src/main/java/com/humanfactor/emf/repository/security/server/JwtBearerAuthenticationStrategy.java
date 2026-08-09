@@ -37,16 +37,24 @@ import java.util.function.LongSupplier;
  *       {@code sub}.</li>
  * </ol>
  *
- * <p><b>Scope:</b> the RSA (PKCS&nbsp;#1 v1.5) signature family, which the JDK verifies directly. EC ({@code ES*})
- * tokens use a raw {@code R||S} signature encoding that needs DER transcoding and are not accepted here; almost
- * every OIDC provider defaults to {@code RS256}. Only tokens are read — no {@code aud}-less introspection, no
- * refresh — so a leaked token is bounded by its own {@code exp} (and Vellum's own session TTL on top).
+ * <p><b>Scope:</b> the RSA (PKCS&nbsp;#1 v1.5, {@code RS256}/{@code RS384}/{@code RS512}) and ECDSA
+ * ({@code ES256}/{@code ES384}/{@code ES512}) signature families — the two OIDC providers overwhelmingly use.
+ * JOSE encodes an ECDSA signature as a raw {@code R||S} concatenation, which the JDK verifies directly through
+ * its {@code …inP1363Format} signature algorithms, so no DER transcoding is needed. Only tokens are read — no
+ * {@code aud}-less introspection, no refresh — so a leaked token is bounded by its own {@code exp} (and Vellum's
+ * own session TTL on top).
  */
 public final class JwtBearerAuthenticationStrategy implements AuthenticationStrategy {
 
-    /** JOSE {@code alg} → JCA signature algorithm. RSA PKCS#1 v1.5 only (the JDK verifies these directly). */
-    private static final Map<String, String> RSA_ALGS =
-            Map.of("RS256", "SHA256withRSA", "RS384", "SHA384withRSA", "RS512", "SHA512withRSA");
+    /**
+     * JOSE {@code alg} → JCA signature algorithm. RSA (PKCS#1 v1.5) and ECDSA; the ECDSA entries use the
+     * {@code inP1363Format} variants so the JDK verifies JOSE's raw {@code R||S} signature bytes directly.
+     */
+    private static final Map<String, String> ALGS = Map.of(
+            "RS256", "SHA256withRSA", "RS384", "SHA384withRSA", "RS512", "SHA512withRSA",
+            "ES256", "SHA256withECDSAinP1363Format",
+            "ES384", "SHA384withECDSAinP1363Format",
+            "ES512", "SHA512withECDSAinP1363Format");
 
     private final String issuer;
     private final String audience;
@@ -86,10 +94,10 @@ public final class JwtBearerAuthenticationStrategy implements AuthenticationStra
 
         Map<String, Object> header = decodeSegment(parts[0], "header");
         String alg = asString(header.get("alg"));
-        String jca = RSA_ALGS.get(alg);
+        String jca = ALGS.get(alg);
         if (jca == null) {
             throw new AuthenticationException(
-                    "unsupported JWT alg '" + alg + "' (supported: " + RSA_ALGS.keySet() + ")");
+                    "unsupported JWT alg '" + alg + "' (supported: " + ALGS.keySet() + ")");
         }
         String kid = asString(header.get("kid"));
         PublicKey key = jwks.findKey(kid == null ? "" : kid);

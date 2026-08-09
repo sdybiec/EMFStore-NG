@@ -73,10 +73,15 @@ class ServerLauncherAuthTest {
         }
     }
 
-    /** Starts a loopback JWKS endpoint publishing {@code kid}'s public key, and returns its URI. */
+    /** Starts a loopback JWKS endpoint publishing {@code kid}'s RSA key, and returns its URI. */
     private String startJwks(String kid, KeyPair keyPair) throws Exception {
+        return startJwks(TestJwts.jwksJson(kid, keyPair));
+    }
+
+    /** Starts a loopback JWKS endpoint serving {@code jwksBody}, and returns its URI. */
+    private String startJwks(String jwksBody) throws Exception {
         jwksServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        byte[] body = TestJwts.jwksJson(kid, keyPair).getBytes(StandardCharsets.UTF_8);
+        byte[] body = jwksBody.getBytes(StandardCharsets.UTF_8);
         jwksServer.createContext("/jwks", exchange -> {
             exchange.sendResponseHeaders(200, body.length);
             try (var os = exchange.getResponseBody()) {
@@ -158,6 +163,29 @@ class ServerLauncherAuthTest {
         assertEquals("alice", strategy.authenticate(new Credentials("", token)));
         assertThrows(AuthenticationException.class,
                 () -> strategy.authenticate(new Credentials("", token + "tampered")));
+    }
+
+    @Test
+    void oidcVerifiesAnEs256TokenAgainstTheConfiguredJwks() throws Exception {
+        KeyPair ec = TestJwts.ecKeyPair("P-256");
+        String jwksUri = startJwks(TestJwts.ecJwksJson("k1", "P-256", ec));
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "oidc",
+                "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                "vellum.auth.oidc.audience", OIDC_AUDIENCE,
+                "vellum.auth.oidc.jwks-uri", jwksUri));
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", OIDC_ISSUER);
+        claims.put("aud", OIDC_AUDIENCE);
+        claims.put("sub", "alice-sub");
+        claims.put("preferred_username", "alice");
+        claims.put("exp", System.currentTimeMillis() / 1000 + 3600);
+        String token = TestJwts.mintEc("k1", "ES256", ec.getPrivate(), claims);
+
+        // End to end with an ECDSA (ES256) token: the JOSE R||S signature verifies against the fetched EC key.
+        assertEquals("alice", strategy.authenticate(new Credentials("", token)));
     }
 
     @Test

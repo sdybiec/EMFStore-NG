@@ -117,7 +117,7 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 | `vellum.auth.ldap.dn-pattern` / `VELLUM_AUTH_LDAP_DN_PATTERN` | — | Bind-DN pattern with `{0}` for the username — **required** for `ldap` (e.g. `uid={0},ou=people,dc=corp`). |
 | `vellum.auth.oidc.issuer` / `VELLUM_AUTH_OIDC_ISSUER` | — | Expected token `iss` — **required** for `oidc` (e.g. `https://idp.corp/realms/vellum`). |
 | `vellum.auth.oidc.audience` / `VELLUM_AUTH_OIDC_AUDIENCE` | — | Expected token `aud` — **required** for `oidc`. |
-| `vellum.auth.oidc.jwks-uri` / `VELLUM_AUTH_OIDC_JWKS_URI` | — | JWKS URI whose RSA keys verify token signatures — **required** for `oidc`. |
+| `vellum.auth.oidc.jwks-uri` / `VELLUM_AUTH_OIDC_JWKS_URI` | — | JWKS URI whose RSA/EC keys verify token signatures — **required** for `oidc`. |
 | `vellum.auth.oidc.username-claim` / `VELLUM_AUTH_OIDC_USERNAME_CLAIM` | `preferred_username` | Token claim taken as the principal (falls back to `sub`). |
 | `vellum.users` / `VELLUM_USERS` | `admin:admin` | `memory`-provider credentials: `user:pass,user:pass,…` — seeds the in-memory `AuthenticationStrategy`. |
 | `vellum.operators` / `VELLUM_OPERATORS` | first user | Usernames granted the **server-operator** role (comma-separated). |
@@ -141,25 +141,26 @@ balancer share one consistent authz state.
 - **`ldap`** — binds each login against a directory with `LdapAuthenticationStrategy` over `JndiDirectoryBinder`;
   needs `vellum.auth.ldap.url` and `vellum.auth.ldap.dn-pattern` (see [recipe 4](#4-ldap-authentication-config-only)).
 - **`oidc`** — verifies an IdP-issued **JWT bearer token offline** with `JwtBearerAuthenticationStrategy`: the
-  client presents the token, and Vellum checks its RS256 signature against the IdP's JWKS
-  (`vellum.auth.oidc.jwks-uri`, fetched and cached), then the `iss`/`aud`/`exp` claims, and takes the principal
-  from `vellum.auth.oidc.username-claim` (default `preferred_username`, falling back to `sub`). Vellum never sees
-  the user's password — the IdP already authenticated them (see [recipe 5](#5-oidc--jwt-bearer-tokens-config-only)).
+  client presents the token, and Vellum checks its RSA (`RS256/384/512`) or ECDSA (`ES256/384/512`) signature
+  against the IdP's JWKS (`vellum.auth.oidc.jwks-uri`, fetched and cached), then the `iss`/`aud`/`exp` claims, and
+  takes the principal from `vellum.auth.oidc.username-claim` (default `preferred_username`, falling back to `sub`).
+  Vellum never sees the user's password — the IdP already authenticated them
+  (see [recipe 5](#5-oidc--jwt-bearer-tokens-config-only)).
 
 Each provider's required keys are validated at boot — an `ldap` provider with no URL or a DN pattern missing
 `{0}`, or an `oidc` provider with no issuer/audience/JWKS URI, fails fast rather than at the first login. The
 **authorization** backend is independently pluggable through the `launch(Config, DataSource, AuthorizationStrategy)`
 overload (e.g. LDAP-group- or policy-service-based authz).
 
-**Scope of `oidc`:** RS256/384/512 (RSA) token signatures — the ubiquitous OIDC default; EC (`ES*`) tokens are
-not accepted. It verifies tokens the client already holds (no ROPC/password grant, no token exchange), so Vellum
-stays out of the password path.
+**Scope of `oidc`:** RSA (`RS256/384/512`) and ECDSA (`ES256/384/512`) token signatures — the two families OIDC
+providers overwhelmingly use. It verifies tokens the client already holds (no ROPC/password grant, no token
+exchange), so Vellum stays out of the password path.
 
-**Still a composition-root concern:** a provider Vellum doesn't ship — a header-trust reverse proxy, an EC-signed
-or opaque-token IdP, a bespoke scheme. Supply your own `AuthenticationStrategy` at the composition root (see
-[Extending](#extending-authentication-and-authorization)). All shipped providers live in `repository-server`, so
-the launcher selects them directly; a provider packaged in another module would register through its own SPI, as
-the Hessian transport does (ADR 0001).
+**Still a composition-root concern:** a provider Vellum doesn't ship — a header-trust reverse proxy, an
+opaque-token (non-JWT) or EdDSA-signed IdP, a bespoke scheme. Supply your own `AuthenticationStrategy` at the
+composition root (see [Extending](#extending-authentication-and-authorization)). All shipped providers live in
+`repository-server`, so the launcher selects them directly; a provider packaged in another module would register
+through its own SPI, as the Hessian transport does (ADR 0001).
 
 ---
 
@@ -216,7 +217,7 @@ VELLUM_AUTH_OIDC_USERNAME_CLAIM="preferred_username"                            
 VELLUM_OPERATORS="alice,bob"                                                          # operator tier = token principals
 # The client obtains a token from the IdP out-of-band and presents it as the password:
 #   client.login("", "<id_or_access_token>")
-# → ServerLauncher verifies the RS256 signature against the cached JWKS, then iss/aud/exp, offline.
+# → ServerLauncher verifies the RSA/ECDSA (RS*/ES*) signature against the cached JWKS, then iss/aud/exp, offline.
 ```
 
 ### 6. A provider Vellum doesn't ship (custom) — composition root
@@ -280,15 +281,15 @@ Key posture points for review:
 - **Sessions expire** (30-min default lease) and are validated on every call — a leaked token is bounded in time,
   and revocation is immediate in fleet mode (delete from the shared `SessionStore`).
 - **OIDC tokens are verified offline.** Under the `oidc` provider a login carries an IdP-issued JWT; Vellum checks
-  its RS256 signature against the cached JWKS, then `iss`/`aud`/`exp` — no per-login IdP round trip, and Vellum
+  its RSA/ECDSA signature against the cached JWKS, then `iss`/`aud`/`exp` — no per-login IdP round trip, and Vellum
   never handles the user's password. A leaked token is bounded by its own `exp` *and* Vellum's session TTL. The
-  empty-token and `none`-alg cases are rejected up front.
+  empty-token and unsigned (`none`-alg) cases are rejected up front.
 
 Known gaps worth tracking (honest, not hidden):
 
-- Config-selectable auth ships **`memory`, `ldap`, and `oidc`**; `oidc` covers RSA-signed (RS256/384/512) JWT
-  bearer tokens — EC (`ES*`) or opaque tokens, ROPC/token-exchange flows, and header-trust proxies still require
-  composing the node yourself (see [External identity providers](#external-identity-providers--config-selectable-ldap-oidc)).
+- Config-selectable auth ships **`memory`, `ldap`, and `oidc`**; `oidc` covers RSA- and ECDSA-signed
+  (`RS*`/`ES*`) JWT bearer tokens — opaque (non-JWT) tokens, ROPC/token-exchange flows, and header-trust proxies
+  still require composing the node yourself (see [External identity providers](#external-identity-providers--config-selectable-ldap-oidc)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
   if you need one).
 - The Hessian port trades authentication for a trusted-network assumption — that assumption must hold operationally.
@@ -304,7 +305,7 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 | End-to-end authN → session → per-action authZ, with denials | `example.SecurityAndAuthorizationSyncTest` | `repository-integration-tests` |
 | Shared sessions across a fleet | `example.SharedSessionAndQuotaSyncTest` | `repository-integration-tests` |
 | Config selects the IdP (`memory`/`ldap`/`oidc`), incl. real LDAP bind + OIDC token verify + boot validation | `launch.ServerLauncherAuthTest` | `repository-server` |
-| OIDC JWT verification: signature, `iss`/`aud`/`exp`, principal, alg/kid rejects | `security.server.JwtBearerAuthenticationStrategyTest` | `repository-server` |
+| OIDC JWT verification: RSA + ECDSA signature, `iss`/`aud`/`exp`, principal, alg/kid rejects | `security.server.JwtBearerAuthenticationStrategyTest` | `repository-server` |
 | JWKS fetch/cache/rotation over real HTTP | `security.server.HttpJwkSourceTest` | `repository-server` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |
