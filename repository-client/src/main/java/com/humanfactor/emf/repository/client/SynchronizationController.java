@@ -137,6 +137,24 @@ public final class SynchronizationController {
     }
 
     /**
+     * A read-only preview of {@link #update()} (spec §7.2): the incoming operations it would apply, without
+     * touching the workspace. Computed the same way as the apply — {@code canonize(getChanges(base, head))} —
+     * so preview and apply share one source of truth; if head advanced by the time {@code update()} runs, the
+     * apply integrates the current span instead (or reports a conflict). Returns an up-to-date preview when the
+     * local base already matches head.
+     */
+    public UpdatePreview previewUpdate() {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        VersionId head = server.headOf(projectId, branch);
+        if (head.equals(base)) {
+            return new UpdatePreview(base, base, List.of());
+        }
+        return new UpdatePreview(base, head, incomingChanges(projectId, base, head));
+    }
+
+    /**
      * The incoming span {@code base→head}, canonized (spec §5.3). The span is a linear, well-formed history,
      * so canonization is semantics-preserving — applying it reaches the same head state — while collapsing
      * redundancy that straddles the pulled versions. That directly <b>reduces spurious conflicts</b>: a value
