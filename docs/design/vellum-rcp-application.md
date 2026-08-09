@@ -574,3 +574,7 @@ prerequisites.
   then the Permissions dialog.
 - **M11** — cross-platform product export, SWTBot UI suite, and an end-to-end integration test that drives the full
   share→commit→update→merge→history loop against a spawned server.
+
+> **Detailed drill-down for M11:** [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) (Tycho
+> only on `repository-rcp`, p2-wrapping client+emf, cross-platform product + bundled server dist, the four-tier
+> unit/integration/SWTBot/end-to-end test matrix, and the `ci`-profile extension for product SBOM + reproducibility).
