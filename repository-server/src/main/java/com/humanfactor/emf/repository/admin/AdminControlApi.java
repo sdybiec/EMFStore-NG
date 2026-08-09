@@ -10,9 +10,11 @@ import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.config.MutableConfig;
+import com.humanfactor.emf.repository.api.admin.UserAccount;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.security.server.LocalUserAdmin;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
@@ -29,6 +31,7 @@ import com.humanfactor.emf.repository.api.admin.SnapshotInterval;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,6 +66,7 @@ public final class AdminControlApi {
     private final Map<String, CommitQuota> quotas = new ConcurrentHashMap<>(); // named commit quotas (reconcile)
     private AclStore acl;               // per-project role grants (ACL administration)
     private MutableConfig runtimeConfig; // runtime-mutable config keys (retune without a restart)
+    private LocalUserAdmin localUsers;  // local-provider user lifecycle (null unless vellum.auth.provider=local)
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
@@ -424,6 +428,84 @@ public final class AdminControlApi {
         require(acl, "acl").remove(projectId, username);
         record(s, "acl-revoke", projectId, username);
         emit("acl", "revoke", projectId);
+    }
+
+    /**
+     * Wires the local-provider user-lifecycle service (ADR&nbsp;0003 Phase&nbsp;2). Present only when
+     * {@code vellum.auth.provider=local}; absent it, the {@code local-user*} operations report
+     * {@link AdminNotConfiguredException}. Fluent, like the other optional dependencies.
+     */
+    public AdminControlApi withLocalUsers(LocalUserAdmin localUsers) {
+        this.localUsers = localUsers;
+        return this;
+    }
+
+    /** Creates a local user with an initial password (operator-gated, audited). */
+    public void createLocalUser(SessionId sid, String username, String password) {
+        Session s = requireOperator(sid);
+        char[] pw = password.toCharArray();
+        try {
+            require(localUsers, "local-users").create(username, pw);
+        } finally {
+            Arrays.fill(pw, '\0');
+        }
+        record(s, "user-create", username, null);
+        emit("users", "create", username);
+    }
+
+    /** Administratively resets a local user's password; revokes their sessions (operator-gated, audited). */
+    public void resetLocalUserPassword(SessionId sid, String username, String newPassword) {
+        Session s = requireOperator(sid);
+        char[] pw = newPassword.toCharArray();
+        try {
+            require(localUsers, "local-users").resetPassword(username, pw);
+        } finally {
+            Arrays.fill(pw, '\0');
+        }
+        record(s, "user-reset-password", username, null);
+        emit("users", "reset-password", username);
+    }
+
+    /** Enables or disables a local user; disabling also revokes their sessions (operator-gated, audited). */
+    public void setLocalUserEnabled(SessionId sid, String username, boolean enabled) {
+        Session s = requireOperator(sid);
+        require(localUsers, "local-users").setEnabled(username, enabled);
+        record(s, enabled ? "user-enable" : "user-disable", username, null);
+        emit("users", enabled ? "enable" : "disable", username);
+    }
+
+    /** Deletes a local user and revokes their sessions (operator-gated, audited). */
+    public void deleteLocalUser(SessionId sid, String username) {
+        Session s = requireOperator(sid);
+        require(localUsers, "local-users").delete(username);
+        record(s, "user-delete", username, null);
+        emit("users", "delete", username);
+    }
+
+    /** Lists local users (username + enabled), carrying no password material (operator-gated). */
+    public List<UserAccount> listLocalUsers(SessionId sid) {
+        requireOperator(sid);
+        return require(localUsers, "local-users").list();
+    }
+
+    /**
+     * Self-service password change for the <em>caller's own</em> account: authenticated but <b>not</b>
+     * operator-gated. Verifies the old password, sets the new one, and revokes every session for the user — so
+     * the change logs them out everywhere and they re-authenticate with the new password. Audited under the
+     * caller's own name.
+     */
+    public void changeOwnPassword(SessionId sid, String oldPassword, String newPassword) {
+        Session s = sessions.resolve(sid); // authenticated caller; identity comes from the session, not a parameter
+        char[] oldPw = oldPassword.toCharArray();
+        char[] newPw = newPassword.toCharArray();
+        try {
+            require(localUsers, "local-users").changePassword(s.username(), oldPw, newPw);
+        } finally {
+            Arrays.fill(oldPw, '\0');
+            Arrays.fill(newPw, '\0');
+        }
+        record(s, "user-change-password", s.username(), null);
+        emit("users", "change-password", s.username());
     }
 
     // ---- gating ----------------------------------------------------------------

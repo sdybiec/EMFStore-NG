@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.transport.ServerExchange;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.api.admin.AclGrant;
 import com.humanfactor.emf.repository.api.admin.SnapshotInterval;
+import com.humanfactor.emf.repository.api.admin.UserAccount;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -327,6 +328,36 @@ public final class AdminHttpServer {
                         return Json.obj("ok", true, "action", "acl-revoke", "project", p[2], "username", p[3]);
                     }
                     break;
+                case "users":
+                    // Local-provider user lifecycle (ADR 0003 Phase 2). Operator-gated by the API, except the
+                    // self-service password change, which authenticates the caller and acts on their own account.
+                    if (method.equals("GET") && p.length == 2) {
+                        return renderUsers(api.listLocalUsers(sid));
+                    }
+                    if (method.equals("POST") && p.length == 2) {
+                        Map<String, Object> body = body(ex);
+                        String username = stringField(body, "username");
+                        api.createLocalUser(sid, username, stringField(body, "password"));
+                        return Json.obj("ok", true, "action", "user-create", "username", username);
+                    }
+                    if (method.equals("POST") && p.length == 3 && p[2].equals("self-password")) {
+                        Map<String, Object> body = body(ex);
+                        api.changeOwnPassword(sid, stringField(body, "oldPassword"), stringField(body, "newPassword"));
+                        return Json.obj("ok", true, "action", "user-change-password");
+                    }
+                    if (method.equals("POST") && p.length == 4 && p[3].equals("delete")) {
+                        api.deleteLocalUser(sid, p[2]);
+                        return Json.obj("ok", true, "action", "user-delete", "username", p[2]);
+                    }
+                    if (method.equals("POST") && p.length == 4 && p[3].equals("password")) {
+                        api.resetLocalUserPassword(sid, p[2], stringField(body(ex), "password"));
+                        return Json.obj("ok", true, "action", "user-reset-password", "username", p[2]);
+                    }
+                    if (method.equals("POST") && p.length == 4 && p[3].equals("enabled")) {
+                        api.setLocalUserEnabled(sid, p[2], boolField(body(ex), "enabled"));
+                        return Json.obj("ok", true, "action", "user-set-enabled", "username", p[2]);
+                    }
+                    break;
                 case "config":
                     if (method.equals("GET") && p.length == 2) {
                         return renderConfig(api.configEntries(sid));
@@ -591,6 +622,22 @@ public final class AdminHttpServer {
             throw new IllegalArgumentException("missing '" + key + "'");
         }
         return String.valueOf(v);
+    }
+
+    private static boolean boolField(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (!(v instanceof Boolean b)) {
+            throw new IllegalArgumentException("missing or non-boolean '" + key + "'");
+        }
+        return b;
+    }
+
+    private static Object renderUsers(List<UserAccount> users) {
+        List<Object> arr = new ArrayList<>();
+        for (UserAccount u : users) {
+            arr.add(Json.obj("username", u.username(), "enabled", u.enabled()));
+        }
+        return Json.obj("users", arr);
     }
 
     private Map<String, Object> body(ServerExchange ex) throws IOException {

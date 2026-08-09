@@ -13,10 +13,15 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
+import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.security.StoredCredential;
+import com.humanfactor.emf.repository.security.server.LocalUserAdmin;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
@@ -77,6 +82,56 @@ class AdminControlApiTest {
     void aNonOperatorIsDenied() {
         assertThrows(AccessDeniedException.class, () -> api.drainNode(regularUser));
         assertThrows(AccessDeniedException.class, () -> api.listJobs(regularUser));
+    }
+
+    private AdminControlApi withLocalUsers(InMemoryCredentialStore store, Pbkdf2PasswordHasher hasher) {
+        return new AdminControlApi(sessions, Set.of("op"), audit)
+                .withLocalUsers(new LocalUserAdmin(store, hasher, sessions::revokeUser));
+    }
+
+    @Test
+    void localUserAdminIsOperatorGatedAndAudited() {
+        var store = new InMemoryCredentialStore();
+        var api = withLocalUsers(store, new Pbkdf2PasswordHasher(1_000, null));
+
+        assertThrows(AccessDeniedException.class, () -> api.createLocalUser(regularUser, "alice", "pw"));
+        assertThrows(AccessDeniedException.class, () -> api.listLocalUsers(regularUser));
+
+        api.createLocalUser(operator, "alice", "pw");
+        assertTrue(api.listLocalUsers(operator).stream().anyMatch(u -> u.username().equals("alice") && u.enabled()));
+        assertTrue(audit.events().stream()
+                .anyMatch(e -> e.action().equals("user-create") && e.actor().equals("op")));
+
+        api.setLocalUserEnabled(operator, "alice", false);
+        assertTrue(api.listLocalUsers(operator).stream().anyMatch(u -> u.username().equals("alice") && !u.enabled()));
+    }
+
+    @Test
+    void localUserOperationsAreRefusedWhenTheProviderIsNotLocal() {
+        // `api` (from setUp) has no local users wired — the memory provider is active.
+        assertThrows(AdminNotConfiguredException.class, () -> api.listLocalUsers(operator));
+        assertThrows(AdminNotConfiguredException.class, () -> api.createLocalUser(operator, "x", "pw"));
+    }
+
+    @Test
+    void selfServicePasswordChangeIsNotOperatorGatedAndRevokesTheCallersSessions() {
+        var store = new InMemoryCredentialStore();
+        var hasher = new Pbkdf2PasswordHasher(1_000, null);
+        store.put(new StoredCredential("user", hasher.hash("pw".toCharArray()), true)); // matches regularUser's identity
+        var api = withLocalUsers(store, hasher);
+
+        // A regular (non-operator) authenticated user may change their OWN password.
+        api.changeOwnPassword(regularUser, "pw", "new-pw");
+        assertTrue(hasher.verify("new-pw".toCharArray(), store.find("user").orElseThrow().verifier()));
+        assertTrue(audit.events().stream()
+                .anyMatch(e -> e.action().equals("user-change-password") && e.actor().equals("user")));
+
+        // The change revoked the caller's sessions — the session no longer resolves.
+        assertThrows(AuthenticationException.class, () -> sessions.resolve(regularUser));
+
+        // A wrong current password is rejected (re-login via the memory strategy for a fresh session).
+        SessionId again = sessions.login(new Credentials("user", "pw")).id();
+        assertThrows(AuthenticationException.class, () -> api.changeOwnPassword(again, "wrong", "x"));
     }
 
     @Test

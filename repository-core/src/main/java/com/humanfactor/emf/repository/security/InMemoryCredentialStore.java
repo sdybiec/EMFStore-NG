@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.security;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -26,5 +27,10 @@ public final class InMemoryCredentialStore implements CredentialStore {
     @Override
     public void remove(String username) {
         users.remove(username);
+    }
+
+    @Override
+    public Set<String> usernames() {
+        return Set.copyOf(users.keySet());
     }
 }

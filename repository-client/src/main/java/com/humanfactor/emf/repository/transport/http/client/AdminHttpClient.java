@@ -147,6 +147,44 @@ public final class AdminHttpClient {
         post("/admin/snapshots/" + seg(project) + "/clear", Map.of());
     }
 
+    // ---- local-provider user administration (ADR 0003 Phase 2) -----------------
+
+    /** Lists local-store users (username + enabled), name-sorted; operator-gated server-side. */
+    public List<com.humanfactor.emf.repository.api.admin.UserAccount> listUsers() {
+        List<com.humanfactor.emf.repository.api.admin.UserAccount> out = new ArrayList<>();
+        for (Object o : asList(get("/admin/users").get("users"))) {
+            Map<String, Object> u = castMap((Map<?, ?>) o);
+            out.add(new com.humanfactor.emf.repository.api.admin.UserAccount(
+                    (String) u.get("username"), Boolean.TRUE.equals(u.get("enabled"))));
+        }
+        return List.copyOf(out);
+    }
+
+    /** Creates a local user with an initial password. */
+    public void createUser(String username, String password) {
+        post("/admin/users", Json.obj("username", username, "password", password));
+    }
+
+    /** Administratively resets a local user's password (revokes their sessions server-side). */
+    public void resetUserPassword(String username, String newPassword) {
+        post("/admin/users/" + seg(username) + "/password", Json.obj("password", newPassword));
+    }
+
+    /** Enables or disables a local user (disabling revokes their sessions server-side). */
+    public void setUserEnabled(String username, boolean enabled) {
+        post("/admin/users/" + seg(username) + "/enabled", Json.obj("enabled", enabled));
+    }
+
+    /** Deletes a local user (revokes their sessions server-side). */
+    public void deleteUser(String username) {
+        post("/admin/users/" + seg(username) + "/delete", Map.of());
+    }
+
+    /** Self-service: changes the authenticated caller's own password (logs them out everywhere on success). */
+    public void changeOwnPassword(String oldPassword, String newPassword) {
+        post("/admin/users/self-password", Json.obj("oldPassword", oldPassword, "newPassword", newPassword));
+    }
+
     /** The names of the commit quotas this node exposes for inspection and reconcile, sorted. */
     public List<String> quotaNames() {
         List<String> names = new ArrayList<>();

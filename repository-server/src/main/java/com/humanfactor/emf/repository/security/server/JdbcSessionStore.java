@@ -87,6 +87,17 @@ public final class JdbcSessionStore implements SessionStore {
         }
     }
 
+    @Override
+    public void deleteByUser(String username) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("DELETE FROM sessions WHERE username = ?")) {
+            ps.setString(1, username);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("jdbc session deleteByUser failed", e);
+        }
+    }
+
     private void exec(String ddl) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(ddl)) {

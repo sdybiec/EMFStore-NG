@@ -25,4 +25,9 @@ public final class InMemorySessionStore implements SessionStore {
     public void delete(SessionId id) {
         sessions.remove(id);
     }
+
+    @Override
+    public void deleteByUser(String username) {
+        sessions.values().removeIf(s -> s.username().equals(username));
+    }
 }

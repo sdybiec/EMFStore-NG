@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.security;
 
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Persistence for locally-managed user credentials (spec §10; ADR&nbsp;0003) — the seam the {@code local}
@@ -19,4 +20,7 @@ public interface CredentialStore {
 
     /** Removes the credential for {@code username} if present; a no-op otherwise. */
     void remove(String username);
+
+    /** Every username currently in the store — for the operator user-listing surface. */
+    Set<String> usernames();
 }

@@ -40,6 +40,7 @@ import com.humanfactor.emf.repository.security.server.JndiDirectoryBinder;
 import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LocalPasswordAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.LocalUserAdmin;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
@@ -515,8 +516,12 @@ public final class ServerLauncher {
 
         // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node). The
         // strategy is selected by vellum.auth.provider; the local provider shares the fleet datasource too, so
-        // its credential store resolves on every node like sessions and ACLs do.
-        AuthenticationStrategy auth = authenticationStrategy(config, ds);
+        // its credential store resolves on every node like sessions and ACLs do. For local we build the
+        // credential store + hasher once here so the same instances back both the login strategy and the
+        // operator user-admin surface.
+        LocalComponents local = config.auth().provider() == Config.Auth.Provider.LOCAL
+                ? localComponents(config.auth(), ds) : null;
+        AuthenticationStrategy auth = local != null ? local.strategy() : authenticationStrategy(config, ds);
         SessionManager sessions = ds != null
                 ? new SessionManager(auth, new JdbcSessionStore(ds))
                 : new SessionManager(auth);
@@ -589,6 +594,11 @@ public final class ServerLauncher {
                 .withMutableConfig(runtimeConfig);
         if (aclStore != null) {
             adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
+        }
+        if (local != null) {
+            // The operator user-lifecycle surface over the SAME credential store the login path verifies, with
+            // session revocation bound to this node's SessionManager (fleet-wide over a shared session store).
+            adminApi.withLocalUsers(new LocalUserAdmin(local.store(), local.hasher(), sessions::revokeUser));
         }
 
         // The HTTP provider (production-readiness PROD-13): the JDK com.sun.net.httpserver default, or the
@@ -719,18 +729,22 @@ public final class ServerLauncher {
                     auth.oidcIssuer(), auth.oidcAudience(), auth.oidcUsernameClaim(),
                     new HttpJwkSource(URI.create(auth.oidcJwksUri())),
                     System::currentTimeMillis, OIDC_CLOCK_SKEW_MILLIS);
-            case LOCAL -> localStrategy(auth, ds);
+            case LOCAL -> localComponents(auth, ds).strategy();
         };
     }
 
+    /** The {@code local} provider's shared pieces: the credential store and hasher back both login and user-admin. */
+    private record LocalComponents(CredentialStore store, PasswordHasher hasher, AuthenticationStrategy strategy) {
+    }
+
     /** Builds the {@code local} provider: a PBKDF2 hasher (+ optional pepper), a credential store, and a one-time admin seed. */
-    private static AuthenticationStrategy localStrategy(Config.Auth auth, DataSource ds) {
+    private static LocalComponents localComponents(Config.Auth auth, DataSource ds) {
         byte[] pepper = auth.localPepper() == null
                 ? new byte[0] : auth.localPepper().getBytes(StandardCharsets.UTF_8);
         PasswordHasher hasher = new Pbkdf2PasswordHasher(auth.localIterations(), pepper);
         CredentialStore store = ds != null ? new JdbcCredentialStore(ds) : new InMemoryCredentialStore();
         bootstrapAdmin(auth, store, hasher);
-        return new LocalPasswordAuthenticationStrategy(store, hasher);
+        return new LocalComponents(store, hasher, new LocalPasswordAuthenticationStrategy(store, hasher));
     }
 
     /** Seeds the configured bootstrap admin once, only when both username and password are set and the user is absent. */

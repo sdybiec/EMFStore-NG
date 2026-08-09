@@ -76,4 +76,12 @@ public final class SessionManager {
     public void logout(SessionId id) {
         store.delete(id);
     }
+
+    /**
+     * Revokes <em>every</em> session for {@code username} (spec §13.3) — invoked when a local user's password is
+     * changed or reset, or the account is disabled or deleted, so outstanding sessions cannot outlive the change.
+     */
+    public void revokeUser(String username) {
+        store.deleteByUser(username);
+    }
 }

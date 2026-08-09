@@ -158,7 +158,10 @@ balancer share one consistent authz state.
   **rehashes on next login**), with an optional server-wide **pepper** (`VELLUM_SECRET_*`, kept out of the DB) and
   constant-time / dummy-hash timing defenses. A one-time **bootstrap admin** is seeded from
   `vellum.auth.local.bootstrap-username` + `-password` when absent (see [recipe 6](#6-local-usernamepassword-store-config-only)).
-  This phase covers authentication; user provisioning/reset (an operator-tier surface) and lockout are later phases.
+  **User lifecycle** is managed on the operator tier (`AdminControlApi` / `AdminHttpServer`, audited): create,
+  reset password, enable/disable, delete, list — plus **self-service change-password** — and any change that could
+  strand a session (a password change/reset, a disable, a delete) **revokes that user's sessions** through the
+  shared `SessionStore` (fleet-wide). Account lockout/backoff and password policy are the remaining later phase.
 
 Each provider's required keys are validated at boot — an `ldap` provider with no URL or a DN pattern missing
 `{0}`, an `oidc` provider with no issuer/audience/JWKS URI, or a `local` provider with a work factor below the
@@ -321,12 +324,17 @@ Key posture points for review:
   cracked, constant-time comparison, and dummy-hash timing for unknown users. The work factor is tunable and
   upgrades on next login. This is a new sensitive-data-at-rest surface the external-IdP providers don't create —
   backups now carry verifiers; hashing + pepper is the mitigation.
+- **Credential changes revoke sessions.** A local user's password change or reset, a disable, or a delete
+  **removes all of that user's sessions** from the (shared) `SessionStore` — immediate and fleet-wide — so an
+  outstanding token cannot outlive the credential it was issued against. Self-service change logs the user out
+  everywhere, and every operator user-admin action is audited on the operator tier.
 
 Known gaps worth tracking (honest, not hidden):
 
 - Config-selectable auth ships **`memory`, `ldap`, `oidc`, and `local`**; `oidc` covers RSA-/ECDSA-/EdDSA-signed
-  JWTs, and `local` covers Vellum's own PBKDF2-hashed username/password store (**authentication only so far** —
-  user provisioning/reset and lockout are later phases per ADR 0003). Opaque (non-JWT) tokens, ROPC/token-exchange
+  JWTs, and `local` covers Vellum's own PBKDF2-hashed username/password store with an audited operator-tier user
+  lifecycle + self-service change (**account lockout/backoff and password policy are the remaining phase** per ADR
+  0003). Opaque (non-JWT) tokens, ROPC/token-exchange
   flows, and header-trust proxies still require composing the node yourself (see
   [External identity providers](#external-identity-providers--config-selectable-ldap-oidc-local)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
@@ -349,6 +357,10 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 | Local password hashing: salt, verify, rehash, pepper (PBKDF2) | `security.Pbkdf2PasswordHasherTest` | `repository-core` |
 | Local provider: success/wrong/unknown/disabled + rehash-on-login | `security.server.LocalPasswordAuthenticationStrategyTest` | `repository-server` |
 | Fleet-wide credential store | `security.server.JdbcCredentialStoreTest` | `repository-server` |
+| Local user lifecycle: create/reset/change/enable/delete/list + session-revoke callback | `security.server.LocalUserAdminTest` | `repository-server` |
+| Operator user-admin: gating, audit, not-configured, self-service change | `admin.AdminControlApiTest` | `repository-server` |
+| Session revocation by user (in-memory + JDBC) | `security.SessionRevocationTest`, `security.server.JdbcSessionRevocationTest` | `repository-core` / `-server` |
+| Operator user-admin end-to-end over HTTP (create/reset/disable/self-change → revoke) | `it.transport.AdminUserManagementHttpTest` | `repository-integration-tests` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |
 | Fleet-wide ACL store | `security.server.JdbcAclStoreTest` | `repository-server` |

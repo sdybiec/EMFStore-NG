@@ -8,7 +8,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Shared, database-backed {@link CredentialStore} (spec §10, §14.7; ADR&nbsp;0003) for horizontal scale: all
@@ -83,6 +85,21 @@ public final class JdbcCredentialStore implements CredentialStore {
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc credential delete failed", e);
         }
+    }
+
+    @Override
+    public Set<String> usernames() {
+        Set<String> out = new HashSet<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT username FROM credentials");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(rs.getString(1));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("jdbc credential list failed", e);
+        }
+        return out;
     }
 
     private void exec(String ddl) {

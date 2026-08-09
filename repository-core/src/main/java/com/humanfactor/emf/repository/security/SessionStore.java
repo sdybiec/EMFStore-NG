@@ -18,4 +18,10 @@ public interface SessionStore {
 
     /** Removes a session (logout, force-logout, or expiry eviction). */
     void delete(SessionId id);
+
+    /**
+     * Removes <em>every</em> session belonging to {@code username} — the revocation a password change/reset,
+     * an account disable, or a delete triggers (spec §13.3). Fleet-wide when the store is shared.
+     */
+    void deleteByUser(String username);
 }

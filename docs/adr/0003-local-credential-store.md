@@ -1,6 +1,6 @@
 # ADR 0003 — Local username/password credential store (`local` auth provider)
 
-- **Status:** Proposed
+- **Status:** Accepted — Phase 1 & Phase 2 implemented (Phase 3 pending)
 - **Date:** 2026-08-09
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `security` core/server split and the pluggable
@@ -93,6 +93,14 @@ node authenticates against the same store, as sessions and ACLs already are. Col
 - **Phase 3 — account protection & policy.** Failed-login **backoff/lockout** (store counters or the core
   `RateLimiter`, keyed per-username *and* per-source) and an optional **`PasswordPolicy`** seam (length floor +
   offline breached-password screening, per NIST 800-63B — not forced complexity/rotation).
+
+> **Implementation status.** Phase 1 landed the `PasswordHasher`/`CredentialStore` seams, `Pbkdf2PasswordHasher`,
+> `JdbcCredentialStore`, `LocalPasswordAuthenticationStrategy`, config + boot validation, and bootstrap-admin.
+> Phase 2 landed the operator user-lifecycle surface (`LocalUserAdmin` behind `AdminControlApi`'s operator gate +
+> audit, exposed on `AdminHttpServer` `/admin/users*` and `AdminHttpClient`): create / reset / enable-disable /
+> delete / list, self-service change-password, and **session revocation** on any credential change
+> (`SessionStore.deleteByUser` → `SessionManager.revokeUser`, fleet-wide). Phase 3 (lockout/backoff + password
+> policy) is pending.
 
 ### 4. Selection, coexistence, and the fate of `memory`
 
