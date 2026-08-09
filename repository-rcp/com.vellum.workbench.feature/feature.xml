@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feature
+      id="com.vellum.workbench.feature"
+      label="Vellum Workbench"
+      version="0.1.0.qualifier"
+      provider-name="Human Factor">
+
+   <description url="https://example.invalid/vellum">
+      The Vellum Workbench — an Eclipse RCP client for the Vellum EMF model-versioning platform.
+   </description>
+
+   <copyright>
+      Copyright Human Factor.
+   </copyright>
+
+   <license url="https://example.invalid/license">
+      See the repository LICENSE.
+   </license>
+
+   <!-- Workbench bundles -->
+   <plugin id="com.vellum.workbench.core" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.vellum.workbench.ui"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.vellum.workbench.app"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+
+   <!-- Vellum SDK jars, consumed as p2-wrapped bundles (M11 §3). -->
+   <plugin id="com.humanfactor.emf.repository.client" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.humanfactor.emf.repository.emf"    download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+
+</feature>

@@ -1,0 +1,12 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.vellum.workbench.core.ProjectNode;
+
+/**
+ * A tree element below a project: a {@link DirNode} paired with its owning {@link ProjectNode}. The SDK
+ * {@code DirNode} carries a path but not a back-reference to its project, so the Model Explorer wraps it to
+ * expand folders (which need {@code project.list(path)} — drill-down {@code vellum-rcp-scaffolding-and-shell.md} §7).
+ */
+public record StructuredEntry(ProjectNode project, DirNode node) {
+}

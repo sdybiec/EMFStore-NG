@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.core</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum Workbench (core)</name>
+  <description>The SWT-free foundation of the Vellum Workbench (drill-down: vellum-rcp-scaffolding-and-shell.md,
+    M1 §6). Projects the client SDK's offline workspace (Workspace / WorkspaceLocator / WorkspaceStore /
+    DirectoryFacade) into a UI-facing WorkspaceModel with lazily-opened ProjectNodes, derived lifecycle state,
+    and change events — adding no new on-disk format. Holds no SWT, so the whole layer is headless-unit-testable
+    and reusable outside the UI. The bundle carries a hand-authored OSGi manifest (manifest-first) so a later
+    Tycho build can consume this same jar as a bundle.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

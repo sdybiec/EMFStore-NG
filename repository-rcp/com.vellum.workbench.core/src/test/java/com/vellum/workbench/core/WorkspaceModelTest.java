@@ -1,0 +1,214 @@
+package com.vellum.workbench.core;
+
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.Protocol;
+import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
+import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.ServerRef;
+import com.humanfactor.emf.repository.client.workspace.Workspace;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceStore;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.VersionId;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Headless coverage of the SWT-free {@link WorkspaceModel} (drill-down {@code vellum-rcp-scaffolding-and-shell.md}
+ * §11): restore/persist over a fake {@link WorkspaceStore}, lazy-once open, derived state, and change events.
+ */
+class WorkspaceModelTest {
+
+    private static ProjectSpaceHandle local(String name) {
+        return new ProjectSpaceHandle("id-" + name, name, null, VersionId.of("v0"), Path.of("/state/" + name));
+    }
+
+    private static ProjectSpaceHandle checkedOut(String name, String serverId) {
+        return new ProjectSpaceHandle("id-" + name, name, new ServerRef(serverId),
+                VersionId.of("v1"), Path.of("/state/" + name));
+    }
+
+    private static ServerInfo server(String id) {
+        return new ServerInfo(id, "localhost", 8443, Protocol.HTTPS, "repo");
+    }
+
+    private static WorkspaceModel modelOver(FakeStore store) {
+        return new WorkspaceModel(new WorkspaceLocator(store));
+    }
+
+    @Test
+    void restoreLoadsRegistryAndDerivesStateAndFiresLoaded() {
+        FakeStore store = new FakeStore();
+        store.workspace.addServer(server("srv"));
+        store.workspace.addHandle(local("Drafts"));
+        store.workspace.addHandle(checkedOut("Clients", "srv"));
+        WorkspaceModel model = modelOver(store);
+
+        List<WorkspaceEvent> events = new ArrayList<>();
+        model.addListener(events::add);
+        model.restore();
+
+        assertEquals(2, model.projects().size());
+        assertEquals(1, model.servers().size());
+        assertEquals(ProjectState.LOCAL, model.project("Drafts").orElseThrow().state());
+        assertEquals(ProjectState.CHECKED_OUT, model.project("Clients").orElseThrow().state());
+        assertEquals(1, events.size());
+        assertEquals(WorkspaceEvent.Kind.LOADED, events.get(0).kind());
+    }
+
+    @Test
+    void openIsLazyCachedAndFiresExactlyOnce() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(checkedOut("Clients", "srv"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        ProjectNode node = model.project("Clients").orElseThrow();
+
+        List<WorkspaceEvent> opened = new ArrayList<>();
+        model.addListener(e -> {
+            if (e.kind() == WorkspaceEvent.Kind.PROJECT_OPENED) {
+                opened.add(e);
+            }
+        });
+
+        assertFalse(node.isOpen());
+        assertEquals(0, store.openCount);
+
+        model.open(node);
+        ProjectSpace first = node.open();
+        model.open(node); // idempotent
+
+        assertTrue(node.isOpen());
+        assertEquals(1, store.openCount, "store opened exactly once");
+        assertSame(first, node.open(), "cached project space");
+        assertEquals(1, opened.size(), "PROJECT_OPENED fired once");
+    }
+
+    @Test
+    void dirtyTracksPendingOperations() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(checkedOut("Clients", "srv"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        ProjectNode node = model.project("Clients").orElseThrow();
+
+        assertFalse(node.hasUncommittedChanges(), "closed project reports clean");
+        node.directory().createFolder("", "Fiction"); // a recorded structure edit
+        assertTrue(node.hasUncommittedChanges(), "pending op → dirty");
+    }
+
+    @Test
+    void addProjectUpsertsAndFiresAdded() {
+        FakeStore store = new FakeStore();
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+
+        List<WorkspaceEvent> added = new ArrayList<>();
+        model.addListener(e -> {
+            if (e.kind() == WorkspaceEvent.Kind.PROJECT_ADDED) {
+                added.add(e);
+            }
+        });
+
+        ProjectNode node = model.addProject(local("Sandbox"), ProjectState.LOCAL);
+        assertEquals(1, model.projects().size());
+        assertEquals("Sandbox", node.localName());
+        assertEquals(1, added.size());
+    }
+
+    @Test
+    void setStateTransitionsAndFires() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        ProjectNode node = model.project("Drafts").orElseThrow();
+
+        List<WorkspaceEvent> changed = new ArrayList<>();
+        model.addListener(e -> {
+            if (e.kind() == WorkspaceEvent.Kind.PROJECT_STATE_CHANGED) {
+                changed.add(e);
+            }
+        });
+
+        model.setState(node, ProjectState.SHARED);
+        assertEquals(ProjectState.SHARED, node.state());
+        assertEquals(1, changed.size());
+    }
+
+    @Test
+    void persistDelegatesToStore() {
+        FakeStore store = new FakeStore();
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        model.persist();
+        assertSame(store.workspace, store.persisted, "the loaded registry is what gets flushed");
+    }
+
+    @Test
+    void accessorsAreEmptyBeforeRestoreAndPersistRequiresRestore() {
+        WorkspaceModel model = modelOver(new FakeStore());
+        assertTrue(model.projects().isEmpty());
+        assertTrue(model.servers().isEmpty());
+        assertFalse(model.isLoaded());
+        assertThrows(IllegalStateException.class, model::persist);
+    }
+
+    /** In-memory {@link WorkspaceStore}: a stable registry, lazily-materialized project spaces, open counting. */
+    private static final class FakeStore implements WorkspaceStore {
+
+        final Workspace workspace;
+        final Map<String, ProjectSpace> spaces = new HashMap<>();
+        Workspace persisted;
+        int openCount;
+
+        FakeStore() {
+            this.workspace = new Workspace("test-ws", this);
+        }
+
+        @Override
+        public Workspace load() {
+            return workspace;
+        }
+
+        @Override
+        public void persist(Workspace workspace) {
+            this.persisted = workspace;
+        }
+
+        @Override
+        public void writeSnapshot(Path stateDir, Project baseState) {
+            // no-op for the registry-level tests
+        }
+
+        @Override
+        public Optional<Project> readSnapshot(Path stateDir) {
+            return Optional.empty();
+        }
+
+        @Override
+        public ProjectSpace open(ProjectSpaceHandle handle) {
+            openCount++;
+            return spaces.computeIfAbsent(handle.localName(),
+                    n -> new ProjectSpace(handle.projectId(), new InMemoryProject(), handle.baseVersion()));
+        }
+
+        @Override
+        public Path projectDir(String projectId) {
+            return Path.of("/state", projectId);
+        }
+    }
+}

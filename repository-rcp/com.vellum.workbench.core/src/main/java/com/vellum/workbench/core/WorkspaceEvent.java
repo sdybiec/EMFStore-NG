@@ -1,0 +1,36 @@
+package com.vellum.workbench.core;
+
+/**
+ * A change in the {@link WorkspaceModel} (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §8). Carries
+ * the {@link Kind} and, where one applies, the {@link ProjectNode} it concerns ({@code null} for workspace-wide
+ * events such as {@link Kind#LOADED}).
+ */
+public record WorkspaceEvent(Kind kind, ProjectNode project) {
+
+    public enum Kind {
+        /** The workspace registry was (re)loaded from the store; the whole tree should refresh. */
+        LOADED,
+        /** A project was added to the workspace. */
+        PROJECT_ADDED,
+        /** A project's lifecycle {@link ProjectState} changed (e.g. LOCAL → SHARED). */
+        PROJECT_STATE_CHANGED,
+        /** A project space was materialized (lazily opened). */
+        PROJECT_OPENED
+    }
+
+    public static WorkspaceEvent loaded() {
+        return new WorkspaceEvent(Kind.LOADED, null);
+    }
+
+    public static WorkspaceEvent added(ProjectNode project) {
+        return new WorkspaceEvent(Kind.PROJECT_ADDED, project);
+    }
+
+    public static WorkspaceEvent stateChanged(ProjectNode project) {
+        return new WorkspaceEvent(Kind.PROJECT_STATE_CHANGED, project);
+    }
+
+    public static WorkspaceEvent opened(ProjectNode project) {
+        return new WorkspaceEvent(Kind.PROJECT_OPENED, project);
+    }
+}

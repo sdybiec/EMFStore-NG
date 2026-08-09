@@ -27,6 +27,7 @@
     <module>repository-cli</module>
     <module>repository-transport-hessian</module>
     <module>repository-integration-tests</module>
+    <module>repository-rcp</module>
   </modules>
 
   <properties>

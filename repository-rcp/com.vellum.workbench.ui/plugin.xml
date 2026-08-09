@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+   <extension
+         point="org.eclipse.ui.views">
+      <category
+            id="com.vellum.workbench.ui.category"
+            name="Vellum"/>
+      <view
+            id="com.vellum.workbench.ui.modelExplorer"
+            name="Model Explorer"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.ModelExplorerView"
+            restorable="true"/>
+   </extension>
+
+</plugin>

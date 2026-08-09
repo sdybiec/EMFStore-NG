@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-rcp</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Vellum Workbench (RCP)</name>
+  <description>The Vellum Workbench Eclipse RCP sample application (docs/design/vellum-rcp-application.md).
+    This aggregator keeps two build worlds apart, per the M11 packaging design: the default reactor builds
+    only the SWT-free, plain-Maven core bundle (com.vellum.workbench.core), so `mvn verify` at the repository
+    root stays green with no Eclipse target platform. The Tycho/OSGi bundles, feature, product, and target
+    definition build only under the `tycho` profile, which requires a pinned Eclipse target platform and is
+    invoked deliberately (see README.md). Nothing here is on any other module's compile path.</description>
+
+  <!--
+    Default reactor build: the verifiable, SWT-free core only. This is the layer that projects the SDK
+    workspace (Workspace / WorkspaceLocator / DirectoryFacade) into the UI-facing WorkspaceModel, and it is
+    fully headless-unit-tested. Everything the UI needs sits behind it.
+  -->
+  <modules>
+    <module>com.vellum.workbench.core</module>
+  </modules>
+
+  <profiles>
+    <!--
+      Tycho world. Off by default because it needs an Eclipse target platform (large p2 repositories) and,
+      to actually launch the product, a display. Enable with `-Ptycho` once the Tycho build extension and a
+      resolvable .target are in place. The bundle/feature/product sources are structurally complete
+      scaffolding today; wiring the Tycho lifecycle is milestone M0/M11 work.
+    -->
+    <profile>
+      <id>tycho</id>
+      <modules>
+        <module>com.vellum.workbench.target</module>
+        <module>com.vellum.workbench.emf</module>
+        <module>com.vellum.workbench.ui</module>
+        <module>com.vellum.workbench.dev</module>
+        <module>com.vellum.workbench.app</module>
+        <module>com.vellum.workbench.feature</module>
+      </modules>
+    </profile>
+  </profiles>
+</project>
