@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.client.workspace.directory;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.FileNodes;
 import com.humanfactor.emf.repository.model.InMemoryModelElement;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -77,6 +78,31 @@ public final class DirectoryFacade {
             applyRecord(new SingleReferenceOperation(id, Structure.ROOT, null, domainRoot));
         }
         return id;
+    }
+
+    /**
+     * Attaches a file under {@code folderPath} (spec §9.5; drill-down {@code vellum-rcp-file-attachments.md}). The
+     * bytes live in the content-addressed blob store; the {@code File} node holds only the reference
+     * ({@code blobHash}), so it versions, checks out, and merges like any structure element. Returns the new id.
+     */
+    public ModelElementId createFile(String folderPath, String name, String blobHash, long size, String contentType) {
+        ModelElementId folder = resolve(folderPath);
+        requireFree(folder, name, folderPath);
+        ModelElementId id = ModelElementId.create();
+        InMemoryModelElement file = new InMemoryModelElement(id, FileNodes.TYPE);
+        file.setAttribute(Structure.NAME, name);
+        file.setAttribute(FileNodes.BLOB_HASH, blobHash);
+        file.setAttribute(FileNodes.SIZE, size);
+        file.setAttribute(FileNodes.CONTENT_TYPE, contentType);
+        applyRecord(new CreateDeleteOperation(file, false));
+        applyRecord(new SingleReferenceOperation(id, Structure.CONTAINER, null, folder));
+        return id;
+    }
+
+    /** Repoints a File node at new bytes (a Replace): a set-attribute change on {@code blobHash}. */
+    public void setBlobHash(ModelElementId fileId, String newBlobHash) {
+        Object old = el(fileId).getAttribute(FileNodes.BLOB_HASH);
+        applyRecord(new AttributeOperation(fileId, FileNodes.BLOB_HASH, old, newBlobHash));
     }
 
     // ---------------- rename / move (spec §6.3, §6.5) ----------------
@@ -247,12 +273,17 @@ public final class DirectoryFacade {
     }
 
     private NodeKind kindOf(ModelElementId id) {
-        return MODEL.equals(el(id).type()) ? NodeKind.MODEL : NodeKind.FOLDER;
+        String type = el(id).type();
+        if (FileNodes.TYPE.equals(type)) {
+            return NodeKind.FILE;
+        }
+        return MODEL.equals(type) ? NodeKind.MODEL : NodeKind.FOLDER;
     }
 
     private boolean isStructureNode(ModelElementId id) {
         String type = el(id).type();
-        return FOLDER.equals(type) || MODEL.equals(type) || PROJECT_STRUCTURE.equals(type);
+        return FOLDER.equals(type) || MODEL.equals(type) || FileNodes.TYPE.equals(type)
+                || PROJECT_STRUCTURE.equals(type);
     }
 
     private List<ModelElementId> structureNodes() {
