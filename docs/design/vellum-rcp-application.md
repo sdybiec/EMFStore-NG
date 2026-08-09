@@ -531,6 +531,9 @@ flowchart TD
   M10 --> M11
 ```
 
+> **Detailed drill-down for M3 & M8:** [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md)
+> (local-server controller API/state machine; the project-scoped ACL seam, transport, and invariants).
+
 **Critical path:** M0 → M1 → M3 → M4 → M5 → M6 → M11. M8 (ACL) carries the one server-side change and can proceed in
 parallel once share/checkout (M4) exists. M2 (onboarding) and M10 (developer) are parallelizable after their
 prerequisites.
