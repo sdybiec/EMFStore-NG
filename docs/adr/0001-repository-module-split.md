@@ -83,8 +83,16 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
    and their in-memory defaults stay in the neutral `security` core; the infrastructure-backed impls — `Jdbc*`
    (JDBC datasource), `Jndi*`/`Ldap*` (directory) — moved to `security.server`. The client tier already imports
    only the value types, so no interface lift was needed here — just the four-file relocation.
-5. **Move shared `admin` DTOs → core** (`Job`, `NodeHealth`/`HealthProbe`, `TenantStatus`,
-   `AdminNotConfiguredException`); admin services stay server.
+5. **Move shared `admin` DTOs → core.** *(Landed — `api.admin` + the admin-services clause in
+   `ModuleBoundaryTest.theApiContractDependsOnNeitherClientNorServer`.)* The genuinely-shared DTOs a client or
+   the contract reconstructs are in `api.admin`: `Job`/`JobStatus`, `TenantStatus`, `NodeReadiness`/`NodeState`,
+   `ProbeResult`, `SnapshotInterval`, `AclGrant`, `AuditEvent`, `AdminNotConfiguredException`. They are
+   self-contained (their only domain dependency is core `security.Role`), and no core- or client-tier package
+   depends on the `admin` services. *(Correction to the original wording: `NodeHealth` and `HealthProbe` are
+   **not** DTOs — `NodeHealth` is a stateful drain-lifecycle monitor and `HealthProbe` a readiness SPI, both live
+   admin services. They stay server-tier in `admin.health`; only the value types they exchange — `NodeState`,
+   `NodeReadiness`, `ProbeResult` — are the core DTOs, and those already moved.)* The api rule now forbids
+   `..api.. → admin..` so a relocated DTO cannot regress into a service.
 
 ### Sequence
 

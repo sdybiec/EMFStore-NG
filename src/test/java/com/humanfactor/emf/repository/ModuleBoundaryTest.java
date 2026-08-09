@@ -63,13 +63,19 @@ class ModuleBoundaryTest {
     /**
      * The extracted contract package stays neutral — it is the shared vocabulary a future {@code repository-core}
      * owns, so it may depend on neither the client nor the server. This locks the extraction #1 relocation in
-     * place.
+     * place. Since extraction #5 relocated the shared admin DTOs here ({@code api.admin}: {@code Job},
+     * {@code TenantStatus}, {@code NodeReadiness}/{@code NodeState}, {@code ProbeResult}, {@code AdminNotConfiguredException},
+     * …), the forbidden set also spans the admin <em>services</em> tree ({@code com.humanfactor.emf.repository.admin..},
+     * which is server-tier and matched by full prefix so it does not catch these {@code api.admin} DTOs): a DTO
+     * regressing into a live admin service — a {@code JobStore}, a {@code NodeHealth} — would be the back-edge
+     * that strands {@code api.admin} on {@code repository-server}.
      */
     @Test
     void theApiContractDependsOnNeitherClientNorServer() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..api..")
-                .should().dependOnClassesThat().resideInAnyPackage("..client..", "..server..");
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..client..", "..server..", "com.humanfactor.emf.repository.admin..");
         rule.check(PRODUCTION);
     }
 
