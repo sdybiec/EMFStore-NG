@@ -452,6 +452,14 @@ class ServerLauncherTest {
         assertEquals("https://idp.corp/realms/vellum", oidc.auth().oidcIssuer());
         assertEquals("vellum", oidc.auth().oidcAudience());
         assertEquals("https://idp.corp/realms/vellum/protocol/openid-connect/certs", oidc.auth().oidcJwksUri());
+
+        ServerLauncher.Config local = ServerLauncher.Config.fromEnvironment(Map.of(
+                "VELLUM_AUTH_PROVIDER", "local",
+                "VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS", "310000",
+                "VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME", "root"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.LOCAL, local.auth().provider());
+        assertEquals(310000, local.auth().localIterations());
+        assertEquals("root", local.auth().localBootstrapUsername());
     }
 
     @Test

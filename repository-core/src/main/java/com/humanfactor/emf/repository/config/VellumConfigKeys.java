@@ -44,6 +44,12 @@ public final class VellumConfigKeys {
     public static final String AUTH_OIDC_AUDIENCE = "vellum.auth.oidc.audience";
     public static final String AUTH_OIDC_JWKS_URI = "vellum.auth.oidc.jwks-uri";
     public static final String AUTH_OIDC_USERNAME_CLAIM = "vellum.auth.oidc.username-claim";
+    // Local credential-store provider (oidc's opposite: Vellum is the IdP). The pepper and bootstrap password
+    // resolve through the SecretsProvider (VELLUM_SECRET_*) when supplied that way, else as plain config values.
+    public static final String AUTH_LOCAL_PBKDF2_ITERATIONS = "vellum.auth.local.pbkdf2-iterations";
+    public static final String AUTH_LOCAL_PEPPER = "vellum.auth.local.pepper";
+    public static final String AUTH_LOCAL_BOOTSTRAP_USERNAME = "vellum.auth.local.bootstrap-username";
+    public static final String AUTH_LOCAL_BOOTSTRAP_PASSWORD = "vellum.auth.local.bootstrap-password";
     public static final String USERS = "vellum.users";
     public static final String OPERATORS = "vellum.operators";
 
@@ -88,13 +94,17 @@ public final class VellumConfigKeys {
             ConfigKey.optionalSecret(ADMIN_TLS_PASSWORD, "Admin-port TLS keystore password"),
             ConfigKey.optional(HESSIAN_TLS_KEYSTORE, null, "Hessian-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(HESSIAN_TLS_PASSWORD, "Hessian-port TLS keystore password"),
-            ConfigKey.optional(AUTH_PROVIDER, "memory", "Authentication provider: memory (the vellum.users map), ldap (bind against a directory), or oidc (verify OIDC/JWT bearer tokens)"),
+            ConfigKey.optional(AUTH_PROVIDER, "memory", "Authentication provider: memory (the vellum.users map), ldap (bind against a directory), oidc (verify OIDC/JWT bearer tokens), or local (Vellum's own hashed username/password store)"),
             ConfigKey.optional(AUTH_LDAP_URL, null, "LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636)"),
             ConfigKey.optional(AUTH_LDAP_DN_PATTERN, null, "LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com)"),
             ConfigKey.optional(AUTH_OIDC_ISSUER, null, "OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum)"),
             ConfigKey.optional(AUTH_OIDC_AUDIENCE, null, "Expected token audience (aud), required when vellum.auth.provider=oidc"),
             ConfigKey.optional(AUTH_OIDC_JWKS_URI, null, "JWKS URI whose RSA/EC/Ed25519 keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs)"),
             ConfigKey.optional(AUTH_OIDC_USERNAME_CLAIM, "preferred_username", "Token claim used as the principal under the oidc provider (falls back to sub)"),
+            ConfigKey.optional(AUTH_LOCAL_PBKDF2_ITERATIONS, "600000", "PBKDF2 iteration count (work factor) for the local provider's password hashing"),
+            ConfigKey.optional(AUTH_LOCAL_PEPPER, null, "Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore"),
+            ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_USERNAME, null, "If set with a bootstrap password, seeds this admin user into the local store once when absent"),
+            ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_PASSWORD, null, "Bootstrap admin password for the local provider (prefer VELLUM_SECRET_*); used only to seed a missing bootstrap user"),
             ConfigKey.optional(USERS, "admin:admin", "memory-provider auth: user:password[,user:password] (select vellum.auth.provider=ldap for a directory in production)"),
             ConfigKey.optional(OPERATORS, null, "Usernames granted the operator role (default: the first user)"),
             ConfigKey.mutableOptional(IDENTITY_MAX_COMMITS, null, "Per-identity commit budget (omit for uncapped)"),

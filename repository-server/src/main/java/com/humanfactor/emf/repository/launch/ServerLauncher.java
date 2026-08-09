@@ -27,12 +27,19 @@ import com.humanfactor.emf.repository.security.AuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.CredentialStore;
+import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
+import com.humanfactor.emf.repository.security.PasswordHasher;
+import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
+import com.humanfactor.emf.repository.security.StoredCredential;
 import com.humanfactor.emf.repository.security.server.HttpJwkSource;
 import com.humanfactor.emf.repository.security.server.JdbcAclStore;
+import com.humanfactor.emf.repository.security.server.JdbcCredentialStore;
 import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.server.JndiDirectoryBinder;
 import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.LocalPasswordAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
@@ -59,6 +66,7 @@ import javax.net.ssl.SSLContext;
 import java.util.ServiceLoader;
 import javax.sql.DataSource;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -179,17 +187,24 @@ public final class ServerLauncher {
          * over {@link com.humanfactor.emf.repository.security.server.JndiDirectoryBinder JndiDirectoryBinder};
          * {@code OIDC} verifies an identity-provider-issued JWT bearer token offline through
          * {@link com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy JwtBearerAuthenticationStrategy}
-         * against the IdP's JWKS ({@link com.humanfactor.emf.repository.security.server.HttpJwkSource HttpJwkSource}).
+         * against the IdP's JWKS ({@link com.humanfactor.emf.repository.security.server.HttpJwkSource HttpJwkSource});
+         * {@code LOCAL} makes Vellum its own username/password identity provider through
+         * {@link com.humanfactor.emf.repository.security.server.LocalPasswordAuthenticationStrategy LocalPasswordAuthenticationStrategy}
+         * over a {@link com.humanfactor.emf.repository.security.CredentialStore CredentialStore}, hashing with
+         * PBKDF2 ({@code local*}: work factor, optional pepper, optional one-time bootstrap admin).
          * Each provider's required keys ({@code ldap*}: URL + {@code {0}} DN pattern; {@code oidc*}: issuer,
-         * audience, JWKS URI) are validated here, so a misconfiguration fails at boot rather than at the first
-         * login. All three ship in this module and are selected directly; a provider shipped in another module
-         * would plug in through its own SPI, as the Hessian transport does (ADR&nbsp;0001).
+         * audience, JWKS URI; {@code local*}: a sane iteration floor) are validated here, so a misconfiguration
+         * fails at boot rather than at the first login. All four ship in this module and are selected directly; a
+         * provider shipped in another module would plug in through its own SPI, as the Hessian transport does
+         * (ADR&nbsp;0001).
          */
         public record Auth(Provider provider, String ldapUrl, String ldapDnPattern,
-                           String oidcIssuer, String oidcAudience, String oidcJwksUri, String oidcUsernameClaim) {
+                           String oidcIssuer, String oidcAudience, String oidcJwksUri, String oidcUsernameClaim,
+                           int localIterations, String localPepper, String localBootstrapUsername,
+                           String localBootstrapPassword) {
 
             /** The built-in authentication providers selectable through {@code vellum.auth.provider}. */
-            public enum Provider { MEMORY, LDAP, OIDC }
+            public enum Provider { MEMORY, LDAP, OIDC, LOCAL }
 
             public Auth {
                 provider = provider == null ? Provider.MEMORY : provider;
@@ -222,11 +237,16 @@ public final class ServerLauncher {
                                 "vellum.auth.oidc.jwks-uri is required when vellum.auth.provider=oidc");
                     }
                 }
+                if (provider == Provider.LOCAL && localIterations < MIN_PBKDF2_ITERATIONS) {
+                    throw new IllegalArgumentException(
+                            "vellum.auth.local.pbkdf2-iterations must be >= " + MIN_PBKDF2_ITERATIONS
+                                    + " when vellum.auth.provider=local: " + localIterations);
+                }
             }
 
             /** The development default: authenticate against the in-memory {@code vellum.users} map. */
             public static Auth memory() {
-                return new Auth(Provider.MEMORY, null, null, null, null, null, null);
+                return new Auth(Provider.MEMORY, null, null, null, null, null, null, 0, null, null, null);
             }
         }
 
@@ -343,8 +363,9 @@ public final class ServerLauncher {
                 case "memory" -> Auth.Provider.MEMORY;
                 case "ldap" -> Auth.Provider.LDAP;
                 case "oidc" -> Auth.Provider.OIDC;
+                case "local" -> Auth.Provider.LOCAL;
                 default -> throw new IllegalArgumentException(
-                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory', 'ldap', or 'oidc')");
+                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory', 'ldap', 'oidc', or 'local')");
             };
             return new Auth(provider,
                     cfg.find(VellumConfigKeys.AUTH_LDAP_URL).orElse(null),
@@ -352,7 +373,11 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.AUTH_OIDC_ISSUER).orElse(null),
                     cfg.find(VellumConfigKeys.AUTH_OIDC_AUDIENCE).orElse(null),
                     cfg.find(VellumConfigKeys.AUTH_OIDC_JWKS_URI).orElse(null),
-                    cfg.find(VellumConfigKeys.AUTH_OIDC_USERNAME_CLAIM).orElse(null));
+                    cfg.find(VellumConfigKeys.AUTH_OIDC_USERNAME_CLAIM).orElse(null),
+                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_PBKDF2_ITERATIONS, DEFAULT_PBKDF2_ITERATIONS),
+                    secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_PEPPER),
+                    cfg.find(VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_USERNAME).orElse(null),
+                    secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_PASSWORD));
         }
 
         private static Map<String, String> parseUsers(String raw) {
@@ -489,8 +514,9 @@ public final class ServerLauncher {
         }
 
         // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node). The
-        // strategy is selected by vellum.auth.provider — the in-memory user map or a directory bind.
-        AuthenticationStrategy auth = authenticationStrategy(config);
+        // strategy is selected by vellum.auth.provider; the local provider shares the fleet datasource too, so
+        // its credential store resolves on every node like sessions and ACLs do.
+        AuthenticationStrategy auth = authenticationStrategy(config, ds);
         SessionManager sessions = ds != null
                 ? new SessionManager(auth, new JdbcSessionStore(ds))
                 : new SessionManager(auth);
@@ -658,16 +684,28 @@ public final class ServerLauncher {
     /** Clock-skew leeway applied to a bearer token's {@code exp}/{@code nbf} under the {@code oidc} provider. */
     private static final long OIDC_CLOCK_SKEW_MILLIS = 60_000;
 
+    /** Default and minimum PBKDF2 iteration count for the {@code local} provider's password hashing. */
+    static final int DEFAULT_PBKDF2_ITERATIONS = 600_000;
+    static final int MIN_PBKDF2_ITERATIONS = 10_000;
+
+    /** As {@link #authenticationStrategy(Config, DataSource)} with no datasource — the {@code local} store is in-memory. */
+    static AuthenticationStrategy authenticationStrategy(Config config) {
+        return authenticationStrategy(config, null);
+    }
+
     /**
      * The authentication strategy selected by {@code vellum.auth.provider} (spec §10): the built-in
      * {@code vellum.users} map ({@code memory}, the development default), a directory bind ({@code ldap}) via
-     * {@link LdapAuthenticationStrategy} over a {@link JndiDirectoryBinder}, or OIDC bearer-token verification
-     * ({@code oidc}) via {@link JwtBearerAuthenticationStrategy} against the IdP's JWKS ({@link HttpJwkSource}).
-     * All three shipped strategies live in this module, so the launcher selects them directly; a provider
-     * packaged in another module would plug in through its own SPI, as the Hessian transport does (ADR&nbsp;0001).
-     * Each provider's {@code vellum.auth.*} values were already validated when the {@link Config.Auth} was built.
+     * {@link LdapAuthenticationStrategy} over a {@link JndiDirectoryBinder}, OIDC bearer-token verification
+     * ({@code oidc}) via {@link JwtBearerAuthenticationStrategy} against the IdP's JWKS ({@link HttpJwkSource}), or
+     * Vellum's own hashed username/password store ({@code local}) via {@link LocalPasswordAuthenticationStrategy}
+     * over a {@link JdbcCredentialStore} (fleet, when a datasource is present) or an
+     * {@link InMemoryCredentialStore}. All shipped strategies live in this module, so the launcher selects them
+     * directly; a provider packaged in another module would plug in through its own SPI, as the Hessian transport
+     * does (ADR&nbsp;0001). Each provider's {@code vellum.auth.*} values were already validated when the
+     * {@link Config.Auth} was built.
      */
-    static AuthenticationStrategy authenticationStrategy(Config config) {
+    static AuthenticationStrategy authenticationStrategy(Config config, DataSource ds) {
         Config.Auth auth = config.auth();
         return switch (auth.provider()) {
             case MEMORY -> {
@@ -681,7 +719,34 @@ public final class ServerLauncher {
                     auth.oidcIssuer(), auth.oidcAudience(), auth.oidcUsernameClaim(),
                     new HttpJwkSource(URI.create(auth.oidcJwksUri())),
                     System::currentTimeMillis, OIDC_CLOCK_SKEW_MILLIS);
+            case LOCAL -> localStrategy(auth, ds);
         };
+    }
+
+    /** Builds the {@code local} provider: a PBKDF2 hasher (+ optional pepper), a credential store, and a one-time admin seed. */
+    private static AuthenticationStrategy localStrategy(Config.Auth auth, DataSource ds) {
+        byte[] pepper = auth.localPepper() == null
+                ? new byte[0] : auth.localPepper().getBytes(StandardCharsets.UTF_8);
+        PasswordHasher hasher = new Pbkdf2PasswordHasher(auth.localIterations(), pepper);
+        CredentialStore store = ds != null ? new JdbcCredentialStore(ds) : new InMemoryCredentialStore();
+        bootstrapAdmin(auth, store, hasher);
+        return new LocalPasswordAuthenticationStrategy(store, hasher);
+    }
+
+    /** Seeds the configured bootstrap admin once, only when both username and password are set and the user is absent. */
+    private static void bootstrapAdmin(Config.Auth auth, CredentialStore store, PasswordHasher hasher) {
+        String user = auth.localBootstrapUsername();
+        String password = auth.localBootstrapPassword();
+        if (user == null || user.isBlank() || password == null || password.isEmpty()
+                || store.find(user).isPresent()) {
+            return;
+        }
+        char[] pw = password.toCharArray();
+        try {
+            store.put(new StoredCredential(user, hasher.hash(pw), true));
+        } finally {
+            java.util.Arrays.fill(pw, '\0');
+        }
     }
 
     /**

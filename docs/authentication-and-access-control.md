@@ -23,7 +23,7 @@ Access control is two independent, pluggable layers behind small SPIs in `reposi
 
 | Layer | SPI | Question it answers | Default | Production option |
 |---|---|---|---|---|
-| **Authentication** | `AuthenticationStrategy` | Are these credentials valid, and for whom? | `InMemoryAuthenticationStrategy` (a `username → password` map) | `LdapAuthenticationStrategy` (LDAP bind) or `JwtBearerAuthenticationStrategy` (OIDC/JWT) |
+| **Authentication** | `AuthenticationStrategy` | Are these credentials valid, and for whom? | `InMemoryAuthenticationStrategy` (a `username → password` map) | `LdapAuthenticationStrategy` (LDAP bind), `JwtBearerAuthenticationStrategy` (OIDC/JWT), or `LocalPasswordAuthenticationStrategy` (hashed local store) |
 | **Sessions** | `SessionStore` (via `SessionManager`) | Is this an unexpired, known session? | `InMemorySessionStore` (single node) | `JdbcSessionStore` (shared across a fleet) |
 | **Authorization** | `AuthorizationStrategy` / `AclStore` | May this user take this action on this project? | `AclAuthorizationStrategy` + `InMemoryAclStore` | `JdbcAclStore` (shared ACL across a fleet) |
 
@@ -112,13 +112,17 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 
 | Key / env var | Default | Meaning |
 |---|---|---|
-| `vellum.auth.provider` / `VELLUM_AUTH_PROVIDER` | `memory` | Selects the authentication provider: `memory` (the `vellum.users` map) or `ldap` (bind against a directory). |
+| `vellum.auth.provider` / `VELLUM_AUTH_PROVIDER` | `memory` | Selects the authentication provider: `memory` (the `vellum.users` map), `ldap` (bind against a directory), `oidc` (verify JWT bearer tokens), or `local` (Vellum's own hashed store). |
 | `vellum.auth.ldap.url` / `VELLUM_AUTH_LDAP_URL` | — | LDAP(S) provider URL — **required** when `vellum.auth.provider=ldap` (e.g. `ldaps://ldap.corp:636`). |
 | `vellum.auth.ldap.dn-pattern` / `VELLUM_AUTH_LDAP_DN_PATTERN` | — | Bind-DN pattern with `{0}` for the username — **required** for `ldap` (e.g. `uid={0},ou=people,dc=corp`). |
 | `vellum.auth.oidc.issuer` / `VELLUM_AUTH_OIDC_ISSUER` | — | Expected token `iss` — **required** for `oidc` (e.g. `https://idp.corp/realms/vellum`). |
 | `vellum.auth.oidc.audience` / `VELLUM_AUTH_OIDC_AUDIENCE` | — | Expected token `aud` — **required** for `oidc`. |
 | `vellum.auth.oidc.jwks-uri` / `VELLUM_AUTH_OIDC_JWKS_URI` | — | JWKS URI whose RSA/EC/Ed25519 keys verify token signatures — **required** for `oidc`. |
 | `vellum.auth.oidc.username-claim` / `VELLUM_AUTH_OIDC_USERNAME_CLAIM` | `preferred_username` | Token claim taken as the principal (falls back to `sub`). |
+| `vellum.auth.local.pbkdf2-iterations` / `VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS` | `600000` | PBKDF2 work factor for the `local` provider (boot-validated against a safe floor). |
+| `vellum.auth.local.pepper` / `VELLUM_AUTH_LOCAL_PEPPER` | — | Optional server-wide pepper HMAC'd into `local` hashes — prefer `VELLUM_SECRET_*`; kept out of the datastore. |
+| `vellum.auth.local.bootstrap-username` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME` | — | With a bootstrap password, seeds this admin into the `local` store once when absent. |
+| `vellum.auth.local.bootstrap-password` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD` | — | Bootstrap admin password — prefer `VELLUM_SECRET_*`; used only to seed a missing bootstrap user. |
 | `vellum.users` / `VELLUM_USERS` | `admin:admin` | `memory`-provider credentials: `user:pass,user:pass,…` — seeds the in-memory `AuthenticationStrategy`. |
 | `vellum.operators` / `VELLUM_OPERATORS` | first user | Usernames granted the **server-operator** role (comma-separated). |
 | `vellum.db.url` / `VELLUM_DB_URL` | — | A JDBC URL switches the node to **fleet mode**: sessions **and** ACLs move to the shared database (`JdbcSessionStore`, `JdbcAclStore`), so a login or grant on one node is honored on every node. |
@@ -132,12 +136,13 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 identity-bearing store (sessions, ACLs, quotas) lives in the shared DB, and many launched nodes behind a load
 balancer share one consistent authz state.
 
-### External identity providers — config-selectable (LDAP, OIDC)
+### External identity providers — config-selectable (LDAP, OIDC, local)
 
 `ServerLauncher` selects the authentication provider from **`vellum.auth.provider`**, all through configuration —
 **no composition-root Java**:
 
-- **`memory`** (default) — username→password from `vellum.users`.
+- **`memory`** (default) — username→password from `vellum.users`, **plaintext and in-config**; a dev stub, not for
+  real use.
 - **`ldap`** — binds each login against a directory with `LdapAuthenticationStrategy` over `JndiDirectoryBinder`;
   needs `vellum.auth.ldap.url` and `vellum.auth.ldap.dn-pattern` (see [recipe 4](#4-ldap-authentication-config-only)).
 - **`oidc`** — verifies an IdP-issued **JWT bearer token offline** with `JwtBearerAuthenticationStrategy`: the
@@ -146,11 +151,20 @@ balancer share one consistent authz state.
   `iss`/`aud`/`exp` claims, and takes the principal from `vellum.auth.oidc.username-claim` (default
   `preferred_username`, falling back to `sub`). Vellum never sees the user's password — the IdP already
   authenticated them (see [recipe 5](#5-oidc--jwt-bearer-tokens-config-only)).
+- **`local`** — **Vellum as its own username/password IdP** (ADR 0003), for airgapped / self-contained
+  deployments. `LocalPasswordAuthenticationStrategy` verifies against a `CredentialStore` (in-memory for a single
+  node, `JdbcCredentialStore` fleet-shared over the datasource — like sessions and ACLs) using a `PasswordHasher`.
+  Passwords are stored **only as salted PBKDF2 verifiers** (self-describing PHC strings, so raising the work factor
+  **rehashes on next login**), with an optional server-wide **pepper** (`VELLUM_SECRET_*`, kept out of the DB) and
+  constant-time / dummy-hash timing defenses. A one-time **bootstrap admin** is seeded from
+  `vellum.auth.local.bootstrap-username` + `-password` when absent (see [recipe 6](#6-local-usernamepassword-store-config-only)).
+  This phase covers authentication; user provisioning/reset (an operator-tier surface) and lockout are later phases.
 
 Each provider's required keys are validated at boot — an `ldap` provider with no URL or a DN pattern missing
-`{0}`, or an `oidc` provider with no issuer/audience/JWKS URI, fails fast rather than at the first login. The
-**authorization** backend is independently pluggable through the `launch(Config, DataSource, AuthorizationStrategy)`
-overload (e.g. LDAP-group- or policy-service-based authz).
+`{0}`, an `oidc` provider with no issuer/audience/JWKS URI, or a `local` provider with a work factor below the
+safe floor, fails fast rather than at the first login. The **authorization** backend is independently pluggable
+through the `launch(Config, DataSource, AuthorizationStrategy)` overload (e.g. LDAP-group- or policy-service-based
+authz).
 
 **Scope of `oidc`:** RSA (`RS256/384/512`), ECDSA (`ES256/384/512`), and EdDSA (`Ed25519`) token signatures —
 the families OIDC providers use. It verifies tokens the client already holds (no ROPC/password grant, no token
@@ -220,7 +234,23 @@ VELLUM_OPERATORS="alice,bob"                                                    
 # → ServerLauncher verifies the RSA/ECDSA/EdDSA (RS*/ES*/EdDSA) signature against the cached JWKS, then iss/aud/exp, offline.
 ```
 
-### 6. A provider Vellum doesn't ship (custom) — composition root
+### 6. Local username/password store (config only)
+
+```bash
+VELLUM_AUTH_PROVIDER="local"
+VELLUM_DB_URL="jdbc:postgresql://db.corp/vellum"          # fleet mode → JdbcCredentialStore shared across nodes
+VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS="600000"             # work factor; raising it rehashes each user on next login
+VELLUM_SECRET_VELLUM_AUTH_LOCAL_PEPPER="<server-secret>"  # optional pepper, HMAC'd in; never stored beside the hash
+VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME="root"              # seed one admin once, when absent…
+VELLUM_SECRET_VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD="<pw>" # …password via a secret, not plain config
+VELLUM_OPERATORS="root"
+# The client presents the username/password on login exactly as with the memory provider:
+#   client.login("root", "<pw>")
+# → ServerLauncher verifies against the salted PBKDF2 verifier; a below-target verifier is rehashed on success.
+#   Passwords are stored only as one-way verifiers (+ optional pepper), never recoverable. TLS required.
+```
+
+### 7. A provider Vellum doesn't ship (custom) — composition root
 
 ```java
 // For a scheme with no vellum.auth.provider value (header-trust proxy, EC-signed/opaque tokens, …):
@@ -240,10 +270,12 @@ All four seams are interfaces in `repository-core.security`; you provide an impl
 composition root. None of them require touching the server internals.
 
 - **`AuthenticationStrategy`** — `String authenticate(Credentials)`: return the username or throw
-  `AuthenticationException`. LDAP (`LdapAuthenticationStrategy` + a `DirectoryBinder`) and OIDC/JWT
-  (`JwtBearerAuthenticationStrategy` + a `JwkSource`) already implement it and are config-selectable; a
-  header-trust proxy or a bespoke IdP plugs in here. Both shipped strategies factor their one external touch out
-  behind a seam (`DirectoryBinder` / `JwkSource`), so the token/DN policy is unit-testable without a live server.
+  `AuthenticationException`. LDAP (`LdapAuthenticationStrategy` + a `DirectoryBinder`), OIDC/JWT
+  (`JwtBearerAuthenticationStrategy` + a `JwkSource`), and local (`LocalPasswordAuthenticationStrategy` +
+  `CredentialStore`/`PasswordHasher`) already implement it and are config-selectable; a header-trust proxy or a
+  bespoke IdP plugs in here. The shipped strategies factor their one external touch out behind a seam
+  (`DirectoryBinder` / `JwkSource` / `CredentialStore`+`PasswordHasher`), so the token/DN/hash policy is
+  unit-testable without a live server.
 - **`AuthorizationStrategy`** — `void authorize(Session, projectId, Action)`: throw `AccessDeniedException` to
   deny. Swap the whole model (e.g. group-based or attribute-based) here; pass it via
   `ServerLauncher.launch(config, ds, authorization)`.
@@ -284,12 +316,19 @@ Key posture points for review:
   its RSA/ECDSA/EdDSA signature against the cached JWKS, then `iss`/`aud`/`exp` — no per-login IdP round trip, and
   Vellum never handles the user's password. A leaked token is bounded by its own `exp` *and* Vellum's session TTL.
   The empty-token and unsigned (`none`-alg) cases are rejected up front.
+- **Local passwords are stored one-way.** Under the `local` provider Vellum holds salted **PBKDF2 verifiers**
+  (never recoverable passwords), with an optional out-of-band **pepper** so a stolen database alone can't be
+  cracked, constant-time comparison, and dummy-hash timing for unknown users. The work factor is tunable and
+  upgrades on next login. This is a new sensitive-data-at-rest surface the external-IdP providers don't create —
+  backups now carry verifiers; hashing + pepper is the mitigation.
 
 Known gaps worth tracking (honest, not hidden):
 
-- Config-selectable auth ships **`memory`, `ldap`, and `oidc`**; `oidc` covers RSA-, ECDSA-, and EdDSA-signed
-  (`RS*`/`ES*`/`Ed25519`) JWT bearer tokens — opaque (non-JWT) tokens, ROPC/token-exchange flows, and header-trust
-  proxies still require composing the node yourself (see [External identity providers](#external-identity-providers--config-selectable-ldap-oidc)).
+- Config-selectable auth ships **`memory`, `ldap`, `oidc`, and `local`**; `oidc` covers RSA-/ECDSA-/EdDSA-signed
+  JWTs, and `local` covers Vellum's own PBKDF2-hashed username/password store (**authentication only so far** —
+  user provisioning/reset and lockout are later phases per ADR 0003). Opaque (non-JWT) tokens, ROPC/token-exchange
+  flows, and header-trust proxies still require composing the node yourself (see
+  [External identity providers](#external-identity-providers--config-selectable-ldap-oidc-local)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
   if you need one).
 - The Hessian port trades authentication for a trusted-network assumption — that assumption must hold operationally.
@@ -304,9 +343,12 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 |---|---|---|
 | End-to-end authN → session → per-action authZ, with denials | `example.SecurityAndAuthorizationSyncTest` | `repository-integration-tests` |
 | Shared sessions across a fleet | `example.SharedSessionAndQuotaSyncTest` | `repository-integration-tests` |
-| Config selects the IdP (`memory`/`ldap`/`oidc`), incl. real LDAP bind + OIDC token verify + boot validation | `launch.ServerLauncherAuthTest` | `repository-server` |
+| Config selects the IdP (`memory`/`ldap`/`oidc`/`local`), incl. real LDAP bind + OIDC token verify + local bootstrap + boot validation | `launch.ServerLauncherAuthTest` | `repository-server` |
 | OIDC JWT verification: RSA + ECDSA + EdDSA signature, `iss`/`aud`/`exp`, principal, alg/kid rejects | `security.server.JwtBearerAuthenticationStrategyTest` | `repository-server` |
 | JWKS fetch/cache/rotation over real HTTP | `security.server.HttpJwkSourceTest` | `repository-server` |
+| Local password hashing: salt, verify, rehash, pepper (PBKDF2) | `security.Pbkdf2PasswordHasherTest` | `repository-core` |
+| Local provider: success/wrong/unknown/disabled + rehash-on-login | `security.server.LocalPasswordAuthenticationStrategyTest` | `repository-server` |
+| Fleet-wide credential store | `security.server.JdbcCredentialStoreTest` | `repository-server` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |
 | Fleet-wide ACL store | `security.server.JdbcAclStoreTest` | `repository-server` |

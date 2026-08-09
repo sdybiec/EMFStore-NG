@@ -7,12 +7,14 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.server.LocalPasswordAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.TestJwts;
 
 import com.sun.net.httpserver.HttpServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.InMemoryListenerConfig;
+import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -239,6 +242,50 @@ class ServerLauncherAuthTest {
                         "vellum.auth.oidc.issuer", OIDC_ISSUER,
                         "vellum.auth.oidc.audience", OIDC_AUDIENCE)));
         assertTrue(e.getMessage().contains("vellum.auth.oidc.jwks-uri"), e.getMessage());
+    }
+
+    private static final AtomicInteger LOCAL_DB = new AtomicInteger();
+
+    @Test
+    void localConfigSelectsTheLocalPasswordStrategyAndBootstrapsAnAdmin() {
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+        assertEquals(ServerLauncher.Config.Auth.Provider.LOCAL, config.auth().provider());
+
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config); // no datasource → in-memory
+        assertInstanceOf(LocalPasswordAuthenticationStrategy.class, strategy);
+        assertEquals("root", strategy.authenticate(new Credentials("root", "hunter2")));
+        assertThrows(AuthenticationException.class, () -> strategy.authenticate(new Credentials("root", "nope")));
+    }
+
+    @Test
+    void localBootstrapPersistsToTheFleetDatasourceAndIsIdempotent() {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:launch-cred-" + LOCAL_DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+
+        // First selection seeds the admin into the shared store...
+        assertEquals("root", ServerLauncher.authenticationStrategy(config, ds)
+                .authenticate(new Credentials("root", "hunter2")));
+        // ...a second node over the same datasource authenticates the already-seeded user (bootstrap is idempotent).
+        assertEquals("root", ServerLauncher.authenticationStrategy(config, ds)
+                .authenticate(new Credentials("root", "hunter2")));
+    }
+
+    @Test
+    void localWithTooLowAWorkFactorFailsAtBoot() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> config(Map.of(
+                        "vellum.auth.provider", "local",
+                        "vellum.auth.local.pbkdf2-iterations", "500")));
+        assertTrue(e.getMessage().contains("pbkdf2-iterations"), e.getMessage());
     }
 
     @Test
