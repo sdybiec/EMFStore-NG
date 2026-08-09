@@ -17,8 +17,7 @@
   <description>The neutral domain and contract core (ADR 0001's repository-core): the model, operations,
     change/version graph, conflict/merge, protocol, config, crypto, event, integrity constraints, logging and
     resilience; the api contract slice (RepositoryEndpoint + the value types and exceptions thrown across it);
-    the transport wire types (Json, WireCodec, Tls, ServerExchange, the HTTP error types, and the Hessian codec
-    support); the security value-types and strategy interfaces; and the editsession view protocol. Depends on
+    the transport wire types (Json, WireCodec, Tls, ServerExchange, the HTTP error types); the security value-types and strategy interfaces; and the editsession view protocol. Depends on
     nothing but SLF4J; the Hessian codec keeps its Caucho dependency 'provided' so the JDK-only core stays
     Eclipse- and container-free.</description>
 
@@ -26,14 +25,6 @@
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
-    </dependency>
-
-    <!-- Hessian codec support (transport.hessian wire types) keeps Caucho 'provided': a deployer opts into the
-         binary wire, and the core never forces it transitively. -->
-    <dependency>
-      <groupId>com.caucho</groupId>
-      <artifactId>hessian</artifactId>
-      <scope>provided</scope>
     </dependency>
 
     <dependency>

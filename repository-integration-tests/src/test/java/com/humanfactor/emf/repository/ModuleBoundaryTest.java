@@ -134,4 +134,22 @@ class ModuleBoundaryTest {
                 .should().dependOnClassesThat().resideInAnyPackage("..client..", "..server..");
         rule.check(PRODUCTION);
     }
+
+    /**
+     * The Hessian binary-RPC binding is an <em>optional</em> module ({@code repository-transport-hessian}): the
+     * core, client, and server tiers reach it only through the transport SPIs ({@code RemoteEndpointProvider},
+     * {@code EmbeddedServerProvider}), never by a direct reference. Nothing outside the {@code transport.hessian}
+     * binding may depend on its client/server bindings — that edge would drag Hessian (and its Caucho/Jetty
+     * dependencies) back into a tier that is meant to build without it, and would cycle the module the SPI seam
+     * exists to keep acyclic. This rule sees the binding because the integration-test module is the one place all
+     * modules — including {@code repository-transport-hessian} — share a classpath.
+     */
+    @Test
+    void nothingDependsOnTheHessianBindingExceptThroughTheSpi() {
+        ArchRule rule = noClasses()
+                .that().resideOutsideOfPackage("..transport.hessian..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..transport.hessian.client..", "..transport.hessian.server..");
+        rule.check(PRODUCTION);
+    }
 }

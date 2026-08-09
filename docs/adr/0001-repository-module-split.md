@@ -1,6 +1,6 @@
 # ADR 0001 — Split the Vellum monolith into `core` / `client` / `server` modules
 
-- **Status:** Proposed
+- **Status:** Implemented
 - **Date:** 2026-08-08
 - **Deciders:** Vellum maintainers
 - **Related:** [vellum-offline-client.md § Appendix A](../design/vellum-offline-client.md) (the split-ready boundaries this
@@ -146,10 +146,23 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 > tests that belong to none. That leaves `repository-server` (424 tests) and `repository-emf` (50) as genuine
 > unit trees. The partition was cleaner than expected: the only shared fixtures (`GutenbergModel`,
 > `GutenbergLibrary`, `probe.OutsideDomainType`) turned out to be used solely by integration tests, so they moved
-> too with no staying unit left stranded. **Remaining (optional):** reconstitute `repository-transport-hessian`
-> as a standalone module, which needs an SPI seam so `ServerInfo`/`launch` no longer reference the Hessian
-> bindings directly. The core structural goal of ADR 0001 — independently-buildable core/client/server modules
-> with an ArchUnit-enforced acyclic DAG — is met.
+> too with no staying unit left stranded.
+>
+> **`repository-transport-hessian` stood up — the reactor is complete.** The Hessian binary-RPC binding (codec +
+> client stubs + Jetty/servlet server) is now its own optional module depending on core/client/server, plugged in
+> through two core SPIs: `RemoteEndpointProvider` (a `ServerInfo` resolves the `HESSIAN` protocol via
+> `ServiceLoader`) and `EmbeddedServerProvider` (`ServerLauncher` opens the Hessian port the same way), each
+> registered from the binding via `META-INF/services`. Because both `JettyHessianServer` and
+> `RemoteRepositoryService` already spoke the neutral `RepositoryEndpoint`, both SPIs live in core referencing
+> nothing server-specific. So core/client/server no longer carry a Hessian (Caucho) dependency at all, and a
+> deployment opts into the binary wire purely by putting this module on the classpath; absent it, a node
+> configured for the Hessian port fails fast with a clear message. A seventh ArchUnit rule
+> (`nothingDependsOnTheHessianBindingExceptThroughTheSpi`) locks it: no production class outside
+> `transport.hessian` may reference the bindings.
+>
+> **ADR 0001 is fully realised.** Eight reactor modules — `core → client → server`, the `emf`/`cli` leaves, the
+> optional `transport-hessian` binding, and `integration-tests` — with an ArchUnit-enforced acyclic DAG and the
+> full suite (1188 tests) green across the reactor.
 
 ## Options considered
 

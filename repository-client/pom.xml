@@ -25,13 +25,6 @@
       <artifactId>repository-core</artifactId>
     </dependency>
 
-    <!-- Hessian client binding (transport.hessian.client) keeps Caucho 'provided'. -->
-    <dependency>
-      <groupId>com.caucho</groupId>
-      <artifactId>hessian</artifactId>
-      <scope>provided</scope>
-    </dependency>
-
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

@@ -1,10 +1,11 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.RemoteEndpointProvider;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import java.net.URI;
 import java.security.NoSuchAlgorithmException;
+import java.util.ServiceLoader;
 import javax.net.ssl.SSLContext;
 
 /**
@@ -30,10 +31,23 @@ public record ServerInfo(String id, String host, int port, Protocol protocol, St
     public RepositoryEndpoint endpoint(SSLContext tls) {
         return switch (protocol) {
             case HTTPS -> RepositoryHttpClient.https(uri(), tls);
-            case HESSIAN -> RemoteRepositoryService.of(uri());
+            // The Hessian (and any other optional) wire is resolved through the RemoteEndpointProvider SPI, so
+            // the client tier never depends on the binding — a deployment opts in by putting
+            // repository-transport-hessian on the classpath (spec §3.2; ADR 0001, transport-hessian module).
+            case HESSIAN -> remoteBinding(protocol.name()).connect(uri(), tls);
             case IN_PROCESS -> throw new UnsupportedOperationException(
                 "IN_PROCESS endpoint is supplied directly, not built from ServerInfo");
         };
+    }
+
+    private static RemoteEndpointProvider remoteBinding(String protocol) {
+        return ServiceLoader.load(RemoteEndpointProvider.class).stream()
+                .map(ServiceLoader.Provider::get)
+                .filter(p -> p.protocol().equals(protocol))
+                .findFirst()
+                .orElseThrow(() -> new UnsupportedOperationException(
+                        "no transport binding for protocol " + protocol
+                                + " — is repository-transport-" + protocol.toLowerCase() + " on the classpath?"));
     }
 
     private static SSLContext defaultTls() {

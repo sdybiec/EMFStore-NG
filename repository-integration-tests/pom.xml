@@ -42,6 +42,10 @@
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-cli</artifactId>
     </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-transport-hessian</artifactId>
+    </dependency>
 
     <!-- The bindings the integration suites exercise at runtime (all non-transitive 'provided' upstream). -->
     <dependency>

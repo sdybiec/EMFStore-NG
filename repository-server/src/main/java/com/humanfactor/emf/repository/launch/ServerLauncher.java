@@ -46,11 +46,12 @@ import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
-import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.EmbeddedServerProvider;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
 
 import javax.net.ssl.SSLContext;
+import java.util.ServiceLoader;
 import javax.sql.DataSource;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -538,17 +539,26 @@ public final class ServerLauncher {
         // when one is configured.
         int hessianPort = -1;
         if (config.isHessian()) {
-            JettyHessianServer hessian = config.isHessianTls()
-                    ? new JettyHessianServer(repositoryService, config.hessianPort(),
-                            tls(config.hessianTlsKeystore(), config.hessianTlsPassword()))
-                    : new JettyHessianServer(repositoryService, config.hessianPort());
-            hessian.start();
+            // The Hessian RPC port is served by the optional repository-transport-hessian binding, resolved
+            // through the EmbeddedServerProvider SPI so the server tier never depends on it (ADR 0001).
+            SSLContext hessianTls = config.isHessianTls()
+                    ? tls(config.hessianTlsKeystore(), config.hessianTlsPassword()) : null;
+            EmbeddedServerProvider.Handle hessian =
+                    embeddedTransport().start(repositoryService, config.hessianPort(), hessianTls);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
         }
 
         stops.addAll(closers);
         return new Node(repositoryPort, adminPort, hessianPort, stops);
+    }
+
+    /** The optional embedded-transport binding (Hessian RPC), or a clear failure if none is on the classpath. */
+    private static EmbeddedServerProvider embeddedTransport() {
+        return ServiceLoader.load(EmbeddedServerProvider.class).findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "an embedded transport port is configured (e.g. vellum.hessian.port) but no "
+                                + "EmbeddedServerProvider is on the classpath — add repository-transport-hessian"));
     }
 
     /**
