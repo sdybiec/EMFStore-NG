@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="structure"
+    nsURI="http://www.humanfactor.com/ProjectStructure/1.0.0" nsPrefix="structure">
+
+  <!-- Abstract base: everything organizable carries a mutable name and a parent pointer.
+       `container` is the conflict-clean tree edge the operation layer drives; it is the
+       eOpposite of `Folder.contents`, so EMF keeps the containment consistent at the boundary. -->
+  <eClassifiers xsi:type="ecore:EClass" name="StructureNode" abstract="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="container"
+        eType="#//Folder" eOpposite="#//Folder/contents"/>
+  </eClassifiers>
+
+  <!-- A folder holds child nodes (folders or models) by containment. -->
+  <eClassifiers xsi:type="ecore:EClass" name="Folder" eSuperTypes="#//StructureNode">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="contents" upperBound="-1"
+        eType="#//StructureNode" containment="true" eOpposite="#//StructureNode/container"/>
+  </eClassifiers>
+
+  <!-- The one guaranteed root of a project's structure: the root folder, with a schema stamp. -->
+  <eClassifiers xsi:type="ecore:EClass" name="ProjectStructure" eSuperTypes="#//Folder">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="schemaVersion"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>
+
+  <!-- Labels a domain model: which metamodel it uses and a NON-containment reference to the
+       domain tree's actual root, so the domain metamodel never depends on `structure`. -->
+  <eClassifiers xsi:type="ecore:EClass" name="Model" eSuperTypes="#//StructureNode">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="metamodelNsUri"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="root" lowerBound="1"
+        eType="ecore:EClass http://www.eclipse.org/emf/2002/Ecore#//EObject"/>
+  </eClassifiers>
+
+</ecore:EPackage>

@@ -25,6 +25,7 @@
     <module>repository-server</module>
     <module>repository-emf</module>
     <module>repository-cli</module>
+    <module>repository-integration-tests</module>
   </modules>
 
   <properties>
@@ -50,6 +51,16 @@
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>repository-server</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-emf</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-cli</artifactId>
         <version>${project.version}</version>
       </dependency>
 

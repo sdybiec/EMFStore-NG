@@ -136,9 +136,20 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 > cycle; the separate optional `repository-transport-hessian` module (which would need an SPI seam so nothing
 > depends *back* into hessian) is deferred. Tests co-locate by their highest tier (core-only → core,
 > core+client → client, anything server or cross-cutting → server, which test-depends on client to drive it);
-> shared repo-shape helpers land in server with their consumers. **Remaining:** carve
-> `repository-integration-tests` (to pull the cross-cutting suites out of `repository-server` and
-> `repository-emf`), and optionally reconstitute `repository-transport-hessian`.
+> shared repo-shape helpers land in server with their consumers.
+>
+> **`repository-integration-tests` carved.** The seventh module holds the 131 cross-cutting suites that drive
+> more than one tier — the client-against-server transport round-trips (the 44 `repository-server` tests that
+> imported a client), the `example`/`harvest`/benchmark suites parked in `repository-emf`, and `ModuleBoundaryTest`
+> (which needs every tier's production classes on one classpath, so it moved here and `repository-server` dropped
+> its client test-dependency). It has no production code — it depends on all five code modules and hosts only
+> tests that belong to none. That leaves `repository-server` (424 tests) and `repository-emf` (50) as genuine
+> unit trees. The partition was cleaner than expected: the only shared fixtures (`GutenbergModel`,
+> `GutenbergLibrary`, `probe.OutsideDomainType`) turned out to be used solely by integration tests, so they moved
+> too with no staying unit left stranded. **Remaining (optional):** reconstitute `repository-transport-hessian`
+> as a standalone module, which needs an SPI seam so `ServerInfo`/`launch` no longer reference the Hessian
+> bindings directly. The core structural goal of ADR 0001 — independently-buildable core/client/server modules
+> with an ArchUnit-enforced acyclic DAG — is met.
 
 ## Options considered
 
