@@ -255,6 +255,10 @@ sequenceDiagram
 
 From **Model Repositories** context menu (reference prototype: *Checkout…*, *Checkout Branch…*, *Delete on server*).
 
+> **Detailed drill-down for M4:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (the Share/Checkout
+> flows over `StructuredEmfRepository`, the repository tree, and the two required server APIs — list projects,
+> delete project).
+
 ```mermaid
 sequenceDiagram
   actor U as User
