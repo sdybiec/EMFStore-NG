@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin.tenant;
+package com.humanfactor.emf.repository.api.admin;
 
 /**
  * Lifecycle state of a tenant (production-readiness PROD-10).

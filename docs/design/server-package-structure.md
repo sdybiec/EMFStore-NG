@@ -17,7 +17,13 @@ commit), §12 (persistence seam), §13.2 (quotas), §14.7 (sessions). **Grounded
 > engine), and the admin/DTO slice then moved the `QuotaUsage` value type there too. `server.quota` keeps only
 > the quota *engine* (the SPI + `InMemory`/`Jdbc` backends). The same slice promoted the verification DTOs nested
 > in `server.codec.IntegrityVerifier` — `Report`/`Problem` — to top-level **`api.backup`** types
-> (`IntegrityReport`/`IntegrityProblem`); the verifier *engine* stays in `server.codec`. See
+> (`IntegrityReport`/`IntegrityProblem`); the verifier *engine* stays in `server.codec`. Finally it relocated the
+> **admin-surface DTOs** the operator client reconstructs — `Job`, `JobStatus`, `TenantStatus`, `AuditEvent`,
+> `AdminNotConfiguredException` (whole-type moves), plus the ones promoted from stateful admin classes
+> (`NodeHealth.State`/`Readiness` → `NodeState`/`NodeReadiness`, `HealthProbe.Result` → `ProbeResult`,
+> `AdminControlApi.AclGrant`/`SnapshotInterval`) — into **`api.admin`**; the `NodeHealth` monitor, the
+> `HealthProbe` SPI, the `AdminControlApi` service, and the audit/job engines stay server-side. With that the
+> whole client tier imports only the neutral `api.*` contract. See
 > [ADR 0001](../adr/0001-repository-module-split.md). The
 > top of `server` now holds the *implementations* of that contract; the paragraphs below predate the move and
 > describe the interface/exception as still living in `server`.

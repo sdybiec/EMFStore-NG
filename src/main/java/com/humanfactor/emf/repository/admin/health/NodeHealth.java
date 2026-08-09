@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.admin.health;
 
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,19 +34,10 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class NodeHealth {
 
-    /** The node's place in its lifecycle. Only {@link #RUNNING} is ready to serve. */
-    public enum State {
-        RUNNING, DRAINING, DRAINED
-    }
-
-    private final AtomicReference<State> state = new AtomicReference<>(State.RUNNING);
+    private final AtomicReference<NodeState> state = new AtomicReference<>(NodeState.RUNNING);
     private final List<HealthProbe> probes = new CopyOnWriteArrayList<>();
     private final List<Runnable> onDrain = new CopyOnWriteArrayList<>();
     private volatile boolean fatal; // an unrecoverable process-level failure → /healthz fails → restart me
-
-    /** The node's overall readiness, its lifecycle state, and each probe's result — the {@code /readyz} body. */
-    public record Readiness(boolean ready, State state, List<HealthProbe.Result> checks) {
-    }
 
     /** Registers a readiness probe (a store/keyring reachability check) run on every {@link #readiness()}. */
     public NodeHealth addReadinessProbe(HealthProbe probe) {
@@ -60,13 +55,13 @@ public final class NodeHealth {
         return this;
     }
 
-    public State state() {
+    public NodeState state() {
         return state.get();
     }
 
     /** True once drain has begun — the node no longer accepts new commits. */
     public boolean draining() {
-        return state.get() != State.RUNNING;
+        return state.get() != NodeState.RUNNING;
     }
 
     /**
@@ -83,30 +78,30 @@ public final class NodeHealth {
     }
 
     /**
-     * Runs every readiness probe and reports the node ready iff it is {@link State#RUNNING} <i>and</i> all
+     * Runs every readiness probe and reports the node ready iff it is {@link NodeState#RUNNING} <i>and</i> all
      * probes are healthy. A probe that misbehaves and throws is treated as an unhealthy result, never
      * propagated — {@code /readyz} must always answer.
      */
-    public Readiness readiness() {
-        List<HealthProbe.Result> results = new ArrayList<>();
+    public NodeReadiness readiness() {
+        List<ProbeResult> results = new ArrayList<>();
         boolean allHealthy = true;
         for (HealthProbe p : probes) {
-            HealthProbe.Result r;
+            ProbeResult r;
             try {
                 r = p.check();
             } catch (RuntimeException e) {
-                r = HealthProbe.Result.fail(p.name(), "probe threw: " + e.getClass().getSimpleName());
+                r = ProbeResult.fail(p.name(), "probe threw: " + e.getClass().getSimpleName());
             }
             results.add(r);
             allHealthy &= r.healthy();
         }
-        boolean ready = state.get() == State.RUNNING && allHealthy;
-        return new Readiness(ready, state.get(), List.copyOf(results));
+        boolean ready = state.get() == NodeState.RUNNING && allHealthy;
+        return new NodeReadiness(ready, state.get(), List.copyOf(results));
     }
 
     /** Phase one: {@code RUNNING → DRAINING}. Idempotent — a second call while draining is a no-op. */
     public void beginDrain() {
-        state.compareAndSet(State.RUNNING, State.DRAINING);
+        state.compareAndSet(NodeState.RUNNING, NodeState.DRAINING);
     }
 
     /**
@@ -115,7 +110,7 @@ public final class NodeHealth {
      */
     public void completeDrain() {
         beginDrain(); // ensure we have passed through DRAINING (readyz already reports not-ready)
-        if (state.compareAndSet(State.DRAINING, State.DRAINED)) {
+        if (state.compareAndSet(NodeState.DRAINING, NodeState.DRAINED)) {
             for (Runnable hook : onDrain) {
                 try {
                     hook.run();

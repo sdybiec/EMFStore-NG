@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
-import com.humanfactor.emf.repository.admin.job.Job;
+import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
 import com.humanfactor.emf.repository.change.LogMessage;

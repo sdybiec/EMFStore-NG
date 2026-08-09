@@ -8,7 +8,6 @@ import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.admin.health.HealthProbe;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.health.ServerMetrics;
 import com.humanfactor.emf.repository.model.Project;
@@ -69,6 +68,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
 
 /**
  * The JSON/HTTP(S) transport endpoint (spec §3.2, §14.7): binds a {@link SecuredRepositoryService}
@@ -404,7 +405,7 @@ public final class RepositoryHttpServer {
                     return;
                 }
                 if (path[0].equals("readyz")) {
-                    NodeHealth.Readiness r = health.readiness();
+                    NodeReadiness r = health.readiness();
                     respond(exchange, r.ready() ? 200 : 503, renderReadiness(r));
                     return;
                 }
@@ -542,9 +543,9 @@ public final class RepositoryHttpServer {
     }
 
     /** Renders the {@code /readyz} body: overall readiness, lifecycle state, and each probe's result. */
-    private static Object renderReadiness(NodeHealth.Readiness r) {
+    private static Object renderReadiness(NodeReadiness r) {
         List<Object> checks = new ArrayList<>();
-        for (HealthProbe.Result c : r.checks()) {
+        for (ProbeResult c : r.checks()) {
             checks.add(Json.obj("name", c.name(), "healthy", c.healthy(), "detail", c.detail()));
         }
         return Json.obj("ready", r.ready(), "state", r.state().name(), "checks", checks);

@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.admin.job;
 
 import java.util.List;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
 
 /**
  * Durable, fleet-shared store of campaign {@link Job}s (production-readiness PROD-11). Backing it with a

@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.admin.audit.AuditSink;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;

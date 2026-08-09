@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.admin.audit;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * An external destination for audit events (spec §13.5): a durable file, a log collector, a

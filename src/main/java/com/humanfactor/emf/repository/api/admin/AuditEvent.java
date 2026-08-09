@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin.audit;
+package com.humanfactor.emf.repository.api.admin;
 
 /**
  * One append-only audit record of a privileged action (spec §13.1, §13.5): who did what,

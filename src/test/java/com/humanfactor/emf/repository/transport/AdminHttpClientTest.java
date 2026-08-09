@@ -3,14 +3,14 @@ package com.humanfactor.emf.repository.transport;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
-import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
-import com.humanfactor.emf.repository.admin.job.Job;
-import com.humanfactor.emf.repository.admin.job.JobStatus;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
-import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -41,6 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 
 /**
  * A real client↔server round trip for {@link AdminHttpClient} against {@link AdminHttpServer}: typed calls
@@ -85,14 +87,14 @@ class AdminHttpClientTest {
     @Test
     void nodeReadinessDecodesAndDrainFlipsIt() {
         client.login("op", "pw");
-        NodeHealth.Readiness before = client.nodeReadiness();
-        assertEquals(NodeHealth.State.RUNNING, before.state());
+        NodeReadiness before = client.nodeReadiness();
+        assertEquals(NodeState.RUNNING, before.state());
         assertTrue(before.ready());
         assertEquals("db", before.checks().get(0).name());
 
         client.drainNode();
-        NodeHealth.Readiness after = client.nodeReadiness();
-        assertEquals(NodeHealth.State.DRAINING, after.state());
+        NodeReadiness after = client.nodeReadiness();
+        assertEquals(NodeState.DRAINING, after.state());
         assertTrue(!after.ready());
         assertTrue(health.draining());
     }

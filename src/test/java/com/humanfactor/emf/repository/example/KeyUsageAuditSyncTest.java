@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.example;
 
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.admin.audit.JsonLinesAuditSink;
 import com.humanfactor.emf.repository.admin.audit.ShippingAuditLog;

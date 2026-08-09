@@ -5,10 +5,9 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.event.AdminEvent;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
-import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
-import com.humanfactor.emf.repository.admin.job.Job;
-import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
+import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
@@ -41,6 +40,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AclGrant;
+import com.humanfactor.emf.repository.api.admin.SnapshotInterval;
 
 /**
  * The operator admin HTTP endpoint (production-readiness PROD-18 follow-on; design note
@@ -279,7 +282,7 @@ public final class AdminHttpServer {
                     break;
                 case "snapshots":
                     if (p.length == 3 && method.equals("GET")) {
-                        AdminControlApi.SnapshotInterval si = api.snapshotInterval(sid, p[2]);
+                        SnapshotInterval si = api.snapshotInterval(sid, p[2]);
                         return Json.obj("project", si.project(), "effective", (long) si.effective(),
                                 "override", si.override() == null ? null : (long) (int) si.override(),
                                 "default", (long) si.defaultInterval());
@@ -443,9 +446,9 @@ public final class AdminHttpServer {
         return Json.obj("quota", quota, "subject", subject, "commits", u.commits(), "operations", u.operations());
     }
 
-    private static Object renderAcl(String project, List<AdminControlApi.AclGrant> grants) {
+    private static Object renderAcl(String project, List<AclGrant> grants) {
         List<Object> rows = new ArrayList<>();
-        for (AdminControlApi.AclGrant g : grants) {
+        for (AclGrant g : grants) {
             rows.add(Json.obj("username", g.username(), "role", g.role().name()));
         }
         return Json.obj("project", project, "grants", rows);
@@ -460,9 +463,9 @@ public final class AdminHttpServer {
         return Json.obj("entries", rows);
     }
 
-    private static Object renderAudit(List<com.humanfactor.emf.repository.admin.audit.AuditEvent> events) {
+    private static Object renderAudit(List<com.humanfactor.emf.repository.api.admin.AuditEvent> events) {
         List<Object> rows = new ArrayList<>();
-        for (com.humanfactor.emf.repository.admin.audit.AuditEvent e : events) {
+        for (com.humanfactor.emf.repository.api.admin.AuditEvent e : events) {
             rows.add(Json.obj("actor", e.actor(), "timestamp", e.timestamp(), "action", e.action(),
                     "target", e.target(), "detail", e.detail()));
         }
@@ -521,7 +524,7 @@ public final class AdminHttpServer {
         return Json.obj("sessionId", s.id().value(), "username", s.username());
     }
 
-    private static Object renderReadiness(NodeHealth.Readiness r) {
+    private static Object renderReadiness(NodeReadiness r) {
         List<Object> checks = new ArrayList<>();
         r.checks().forEach(c -> checks.add(Json.obj("name", c.name(), "healthy", c.healthy(), "detail", c.detail())));
         return Json.obj("ready", r.ready(), "state", r.state().name(), "checks", checks);

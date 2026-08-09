@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin;
+package com.humanfactor.emf.repository.api.admin;
 
 /**
  * Thrown when an {@link AdminControlApi} command targets a subsystem the deployment did not wire (e.g. a

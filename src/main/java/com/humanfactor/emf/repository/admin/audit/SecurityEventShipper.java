@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.admin.audit;
 
 import com.humanfactor.emf.repository.crypto.KeyUsageEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * Ships <b>security</b> events to a SIEM (production-readiness PROD-08): denied key-opens and authentication

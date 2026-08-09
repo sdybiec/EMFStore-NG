@@ -1,11 +1,11 @@
 package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
-import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 import com.humanfactor.emf.repository.admin.job.InMemoryJobStore;
-import com.humanfactor.emf.repository.admin.job.Job;
+import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.crypto.InMemoryTenantKeyring;
@@ -40,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
+import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.api.admin.AclGrant;
 
 /**
  * Verifies {@link AdminControlApi} (production-readiness PROD-18): the operator auth tier gates every command,
@@ -292,7 +294,7 @@ class AdminControlApiTest {
         aclApi.grantRole(operator, "lib", "bob", role);
         assertEquals(role, aclApi.aclRoleOf(operator, "lib", "bob"));
         assertEquals(role, acl.roleOf("lib", "bob")); // the SAME store the authorization strategy would read
-        assertEquals(List.of(new AdminControlApi.AclGrant("bob", role)), aclApi.listAcl(operator, "lib"));
+        assertEquals(List.of(new AclGrant("bob", role)), aclApi.listAcl(operator, "lib"));
         assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("acl-grant")
                 && e.target().equals("lib") && e.detail().equals("bob=WRITER")));
 

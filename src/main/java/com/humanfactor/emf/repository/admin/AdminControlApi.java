@@ -1,13 +1,13 @@
 package com.humanfactor.emf.repository.admin;
 
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
-import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
-import com.humanfactor.emf.repository.admin.job.Job;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
+import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.admin.job.JobStore;
 import com.humanfactor.emf.repository.admin.event.AdminEvent;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
@@ -32,6 +32,10 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.AclGrant;
+import com.humanfactor.emf.repository.api.admin.SnapshotInterval;
 
 /**
  * The operator control surface (production-readiness PROD-18): the read + privileged-command API that ties
@@ -63,14 +67,6 @@ public final class AdminControlApi {
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
-
-    /** The snapshot interval for a project: the effective value, the override (or null), and the default. */
-    public record SnapshotInterval(String project, int effective, Integer override, int defaultInterval) {
-    }
-
-    /** One project ACL grant: the user and the role they hold. */
-    public record AclGrant(String username, Role role) {
-    }
 
     public AdminControlApi(SessionManager sessions, Set<String> operators, AuditLog audit) {
         this(sessions, operators, audit, System::currentTimeMillis);
@@ -269,7 +265,7 @@ public final class AdminControlApi {
     // ---- reads -----------------------------------------------------------------
 
     /** The node's readiness snapshot (operator only). */
-    public NodeHealth.Readiness nodeReadiness(SessionId sid) {
+    public NodeReadiness nodeReadiness(SessionId sid) {
         requireOperator(sid);
         return require(health, "health").readiness();
     }

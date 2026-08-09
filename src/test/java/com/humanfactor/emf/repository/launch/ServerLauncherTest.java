@@ -1,6 +1,5 @@
 package com.humanfactor.emf.repository.launch;
 
-import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -32,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 
 /**
  * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its
@@ -148,9 +150,9 @@ class ServerLauncherTest {
             // The admin port serves the operator surface: the node reports ready and RUNNING.
             AdminHttpClient admin = adminClient(node);
             admin.login("admin", "admin");
-            NodeHealth.Readiness readiness = admin.nodeReadiness();
+            NodeReadiness readiness = admin.nodeReadiness();
             assertTrue(readiness.ready());
-            assertEquals(NodeHealth.State.RUNNING, readiness.state());
+            assertEquals(NodeState.RUNNING, readiness.state());
         }
     }
 
@@ -278,7 +280,7 @@ class ServerLauncherTest {
             AdminHttpClient admin = AdminHttpClient.https(
                     URI.create("https://localhost:" + node.adminPort()), tls);
             admin.login("admin", "admin");
-            assertEquals(NodeHealth.State.RUNNING, admin.nodeReadiness().state());
+            assertEquals(NodeState.RUNNING, admin.nodeReadiness().state());
 
             // A plaintext HTTP client cannot talk to the now-TLS admin port.
             AdminHttpClient plaintext = new AdminHttpClient(
@@ -337,7 +339,7 @@ class ServerLauncherTest {
         ds.setURL("jdbc:h2:mem:launcher-jobs;DB_CLOSE_DELAY=-1");
         // A campaign subsystem creates a job in the shared store (stands in for a key-rotation/migration run).
         new com.humanfactor.emf.repository.admin.job.JdbcJobStore(ds)
-                .create(com.humanfactor.emf.repository.admin.job.Job.pending("j1", "reencode", "acme", 100));
+                .create(com.humanfactor.emf.repository.api.admin.Job.pending("j1", "reencode", "acme", 100));
         ServerLauncher.Config cfg = standalone(null); // admin/admin operator
 
         try (ServerLauncher.Node nodeA = ServerLauncher.launch(cfg, ds);
@@ -404,7 +406,7 @@ class ServerLauncherTest {
 
             AdminHttpClient admin = adminClient(node);
             admin.login("admin", "admin");
-            assertEquals(NodeHealth.State.RUNNING, admin.nodeReadiness().state());
+            assertEquals(NodeState.RUNNING, admin.nodeReadiness().state());
         }
     }
 

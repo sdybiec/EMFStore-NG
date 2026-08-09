@@ -2,12 +2,10 @@ package com.humanfactor.emf.repository.transport.http.client;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
-import com.humanfactor.emf.repository.admin.AdminNotConfiguredException;
-import com.humanfactor.emf.repository.admin.health.HealthProbe;
-import com.humanfactor.emf.repository.admin.job.Job;
-import com.humanfactor.emf.repository.admin.job.JobStatus;
-import com.humanfactor.emf.repository.admin.health.NodeHealth;
-import com.humanfactor.emf.repository.admin.tenant.TenantStatus;
+import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 
@@ -26,6 +24,12 @@ import java.util.Map;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 import com.humanfactor.emf.repository.api.backup.IntegrityProblem;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AclGrant;
+import com.humanfactor.emf.repository.api.admin.SnapshotInterval;
 
 /**
  * The remote operator-console client: drives an {@link com.humanfactor.emf.repository.transport.http.server.AdminHttpServer AdminHttpServer} over JSON/HTTP(S) and returns the same
@@ -76,7 +80,7 @@ public final class AdminHttpClient {
     }
 
     /** The node's readiness snapshot. */
-    public NodeHealth.Readiness nodeReadiness() {
+    public NodeReadiness nodeReadiness() {
         return decodeReadiness(get("/admin/node"));
     }
 
@@ -132,10 +136,10 @@ public final class AdminHttpClient {
     }
 
     /** A project's snapshot interval — effective value, override (or null), and the default. */
-    public com.humanfactor.emf.repository.admin.AdminControlApi.SnapshotInterval snapshotInterval(String project) {
+    public com.humanfactor.emf.repository.api.admin.SnapshotInterval snapshotInterval(String project) {
         Map<String, Object> r = get("/admin/snapshots/" + seg(project));
         Object override = r.get("override");
-        return new com.humanfactor.emf.repository.admin.AdminControlApi.SnapshotInterval(
+        return new com.humanfactor.emf.repository.api.admin.SnapshotInterval(
                 (String) r.get("project"), intOf(r.get("effective")),
                 override == null ? null : intOf(override), intOf(r.get("default")));
     }
@@ -185,11 +189,11 @@ public final class AdminHttpClient {
     }
 
     /** Every ACL grant on a project — {@code (username, role)}, sorted by username. */
-    public List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> listAcl(String project) {
-        List<com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant> grants = new ArrayList<>();
+    public List<com.humanfactor.emf.repository.api.admin.AclGrant> listAcl(String project) {
+        List<com.humanfactor.emf.repository.api.admin.AclGrant> grants = new ArrayList<>();
         for (Object o : asList(get("/admin/acl/" + seg(project)).get("grants"))) {
             Map<?, ?> g = (Map<?, ?>) o;
-            grants.add(new com.humanfactor.emf.repository.admin.AdminControlApi.AclGrant(
+            grants.add(new com.humanfactor.emf.repository.api.admin.AclGrant(
                     (String) g.get("username"),
                     com.humanfactor.emf.repository.security.Role.valueOf((String) g.get("role"))));
         }
@@ -214,11 +218,11 @@ public final class AdminHttpClient {
     }
 
     /** The most recent {@code limit} audit events, newest first — over a durable log, the whole fleet's trail. */
-    public List<com.humanfactor.emf.repository.admin.audit.AuditEvent> recentAudit(int limit) {
-        List<com.humanfactor.emf.repository.admin.audit.AuditEvent> events = new ArrayList<>();
+    public List<com.humanfactor.emf.repository.api.admin.AuditEvent> recentAudit(int limit) {
+        List<com.humanfactor.emf.repository.api.admin.AuditEvent> events = new ArrayList<>();
         for (Object o : asList(get("/admin/audit?limit=" + limit).get("events"))) {
             Map<?, ?> e = (Map<?, ?>) o;
-            events.add(new com.humanfactor.emf.repository.admin.audit.AuditEvent(
+            events.add(new com.humanfactor.emf.repository.api.admin.AuditEvent(
                     (String) e.get("actor"), longOf(e.get("timestamp")), (String) e.get("action"),
                     (String) e.get("target"), (String) e.get("detail")));
         }
@@ -278,15 +282,15 @@ public final class AdminHttpClient {
 
     // ---- decoding --------------------------------------------------------------
 
-    private static NodeHealth.Readiness decodeReadiness(Map<String, Object> resp) {
-        List<HealthProbe.Result> checks = new ArrayList<>();
+    private static NodeReadiness decodeReadiness(Map<String, Object> resp) {
+        List<ProbeResult> checks = new ArrayList<>();
         for (Object o : asList(resp.get("checks"))) {
             Map<?, ?> c = (Map<?, ?>) o;
-            checks.add(new HealthProbe.Result((String) c.get("name"),
+            checks.add(new ProbeResult((String) c.get("name"),
                     Boolean.TRUE.equals(c.get("healthy")), (String) c.get("detail")));
         }
-        return new NodeHealth.Readiness(Boolean.TRUE.equals(resp.get("ready")),
-                NodeHealth.State.valueOf((String) resp.get("state")), List.copyOf(checks));
+        return new NodeReadiness(Boolean.TRUE.equals(resp.get("ready")),
+                NodeState.valueOf((String) resp.get("state")), List.copyOf(checks));
     }
 
     private static com.humanfactor.emf.repository.api.quota.QuotaUsage decodeUsage(Map<String, Object> r) {

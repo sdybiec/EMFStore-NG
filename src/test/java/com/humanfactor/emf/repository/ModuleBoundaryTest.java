@@ -31,19 +31,32 @@ class ModuleBoundaryTest {
      * ({@code client.*}) and, since extraction #2 split the transport package, the JSON transport client stubs
      * ({@code transport.http.client.*}).
      *
-     * <p>This holds with no exceptions: the admin/DTO slice relocated the server-owned DTOs the transport clients
-     * reconstruct — {@code QuotaUsage} to {@code api.quota}, and {@code IntegrityReport}/{@code IntegrityProblem}
-     * (once nested in {@code server.codec.IntegrityVerifier}) to {@code api.backup} — so {@code AdminHttpClient}
-     * no longer imports any {@code server} package. ({@code AdminHttpClient} still reconstructs the {@code admin.*}
-     * status/job DTOs — server-side, but in the {@code admin} package rather than under {@code ..server..}, so this
-     * rule does not catch them. Relocating those to {@code api.admin} is the remaining step of the admin/DTO slice,
-     * after which a {@code client ⇏ admin} rule closes that edge too.)
+     * <p>This holds with no exceptions: the admin/DTO slice relocated every server-owned DTO the transport
+     * clients reconstruct — {@code QuotaUsage} → {@code api.quota}, {@code IntegrityReport}/{@code IntegrityProblem}
+     * → {@code api.backup}, and the admin status/job DTOs → {@code api.admin} (see
+     * {@link #theClientDoesNotDependOnAdminServices}) — so the whole client tier imports only the neutral
+     * {@code api} contract and the wire core.
      */
     @Test
     void theClientDoesNotDependOnTheServer() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..client..")
                 .should().dependOnClassesThat().resideInAPackage("..server..");
+        rule.check(PRODUCTION);
+    }
+
+    /**
+     * The client tier must not reach into the admin <em>services</em> either — those go to
+     * {@code repository-server}, while the admin <em>DTOs</em> a client reconstructs now live in {@code api.admin}.
+     * Matched by the full package prefix {@code com.humanfactor.emf.repository.admin..} so it guards the services
+     * tree without catching the neutral {@code api.admin} DTOs. The admin/DTO slice made this hold with no
+     * exceptions ({@code AdminHttpClient} was the last client to import {@code admin.*}).
+     */
+    @Test
+    void theClientDoesNotDependOnAdminServices() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..client..")
+                .should().dependOnClassesThat().resideInAPackage("com.humanfactor.emf.repository.admin..");
         rule.check(PRODUCTION);
     }
 

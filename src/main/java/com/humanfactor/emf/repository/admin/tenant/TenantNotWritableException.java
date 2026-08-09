@@ -1,4 +1,5 @@
 package com.humanfactor.emf.repository.admin.tenant;
+import com.humanfactor.emf.repository.api.admin.TenantStatus;
 
 /**
  * Thrown when a write is attempted for a tenant that is not {@link TenantStatus#ACTIVE} (production-readiness

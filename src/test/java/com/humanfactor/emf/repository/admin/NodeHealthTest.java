@@ -10,6 +10,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
 
 /**
  * Unit coverage for {@link NodeHealth} + {@link HealthProbe} (production-readiness PROD-04): liveness vs
@@ -31,11 +34,11 @@ class NodeHealthTest {
                 .addReadinessProbe(HealthProbe.of("db", () -> { /* ok */ }))
                 .addReadinessProbe(HealthProbe.of("keyring", () -> { /* ok */ }));
 
-        NodeHealth.Readiness r = h.readiness();
+        NodeReadiness r = h.readiness();
         assertTrue(r.ready());
-        assertEquals(NodeHealth.State.RUNNING, r.state());
+        assertEquals(NodeState.RUNNING, r.state());
         assertEquals(2, r.checks().size());
-        assertTrue(r.checks().stream().allMatch(HealthProbe.Result::healthy));
+        assertTrue(r.checks().stream().allMatch(ProbeResult::healthy));
     }
 
     @Test
@@ -46,9 +49,9 @@ class NodeHealthTest {
                     throw new IllegalStateException("HSM unreachable");
                 }));
 
-        NodeHealth.Readiness r = h.readiness();
+        NodeReadiness r = h.readiness();
         assertFalse(r.ready());
-        HealthProbe.Result keyring = r.checks().stream()
+        ProbeResult keyring = r.checks().stream()
                 .filter(c -> c.name().equals("keyring")).findFirst().orElseThrow();
         assertFalse(keyring.healthy());
         assertTrue(keyring.detail().contains("HSM unreachable"));
@@ -64,12 +67,12 @@ class NodeHealthTest {
             }
 
             @Override
-            public HealthProbe.Result check() {
+            public ProbeResult check() {
                 throw new RuntimeException("boom");
             }
         });
 
-        NodeHealth.Readiness r = h.readiness(); // must not throw
+        NodeReadiness r = h.readiness(); // must not throw
         assertFalse(r.ready());
         assertFalse(r.checks().get(0).healthy());
     }
@@ -81,9 +84,9 @@ class NodeHealthTest {
 
         h.beginDrain();
         assertTrue(h.draining());
-        NodeHealth.Readiness r = h.readiness();
+        NodeReadiness r = h.readiness();
         assertFalse(r.ready());
-        assertEquals(NodeHealth.State.DRAINING, r.state());
+        assertEquals(NodeState.DRAINING, r.state());
         // still LIVE though — the node is drained, not dead.
         assertTrue(h.live());
     }
@@ -100,7 +103,7 @@ class NodeHealthTest {
         h.completeDrain();
         h.completeDrain(); // idempotent — hooks must not run twice
 
-        assertEquals(NodeHealth.State.DRAINED, h.state());
+        assertEquals(NodeState.DRAINED, h.state());
         assertEquals(1, releases.get());
         assertEquals(1, deregisters.get());
     }
@@ -111,7 +114,7 @@ class NodeHealthTest {
         NodeHealth h = new NodeHealth().onDrain(() -> released.set(true));
 
         h.completeDrain(); // straight from RUNNING
-        assertEquals(NodeHealth.State.DRAINED, h.state());
+        assertEquals(NodeState.DRAINED, h.state());
         assertTrue(released.get());
     }
 
@@ -125,17 +128,17 @@ class NodeHealthTest {
                 .onDrain(() -> secondRan.set(true));
 
         h.completeDrain(); // must not propagate the first hook's failure
-        assertEquals(NodeHealth.State.DRAINED, h.state());
+        assertEquals(NodeState.DRAINED, h.state());
         assertTrue(secondRan.get());
     }
 
     @Test
     void healthProbeOfReportsTheFailureDetail() {
-        HealthProbe.Result ok = HealthProbe.of("db", () -> { /* ok */ }).check();
+        ProbeResult ok = HealthProbe.of("db", () -> { /* ok */ }).check();
         assertTrue(ok.healthy());
         assertEquals("db", ok.name());
 
-        HealthProbe.Result bad = HealthProbe.of("db", () -> {
+        ProbeResult bad = HealthProbe.of("db", () -> {
             throw new IllegalStateException("connection refused");
         }).check();
         assertFalse(bad.healthy());

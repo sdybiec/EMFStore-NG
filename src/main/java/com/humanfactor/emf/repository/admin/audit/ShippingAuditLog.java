@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.admin.audit;
 
 import java.util.List;
 import java.util.function.Consumer;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * An {@link AuditLog} that both retains events locally (for querying) and ships each one to an

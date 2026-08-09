@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.governance;
 
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
 
 import java.nio.charset.StandardCharsets;

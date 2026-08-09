@@ -1,7 +1,6 @@
 package com.humanfactor.emf.repository.admin;
 
-import com.humanfactor.emf.repository.admin.job.Job;
-import com.humanfactor.emf.repository.admin.health.NodeHealth;
+import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
@@ -15,6 +14,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 
 /**
  * A headless operator CLI over the {@link AdminControlApi} (production-readiness PROD-18). {@link #execute(String)}
@@ -185,7 +185,7 @@ public final class AdminCli {
     }
 
     private String status() {
-        NodeHealth.Readiness r = api.nodeReadiness(require());
+        NodeReadiness r = api.nodeReadiness(require());
         return "node: state=" + r.state() + " ready=" + r.ready() + " checks=" + r.checks().size();
     }
 

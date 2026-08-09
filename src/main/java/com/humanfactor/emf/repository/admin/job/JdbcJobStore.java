@@ -7,6 +7,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
 
 /**
  * Shared, database-backed {@link JobStore} (production-readiness PROD-11) for fleet-durable campaigns: all

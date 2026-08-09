@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.admin.job;
+package com.humanfactor.emf.repository.api.admin;
 
 /**
  * A read snapshot of an admin campaign job (production-readiness PROD-11): a long-running fleet action —

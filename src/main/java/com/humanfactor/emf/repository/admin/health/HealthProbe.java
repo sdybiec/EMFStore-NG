@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.admin.health;
 
+import com.humanfactor.emf.repository.api.admin.ProbeResult;
+
 /**
  * A named <b>readiness</b> check (production-readiness PROD-04): is a dependency this node needs — its
  * store, its keyring/HSM — reachable <i>right now</i>? Probes are registered on {@link NodeHealth} and
@@ -15,19 +17,8 @@ public interface HealthProbe {
     /** The dependency this probe checks, e.g. {@code "db"} or {@code "keyring"}. */
     String name();
 
-    /** Runs the check now. Must not throw — a failure is reported as an unhealthy {@link Result}. */
-    Result check();
-
-    /** One probe's outcome: which dependency, healthy or not, and a short human detail. */
-    record Result(String name, boolean healthy, String detail) {
-        public static Result ok(String name) {
-            return new Result(name, true, "ok");
-        }
-
-        public static Result fail(String name, String detail) {
-            return new Result(name, false, detail);
-        }
-    }
+    /** Runs the check now. Must not throw — a failure is reported as an unhealthy {@link ProbeResult}. */
+    ProbeResult check();
 
     /** A cheap probe action that signals failure by throwing (e.g. a store query, a keyring ping). */
     @FunctionalInterface
@@ -48,14 +39,14 @@ public interface HealthProbe {
             }
 
             @Override
-            public Result check() {
+            public ProbeResult check() {
                 try {
                     action.run();
-                    return Result.ok(name);
+                    return ProbeResult.ok(name);
                 } catch (Exception e) {
                     String msg = e.getMessage() == null ? e.getClass().getSimpleName()
                             : e.getClass().getSimpleName() + ": " + e.getMessage();
-                    return Result.fail(name, msg);
+                    return ProbeResult.fail(name, msg);
                 }
             }
         };

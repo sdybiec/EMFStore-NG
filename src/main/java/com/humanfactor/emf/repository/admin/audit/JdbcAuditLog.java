@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * Shared, database-backed {@link AuditLog} (spec §13.5, §14.7) for horizontal scale: every node points at one

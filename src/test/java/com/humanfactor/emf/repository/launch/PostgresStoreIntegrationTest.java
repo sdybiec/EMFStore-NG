@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.launch;
 
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
-import com.humanfactor.emf.repository.admin.job.Job;
-import com.humanfactor.emf.repository.admin.job.JobStatus;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
 import com.humanfactor.emf.repository.admin.audit.JdbcAuditLog;
 import com.humanfactor.emf.repository.admin.job.JdbcJobStore;
 import com.humanfactor.emf.repository.security.JdbcAclStore;

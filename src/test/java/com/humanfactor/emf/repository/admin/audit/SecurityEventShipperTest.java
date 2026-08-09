@@ -9,6 +9,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 
 /**
  * Verifies {@link SecurityEventShipper} forwards only the security signals a SIEM cares about

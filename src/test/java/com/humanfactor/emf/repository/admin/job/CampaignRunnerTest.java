@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.admin.job;
 
-import com.humanfactor.emf.repository.admin.audit.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
 
 /**
  * Verifies {@link CampaignRunner} over {@link InMemoryJobStore} (production-readiness PROD-11): checkpointed
