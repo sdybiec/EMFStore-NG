@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.change.ChangePackage;
@@ -16,6 +16,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.List;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * The prototype <em>RPC</em> Hessian client stub (spec §3.2) — the interface-proxy alternative to the

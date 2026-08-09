@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.caucho.hessian.client.HessianConnection;
 import com.caucho.hessian.client.HessianConnectionFactory;

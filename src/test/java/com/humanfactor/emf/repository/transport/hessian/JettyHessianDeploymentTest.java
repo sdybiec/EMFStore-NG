@@ -31,6 +31,8 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 
 /**
  * The Hessian RPC endpoint <em>stood up on a real Jetty 12</em> ({@code jakarta.servlet}) container

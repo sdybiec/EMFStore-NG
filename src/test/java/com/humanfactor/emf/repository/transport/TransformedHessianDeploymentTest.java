@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
-import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.hessian.TransformedHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.server.TransformedHessianServer;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

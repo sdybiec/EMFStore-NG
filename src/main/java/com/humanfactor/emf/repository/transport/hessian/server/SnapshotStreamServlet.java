@@ -1,8 +1,12 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+
+import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.BRANCH_PARAM;
+import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.PROJECT_PARAM;
+import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.VERSION_PARAM;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -27,7 +31,7 @@ import java.nio.charset.StandardCharsets;
  * {@code RepositoryEndpoint} sync calls over Hessian RPC, this one carries the one bulk transfer —
  * bootstrapping the baseline — over a streaming GET, so a client no longer needs a local copy of the
  * model to start from. The same NDJSON element wire ({@link WireCodec#encodeElement}) as the JDK
- * {@code RepositoryHttpServer} checkout stream, read back by {@link SnapshotStreamClient}.
+ * {@code RepositoryHttpServer} checkout stream, read back by {@link com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient SnapshotStreamClient}.
  *
  * <p>The checkout is resolved <em>before</em> any bytes are written, so a bad project / branch / version
  * maps to a clean {@code 404} instead of a truncated stream.
@@ -35,11 +39,6 @@ import java.nio.charset.StandardCharsets;
  * @see JettyHessianServer the embedded Jetty 12 host that mounts this alongside the RPC servlet
  */
 public final class SnapshotStreamServlet extends HttpServlet {
-
-    /** Query parameters: the project id, and either a branch name or an explicit version. */
-    public static final String PROJECT_PARAM = "project";
-    public static final String BRANCH_PARAM = "branch";
-    public static final String VERSION_PARAM = "version";
 
     private final transient SnapshotSource source;
 

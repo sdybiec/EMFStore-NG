@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -29,6 +29,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 /**
  * The hybrid Hessian transport client (spec §3.2, §14.7): a {@link RepositoryEndpoint} that routes

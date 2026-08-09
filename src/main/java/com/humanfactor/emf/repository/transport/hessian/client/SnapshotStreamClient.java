@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -18,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol;
 
 /**
  * The client that bootstraps a fresh workspace from a {@link SnapshotStreamServlet} (spec §3.2): a
@@ -48,14 +49,14 @@ public final class SnapshotStreamClient {
 
     /** Streams the full snapshot at the head of {@code branch}. */
     public CheckoutResult checkout(String projectId, String branch) {
-        return receive(query(SnapshotStreamServlet.PROJECT_PARAM, projectId,
-                SnapshotStreamServlet.BRANCH_PARAM, branch));
+        return receive(query(SnapshotStreamProtocol.PROJECT_PARAM, projectId,
+                SnapshotStreamProtocol.BRANCH_PARAM, branch));
     }
 
     /** Streams the full snapshot at a specific {@code version}. */
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
-        return receive(query(SnapshotStreamServlet.PROJECT_PARAM, projectId,
-                SnapshotStreamServlet.VERSION_PARAM, version.value()));
+        return receive(query(SnapshotStreamProtocol.PROJECT_PARAM, projectId,
+                SnapshotStreamProtocol.VERSION_PARAM, version.value()));
     }
 
     private CheckoutResult receive(String query) {

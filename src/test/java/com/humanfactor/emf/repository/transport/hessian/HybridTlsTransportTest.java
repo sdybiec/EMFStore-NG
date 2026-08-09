@@ -27,12 +27,14 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient;
+import com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer;
 
 /**
  * The hybrid transport over TLS (spec §14.7): a {@link HybridRepositoryServer} bound over HTTPS
  * (self-signed cert from a test keystore) with a {@link HybridRepositoryClient} that drives <em>both</em>
  * wires through one {@link SSLContext}-backed {@code HttpClient} — the streaming paths natively, and
- * the RPC path via {@link JavaNetHessianConnectionFactory}. So Hessian RPC and framed streaming ride
+ * the RPC path via {@code JavaNetHessianConnectionFactory}. So Hessian RPC and framed streaming ride
  * the same TLS, and an untrusting client is refused at the handshake.
  */
 class HybridTlsTransportTest {

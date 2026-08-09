@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 
@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * The Jakarta ({@code jakarta.servlet}) Hessian RPC endpoint (spec §3.2) — the servlet-container form

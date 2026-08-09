@@ -20,9 +20,19 @@
 > throw and reconstruct. Client and server halves depend only on that shared parent and the top-level wire core —
 > never on each other — so the reactor assigns `http.client → repository-client`, `http.server → repository-server`,
 > `http` (errors) + the top-level wire types `→ repository-core`, each a whole package with no split. The binding
-> axis below is unchanged; the role split is a within-binding refinement, and `ModuleBoundaryTest` guards it. The
-> `hessian` binding still straddles (destined for the optional `repository-transport-hessian` module) and splits
-> the same way in a later step. See [ADR 0001](../adr/0001-repository-module-split.md).
+> axis below is unchanged; the role split is a within-binding refinement, and `ModuleBoundaryTest` guards it.
+>
+> The **`hessian` binding** now splits the same way: **`transport.hessian.client`** (the `Rpc`/`Hybrid`/`Remote`
+> clients + `SnapshotStreamClient` + `JavaNetHessianConnectionFactory`), **`transport.hessian.server`** (the
+> `Rpc`/`Repository`/`Hybrid`/`Jetty`/`Transformed` servers + the two servlets), and the codec
+> (`HessianWire`/`HessianFrames`/`HessianTypeAllowlist`/`HessianDomainSerializerFactory`) stays in
+> `transport.hessian` as the shared vocabulary. Two consequences of splitting a package that was designed flat:
+> the codec `HessianWire`/`HessianFrames` were **widened from package-private to `public`** (a sub-package client
+> and server must both reach them — see the encapsulation note below, now updated), and the `SnapshotStream`
+> client↔servlet query-param names were lifted into a shared **`SnapshotStreamProtocol`** at the codec level so
+> the client binding does not depend on the server binding. Even though the whole `hessian` binding lands in one
+> module (`repository-transport-hessian`), the role split keeps `ModuleBoundaryTest`'s `client ⇏ server` rule
+> exception-free across it. See [ADR 0001](../adr/0001-repository-module-split.md).
 
 > **`transport` is a shared wire core with one sub-package per protocol binding.** Where a class lives tells
 > you which wire it speaks: HTTP, Hessian, or none (the format-neutral primitives every binding shares).
@@ -124,6 +134,15 @@ compiling after the move:
 The split takes option 2: `Hessian{Rpc,}TransportTest`, `HybridTlsTransportTest`, and
 `JettyHessianDeploymentTest` move beside the code they probe, and the internals stay package-private. A
 white-box test belongs in the package it x-rays; when that package moves, the test moves with it.
+
+> **Update — the role split reversed this for the codec (ADR 0001, extraction #2).** Splitting the flat
+> `transport.hessian` into `client` / `server` / codec sub-packages means the codec `HessianWire`/`HessianFrames`
+> are now genuinely shared *across* sub-packages — a package-private class can't serve a sibling package — so
+> they were **widened to `public`** (option 1). The "leaking to the whole repo" cost the flat design avoided is
+> now bounded: `hessian` is its own leaf binding (the optional `repository-transport-hessian` module), so
+> "visible across the binding" is the honest scope, not "visible everywhere." `JavaNetHessianConnectionFactory`
+> stays package-private — it lives in `transport.hessian.client` and only its sibling `HessianRpcClient` uses it.
+> The white-box tests need no move now that the codec they probe is `public` (they stay where option 2 put them).
 
 ## Preserved behavior
 

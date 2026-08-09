@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
-import com.humanfactor.emf.repository.transport.hessian.HybridRepositoryClient;
-import com.humanfactor.emf.repository.transport.hessian.HybridRepositoryServer;
+import com.humanfactor.emf.repository.transport.hessian.client.HybridRepositoryClient;
+import com.humanfactor.emf.repository.transport.hessian.server.HybridRepositoryServer;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;

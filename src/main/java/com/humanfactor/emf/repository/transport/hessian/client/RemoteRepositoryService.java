@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -25,6 +25,8 @@ import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.transport.hessian.HessianWire;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 
 /**
  * The remote repository client stub over the Hessian binary transport (spec §3.2, §14.7): the binary

@@ -31,6 +31,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.server.HessianRpcServer;
 
 /**
  * End-to-end round trip over the <em>RPC</em> Hessian transport (spec §3.2): a {@link HessianRpcClient}

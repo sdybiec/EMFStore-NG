@@ -16,15 +16,15 @@ import java.io.OutputStream;
  * goes through the {@link HessianTypeAllowlist} guard's {@link SerializerFactory}, so a hostile
  * stream can never construct an unlisted class.
  */
-final class HessianWire {
+public final class HessianWire {
 
     /** MIME type for the Hessian request/response bodies. */
-    static final String CONTENT_TYPE = "application/x-hessian";
+    public static final String CONTENT_TYPE = "application/x-hessian";
 
     private HessianWire() {
     }
 
-    static byte[] encode(Object value, SerializerFactory factory) {
+    public static byte[] encode(Object value, SerializerFactory factory) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         write(buffer, value, factory);
         return buffer.toByteArray();
@@ -41,11 +41,11 @@ final class HessianWire {
         }
     }
 
-    static Object decode(byte[] bytes, SerializerFactory factory) {
+    public static Object decode(byte[] bytes, SerializerFactory factory) {
         return read(new java.io.ByteArrayInputStream(bytes), factory);
     }
 
-    static Object read(InputStream in, SerializerFactory factory) {
+    public static Object read(InputStream in, SerializerFactory factory) {
         Hessian2Input hessian = new Hessian2Input(in);
         hessian.setSerializerFactory(factory);
         try {

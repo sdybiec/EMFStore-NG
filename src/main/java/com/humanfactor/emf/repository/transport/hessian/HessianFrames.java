@@ -13,13 +13,13 @@ import java.io.OutputStream;
  * — the header, then one operation per frame — instead of one giant serialized graph, which is the
  * whole point of streaming. Reading stops at a clean end-of-stream.
  */
-final class HessianFrames {
+public final class HessianFrames {
 
     private HessianFrames() {
     }
 
     /** Encodes {@code value} as a standalone length-prefixed frame — for lazy {@code BodyPublishers}. */
-    static byte[] frame(Object value, SerializerFactory factory) {
+    public static byte[] frame(Object value, SerializerFactory factory) {
         byte[] body = HessianWire.encode(value, factory);
         byte[] framed = new byte[4 + body.length];
         framed[0] = (byte) (body.length >>> 24);
@@ -30,12 +30,12 @@ final class HessianFrames {
         return framed;
     }
 
-    static void writeFrame(OutputStream out, Object value, SerializerFactory factory) throws IOException {
+    public static void writeFrame(OutputStream out, Object value, SerializerFactory factory) throws IOException {
         out.write(frame(value, factory));
     }
 
     /** Reads the next frame, or {@code null} at a clean end-of-stream. */
-    static Object readFrame(InputStream in, SerializerFactory factory) throws IOException {
+    public static Object readFrame(InputStream in, SerializerFactory factory) throws IOException {
         byte[] length = in.readNBytes(4);
         if (length.length == 0) {
             return null; // clean EOF between frames

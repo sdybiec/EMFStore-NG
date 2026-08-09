@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
@@ -18,6 +18,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.Set;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * The <b>alternative</b> Jetty 12 deployment (spec §3.2): instead of {@link VellumHessianServlet}

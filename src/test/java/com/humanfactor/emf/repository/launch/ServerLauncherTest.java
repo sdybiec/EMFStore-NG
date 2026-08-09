@@ -5,8 +5,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.api.CheckoutResult;
-import com.humanfactor.emf.repository.transport.hessian.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.Tls;
@@ -34,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.api.admin.NodeState;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 
 /**
  * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its

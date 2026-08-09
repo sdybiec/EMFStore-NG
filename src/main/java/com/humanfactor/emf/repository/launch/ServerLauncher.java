@@ -46,7 +46,7 @@ import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
-import com.humanfactor.emf.repository.transport.hessian.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
 

@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.client.workspace;
 
-import com.humanfactor.emf.repository.transport.hessian.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import org.junit.jupiter.api.Test;
 

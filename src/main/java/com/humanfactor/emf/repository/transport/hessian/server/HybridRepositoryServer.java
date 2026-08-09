@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.hessian;
+package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -30,6 +30,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
+import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 /**
  * The hybrid Hessian transport endpoint (spec §3.2, §14.7): one server, one port, two protocols

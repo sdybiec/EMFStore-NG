@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer;
 
 /**
  * A real client↔server round trip over the Hessian binary transport (spec §3.2, §14.7): a
