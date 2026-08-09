@@ -102,6 +102,14 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         cache.invalidate(projectId, id); // a pruned version must not linger in the cache
     }
 
+    @Override
+    public void deleteProject(String projectId) {
+        for (Version v : delegate.versions(projectId)) {
+            cache.invalidate(projectId, v.id()); // no deleted version may linger in the cache
+        }
+        delegate.deleteProject(projectId);
+    }
+
     // ---- pass-through (no cached state to touch) ------------------------------
 
     @Override

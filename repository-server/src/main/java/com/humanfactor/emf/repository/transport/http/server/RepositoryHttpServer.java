@@ -567,10 +567,19 @@ public final class RepositoryHttpServer {
                 return getBlob(ex, p[1]);
             }
         }
+        if (p.length == 1 && p[0].equals("projects") && method.equals("GET")) {
+            return Json.obj("projects", server.listProjects(requireSession(ex)));
+        }
         if (p.length == 3 && p[0].equals("projects")) {
             String projectId = p[1];
             SessionId sid = requireSession(ex);
             switch (p[2]) {
+                case "delete":
+                    if (method.equals("POST")) {
+                        server.deleteProject(sid, projectId, (String) body(ex).get("confirm"));
+                        return Json.obj("deleted", true);
+                    }
+                    break;
                 case "share":
                     if (method.equals("POST")) {
                         return share(sid, projectId, body(ex));

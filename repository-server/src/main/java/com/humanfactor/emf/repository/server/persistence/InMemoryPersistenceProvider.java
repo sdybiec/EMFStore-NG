@@ -65,6 +65,11 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void deleteProject(String projectId) {
+        projects.remove(projectId);
+    }
+
+    @Override
     public void remove(String projectId, VersionId id) {
         Store s = store(projectId);
         Version removed = s.versions.remove(id);

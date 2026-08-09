@@ -20,6 +20,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.Session;
@@ -450,6 +451,43 @@ public final class SecuredRepositoryService {
     public void grantAccess(SessionId sid, String projectId, String targetUser, Role role) {
         guard(sid, projectId, Action.ADMINISTER);
         authorization.grant(projectId, targetUser, role);
+    }
+
+    /**
+     * Lists the projects the authenticated caller may READ (M4 extension). Every project id is filtered through
+     * the ACL, so the result never reveals a project the caller cannot see.
+     */
+    public List<String> listProjects(SessionId sid) {
+        Session session = sessions.resolve(sid);
+        List<String> visible = new ArrayList<>();
+        for (String projectId : delegate.projects()) {
+            if (canRead(session, projectId)) {
+                visible.add(projectId);
+            }
+        }
+        return visible;
+    }
+
+    /**
+     * Deletes a project on the server (M4 extension): requires ADMINISTER (the project owner, not a
+     * server-operator) and a typed confirmation equal to the project id, mirroring {@code deleteTenant}. Drops
+     * the version log, branches, and — with them — the project's grants and blob reachability.
+     */
+    public void deleteProject(SessionId sid, String projectId, String confirmation) {
+        guard(sid, projectId, Action.ADMINISTER);
+        if (!projectId.equals(confirmation)) {
+            throw new IllegalArgumentException("delete confirmation must equal the project id");
+        }
+        delegate.deleteProject(projectId);
+    }
+
+    private boolean canRead(Session session, String projectId) {
+        try {
+            authorization.authorize(session, projectId, Action.READ);
+            return true;
+        } catch (AccessDeniedException denied) {
+            return false;
+        }
     }
 
     private Session guard(SessionId sid, String projectId, Action action) {

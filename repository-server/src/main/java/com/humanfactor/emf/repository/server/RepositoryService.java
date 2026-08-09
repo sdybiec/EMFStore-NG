@@ -270,6 +270,16 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return engine.branches(projectId);
     }
 
+    /** All project ids on this server (authorization filtering is applied by the secured wrapper). */
+    public List<String> projects() {
+        return engine.projects();
+    }
+
+    /** Removes an entire project — its versions, branches, and registration. */
+    public void deleteProject(String projectId) {
+        engine.deleteProject(projectId);
+    }
+
     public Branch createBranch(String projectId, VersionId from, String name) {
         return engine.createBranch(projectId, from, name);
     }

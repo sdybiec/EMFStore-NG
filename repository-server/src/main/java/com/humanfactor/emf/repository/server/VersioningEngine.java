@@ -180,6 +180,11 @@ public final class VersioningEngine {
         return provider.projectIds();
     }
 
+    /** Removes an entire project — its version log, branches, and registration (the project-delete op). */
+    public void deleteProject(String projectId) {
+        provider.deleteProject(projectId);
+    }
+
     public int versionCount(String projectId) {
         return provider.versionCount(projectId);
     }

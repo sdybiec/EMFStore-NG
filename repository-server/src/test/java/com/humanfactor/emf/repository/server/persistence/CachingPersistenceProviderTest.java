@@ -59,6 +59,7 @@ class CachingPersistenceProviderTest {
         @Override public boolean hasProject(String p) { return delegate.hasProject(p); }
         @Override public List<String> projectIds() { return delegate.projectIds(); }
         @Override public void createProject(String p, Version root) { delegate.createProject(p, root); }
+        @Override public void deleteProject(String p) { delegate.deleteProject(p); }
         @Override public void append(String p, Version v) { delegate.append(p, v); }
         @Override public void remove(String p, VersionId id) { delegate.remove(p, id); }
         @Override public List<Version> versions(String p) { return delegate.versions(p); }

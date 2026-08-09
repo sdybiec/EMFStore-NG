@@ -127,6 +127,34 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void deleteProject(String projectId) {
+        try (Connection c = dataSource.getConnection()) {
+            boolean autoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                deleteFrom(c, "DELETE FROM versions WHERE project = ?", projectId);
+                deleteFrom(c, "DELETE FROM branches WHERE project = ?", projectId);
+                deleteFrom(c, "DELETE FROM projects WHERE id = ?", projectId);
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(autoCommit);
+            }
+        } catch (SQLException e) {
+            throw fail("deleteProject", e);
+        }
+    }
+
+    private static void deleteFrom(Connection c, String sql, String key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, key);
+            ps.executeUpdate(); // absent rows → 0 affected → no-op
+        }
+    }
+
+    @Override
     public Version version(String projectId, VersionId id) {
         byte[] raw;
         try (Connection c = dataSource.getConnection();

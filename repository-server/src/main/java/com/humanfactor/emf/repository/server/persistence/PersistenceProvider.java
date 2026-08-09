@@ -35,6 +35,13 @@ public interface PersistenceProvider {
      */
     void remove(String projectId, VersionId id);
 
+    /**
+     * Removes an entire project — all its versions and branches, and its registration — so its ids no longer
+     * appear in {@link #projectIds()}. Used by the project-delete operation (an ADMINISTER action). Deleting an
+     * absent project is a no-op.
+     */
+    void deleteProject(String projectId);
+
     /** The version for an id. */
     Version version(String projectId, VersionId id);
 

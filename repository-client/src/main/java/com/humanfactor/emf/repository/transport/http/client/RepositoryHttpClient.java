@@ -335,6 +335,24 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return out;
     }
 
+    /** Lists the projects on this server the logged-in caller may READ (M4 extension). */
+    public List<String> listProjects() {
+        Map<String, Object> resp = get("/projects");
+        List<String> out = new ArrayList<>();
+        for (Object id : asList(resp.get("projects"))) {
+            out.add((String) id);
+        }
+        return out;
+    }
+
+    /**
+     * Deletes a project on the server (M4 extension): requires ADMINISTER on the project and a typed
+     * confirmation equal to {@code projectId}. Drops the version log, branches, and ACL.
+     */
+    public void deleteProject(String projectId, String confirmation) {
+        post("/projects/" + seg(projectId) + "/delete", Json.obj("confirm", confirmation));
+    }
+
     // ---- blob streaming (spec §14.6) -------------------------------------------
 
     /** Uploads a blob and returns its content-addressed reference (deduplicated server-side). */

@@ -67,6 +67,12 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
     }
 
     @Override
+    public void deleteProject(String projectId) {
+        maybeFail(failWrites, "deleteProject");
+        delegate.deleteProject(projectId);
+    }
+
+    @Override
     public void addBranch(String projectId, Branch branch) {
         maybeFail(failWrites, "addBranch");
         delegate.addBranch(projectId, branch);
