@@ -37,24 +37,27 @@ import java.util.function.LongSupplier;
  *       {@code sub}.</li>
  * </ol>
  *
- * <p><b>Scope:</b> the RSA (PKCS&nbsp;#1 v1.5, {@code RS256}/{@code RS384}/{@code RS512}) and ECDSA
- * ({@code ES256}/{@code ES384}/{@code ES512}) signature families — the two OIDC providers overwhelmingly use.
- * JOSE encodes an ECDSA signature as a raw {@code R||S} concatenation, which the JDK verifies directly through
- * its {@code …inP1363Format} signature algorithms, so no DER transcoding is needed. Only tokens are read — no
- * {@code aud}-less introspection, no refresh — so a leaked token is bounded by its own {@code exp} (and Vellum's
- * own session TTL on top).
+ * <p><b>Scope:</b> the RSA (PKCS&nbsp;#1 v1.5, {@code RS256}/{@code RS384}/{@code RS512}), ECDSA
+ * ({@code ES256}/{@code ES384}/{@code ES512}), and EdDSA ({@code Ed25519}) signature families — those OIDC
+ * providers use. JOSE encodes an ECDSA signature as a raw {@code R||S} concatenation, which the JDK verifies
+ * directly through its {@code …inP1363Format} signature algorithms; an EdDSA signature is the raw 64-byte
+ * Ed25519 signature the JDK verifies directly — so no DER transcoding is needed for either. Only tokens are read
+ * — no {@code aud}-less introspection, no refresh — so a leaked token is bounded by its own {@code exp} (and
+ * Vellum's own session TTL on top).
  */
 public final class JwtBearerAuthenticationStrategy implements AuthenticationStrategy {
 
     /**
-     * JOSE {@code alg} → JCA signature algorithm. RSA (PKCS#1 v1.5) and ECDSA; the ECDSA entries use the
-     * {@code inP1363Format} variants so the JDK verifies JOSE's raw {@code R||S} signature bytes directly.
+     * JOSE {@code alg} → JCA signature algorithm. RSA (PKCS#1 v1.5), ECDSA, and EdDSA; the ECDSA entries use the
+     * {@code inP1363Format} variants so the JDK verifies JOSE's raw {@code R||S} signature bytes directly, and
+     * {@code EdDSA} maps to {@code Ed25519} whose raw signature is likewise JOSE's on-the-wire form.
      */
     private static final Map<String, String> ALGS = Map.of(
             "RS256", "SHA256withRSA", "RS384", "SHA384withRSA", "RS512", "SHA512withRSA",
             "ES256", "SHA256withECDSAinP1363Format",
             "ES384", "SHA384withECDSAinP1363Format",
-            "ES512", "SHA512withECDSAinP1363Format");
+            "ES512", "SHA512withECDSAinP1363Format",
+            "EdDSA", "Ed25519");
 
     private final String issuer;
     private final String audience;

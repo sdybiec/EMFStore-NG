@@ -39,6 +39,11 @@ public final class TestJwts {
         return generator.generateKeyPair();
     }
 
+    /** An Ed25519 (EdDSA) key pair. */
+    public static KeyPair ed25519KeyPair() throws GeneralSecurityException {
+        return KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    }
+
     /** Mints an {@code RS256} JWT with the given {@code kid} over the claims, signed by {@code key}. */
     public static String mint(String kid, PrivateKey key, Map<String, Object> claims) {
         return mint(kid, "RS256", key, claims);
@@ -76,6 +81,22 @@ public final class TestJwts {
         }
     }
 
+    /** Mints an {@code EdDSA} JWT (raw 64-byte Ed25519 signature) over the claims, signed by an Ed25519 key. */
+    public static String mintEdDsa(String kid, PrivateKey key, Map<String, Object> claims) {
+        String header = b64(Json.write(Json.obj("alg", "EdDSA", "typ", "JWT", "kid", kid)));
+        String payload = b64(Json.write(claims));
+        String signingInput = header + "." + payload;
+        try {
+            Signature signer = Signature.getInstance("Ed25519");
+            signer.initSign(key);
+            signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+            String signature = Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign());
+            return signingInput + "." + signature;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Renders a JWKS document exposing the key pair's public RSA key under {@code kid}. */
     public static String jwksJson(String kid, KeyPair keyPair) {
         RSAPublicKey pub = (RSAPublicKey) keyPair.getPublic();
@@ -97,6 +118,15 @@ public final class TestJwts {
                 "kty", "EC", "use", "sig", "crv", jwkCurve, "kid", kid,
                 "x", b64Fixed(pub.getW().getAffineX(), fieldBytes),
                 "y", b64Fixed(pub.getW().getAffineY(), fieldBytes)))));
+    }
+
+    /** Renders a JWKS document exposing the key pair's public Ed25519 (OKP) key under {@code kid}. */
+    public static String okpJwksJson(String kid, KeyPair keyPair) {
+        byte[] encoded = keyPair.getPublic().getEncoded(); // X.509 SPKI; the raw key is its trailing 32 bytes
+        byte[] raw = Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length);
+        return Json.write(Json.obj("keys", List.of(Json.obj(
+                "kty", "OKP", "use", "sig", "crv", "Ed25519", "kid", kid,
+                "x", Base64.getUrlEncoder().withoutPadding().encodeToString(raw)))));
     }
 
     private static String stdCurve(String jwkCurve) {

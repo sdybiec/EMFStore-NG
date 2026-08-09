@@ -17,9 +17,11 @@ import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
@@ -37,11 +39,12 @@ import java.util.function.LongSupplier;
  * {@code kid} cannot turn into a fetch storm against the IdP. Refreshes are single-flighted under a lock; the
  * hot read path is a volatile snapshot with no locking.
  *
- * <p>RSA ({@code "kty":"RSA"}) and EC ({@code "kty":"EC"}, curves P-256/P-384/P-521) keys are materialized,
- * matching the signature families the strategy verifies; other key types or curves in the set are skipped rather
- * than failing the whole fetch. A non-200 response or a transport error surfaces as an
- * {@link IllegalStateException} (an infrastructure failure, never a silent empty key set that would reject every
- * token as unauthenticated). Point it at an {@code https://} JWKS URI.
+ * <p>RSA ({@code "kty":"RSA"}), EC ({@code "kty":"EC"}, curves P-256/P-384/P-521), and Ed25519
+ * ({@code "kty":"OKP"}, {@code "crv":"Ed25519"}) keys are materialized, matching the signature families the
+ * strategy verifies; other key types or curves in the set are skipped rather than failing the whole fetch. A
+ * non-200 response or a transport error surfaces as an {@link IllegalStateException} (an infrastructure failure,
+ * never a silent empty key set that would reject every token as unauthenticated). Point it at an {@code https://}
+ * JWKS URI.
  */
 public final class HttpJwkSource implements JwkSource {
 
@@ -149,15 +152,33 @@ public final class HttpJwkSource implements JwkSource {
         return Map.copyOf(out);
     }
 
-    /** Materializes a supported JWK (RSA, or EC on a named curve), or {@code null} for an unsupported type. */
+    /** The fixed X.509 SubjectPublicKeyInfo prefix for a raw 32-byte Ed25519 public key (OID 1.3.101.112). */
+    private static final byte[] ED25519_SPKI_PREFIX = HexFormat.of().parseHex("302a300506032b6570032100");
+
+    /** Materializes a supported JWK (RSA, EC on a named curve, or Ed25519 OKP), or {@code null} if unsupported. */
     private static PublicKey buildKey(Map<?, ?> jwk) throws GeneralSecurityException {
         String kty = jwk.get("kty") instanceof String s ? s : "";
         return switch (kty) {
             case "RSA" -> KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(
                     base64UrlUint((String) jwk.get("n")), base64UrlUint((String) jwk.get("e"))));
             case "EC" -> ecKey(jwk);
+            case "OKP" -> okpKey(jwk);
             default -> null; // skip an unsupported key type rather than fail the set
         };
+    }
+
+    private static PublicKey okpKey(Map<?, ?> jwk) throws GeneralSecurityException {
+        if (!"Ed25519".equals(jwk.get("crv") instanceof String s ? s : "")) {
+            return null; // only the Ed25519 curve is supported
+        }
+        byte[] raw = Base64.getUrlDecoder().decode((String) jwk.get("x"));
+        if (raw.length != 32) {
+            return null; // not a well-formed Ed25519 public key
+        }
+        byte[] spki = new byte[ED25519_SPKI_PREFIX.length + raw.length];
+        System.arraycopy(ED25519_SPKI_PREFIX, 0, spki, 0, ED25519_SPKI_PREFIX.length);
+        System.arraycopy(raw, 0, spki, ED25519_SPKI_PREFIX.length, raw.length);
+        return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(spki));
     }
 
     private static PublicKey ecKey(Map<?, ?> jwk) throws GeneralSecurityException {

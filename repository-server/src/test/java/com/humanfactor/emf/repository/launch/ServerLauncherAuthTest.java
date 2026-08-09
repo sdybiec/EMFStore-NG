@@ -189,6 +189,29 @@ class ServerLauncherAuthTest {
     }
 
     @Test
+    void oidcVerifiesAnEdDsaTokenAgainstTheConfiguredJwks() throws Exception {
+        KeyPair ed = TestJwts.ed25519KeyPair();
+        String jwksUri = startJwks(TestJwts.okpJwksJson("k1", ed));
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "oidc",
+                "vellum.auth.oidc.issuer", OIDC_ISSUER,
+                "vellum.auth.oidc.audience", OIDC_AUDIENCE,
+                "vellum.auth.oidc.jwks-uri", jwksUri));
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", OIDC_ISSUER);
+        claims.put("aud", OIDC_AUDIENCE);
+        claims.put("sub", "alice-sub");
+        claims.put("preferred_username", "alice");
+        claims.put("exp", System.currentTimeMillis() / 1000 + 3600);
+        String token = TestJwts.mintEdDsa("k1", ed.getPrivate(), claims);
+
+        // End to end with an EdDSA (Ed25519) token: the raw Ed25519 signature verifies against the fetched key.
+        assertEquals("alice", strategy.authenticate(new Credentials("", token)));
+    }
+
+    @Test
     void oidcWithoutIssuerFailsAtBoot() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> config(Map.of(

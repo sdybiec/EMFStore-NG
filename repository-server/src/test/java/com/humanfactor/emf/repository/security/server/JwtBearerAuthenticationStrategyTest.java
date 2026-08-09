@@ -142,6 +142,27 @@ class JwtBearerAuthenticationStrategyTest {
     }
 
     @Test
+    void anEdDsaTokenAuthenticates() throws Exception {
+        KeyPair ed = TestJwts.ed25519KeyPair();
+        JwkSource jwks = kid -> KID.equals(kid) ? ed.getPublic() : null;
+        JwtBearerAuthenticationStrategy edStrategy = new JwtBearerAuthenticationStrategy(
+                ISSUER, AUDIENCE, "preferred_username", jwks, () -> NOW, SKEW);
+        String token = TestJwts.mintEdDsa(KID, ed.getPrivate(), claims());
+        assertEquals("alice", edStrategy.authenticate(new Credentials("", token)));
+    }
+
+    @Test
+    void anEdDsaTokenSignedByTheWrongKeyIsRejected() throws Exception {
+        KeyPair ed = TestJwts.ed25519KeyPair();
+        KeyPair impostor = TestJwts.ed25519KeyPair();
+        JwkSource jwks = kid -> KID.equals(kid) ? ed.getPublic() : null; // kid resolves to the real key
+        JwtBearerAuthenticationStrategy edStrategy = new JwtBearerAuthenticationStrategy(
+                ISSUER, AUDIENCE, "preferred_username", jwks, () -> NOW, SKEW);
+        String token = TestJwts.mintEdDsa(KID, impostor.getPrivate(), claims());
+        assertThrows(AuthenticationException.class, () -> edStrategy.authenticate(new Credentials("", token)));
+    }
+
+    @Test
     void anUnsupportedAlgorithmIsRejected() {
         // A token claiming an unsupported alg (here HS256) is rejected before any signature work.
         String token = TestJwts.mint(KID, "HS256", keyPair.getPrivate(), claims());

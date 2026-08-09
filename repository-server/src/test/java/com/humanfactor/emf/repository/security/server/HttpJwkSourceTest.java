@@ -99,6 +99,27 @@ class HttpJwkSourceTest {
     }
 
     @Test
+    void fetchesAnOkpKeyThatVerifiesAnEdDsaSignature() throws Exception {
+        KeyPair keyPair = TestJwts.ed25519KeyPair();
+        URI uri = serveJwks(new AtomicReference<>(TestJwts.okpJwksJson("ed1", keyPair)), new AtomicInteger());
+        HttpJwkSource source = new HttpJwkSource(uri, HttpClient.newHttpClient(), TTL, MIN_REFETCH, () -> 0L);
+
+        PublicKey key = source.findKey("ed1");
+        assertNotNull(key);
+
+        byte[] message = "hello".getBytes(StandardCharsets.UTF_8);
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(keyPair.getPrivate());
+        signer.update(message);
+        byte[] signature = signer.sign();
+
+        Signature verifier = Signature.getInstance("Ed25519");
+        verifier.initVerify(key);
+        verifier.update(message);
+        assertTrue(verifier.verify(signature), "the fetched OKP key verifies an Ed25519 signature");
+    }
+
+    @Test
     void cachesWithinTheTtlAndRefetchesAfterItExpires() throws Exception {
         KeyPair keyPair = TestJwts.rsaKeyPair();
         AtomicInteger hits = new AtomicInteger();
