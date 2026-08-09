@@ -53,12 +53,8 @@ public final class InMemoryLoginThrottle implements LoginThrottle {
         long now = clockMillis.getAsLong();
         attempts.compute(subject, (key, a) -> {
             int failures = (a == null ? 0 : a.failures()) + 1;
-            long lockedUntil = 0;
-            if (failures >= threshold) {
-                long shift = Math.min(failures - threshold, 20); // bound the exponent so the shift cannot overflow
-                lockedUntil = now + Math.min(maxLockoutMillis, baseLockoutMillis << shift);
-            }
-            return new Attempt(failures, lockedUntil);
+            return new Attempt(failures,
+                    LoginBackoff.lockedUntil(failures, threshold, baseLockoutMillis, maxLockoutMillis, now));
         });
     }
 

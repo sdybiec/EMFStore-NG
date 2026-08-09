@@ -102,8 +102,9 @@ node authenticates against the same store, as sessions and ACLs already are. Col
 > (`SessionStore.deleteByUser` → `SessionManager.revokeUser`, fleet-wide). Phase 3 landed opt-in account protection
 > — a `LoginThrottle` seam with an `InMemoryLoginThrottle` (exponential backoff, wired into the strategy) and a
 > `PasswordPolicy` seam with `BasicPasswordPolicy` (length floor + deny list, enforced in `LocalUserAdmin`), both
-> off by default and configured via `vellum.auth.local.*`. The lockout throttle is per-node; a fleet-shared JDBC
-> `LoginThrottle` (so backoff can't be reset by rotating nodes) is the natural follow-on behind the same seam.
+> off by default and configured via `vellum.auth.local.*`. Lockout is fleet-shared over the datasource
+> (`JdbcLoginThrottle`) so backoff can't be reset by rotating nodes, and per-node (`InMemoryLoginThrottle`) for a
+> standalone node; both compute identical windows through the shared `LoginBackoff` helper.
 
 ### 4. Selection, coexistence, and the fate of `memory`
 

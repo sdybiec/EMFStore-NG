@@ -344,16 +344,16 @@ Key posture points for review:
 - **Brute force is throttled, weak passwords are refused** (opt-in). With `vellum.auth.local.max-login-failures`
   set, repeated failures lock the account with **exponential backoff** — chosen over a permanent hard lock, which
   would let an attacker deny a victim service. With a password policy set, new passwords must clear a length floor
-  and an optional deny list (NIST 800-63B: length + breach screening, *not* forced composition/rotation). The
-  current lockout is per-node — a fleet-shared throttle is a JDBC binding behind the same seam.
+  and an optional deny list (NIST 800-63B: length + breach screening, *not* forced composition/rotation). Lockout
+  is **fleet-shared over the datasource** (`JdbcLoginThrottle`) in fleet mode — so an attacker can't reset backoff
+  by rotating nodes — and per-node in-memory for a standalone node; both compute identical windows.
 
 Known gaps worth tracking (honest, not hidden):
 
 - Config-selectable auth ships **`memory`, `ldap`, `oidc`, and `local`**; `oidc` covers RSA-/ECDSA-/EdDSA-signed
   JWTs, and `local` covers Vellum's own PBKDF2-hashed username/password store with an audited operator-tier user
-  lifecycle, self-service change, and opt-in lockout/backoff + password policy (**ADR 0003 fully implemented; the
-  lockout throttle is per-node, a fleet-shared JDBC binding being the natural follow-on**). Opaque (non-JWT)
-  tokens, ROPC/token-exchange
+  lifecycle, self-service change, and opt-in lockout/backoff (fleet-shared over the datasource) + password policy
+  (**ADR 0003 fully implemented**). Opaque (non-JWT) tokens, ROPC/token-exchange
   flows, and header-trust proxies still require composing the node yourself (see
   [External identity providers](#external-identity-providers--config-selectable-ldap-oidc-local)).
 - Per-project ACL only; there is no group/attribute model in the shipped strategy (extend `AuthorizationStrategy`
@@ -380,7 +380,7 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 | Operator user-admin: gating, audit, not-configured, self-service change | `admin.AdminControlApiTest` | `repository-server` |
 | Session revocation by user (in-memory + JDBC) | `security.SessionRevocationTest`, `security.server.JdbcSessionRevocationTest` | `repository-core` / `-server` |
 | Operator user-admin end-to-end over HTTP (create/reset/disable/self-change → revoke) | `it.transport.AdminUserManagementHttpTest` | `repository-integration-tests` |
-| Failed-login lockout with exponential backoff | `security.InMemoryLoginThrottleTest`, `security.server.LocalPasswordAuthenticationStrategyTest` | `repository-core` / `-server` |
+| Failed-login lockout with exponential backoff (per-node + fleet-shared JDBC) | `security.InMemoryLoginThrottleTest`, `security.server.JdbcLoginThrottleTest`, `LocalPasswordAuthenticationStrategyTest` | `repository-core` / `-server` |
 | Password policy: length floor + case-insensitive deny list | `security.BasicPasswordPolicyTest`, `security.server.LocalUserAdminTest` | `repository-core` / `-server` |
 | LDAP auth against a real directory (search-then-bind) | `security.server.LdapAuthenticationTest` | `repository-server` |
 | LDAP + H2 wired together | `security.server.LdapH2IntegrationTest` | `repository-server` |

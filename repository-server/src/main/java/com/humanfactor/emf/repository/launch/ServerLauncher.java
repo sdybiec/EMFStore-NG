@@ -39,6 +39,7 @@ import com.humanfactor.emf.repository.security.StoredCredential;
 import com.humanfactor.emf.repository.security.server.HttpJwkSource;
 import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 import com.humanfactor.emf.repository.security.server.JdbcCredentialStore;
+import com.humanfactor.emf.repository.security.server.JdbcLoginThrottle;
 import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.server.JndiDirectoryBinder;
 import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
@@ -771,13 +772,25 @@ public final class ServerLauncher {
         CredentialStore store = ds != null ? new JdbcCredentialStore(ds) : new InMemoryCredentialStore();
         bootstrapAdmin(auth, store, hasher);
 
-        LoginThrottle throttle = auth.localMaxLoginFailures() > 0
-                ? new InMemoryLoginThrottle(auth.localMaxLoginFailures(), auth.localLockoutSeconds() * 1000L,
-                        LOCKOUT_MAX_MILLIS, System::currentTimeMillis)
-                : LoginThrottle.NONE;
+        LoginThrottle throttle = loginThrottle(auth, ds);
         PasswordPolicy policy = passwordPolicy(auth);
         return new LocalComponents(store, hasher,
                 new LocalPasswordAuthenticationStrategy(store, hasher, throttle), policy);
+    }
+
+    /**
+     * The {@code local} provider's failed-login throttle: fleet-shared over the datasource
+     * ({@link JdbcLoginThrottle}) so backoff can't be reset by rotating nodes, per-node
+     * ({@link InMemoryLoginThrottle}) for a standalone node, or {@link LoginThrottle#NONE} when lockout is off.
+     */
+    private static LoginThrottle loginThrottle(Config.Auth auth, DataSource ds) {
+        if (auth.localMaxLoginFailures() <= 0) {
+            return LoginThrottle.NONE;
+        }
+        long base = auth.localLockoutSeconds() * 1000L;
+        return ds != null
+                ? new JdbcLoginThrottle(ds, auth.localMaxLoginFailures(), base, LOCKOUT_MAX_MILLIS, System::currentTimeMillis)
+                : new InMemoryLoginThrottle(auth.localMaxLoginFailures(), base, LOCKOUT_MAX_MILLIS, System::currentTimeMillis);
     }
 
     /** The {@code local} provider's password policy (a length floor + optional deny list), or NONE when unconfigured. */

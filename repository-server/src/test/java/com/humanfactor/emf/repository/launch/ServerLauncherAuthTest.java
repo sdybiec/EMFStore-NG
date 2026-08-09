@@ -315,6 +315,28 @@ class ServerLauncherAuthTest {
     }
 
     @Test
+    void localLockoutIsFleetSharedOverADatasource() {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:launch-throttle-" + LOCAL_DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.max-login-failures", "2",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+        AuthenticationStrategy nodeA = ServerLauncher.authenticationStrategy(config, ds);
+        AuthenticationStrategy nodeB = ServerLauncher.authenticationStrategy(config, ds); // second node, same datasource
+
+        for (int i = 0; i < 2; i++) {
+            assertThrows(AuthenticationException.class, () -> nodeA.authenticate(new Credentials("root", "wrong")));
+        }
+        // The failures were counted in the shared datasource, so node B refuses even the correct password.
+        AuthenticationException locked = assertThrows(AuthenticationException.class,
+                () -> nodeB.authenticate(new Credentials("root", "hunter2")));
+        assertTrue(locked.getMessage().contains("locked"), locked.getMessage());
+    }
+
+    @Test
     void localWithTooLowAWorkFactorFailsAtBoot() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> config(Map.of(
