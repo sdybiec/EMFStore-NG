@@ -1,0 +1,213 @@
+# Vellum Workbench — Drill-down: EMF Model Onboarding & Reflective Editing (M2)
+
+- **Status:** Draft
+- **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§6, M2)
+- **Grounded in:** `repository-emf` — `EmfModelMapper`, `EmfProject`, `EmfModelElement`, `EmfElementIds`,
+  `NotificationChangeRecorder`, `NotificationTranslator`, `CommandStackChangeRecorder`, `StructuredEmfRepository`,
+  `ResourcePerModelMapper`, `EmfTypes`/`EmfEnums`/`EmfMaps`/`EmfFeatureMaps`; and `repository-client`
+  `ChangeRecorder`, `ProjectSpace`.
+
+Lets a first-time user bring **their own EMF models** — dynamic `.ecore` **and** generated bundles — edit them in
+a reflective editor, and have every edit recorded as Vellum operations on the project's pending change package. The
+adapter already exists; M2 is the **onboarding registry + editor glue**, not new mapping code.
+
+---
+
+## 1. The pipeline
+
+```mermaid
+flowchart LR
+  ONB["Onboarding<br/>(.ecore or generated bundle)"] --> REG["Metamodel registry<br/>(EPackages, per workspace)"]
+  REG --> RS["EmfModelMapper.newResourceSet(metamodels)<br/>XMI + .ecore factories"]
+  RS --> ED["Reflective editor<br/>EditingDomain + CommandStack + Properties"]
+  ED --> REC["CommandStackChangeRecorder<br/>→ NotificationChangeRecorder → operations"]
+  REC --> PS["ProjectSpace.pending (ChangePackage)"]
+  RS --> SER["StructuredEmfRepository<br/>ResourceSet ⇄ versioned Project"]
+  PS --> SER
+  SER --> SRV["commit / checkout (server)"]
+```
+
+## 2. Two onboarding paths → one registry
+
+Both end as an `EPackage` the mapper and the New-Model wizard consult. `EmfModelMapper.newResourceSet` already
+registers the XMI **and** `.ecore` resource factories, so a metamodel can be loaded like any model.
+
+```mermaid
+flowchart TD
+  A{Model form?}
+  A -->|".ecore file"| B["load Resource (EcoreResourceFactory)<br/>collect EPackage(s)"]
+  A -->|"generated bundle"| C["bundle registers EPackage via<br/>org.eclipse.emf.ecore.generated_package"]
+  B --> R["MetamodelRegistry.register(ePackage)<br/>+ EPackage.Registry.INSTANCE[nsURI]"]
+  C --> D["discover registered EPackages"] --> R
+  R --> W["New Model wizard offers the EPackage's EClasses"]
+```
+
+```text
+class MetamodelRegistry:                       // per workspace, persisted as a list of nsURIs + .ecore locations
+    register(pkg: EPackage):
+        EPackage.Registry.INSTANCE[pkg.nsURI] = pkg      // so EmfTypes.resolve + proxy resolution find it
+        remember(pkg.nsURI, source)                      // .ecore path (dynamic) or "generated" (bundle)
+    all(): EPackage[]                                    // dynamic (loaded) + generated (from generated_package)
+    onStartup(): reload dynamic .ecore files; generated packages self-register via the extension point
+```
+
+- **Dynamic `.ecore`** — *Import Ecore* loads the file, registers each `EPackage`; instances are dynamic EObjects.
+- **Generated bundle** — dropping the model plug-in on the target registers its `EPackage` through EMF's standard
+  extension point; the app discovers it. No app change per model.
+- **Sample models** ship as `.ecore` + a *New Example Project* wizard so there is something to open immediately.
+
+## 3. Reflective editor stack
+
+Works for **any** `EClass`. Generated models contribute nicer labels/icons via their own item-provider factory;
+dynamic models fall back to EMF.Edit's reflective factory — composed so the best available wins.
+
+```mermaid
+classDiagram
+  class ReflectiveEmfEditor {
+    +editingDomain: AdapterFactoryEditingDomain
+    +commandStack: CommandStack
+    +input: ModelElementId
+  }
+  class ComposedAdapterFactory {
+    +generated item-provider factories (registered)
+    +ReflectiveItemProviderAdapterFactory (fallback)
+  }
+  class PropertiesView { standard EMF.Edit property sheet }
+  class EmfProject { XMIResource + metamodel; byId: Map~ModelElementId,EObject~ }
+  ReflectiveEmfEditor --> ComposedAdapterFactory
+  ReflectiveEmfEditor --> PropertiesView
+  ReflectiveEmfEditor --> EmfProject : opens EObject by id
+```
+
+- Tree + Properties edit via the `CommandStack` (`SetCommand`/`AddCommand`/…) → undoable, and the unit the
+  recorder groups on.
+- The editor input is a `ModelElementId`; `EmfProject.element(id)` / `byId` resolves the `EObject`.
+
+## 4. Change recording — edits become operations
+
+The client `ChangeRecorder` seam is `install(ProjectSpace)` / `beginComposite()` / `endComposite()`. The EMF
+binding implements it: `CommandStackChangeRecorder` groups each executed **command** into one operation;
+`NotificationChangeRecorder` translates each EMF `Notification`; both append to the `ProjectSpace` pending change
+package.
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant ED as Reflective editor (CommandStack)
+  participant CR as CommandStackChangeRecorder
+  participant NR as NotificationChangeRecorder
+  participant T as NotificationTranslator
+  participant PS as ProjectSpace.pending
+  U->>ED: set attribute / add child (a Command)
+  ED->>CR: commandStackChanged (command executed)
+  CR->>NR: buffered notifications for this command
+  NR->>T: translate(notification)
+  T-->>NR: AbstractOperation(s)
+  CR->>CR: group buffer → one composite operation
+  CR->>PS: append operation
+  Note over NR: while applying an INCOMING update, recording is suppressed<br/>(remote changes are not re-recorded as local edits)
+```
+
+Wiring (pseudo):
+
+```text
+open(project, modelElementId):
+    resourceSet = EmfModelMapper.newResourceSet(registry.all())
+    domain      = new AdapterFactoryEditingDomain(composedAdapterFactory, new BasicCommandStack(), resourceSet)
+    recorder    = new CommandStackChangeRecorder(emfProject.resource(), domain.commandStack())
+    recorder.install(projectSpace)          // sink = projectSpace pending
+    editor.open(emfProject.element(modelElementId))
+    // on close: recorder.uninstall()
+```
+
+## 5. Workspace ⇄ versioned project
+
+`StructuredEmfRepository` maps a project holding **several** models to a `ResourceSet` of **many** resources — one
+**structure** resource (the reserved `ProjectStructure`/`Folder`/`Model` tree) plus **one resource per model**
+(`ResourcePerModelMapper`) — and shares/checks-out that set as the single `Project` the server versions.
+
+```mermaid
+flowchart LR
+  subgraph WS["Workspace ResourceSet"]
+    STR["project.structure<br/>(folders / models tree)"]
+    M1["model A.xmi"]
+    M2["model B.xmi"]
+  end
+  WS -->|"StructuredEmfRepository.share / checkout"| PRJ["one versioned Project<br/>(server graph)"]
+  M1 -.->|"XMI id = ModelElementId (EmfElementIds)"| PRJ
+```
+
+- **Identity round-trips:** each `EObject`'s XMI id **is** its `ModelElementId` (`EmfElementIds`), remembered per
+  instance so a detach/re-add keeps the same id. Cross-model references serialize because all models share one
+  `ResourceSet`.
+
+## 6. New Model / New Example Project
+
+```text
+newModel(project, folder, eClass, name):
+    root = eClass.EPackage.EFactoryInstance.create(eClass)   // generated factory, or EcoreUtil.create for dynamic
+    resource = resourceSet.createResource(uri(name + ".xmi")); resource.contents += root
+    structure.addModel(folder, name, resource)               // a MODEL node (DirNode) in the reserved structure
+    // the additions are recorded as operations on the pending change package (like any edit)
+```
+
+*New Example Project* = register the sample `.ecore`, create a pre-populated instance, and (optionally) share it to
+Local Vellum — a one-click trial.
+
+## 7. Applying incoming changes (checkout / update / merge)
+
+Incoming operations reconstruct EObjects **generically**, so no generated code is required to receive a model:
+
+```text
+EmfProject.apply(op):
+    eClass = EmfTypes.resolve(resourceSet, metamodel, op.type())   // dynamic type resolution
+    eo     = EcoreUtil.create(eClass)                              // works for dynamic AND generated EClasses
+    … apply attribute/reference change …
+// recorder is suppressed during apply; the editor refreshes from EMF notifications (no re-record)
+```
+
+Type fidelity is already covered by the adapter: `EmfTypes` (EClass resolution), `EmfEnums` (enum literals),
+`EmfMaps`/`EmfFeatureMaps` (maps, feature maps), and multi-valued attributes — the mapping work is done; M2 just
+drives it from the UI.
+
+## 8. Extensibility
+
+| Hook | Use |
+|---|---|
+| Item-provider factories | a metamodel's generated (or custom) `ItemProviderAdapterFactory` composes in for labels/icons/menus; reflective is the fallback. |
+| Custom editors | register a specific editor for an `EClass`; default is the reflective tree. |
+| Metamodel migration | when a checked-out version's metamodel evolved, `cambium` `ModelUpgrader` migrates on load. |
+| Large models | `tessera` `TesseraPartitioningStrategy` fragments very large models across resources. |
+
+## 9. Edge cases
+
+| Case | Handling |
+|---|---|
+| Checkout, metamodel not registered | prompt to *Import Ecore* (or install the bundle); resolve proxies once registered. |
+| Same nsURI dynamic vs generated | prefer the generated `EPackage` (it carries behavior); warn on mismatch. |
+| Unresolved cross-model proxy | keep as a proxy; resolve when the target model is opened in the same `ResourceSet`. |
+| Detach then re-add | id preserved by `EmfElementIds` (remembered per instance) → no spurious create/delete pair. |
+| Read-only historical open | open the `checkoutVersion` `Project` with the recorder **not** installed. |
+
+## 10. Testing (M2)
+
+- **Reuse `repository-emf` tests:** `NotificationChangeRecorderTest`, `EmfProjectTest`, the enum/map/feature-map/
+  multi-attribute suites already prove the mapping — M2 tests sit on top.
+- **Onboarding round-trip:** import `.ecore` → create instance → edit → the pending change package matches the
+  expected operations; commit → checkout elsewhere → EObject graph is equal (ids preserved).
+- **Generated vs dynamic:** the same edits produce the same operations for a generated model and its dynamic
+  `.ecore` twin.
+- **Suppression:** applying an incoming update records **no** local operations.
+- **UI (SWTBot):** Import Ecore, New Model wizard, reflective edit + Properties, New Example Project.
+
+## 11. Steps feeding M2
+
+1. **`MetamodelRegistry`** (register/persist/reload; dynamic `.ecore` + `generated_package` discovery) + tests.
+2. **Composed adapter factory** (generated factories + reflective fallback) and the **reflective editor** +
+   Properties.
+3. **Recorder glue** — `CommandStackChangeRecorder.install(projectSpace)` on editor open; suppression verified.
+4. **New Model / New Example Project** wizards; sample `.ecore`(s).
+5. **Structure mapping** — wire the editor/navigator to `StructuredEmfRepository` (structure + per-model resources).
+6. **Round-trip + suppression tests** (headless), then SWTBot.
+
+Steps 1, 3, 6 are headless SDK/adapter work (reuse `repository-emf`); 2, 4, 5 are RCP.

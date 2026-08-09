@@ -205,6 +205,10 @@ flowchart TD
 - **Reflective editing** uses `repository-emf`'s reflective item-provider adapter factory + an
   `AdapterFactoryEditingDomain`; edits flow to the Vellum change recorder → the project's pending change package.
 
+> **Detailed drill-down for M2:** [vellum-rcp-emf-onboarding.md](vellum-rcp-emf-onboarding.md) (the metamodel
+> registry, reflective editor stack, the `CommandStackChangeRecorder`→pending pipeline, and the ResourceSet⇄Project
+> mapping).
+
 ---
 
 ## 7. Core workflows
