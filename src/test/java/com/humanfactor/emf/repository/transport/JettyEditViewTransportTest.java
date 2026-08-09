@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
-import com.humanfactor.emf.repository.transport.http.EditViewHttpClient;
-import com.humanfactor.emf.repository.transport.http.EditViewHttpServer;
+import com.humanfactor.emf.repository.transport.http.client.EditViewHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.EditViewHttpServer;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.editsession.EditSessionHost;

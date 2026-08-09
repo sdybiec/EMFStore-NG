@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.http;
+package com.humanfactor.emf.repository.transport.http.server;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;

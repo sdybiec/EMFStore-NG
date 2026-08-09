@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.transport.http.RateLimitedException;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;

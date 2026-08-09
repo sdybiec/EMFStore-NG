@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.blob.BlobRef;
 import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.security.AuthenticationException;

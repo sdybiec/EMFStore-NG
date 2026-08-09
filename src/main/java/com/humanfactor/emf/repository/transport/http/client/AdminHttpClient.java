@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.http;
+package com.humanfactor.emf.repository.transport.http.client;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The remote operator-console client: drives an {@link AdminHttpServer} over JSON/HTTP(S) and returns the same
+ * The remote operator-console client: drives an {@link com.humanfactor.emf.repository.transport.http.server.AdminHttpServer AdminHttpServer} over JSON/HTTP(S) and returns the same
  * domain types the in-process {@link com.humanfactor.emf.repository.admin.AdminControlApi} does, so a UI, TUI,
  * or script works against one API whether local or remote. Authenticate once via {@link #login}; the operator
  * session token rides on every request, alongside the correlation/trace headers.

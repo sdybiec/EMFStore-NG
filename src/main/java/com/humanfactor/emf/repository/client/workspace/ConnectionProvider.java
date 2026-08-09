@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
  * Seam that yields a {@link ServerConnection} for a server + session (spec §4.3, §13.4).

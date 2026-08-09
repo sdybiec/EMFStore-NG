@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport;
 
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.event.NotificationTransport;

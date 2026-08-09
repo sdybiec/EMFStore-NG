@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
  * Seam that turns credentials into a live {@link SessionId} (spec §4.4, §13.4).

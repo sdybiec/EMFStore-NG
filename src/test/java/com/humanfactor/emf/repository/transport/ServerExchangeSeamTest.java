@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 
 import org.junit.jupiter.api.Test;
 
@@ -93,7 +93,7 @@ class ServerExchangeSeamTest {
         SessionManager sessions = new SessionManager(users);
         var api = new com.humanfactor.emf.repository.admin.AdminControlApi(sessions, java.util.Set.of("op"),
                 new com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog());
-        var admin = new com.humanfactor.emf.repository.transport.http.AdminHttpServer(api, sessions, 0);
+        var admin = new com.humanfactor.emf.repository.transport.http.server.AdminHttpServer(api, sessions, 0);
 
         FakeExchange ex = new FakeExchange("POST", "/login", null, "{\"username\":\"op\",\"password\":\"pw\"}");
         admin.handle(ex);

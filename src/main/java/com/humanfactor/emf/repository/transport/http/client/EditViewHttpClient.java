@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.http;
+package com.humanfactor.emf.repository.transport.http.client;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -27,7 +27,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * The remote client for a Tier B browser view: drives an {@link EditViewHttpServer} over JSON/HTTP(S) and its
+ * The remote client for a Tier B browser view: drives an {@link com.humanfactor.emf.repository.transport.http.server.EditViewHttpServer EditViewHttpServer} over JSON/HTTP(S) and its
  * SSE event stream, returning the same {@link ViewSnapshot}s the in-process {@code EditViewProtocol} does.
  * Mirrors {@code AdminHttpClient}: authenticate once via {@link #login}; the session token rides every request;
  * server statuses map back to their original exception types (401/403/409/503).

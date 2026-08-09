@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.transport.hessian.RemoteRepositoryService;
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import java.net.URI;
 import java.security.NoSuchAlgorithmException;
 import javax.net.ssl.SSLContext;

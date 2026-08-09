@@ -26,16 +26,24 @@ class ModuleBoundaryTest {
             .importPackages("com.humanfactor.emf.repository");
 
     /**
-     * The client SDK must not reach into the server — the edge that would make {@code repository-client}
-     * unbuildable without {@code repository-server}. This now holds with no exceptions: the last residual, the
-     * in-process {@code ServerConnection} binding onto a concrete {@code RepositoryService}, was relocated to
-     * {@code cli.InProcessServerConnection} (ADR 0001), so the client SDK imports only the neutral {@code api}
-     * contract and the (server-free) transport clients.
+     * The client tier must not reach into the server — the edge that would make {@code repository-client}
+     * unbuildable without {@code repository-server}. The {@code ..client..} match spans both the client SDK
+     * ({@code client.*}) and, since extraction #2 split the transport package, the JSON transport client stubs
+     * ({@code transport.http.client.*}).
+     *
+     * <p>One tracked residual (ADR 0001): {@code AdminHttpClient} still reconstructs server-owned admin DTOs
+     * ({@code server.quota.QuotaUsage}, {@code server.codec.IntegrityVerifier.Report}/{@code .Problem}, and the
+     * {@code admin.*} status/job DTOs) from operator responses. Relocating those DTOs to a neutral package is the
+     * next extraction (the "admin/DTO slice", ADR Blocker 4); {@code AdminHttpClient} is excluded here until then
+     * so the rule guards everything else — {@code RepositoryHttpClient} and {@code EditViewHttpClient} are already
+     * server-free.
      */
     @Test
     void theClientDoesNotDependOnTheServer() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..client..")
+                .and().haveNameNotMatching(
+                        "com\\.humanfactor\\.emf\\.repository\\.transport\\.http\\.client\\.AdminHttpClient(\\$.*)?")
                 .should().dependOnClassesThat().resideInAPackage("..server..");
         rule.check(PRODUCTION);
     }
@@ -55,7 +63,9 @@ class ModuleBoundaryTest {
 
     /**
      * The server must not reach back into the client — the reverse edge that would create a module cycle
-     * (the risk ADR 0001 flags for {@code editsession}). It holds today; this keeps it that way.
+     * (the risk ADR 0001 flags for {@code editsession}). Since extraction #2, {@code ..server..} also spans the
+     * transport servers ({@code transport.http.server.*}); none of them reach into any {@code ..client..} package.
+     * It holds today; this keeps it that way.
      */
     @Test
     void theServerDoesNotDependOnTheClient() {

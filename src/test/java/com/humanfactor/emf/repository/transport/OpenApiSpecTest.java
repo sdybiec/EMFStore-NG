@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.transport;
 
-import com.humanfactor.emf.repository.transport.http.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;

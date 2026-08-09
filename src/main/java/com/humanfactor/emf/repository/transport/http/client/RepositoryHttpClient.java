@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.http;
+package com.humanfactor.emf.repository.transport.http.client;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -50,9 +50,12 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
+import com.humanfactor.emf.repository.transport.http.RateLimitedException;
 
 /**
- * The remote repository client (spec §3.2): drives a {@link RepositoryHttpServer} over
+ * The remote repository client (spec §3.2): drives a {@link com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer RepositoryHttpServer} over
  * JSON/HTTP(S), returning domain objects so callers work in terms of the same types they
  * would use in-process. It authenticates once via {@link #login} and carries the resulting
  * session token on every request.

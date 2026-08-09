@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.transport.http;
+package com.humanfactor.emf.repository.transport.http.server;
 
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -67,6 +67,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 
 /**
  * The JSON/HTTP(S) transport endpoint (spec §3.2, §14.7): binds a {@link SecuredRepositoryService}
@@ -77,7 +79,7 @@ import java.util.function.Supplier;
  * <p>This is one binding behind the transport <em>seam</em>: it encodes/decodes exclusively
  * through {@link WireCodec}, so a different wire format (e.g. a Hessian binding) can be dropped
  * in without touching the service. Domain failures are mapped to HTTP status codes and the
- * {@link RepositoryHttpClient} maps them back to the original exception types, so a remote call
+ * {@link com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient RepositoryHttpClient} maps them back to the original exception types, so a remote call
  * fails exactly as the equivalent in-process call would.
  *
  * <p>Idempotent commit is wired: a client may send an {@code X-Idempotency-Key} header, which

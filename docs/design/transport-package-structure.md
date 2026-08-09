@@ -12,6 +12,18 @@
 
 ---
 
+> **Update — the HTTP binding split by role (ADR 0001, extraction #2).** `transport.http` straddled the
+> future client/server module cut (client stubs and JSON servers in one package). It now sub-splits by role:
+> **`transport.http.client`** (`Repository`/`Admin`/`EditView` `HttpClient`), **`transport.http.server`**
+> (`Repository`/`Admin`/`EditView` `HttpServer` + `JdkServerExchange`), and the three HTTP-status exceptions
+> (`NodeDraining`/`PayloadTooLarge`/`RateLimited`) stay in `transport.http` as the shared vocabulary both halves
+> throw and reconstruct. Client and server halves depend only on that shared parent and the top-level wire core —
+> never on each other — so the reactor assigns `http.client → repository-client`, `http.server → repository-server`,
+> `http` (errors) + the top-level wire types `→ repository-core`, each a whole package with no split. The binding
+> axis below is unchanged; the role split is a within-binding refinement, and `ModuleBoundaryTest` guards it. The
+> `hessian` binding still straddles (destined for the optional `repository-transport-hessian` module) and splits
+> the same way in a later step. See [ADR 0001](../adr/0001-repository-module-split.md).
+
 > **`transport` is a shared wire core with one sub-package per protocol binding.** Where a class lives tells
 > you which wire it speaks: HTTP, Hessian, or none (the format-neutral primitives every binding shares).
 
