@@ -20,7 +20,9 @@
     bulk held in repository-app until subsequent passes carve it apart.</description>
 
   <modules>
-    <module>repository-app</module>
+    <module>repository-core</module>
+    <module>repository-client</module>
+    <module>repository-server</module>
     <module>repository-emf</module>
     <module>repository-cli</module>
   </modules>
@@ -37,7 +39,17 @@
       <!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
-        <artifactId>repository-app</artifactId>
+        <artifactId>repository-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-client</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-server</artifactId>
         <version>${project.version}</version>
       </dependency>
 

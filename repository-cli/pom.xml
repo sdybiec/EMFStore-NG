@@ -21,7 +21,15 @@
   <dependencies>
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
-      <artifactId>repository-app</artifactId>
+      <artifactId>repository-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
     </dependency>
 
     <dependency>

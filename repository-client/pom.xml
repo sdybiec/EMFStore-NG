@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-client</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client)</name>
+  <description>The client tier (ADR 0001's repository-client): the Client Core SDK (ProjectSpace, the change
+    recorders, synchronization, the workspace layer) and the transport client stubs — the JDK java.net.http
+    JSON client and the Hessian client binding. Depends only on repository-core; it never reaches into the
+    server, the invariant ModuleBoundaryTest.theClientDoesNotDependOnTheServer proves.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+    </dependency>
+
+    <!-- Hessian client binding (transport.hessian.client) keeps Caucho 'provided'. -->
+    <dependency>
+      <groupId>com.caucho</groupId>
+      <artifactId>hessian</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

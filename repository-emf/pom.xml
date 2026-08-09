@@ -22,12 +22,20 @@
     is carved out.</description>
 
   <dependencies>
-    <!-- The core+client+server bulk: emf maps the neutral model, and the integration tests here drive the
-         client and server. (When repository-app is split, this narrows to repository-core for the adapter and
-         the full set only for the integration tests.) -->
+    <!-- emf maps the neutral model (core). -->
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
-      <artifactId>repository-app</artifactId>
+      <artifactId>repository-core</artifactId>
+    </dependency>
+    <!-- The cambium (model migration) and tessera (partitioning) EMF strategies bridge to the client SDK and
+         the server-side migration/partition engines, so client and server are compile-scoped here. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
     </dependency>
 
     <!-- EMF binding. 'provided' keeps EMF opt-in, matching the pre-reactor scope; available to this module's

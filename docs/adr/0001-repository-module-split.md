@@ -121,10 +121,24 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 > `*BenchmarkTest`s. So the fixture and its benchmarks moved with the EMF test suites (`emf`/`tessera`/`cambium`
 > units, plus the cross-cutting `example`/`harvest` integration suites) into `repository-emf`'s test tree — which
 > reaches app internals via same-name packages across the module boundary (legitimate in classpath mode) and
-> supplies its own Jetty/Hessian/H2 test bindings, since app's `provided` scope is non-transitive. The
-> core/client/server carve-out of `repository-app`, `repository-transport-hessian`, and
-> `repository-integration-tests` (the natural home for the `example`/`harvest`/benchmark suites now parked in
-> `repository-emf`) are the remaining passes.
+> supplies its own Jetty/Hessian/H2 test bindings, since app's `provided` scope is non-transitive.
+>
+> **`repository-app` carved into `repository-core` / `-client` / `-server`.** The bulk is gone; the reactor is
+> now `core → client → server → emf → cli`. Production main split 194 / 75 / 174 files with **zero** cross-tier
+> leaks; the ArchUnit boundary rules all hold (`ModuleBoundaryTest` now lives in `repository-server`'s test tree,
+> where the classpath spans all three tiers so it can still see every production class). Getting there needed the
+> couplings the name-based rules can't see resolved first: `BlobRef` and `ValidationException` → `api` (core);
+> `SoftConflictService` → server; and **`TraceContext`/the whole `tracing` package → core** (a client injects the
+> W3C traceparent header, a server propagates it — trace context is genuinely shared, JDK-only, so despite the
+> ADR table listing `tracing` under server it belongs in core). `transport.hessian` is **distributed** by tier —
+> codec → core (the "Hessian codec support" the core row already lists), `hessian.client` → client,
+> `hessian.server` → server — which dissolves the `ServerInfo → hessian` / `launch → hessian` references without a
+> cycle; the separate optional `repository-transport-hessian` module (which would need an SPI seam so nothing
+> depends *back* into hessian) is deferred. Tests co-locate by their highest tier (core-only → core,
+> core+client → client, anything server or cross-cutting → server, which test-depends on client to drive it);
+> shared repo-shape helpers land in server with their consumers. **Remaining:** carve
+> `repository-integration-tests` (to pull the cross-cutting suites out of `repository-server` and
+> `repository-emf`), and optionally reconstitute `repository-transport-hessian`.
 
 ## Options considered
 

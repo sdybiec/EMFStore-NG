@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-core</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (core)</name>
+  <description>The neutral domain and contract core (ADR 0001's repository-core): the model, operations,
+    change/version graph, conflict/merge, protocol, config, crypto, event, integrity constraints, logging and
+    resilience; the api contract slice (RepositoryEndpoint + the value types and exceptions thrown across it);
+    the transport wire types (Json, WireCodec, Tls, ServerExchange, the HTTP error types, and the Hessian codec
+    support); the security value-types and strategy interfaces; and the editsession view protocol. Depends on
+    nothing but SLF4J; the Hessian codec keeps its Caucho dependency 'provided' so the JDK-only core stays
+    Eclipse- and container-free.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+
+    <!-- Hessian codec support (transport.hessian wire types) keeps Caucho 'provided': a deployer opts into the
+         binary wire, and the core never forces it transitively. -->
+    <dependency>
+      <groupId>com.caucho</groupId>
+      <artifactId>hessian</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
