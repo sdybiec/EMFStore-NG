@@ -162,7 +162,17 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 >
 > **ADR 0001 is fully realised.** Eight reactor modules — `core → client → server`, the `emf`/`cli` leaves, the
 > optional `transport-hessian` binding, and `integration-tests` — with an ArchUnit-enforced acyclic DAG and the
-> full suite (1188 tests) green across the reactor.
+> full suite (~1189 tests) green across the reactor.
+>
+> **No split packages, tests included (JPMS-ready).** Production was already split-package-free (every `main`
+> package owned by exactly one module); the test trees are now too. Cross-tier tests that had co-located in a
+> package another module owns — relying on classpath-mode same-name-package access — moved to a package their own
+> module owns: the cross-cutting suites to `…repository.it.*` in `integration-tests`; server tests of server-owned
+> classes to `security.server` / `transport.http.server` / `server.codec`. Only one test genuinely needed
+> white-box access to a core internal *and* a client type (`ReservationBackedDetectorTest` used package-private
+> `conflict.ReservationIndex`): rather than widen the core API, it split — the core-white-box half stays in
+> `repository-core` (package `conflict`, where the access is legitimate), the client-gate half became a small
+> integration test. Every test package is now declared by exactly one module.
 
 ## Options considered
 
