@@ -324,6 +324,9 @@ Conflict model (from the SDK): a conflict pairs a local and a server operation o
 element (e.g. reference `advisor` on `Invoice 2013-456`). The wizard shows the element, attribute, both sides, and a
 human description, exactly as prototyped.
 
+> **Detailed drill-down for M6:** [vellum-rcp-merge-wizard.md](vellum-rcp-merge-wizard.md) (the `MergeSession`
+> client seam, the wizard↔`ConflictSurface`/`Merger` binding, decision→row mapping, and hard/soft handling).
+
 ### 7.6 History browsing, compare, branches & tags
 
 Reference: the *History Browser* with Changes / Branches / Commit-message columns, a *Local revision* row, HEAD/BASE
