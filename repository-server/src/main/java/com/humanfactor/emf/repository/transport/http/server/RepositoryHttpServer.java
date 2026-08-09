@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Session;
@@ -645,6 +646,11 @@ public final class RepositoryHttpServer {
                         return Json.obj("branches", names);
                     }
                     break;
+                case "acl":
+                    if (method.equals("GET")) {
+                        return listGrants(sid, projectId);
+                    }
+                    break;
                 case "lock":
                     if (method.equals("POST")) {
                         return Json.obj("token", WireCodec.encodeLock(server.acquireLock(sid, projectId)));
@@ -660,7 +666,29 @@ public final class RepositoryHttpServer {
                     break;
             }
         }
+        if (p.length == 4 && p[0].equals("projects") && p[2].equals("acl")) {
+            SessionId sid = requireSession(ex);
+            String projectId = p[1];
+            String user = p[3];
+            if (method.equals("PUT")) {
+                server.grantRole(sid, projectId, user, Role.valueOf((String) body(ex).get("role")));
+                return Json.obj("granted", true);
+            }
+            if (method.equals("DELETE")) {
+                server.revokeRole(sid, projectId, user);
+                return Json.obj("revoked", true);
+            }
+        }
         throw new IllegalArgumentException("no route: " + method + " /" + String.join("/", p));
+    }
+
+    /** Renders a project's role grants as {@code username → role name}. */
+    private Object listGrants(SessionId sid, String projectId) {
+        Map<String, Object> grants = new LinkedHashMap<>();
+        for (Map.Entry<String, Role> e : server.listGrants(sid, projectId).entrySet()) {
+            grants.put(e.getKey(), e.getValue().name());
+        }
+        return Json.obj("grants", grants);
     }
 
     /** True for the routes that append a new version — the ones a draining node must refuse. */

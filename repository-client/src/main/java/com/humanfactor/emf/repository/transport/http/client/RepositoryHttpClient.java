@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
@@ -49,6 +50,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -353,6 +355,33 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         post("/projects/" + seg(projectId) + "/delete", Json.obj("confirm", confirmation));
     }
 
+    /** Lists a project's role grants (M8 extension) — requires ADMINISTER on the project. */
+    public Map<String, Role> listGrants(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/acl");
+        Map<?, ?> raw = (Map<?, ?>) resp.get("grants");
+        Map<String, Role> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : raw.entrySet()) {
+            out.put((String) e.getKey(), Role.valueOf((String) e.getValue()));
+        }
+        return out;
+    }
+
+    /**
+     * Grants or changes a user's role on a project (M8 extension) — requires ADMINISTER. The server rejects a
+     * change that would demote the project's last ADMIN.
+     */
+    public void grantRole(String projectId, String username, Role role) {
+        put("/projects/" + seg(projectId) + "/acl/" + seg(username), Json.obj("role", role.name()));
+    }
+
+    /**
+     * Revokes a user's grant on a project (M8 extension) — requires ADMINISTER. The server rejects revoking the
+     * project's last ADMIN.
+     */
+    public void revokeRole(String projectId, String username) {
+        delete("/projects/" + seg(projectId) + "/acl/" + seg(username));
+    }
+
     // ---- blob streaming (spec §14.6) -------------------------------------------
 
     /** Uploads a blob and returns its content-addressed reference (deduplicated server-side). */
@@ -483,6 +512,16 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8));
         headers.forEach(builder::header);
         return send(builder);
+    }
+
+    private Map<String, Object> put(String path, Map<String, Object> body) {
+        return send(HttpRequest.newBuilder(base.resolve(path))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8)));
+    }
+
+    private Map<String, Object> delete(String path) {
+        return send(HttpRequest.newBuilder(base.resolve(path)).DELETE());
     }
 
     private Map<String, Object> send(HttpRequest.Builder builder) {

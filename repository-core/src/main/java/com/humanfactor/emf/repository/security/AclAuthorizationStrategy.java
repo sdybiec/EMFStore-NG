@@ -49,4 +49,10 @@ public final class AclAuthorizationStrategy implements AuthorizationStrategy {
     public Role roleOf(String projectId, String username) {
         return store.roleOf(projectId, username);
     }
+
+    /** Every grant on a project ({@code username → role}), for permission administration (spec §13.2). */
+    @Override
+    public java.util.Map<String, Role> grantsFor(String projectId) {
+        return store.grantsFor(projectId);
+    }
 }

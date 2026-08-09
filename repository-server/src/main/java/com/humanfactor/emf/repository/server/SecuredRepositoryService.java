@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
@@ -451,6 +452,44 @@ public final class SecuredRepositoryService {
     public void grantAccess(SessionId sid, String projectId, String targetUser, Role role) {
         guard(sid, projectId, Action.ADMINISTER);
         authorization.grant(projectId, targetUser, role);
+    }
+
+    /** Every role grant on a project (M8 extension) — requires ADMINISTER. */
+    public Map<String, Role> listGrants(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.ADMINISTER);
+        return authorization.grantsFor(projectId);
+    }
+
+    /**
+     * Grants or changes a user's role on a project (M8 extension) — requires ADMINISTER. Enforces the
+     * last-admin invariant: demoting the project's sole ADMIN is rejected.
+     */
+    public void grantRole(SessionId sid, String projectId, String targetUser, Role role) {
+        guard(sid, projectId, Action.ADMINISTER);
+        if (role != Role.ADMIN && isSoleAdmin(projectId, targetUser)) {
+            throw new LastAdminException("cannot demote the last ADMIN of project '" + projectId + "'");
+        }
+        authorization.grant(projectId, targetUser, role);
+    }
+
+    /**
+     * Revokes a user's grant on a project (M8 extension) — requires ADMINISTER. Enforces the last-admin
+     * invariant: revoking the project's sole ADMIN is rejected.
+     */
+    public void revokeRole(SessionId sid, String projectId, String targetUser) {
+        guard(sid, projectId, Action.ADMINISTER);
+        if (isSoleAdmin(projectId, targetUser)) {
+            throw new LastAdminException("cannot revoke the last ADMIN of project '" + projectId + "'");
+        }
+        authorization.revoke(projectId, targetUser);
+    }
+
+    private boolean isSoleAdmin(String projectId, String username) {
+        Map<String, Role> grants = authorization.grantsFor(projectId);
+        if (grants.get(username) != Role.ADMIN) {
+            return false;
+        }
+        return grants.values().stream().filter(role -> role == Role.ADMIN).count() == 1;
     }
 
     /**

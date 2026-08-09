@@ -19,4 +19,14 @@ public interface AuthorizationStrategy {
     default void grant(String projectId, String username, Role role) {
         throw new UnsupportedOperationException("this strategy does not support ACL administration");
     }
+
+    /** Removes a user's grant on a project (permission administration, spec §13.2). */
+    default void revoke(String projectId, String username) {
+        throw new UnsupportedOperationException("this strategy does not support ACL administration");
+    }
+
+    /** Every grant on a project ({@code username → role}), for permission administration (spec §13.2). */
+    default java.util.Map<String, Role> grantsFor(String projectId) {
+        throw new UnsupportedOperationException("this strategy does not support ACL administration");
+    }
 }
