@@ -17,37 +17,14 @@
   <description>The reactor bulk: the domain core, the client SDK + JSON transport client, and the servers,
     admin, launch, and the optional Hessian/Jetty bindings. ADR 0001's client/server/core boundaries are
     ArchUnit-proven inside this module (ModuleBoundaryTest); a later pass carves it into repository-core,
-    repository-client, repository-server, and repository-transport-hessian. The EMF adapter (emf/tessera/
-    cambium) is still here too, pending its own module once the shared GutenbergFixture test coupling is
-    decoupled.</description>
+    repository-client, repository-server, and repository-transport-hessian. The EMF adapter has been peeled
+    into repository-emf, so this module is Eclipse-free.</description>
 
   <dependencies>
     <!-- Logging facade: only the SLF4J API compiles in; a deployer supplies a binding. -->
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
-    </dependency>
-
-    <!-- EMF binding (emf/ package). 'provided' keeps the Eclipse-free core free of a transitive EMF dep. -->
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.ecore</artifactId>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.common</artifactId>
-      <scope>provided</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.edit</artifactId>
-      <scope>provided</scope>
     </dependency>
 
     <!-- Hessian binary transport binding (transport/hessian). 'provided'. -->

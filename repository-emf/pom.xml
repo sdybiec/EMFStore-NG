@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-emf</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (EMF adapter)</name>
+  <description>The EMF binding (ADR 0001's repository-emf leaf): the emf/ adapter that maps EObject graphs to
+    the repository's neutral model, plus the EMF-bound tessera (partitioning) and cambium (model migration)
+    strategies. Depends on the core model only; EMF is 'provided', so a deployer opts into EMF exactly as the
+    Eclipse-free core intends. Its test tree also hosts the cross-cutting example/harvest suites and the
+    Gutenberg benchmarks, which build their fixtures via EMF — they live here until repository-integration-tests
+    is carved out.</description>
+
+  <dependencies>
+    <!-- The core+client+server bulk: emf maps the neutral model, and the integration tests here drive the
+         client and server. (When repository-app is split, this narrows to repository-core for the adapter and
+         the full set only for the integration tests.) -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-app</artifactId>
+    </dependency>
+
+    <!-- EMF binding. 'provided' keeps EMF opt-in, matching the pre-reactor scope; available to this module's
+         own main + test compilation and test runtime. -->
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.ecore</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.common</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.edit</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
+    <!-- Test-scoped. The cross-cutting example/harvest suites drive the real Jetty/Hessian servers and an H2
+         datasource at runtime; app exposes those bindings as 'provided' (non-transitive), so this module
+         supplies them for its own test classpath. -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.servlet</groupId>
+      <artifactId>jakarta.servlet-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.ee10</groupId>
+      <artifactId>jetty-ee10-servlet</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.http2</groupId>
+      <artifactId>jetty-http2-server</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-server</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-java-server</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.caucho</groupId>
+      <artifactId>hessian</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

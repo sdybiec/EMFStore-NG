@@ -113,11 +113,18 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 > CLI-driving tests moved to `repository-cli`'s test tree (they'd cycle if left in `app`); (b) three repo-shape
 > tests (`SupplyChainConfigTest`, the OpenAPI spec tests) read repo-root files by relative path — under the
 > reactor each module runs from its own directory, so a `TestRepoRoot` helper resolves the root via `.git`.
-> **Deferred:** `repository-emf` ({`emf`,`tessera`,`cambium`}) is blocked on a shared test fixture —
-> `GutenbergFixture` builds via EMF yet is consumed by ~9 `admin`/`client`/`server` tests, so peeling `emf`
-> first needs that fixture decoupled (a plain-model builder for the non-EMF consumers). The core/client/server
-> carve-out of `repository-app`, `repository-transport-hessian`, and `repository-integration-tests` are the
-> remaining passes.
+> **`repository-emf` peeled.** The EMF adapter ({`emf`,`tessera`,`cambium`}) is now its own module depending on
+> `repository-app`, with EMF `provided` — so `repository-app` is Eclipse-free (867 tests, no EMF on its
+> classpath). The `GutenbergFixture` coupling was resolved not by rewriting the fixture but by observing that
+> *every* consumer is an EMF-building benchmark: the fixture builds its datasets via EMF at runtime (the
+> synthetic set is size-parametric, so it can't be pre-serialized to a plain resource), and its consumers are all
+> `*BenchmarkTest`s. So the fixture and its benchmarks moved with the EMF test suites (`emf`/`tessera`/`cambium`
+> units, plus the cross-cutting `example`/`harvest` integration suites) into `repository-emf`'s test tree — which
+> reaches app internals via same-name packages across the module boundary (legitimate in classpath mode) and
+> supplies its own Jetty/Hessian/H2 test bindings, since app's `provided` scope is non-transitive. The
+> core/client/server carve-out of `repository-app`, `repository-transport-hessian`, and
+> `repository-integration-tests` (the natural home for the `example`/`harvest`/benchmark suites now parked in
+> `repository-emf`) are the remaining passes.
 
 ## Options considered
 

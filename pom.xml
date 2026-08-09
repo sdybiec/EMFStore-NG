@@ -21,6 +21,7 @@
 
   <modules>
     <module>repository-app</module>
+    <module>repository-emf</module>
     <module>repository-cli</module>
   </modules>
 
