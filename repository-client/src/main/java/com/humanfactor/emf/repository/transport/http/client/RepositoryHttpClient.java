@@ -323,7 +323,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                     (String) m.get("author"),
                     (String) m.get("message"),
                     ((Number) m.get("operations")).intValue(),
-                    Boolean.TRUE.equals(m.get("hasSnapshot"))));
+                    Boolean.TRUE.equals(m.get("hasSnapshot")),
+                    m.get("previous") == null ? null : VersionId.of((String) m.get("previous")),
+                    m.get("mergedFrom") == null ? null : VersionId.of((String) m.get("mergedFrom"))));
         }
         return out;
     }

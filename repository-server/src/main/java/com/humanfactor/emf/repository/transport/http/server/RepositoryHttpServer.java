@@ -787,7 +787,9 @@ public final class RepositoryHttpServer {
                     "author", log == null ? null : log.author(),
                     "message", log == null ? null : log.message(),
                     "operations", (long) (cp == null ? 0 : cp.size()),
-                    "hasSnapshot", v.hasSnapshot()));
+                    "hasSnapshot", v.hasSnapshot(),
+                    "previous", v.previous() == null ? null : v.previous().value(),
+                    "mergedFrom", v.mergedFrom() == null ? null : v.mergedFrom().value()));
         }
         return Json.obj("versions", rows);
     }

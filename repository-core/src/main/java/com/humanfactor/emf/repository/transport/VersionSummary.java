@@ -8,5 +8,16 @@ import com.humanfactor.emf.repository.version.VersionId;
  * actual operations on demand via {@code getChanges}.
  */
 public record VersionSummary(VersionId id, String branch, String author, String message,
-                             int operations, boolean hasSnapshot) {
+                             int operations, boolean hasSnapshot,
+                             VersionId previous, VersionId mergedFrom) {
+
+    /** The root version has no parent. */
+    public boolean isRoot() {
+        return previous == null;
+    }
+
+    /** A cross-branch merge has a second parent. */
+    public boolean isMerge() {
+        return mergedFrom != null;
+    }
 }
