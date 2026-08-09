@@ -338,6 +338,10 @@ markers, and branch lanes (`trunk`, `April`, `local`).
   actor / time / log message); right-click a version → *Create branch* / *Tag*; double-click → open read-only
   snapshot.
 
+> **Detailed drill-down for M7:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (the
+> `VersionSummary` topology extension for graph rendering, row/marker model, compare via `getChanges`, element
+> scope, and the branches-vs-tags gap).
+
 ### 7.7 Access control (project-owner self-service)
 
 A project's **ADMIN/owner** grants roles to users on *their* project, from the Model Explorer / repository browser.
