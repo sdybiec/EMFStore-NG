@@ -77,8 +77,12 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
    construction seam; the client SDK implements them (`ClientEditSessionSdkFactory`) and the composition root
    wires it in. (The original plan said "`EditViewProtocol` → core"; implementation showed it is host-driving, so
    only its wire DTOs are core.)
-4. **Split `security` by content:** value-types + strategy/store interfaces → core; `Jdbc*`/`Ldap*`/`Jndi*`
-   impls → server.
+4. **Split `security` by content.** *(Landed — `security.server` + `ModuleBoundaryTest.theSecurityContractStaysNeutral`.)*
+   Value-types (`SessionId`, `Credentials`, `Role`, `Session`, `Action`, the exceptions), strategy/store
+   interfaces (`AuthenticationStrategy`, `AuthorizationStrategy`, `AclStore`, `SessionStore`, `DirectoryBinder`),
+   and their in-memory defaults stay in the neutral `security` core; the infrastructure-backed impls — `Jdbc*`
+   (JDBC datasource), `Jndi*`/`Ldap*` (directory) — moved to `security.server`. The client tier already imports
+   only the value types, so no interface lift was needed here — just the four-file relocation.
 5. **Move shared `admin` DTOs → core** (`Job`, `NodeHealth`/`HealthProbe`, `TenantStatus`,
    `AdminNotConfiguredException`); admin services stay server.
 

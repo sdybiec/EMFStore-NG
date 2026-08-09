@@ -1,4 +1,9 @@
-package com.humanfactor.emf.repository.security;
+package com.humanfactor.emf.repository.security.server;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.AuthenticationStrategy;
+import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.DirectoryBinder;
+
 
 /**
  * The shipped production authentication default: LDAP / Active Directory (spec §10). It

@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Single-node, in-memory {@link SessionStore} (spec §10) — the default. Fine for one server
- * process; a fleet shares a {@link JdbcSessionStore} instead.
+ * process; a fleet shares a {@link com.humanfactor.emf.repository.security.server.JdbcSessionStore JdbcSessionStore} instead.
  */
 public final class InMemorySessionStore implements SessionStore {
 

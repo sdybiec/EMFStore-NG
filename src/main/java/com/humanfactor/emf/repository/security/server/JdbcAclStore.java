@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.security;
+package com.humanfactor.emf.repository.security.server;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -7,6 +7,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.TreeMap;
+import com.humanfactor.emf.repository.security.AclStore;
+import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.security.InMemoryAclStore;
 
 /**
  * Shared, database-backed {@link AclStore} (spec §10, §14.7) for horizontal scale: every node points at one

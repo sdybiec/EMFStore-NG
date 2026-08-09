@@ -6,7 +6,7 @@ package com.humanfactor.emf.repository.security;
  * user's role on the project satisfies the action's required role.
  *
  * <p>The grants live behind an {@link AclStore} — {@link InMemoryAclStore} by default (node-local), or a
- * {@link JdbcAclStore} to make the ACL <b>fleet-wide</b> (a grant on any node honored on every node). The
+ * {@link com.humanfactor.emf.repository.security.server.JdbcAclStore JdbcAclStore} to make the ACL <b>fleet-wide</b> (a grant on any node honored on every node). The
  * rank/satisfies rules here are identical either way; only where the grants are stored differs.
  */
 public final class AclAuthorizationStrategy implements AuthorizationStrategy {
@@ -17,7 +17,7 @@ public final class AclAuthorizationStrategy implements AuthorizationStrategy {
         this(new InMemoryAclStore());
     }
 
-    /** Backs the ACL with {@code store} — pass a {@link JdbcAclStore} for fleet-wide authorization. */
+    /** Backs the ACL with {@code store} — pass a {@link com.humanfactor.emf.repository.security.server.JdbcAclStore JdbcAclStore} for fleet-wide authorization. */
     public AclAuthorizationStrategy(AclStore store) {
         this.store = store;
     }

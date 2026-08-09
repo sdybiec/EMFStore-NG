@@ -34,6 +34,7 @@ import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.api.admin.NodeState;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
+import com.humanfactor.emf.repository.security.server.JdbcAclStore;
 
 /**
  * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its

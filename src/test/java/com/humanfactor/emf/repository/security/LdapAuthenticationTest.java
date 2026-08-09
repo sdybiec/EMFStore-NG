@@ -8,6 +8,7 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy;
 
 /**
  * The LDAP production authentication binding (spec §10): authenticates by binding to the

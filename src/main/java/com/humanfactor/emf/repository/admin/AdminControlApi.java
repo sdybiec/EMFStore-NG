@@ -144,7 +144,7 @@ public final class AdminControlApi {
      * Wires per-project ACL administration (spec §10, §13.2): grant / revoke / read the role a user holds on a
      * project, fleet-wide. Pass the same {@link AclStore} the authorization strategy reads
      * ({@code new AclAuthorizationStrategy(store)}), so a grant here is enforced on the very next commit — a
-     * {@link com.humanfactor.emf.repository.security.JdbcAclStore} makes it authoritative across every node.
+     * {@link com.humanfactor.emf.repository.security.server.JdbcAclStore} makes it authoritative across every node.
      * Optional — absent it, the ACL commands are refused.
      */
     public AdminControlApi withAcl(AclStore acl) {

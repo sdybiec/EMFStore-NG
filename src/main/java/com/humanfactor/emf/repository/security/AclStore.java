@@ -5,7 +5,7 @@ import java.util.Map;
 /**
  * Storage seam behind {@link AclAuthorizationStrategy} (spec §10, §14.7): the per-project role grants,
  * separated from the authorization <em>logic</em> so the same rank/satisfies rules run over either node-local
- * memory ({@link InMemoryAclStore}, the default) or a shared database ({@link JdbcAclStore}) that makes ACLs
+ * memory ({@link InMemoryAclStore}, the default) or a shared database ({@link com.humanfactor.emf.repository.security.server.JdbcAclStore JdbcAclStore}) that makes ACLs
  * fleet-wide — a grant on one node is then honored on every node, exactly as sessions and quotas already are.
  */
 public interface AclStore {

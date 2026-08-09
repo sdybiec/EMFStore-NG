@@ -8,7 +8,7 @@ import java.util.function.LongSupplier;
  * deterministically testable.
  *
  * <p>Sessions live in a pluggable {@link SessionStore}: the default is single-node in memory,
- * but a fleet of server nodes shares one {@link JdbcSessionStore} so a session opened on any
+ * but a fleet of server nodes shares one {@link com.humanfactor.emf.repository.security.server.JdbcSessionStore JdbcSessionStore} so a session opened on any
  * node resolves on every node (spec §14 horizontal scale).
  */
 public final class SessionManager {
@@ -24,7 +24,7 @@ public final class SessionManager {
         this(authentication, DEFAULT_TTL_MILLIS, System::currentTimeMillis, new InMemorySessionStore());
     }
 
-    /** Uses a shared {@link SessionStore} (e.g. {@link JdbcSessionStore}) with default lifetime. */
+    /** Uses a shared {@link SessionStore} (e.g. {@link com.humanfactor.emf.repository.security.server.JdbcSessionStore JdbcSessionStore}) with default lifetime. */
     public SessionManager(AuthenticationStrategy authentication, SessionStore store) {
         this(authentication, DEFAULT_TTL_MILLIS, System::currentTimeMillis, store);
     }

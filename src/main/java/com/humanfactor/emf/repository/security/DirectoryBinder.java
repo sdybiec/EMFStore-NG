@@ -3,9 +3,9 @@ package com.humanfactor.emf.repository.security;
 /**
  * The LDAP bind seam (spec §10): attempts a <em>simple</em> authenticated bind to the
  * directory as a distinguished name with a password. This is the one directory-touching
- * operation {@link LdapAuthenticationStrategy} needs, factored out so the strategy's policy
+ * operation {@link com.humanfactor.emf.repository.security.server.LdapAuthenticationStrategy LdapAuthenticationStrategy} needs, factored out so the strategy's policy
  * (DN construction, the empty-password guard, escaping) stays unit-testable without a live
- * server. The production binding is {@link JndiDirectoryBinder} (JDK JNDI over LDAP); tests
+ * server. The production binding is {@link com.humanfactor.emf.repository.security.server.JndiDirectoryBinder JndiDirectoryBinder} (JDK JNDI over LDAP); tests
  * substitute an in-memory directory.
  */
 @FunctionalInterface

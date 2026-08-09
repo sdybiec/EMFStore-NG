@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.security;
+package com.humanfactor.emf.repository.security.server;
 
 import javax.naming.Context;
 import javax.naming.NamingException;
@@ -6,6 +6,8 @@ import javax.naming.directory.DirContext;
 import javax.naming.directory.InitialDirContext;
 
 import java.util.Hashtable;
+import com.humanfactor.emf.repository.security.DirectoryBinder;
+import com.humanfactor.emf.repository.security.DirectoryException;
 
 /**
  * The production {@link DirectoryBinder}: a simple LDAP bind over JDK JNDI (spec §10). No

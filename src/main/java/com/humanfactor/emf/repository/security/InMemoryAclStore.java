@@ -6,7 +6,7 @@ import java.util.TreeMap;
 
 /**
  * The default, node-local {@link AclStore}: per-project role grants held in process memory. Correct for a
- * single node; a horizontally-scaled fleet that must share authorization uses {@link JdbcAclStore} instead.
+ * single node; a horizontally-scaled fleet that must share authorization uses {@link com.humanfactor.emf.repository.security.server.JdbcAclStore JdbcAclStore} instead.
  */
 public final class InMemoryAclStore implements AclStore {
 

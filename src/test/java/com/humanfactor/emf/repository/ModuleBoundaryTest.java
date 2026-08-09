@@ -79,9 +79,10 @@ class ModuleBoundaryTest {
      * client SDK ({@code ProjectSpace}/{@code ApiChangeRecorder}). Extraction #3 resolved it by lifting the
      * surface the host needs into the neutral vocabulary ({@code editsession.SessionEditor}/
      * {@code EditSessionSpace}) behind an {@code EditSessionSdkFactory} seam, so {@code ..server..} now also
-     * spans {@code editsession.server.*} (host + session + view protocol) and, like the transport servers
-     * ({@code transport.http.server.*}), none of them reach into any {@code ..client..} package. It holds today;
-     * this keeps it that way.
+     * spans {@code editsession.server.*} (host + session + view protocol) — and, since extraction #4, the
+     * infrastructure security impls ({@code security.server.*}: {@code Jdbc*}/{@code Ldap*}/{@code Jndi*}) — and,
+     * like the transport servers ({@code transport.http.server.*}), none of them reach into any {@code ..client..}
+     * package. It holds today; this keeps it that way.
      */
     @Test
     void theServerDoesNotDependOnTheClient() {
@@ -105,6 +106,25 @@ class ModuleBoundaryTest {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..editsession..")
                 .and().resideOutsideOfPackage("..editsession.server..")
+                .should().dependOnClassesThat().resideInAnyPackage("..client..", "..server..");
+        rule.check(PRODUCTION);
+    }
+
+    /**
+     * The {@code security} contract is shared vocabulary a future {@code repository-core} owns: the value types
+     * the client reconstructs ({@code SessionId}, {@code Credentials}, {@code Role}, {@code AccessDeniedException},
+     * {@code AuthenticationException}), the strategy/store interfaces ({@code AuthenticationStrategy},
+     * {@code AuthorizationStrategy}, {@code AclStore}, {@code SessionStore}, {@code DirectoryBinder}), and their
+     * in-memory defaults. Extraction #4 moved only the infrastructure-backed impls — {@code Jdbc*} (JDBC),
+     * {@code Ldap*}/{@code Jndi*} (directory) — into {@code security.server}, the server-tier slice; the neutral
+     * remainder must depend on neither the client nor the server, so the value types stay reachable from the
+     * client tier ({@link #theClientDoesNotDependOnTheServer}) once the reactor splits the module.
+     */
+    @Test
+    void theSecurityContractStaysNeutral() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..security..")
+                .and().resideOutsideOfPackage("..security.server..")
                 .should().dependOnClassesThat().resideInAnyPackage("..client..", "..server..");
         rule.check(PRODUCTION);
     }

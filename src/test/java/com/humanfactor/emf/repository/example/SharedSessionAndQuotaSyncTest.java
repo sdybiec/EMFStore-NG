@@ -10,7 +10,7 @@ import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
-import com.humanfactor.emf.repository.security.JdbcSessionStore;
+import com.humanfactor.emf.repository.security.server.JdbcSessionStore;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.security.SessionStore;

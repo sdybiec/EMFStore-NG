@@ -6,7 +6,7 @@ package com.humanfactor.emf.repository.security;
  * resolvable on every other — the requirement for horizontal scale behind a load balancer.
  *
  * <p>The default is {@link InMemorySessionStore} (single node); the shared production binding is
- * {@link JdbcSessionStore} (any JDBC datasource), mirroring how persistence is a seam (§12).
+ * {@link com.humanfactor.emf.repository.security.server.JdbcSessionStore JdbcSessionStore} (any JDBC datasource), mirroring how persistence is a seam (§12).
  */
 public interface SessionStore {
 
