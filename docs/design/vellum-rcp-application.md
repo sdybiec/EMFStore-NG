@@ -273,6 +273,9 @@ sequenceDiagram
 Reference: the *Commit* dialog — log message, previous-messages combo, and an operations tree of composite/overall
 changes.
 
+> **Detailed drill-down for M5:** [vellum-rcp-commit-update-dialogs.md](vellum-rcp-commit-update-dialogs.md) (the
+> shared operations tree + counts, the commit preview = payload, `previewUpdate()`, and result/rejection handling).
+
 ```mermaid
 sequenceDiagram
   actor U as User
