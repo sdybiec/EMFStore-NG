@@ -392,6 +392,10 @@ sequenceDiagram
 No binary 3-way merge: if two clients attach/replace the *same* file node, the conflict surfaces in the Merge
 Wizard as a **choose-side** (Keep My file / Keep Their file).
 
+> **Detailed drill-down for M9:** [vellum-rcp-file-attachments.md](vellum-rcp-file-attachments.md) (the `File`
+> reserved-structure node, content-addressed blob store, offline attach + lazy download, GC reachability, and
+> choose-side merge).
+
 ### 7.9 Offline edit & deferred sync
 
 The embedded offline client is authoritative locally; sync is explicit.
