@@ -8,6 +8,7 @@ Automatic-Module-Name: com.vellum.workbench.core
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Export-Package: com.vellum.workbench.core,
  com.vellum.workbench.core.acl,
+ com.vellum.workbench.core.diag,
  com.vellum.workbench.core.history,
  com.vellum.workbench.core.merge,
  com.vellum.workbench.core.repo,
@@ -21,4 +22,6 @@ Import-Package: com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.model,
  com.humanfactor.emf.repository.operation,
  com.humanfactor.emf.repository.security,
+ com.humanfactor.emf.repository.tracing,
+ com.humanfactor.emf.repository.transport,
  com.humanfactor.emf.repository.version
