@@ -3,10 +3,13 @@ package com.humanfactor.emf.repository.clientkit.cli;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
+import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -15,13 +18,19 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
 import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -32,8 +41,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Supplier;
 
 /**
@@ -57,6 +70,8 @@ public final class VellumCli {
     private ServerConnection connection;
     private WorkspaceModel workspace;
     private final Map<String, Checkout> checkouts = new LinkedHashMap<>();
+    private final Map<String, AutoUpdater> watchers = new LinkedHashMap<>();
+    private final Map<String, Queue<String>> notifications = new ConcurrentHashMap<>();
     private String current; // the project subsequent commands act on
 
     /** One checked-out project: its editing space plus the kit bindings that act on it. */
@@ -82,9 +97,17 @@ public final class VellumCli {
                 case "checkout" -> checkout(arg(t, 1));
                 case "use" -> use(arg(t, 1));
                 case "status" -> status();
+                case "files" -> files(t.length > 1 ? arg(t, 1) : "/");
                 case "attach" -> attach(arg(t, 1), arg(t, 2), tail(line, 3));
                 case "commit" -> commit(tail(line, 1));
+                case "update" -> update();
                 case "history" -> history();
+                case "perms" -> perms();
+                case "grant" -> grant(arg(t, 1), arg(t, 2));
+                case "revoke" -> revoke(arg(t, 1));
+                case "watch" -> watch();
+                case "updates" -> updates();
+                case "unwatch" -> unwatch();
                 case "help" -> help();
                 default -> "unknown command: " + t[0] + " (try `help`)";
             };
@@ -107,11 +130,13 @@ public final class VellumCli {
         WorkspaceModel ws = WorkspaceModel.atRoot(workspaceRoot);
         ws.restore();
 
+        closeWatchers();
         this.client = http;
         this.user = user;
         this.connection = conn;
         this.workspace = ws;
         this.checkouts.clear();
+        this.notifications.clear();
         this.current = null;
         return "logged in as " + user + " @ " + baseUri;
     }
@@ -204,6 +229,126 @@ public final class VellumCli {
         return out.toString().stripTrailing();
     }
 
+    private String files(String folderPath) {
+        Checkout c = requireCurrent();
+        List<Attachment> attachments = c.blobs().list(folderPath);
+        if (attachments.isEmpty()) {
+            return "(no attachments under " + folderPath + ")";
+        }
+        StringBuilder out = new StringBuilder();
+        for (Attachment a : attachments) {
+            out.append(a.path()).append('\t').append(a.size()).append(" B")
+               .append(c.blobs().isPendingUpload(a) ? "\t[not uploaded]" : "")
+               .append('\n');
+        }
+        return out.toString().stripTrailing();
+    }
+
+    private String update() {
+        Checkout c = requireCurrent();
+        UpdateResult result = new UpdateViewModel(c.sync()).update();
+        return switch (result.status()) {
+            case UP_TO_DATE -> current + " is already up to date";
+            case UPDATED -> "updated " + current + " to " + result.version().value();
+            case MERGED -> "merged incoming changes into " + current + " at " + result.version().value();
+            case CONFLICT -> "conflict: local changes clash with the incoming version — resolve in the Merge Wizard";
+        };
+    }
+
+    private String perms() {
+        requireCurrent();
+        PermissionsModel permissions = new PermissionsModel(new HttpAclGateway(client), current);
+        permissions.refresh();
+        StringBuilder out = new StringBuilder();
+        permissions.grants().forEach((u, role) -> out.append(u).append('\t').append(role).append('\n'));
+        return out.toString().stripTrailing();
+    }
+
+    private String grant(String username, String roleName) {
+        requireCurrent();
+        if (username.isEmpty() || roleName.isEmpty()) {
+            return "usage: grant <user> <READER|WRITER|ADMIN>";
+        }
+        Role role;
+        try {
+            role = Role.valueOf(roleName.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException bad) {
+            return "unknown role: " + roleName + " (READER|WRITER|ADMIN)";
+        }
+        PermissionsModel permissions = new PermissionsModel(new HttpAclGateway(client), current);
+        permissions.refresh();
+        permissions.grant(username, role);
+        return "granted " + role + " to " + username + " on " + current;
+    }
+
+    private String revoke(String username) {
+        requireCurrent();
+        if (username.isEmpty()) {
+            return "usage: revoke <user>";
+        }
+        PermissionsModel permissions = new PermissionsModel(new HttpAclGateway(client), current);
+        permissions.refresh();
+        if (!permissions.canRevoke(username)) {
+            return "cannot revoke " + username + ": a project must keep at least one admin";
+        }
+        permissions.revoke(username);
+        return "revoked " + username + " on " + current;
+    }
+
+    private String watch() {
+        Checkout c = requireCurrent();
+        if (watchers.containsKey(current)) {
+            return "already watching " + current;
+        }
+        String project = current;
+        Queue<String> inbox = notifications.computeIfAbsent(project, k -> new ConcurrentLinkedQueue<>());
+        AutoUpdater updater = new AutoUpdater(project, Branch.DEFAULT, c.sync(),
+                new SseCommitNotifier(client), UpdateGuard.direct());
+        updater.addListener(event -> inbox.add(renderAutoUpdate(event)));
+        updater.start();
+        watchers.put(project, updater);
+        return "watching " + project + " for remote commits (see `updates`)";
+    }
+
+    private String updates() {
+        Checkout c = requireCurrent();
+        Queue<String> inbox = notifications.get(current);
+        if (inbox == null || inbox.isEmpty()) {
+            return "(no updates)";
+        }
+        StringBuilder out = new StringBuilder();
+        for (String note = inbox.poll(); note != null; note = inbox.poll()) {
+            out.append(note).append('\n');
+        }
+        return out.toString().stripTrailing();
+    }
+
+    private String unwatch() {
+        requireCurrent();
+        AutoUpdater updater = watchers.remove(current);
+        if (updater == null) {
+            return "not watching " + current;
+        }
+        updater.close();
+        return "stopped watching " + current;
+    }
+
+    private static String renderAutoUpdate(AutoUpdateEvent event) {
+        if (event.isConflict()) {
+            return "remote commit " + event.trigger().version().value()
+                    + " conflicts with local changes — run `update` after resolving";
+        }
+        if (event.wasApplied()) {
+            return "auto-updated " + event.projectId() + " to " + event.result().version().value();
+        }
+        return event.projectId() + " already up to date at " + event.result().version().value();
+    }
+
+    private void closeWatchers() {
+        watchers.values().forEach(AutoUpdater::close);
+        watchers.clear();
+    }
+
     private static String help() {
         return String.join("\n",
                 "commands:",
@@ -212,9 +357,15 @@ public final class VellumCli {
                 "  checkout <project>           check a project out for editing",
                 "  use <project>                switch the current project",
                 "  status                       pending changes + blobs to upload",
+                "  files [folder]               list attachments under a folder (default /)",
                 "  attach <folder> <name> <…>   attach a file (content inline; committed later)",
                 "  commit <message…>            upload pending blobs, then commit",
+                "  update                       pull incoming changes (CONFLICT → Merge Wizard)",
                 "  history                      the current project's version history",
+                "  perms                        list the current project's role grants",
+                "  grant <user> <role>          grant READER|WRITER|ADMIN",
+                "  revoke <user>                revoke a grant (blocked for the last admin)",
+                "  watch / updates / unwatch    auto-update on remote commits; drain notifications",
                 "  help                         this text");
     }
 

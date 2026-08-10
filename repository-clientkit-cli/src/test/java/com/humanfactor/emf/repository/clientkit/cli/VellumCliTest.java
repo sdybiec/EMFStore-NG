@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.clientkit.cli;
 
 import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
+import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -15,6 +17,7 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
@@ -41,9 +44,12 @@ class VellumCliTest {
     void start() {
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
         SessionManager sessions = new SessionManager(users);
-        SecuredRepositoryService secured = new SecuredRepositoryService(
-                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
-        server = new RepositoryHttpServer(secured, sessions, 0).withBlobStore(new InMemoryBlobStore()).start();
+        NotificationTransport bus = new InMemoryNotificationTransport(); // publishes version events for the SSE endpoint
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus);
+        SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+        // Worker threads so a held-open SSE stream (a `watch`) never starves other requests (e.g. another client's commit).
+        server = new RepositoryHttpServer(secured, sessions, 0)
+                .withWorkerThreads(6).withNotifications(bus).withBlobStore(new InMemoryBlobStore()).start();
         baseUri = URI.create("http://localhost:" + server.port());
 
         RepositoryHttpClient seed = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
@@ -104,5 +110,83 @@ class VellumCliTest {
         assertTrue(cli.execute("help").contains("commit"));
         assertTrue(cli.execute("frobnicate the widget").contains("unknown command: frobnicate"));
         assertTrue(cli.execute("").isEmpty(), "blank line is a no-op");
+    }
+
+    @Test
+    void managesRoleGrantsWithTheLastAdminGuard(@TempDir Path workspace) {
+        VellumCli cli = cli(workspace);
+        cli.execute("login alice pw");
+        cli.execute("checkout Widgets");
+
+        assertTrue(cli.execute("perms").contains("alice\tADMIN"), "the sharer is admin");
+
+        assertTrue(cli.execute("grant bob WRITER").contains("granted WRITER to bob"));
+        assertTrue(cli.execute("perms").contains("bob\tWRITER"));
+        assertTrue(cli.execute("grant carol nope").contains("unknown role"));
+
+        // The kit's last-admin invariant is enforced client-side, before the server.
+        assertTrue(cli.execute("revoke alice").contains("must keep at least one admin"));
+        assertTrue(cli.execute("revoke bob").contains("revoked bob"));
+    }
+
+    @Test
+    void secondClientAutoUpdatesOverSseWhenTheFirstCommits(@TempDir Path workspace) throws Exception {
+        Path aRoot = Files.createDirectories(workspace.resolve("a"));
+        Path bRoot = Files.createDirectories(workspace.resolve("b"));
+        VellumCli a = cli(aRoot);
+        VellumCli b = cli(bRoot);
+
+        a.execute("login alice pw");
+        a.execute("checkout Widgets");
+        b.execute("login alice pw");
+        b.execute("checkout Widgets");
+
+        assertTrue(b.execute("watch").contains("watching Widgets"));
+
+        // A attaches a file and commits; the server pushes a version event down B's SSE stream.
+        a.execute("attach / spec.txt hello from A");
+        assertTrue(a.execute("commit add spec").contains("committed Widgets"));
+
+        String note = await(() -> b.execute("updates"), "auto-updated", 10);
+        assertTrue(note.contains("auto-updated Widgets"), "B applied A's commit automatically: " + note);
+        assertTrue(b.execute("files /").contains("spec.txt"), "A's attachment is now in B's checkout");
+
+        assertTrue(b.execute("unwatch").contains("stopped watching"));
+    }
+
+    @Test
+    void manualUpdatePullsAnotherClientsCommit(@TempDir Path workspace) throws Exception {
+        Path aRoot = Files.createDirectories(workspace.resolve("a"));
+        Path bRoot = Files.createDirectories(workspace.resolve("b"));
+        VellumCli a = cli(aRoot);
+        VellumCli b = cli(bRoot);
+
+        a.execute("login alice pw");
+        a.execute("checkout Widgets");
+        b.execute("login alice pw");
+        b.execute("checkout Widgets");
+
+        assertTrue(b.execute("update").contains("already up to date"));
+
+        a.execute("attach / readme.md hi");
+        a.execute("commit docs");
+
+        assertTrue(b.execute("update").contains("updated Widgets"), "B pulls A's commit on demand");
+        assertTrue(b.execute("files /").contains("readme.md"));
+    }
+
+    /** Polls {@code action} until its output contains {@code needle} or the timeout elapses; returns the last output. */
+    private static String await(java.util.function.Supplier<String> action, String needle, int seconds)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(seconds);
+        String last = "";
+        while (System.nanoTime() < deadline) {
+            last = action.get();
+            if (last.contains(needle)) {
+                return last;
+            }
+            Thread.sleep(50);
+        }
+        return last;
     }
 }
