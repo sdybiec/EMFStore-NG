@@ -39,6 +39,12 @@
     -->
     <profile>
       <id>tycho</id>
+
+      <properties>
+        <!-- Tycho lifecycle version. Pinned deliberately alongside the target platform (Eclipse 2025-09 / 4.37). -->
+        <tycho.version>4.0.8</tycho.version>
+      </properties>
+
       <modules>
         <module>com.vellum.workbench.target</module>
         <module>com.vellum.workbench.emf</module>
@@ -46,7 +52,53 @@
         <module>com.vellum.workbench.dev</module>
         <module>com.vellum.workbench.app</module>
         <module>com.vellum.workbench.feature</module>
+        <module>com.vellum.workbench.product</module>
+        <module>com.vellum.workbench.tests</module>
       </modules>
+
+      <build>
+        <plugins>
+          <!-- The Tycho build extension: teaches Maven the eclipse-plugin / -feature / -repository /
+               -test-plugin / -target-definition packagings the modules above declare. -->
+          <plugin>
+            <groupId>org.eclipse.tycho</groupId>
+            <artifactId>tycho-maven-plugin</artifactId>
+            <version>${tycho.version}</version>
+            <extensions>true</extensions>
+          </plugin>
+
+          <!-- Resolve every OSGi bundle against the pinned .target (the RCP/EMF/SWTBot p2 repos plus the
+               bnd-wrapped Vellum SDK jars), for the platforms the product ships on. -->
+          <plugin>
+            <groupId>org.eclipse.tycho</groupId>
+            <artifactId>target-platform-configuration</artifactId>
+            <version>${tycho.version}</version>
+            <configuration>
+              <target>
+                <artifact>
+                  <groupId>com.humanfactor.emf</groupId>
+                  <artifactId>com.vellum.workbench.target</artifactId>
+                  <version>0.1.0-SNAPSHOT</version>
+                </artifact>
+              </target>
+              <executionEnvironment>JavaSE-17</executionEnvironment>
+              <environments>
+                <environment><os>linux</os><ws>gtk</ws><arch>x86_64</arch></environment>
+                <environment><os>win32</os><ws>win32</ws><arch>x86_64</arch></environment>
+                <environment><os>macosx</os><ws>cocoa</ws><arch>x86_64</arch></environment>
+                <environment><os>macosx</os><ws>cocoa</ws><arch>aarch64</arch></environment>
+              </environments>
+            </configuration>
+          </plugin>
+
+          <!-- Stamp the .qualifier in Bundle-Version / feature versions from the build timestamp. -->
+          <plugin>
+            <groupId>org.eclipse.tycho</groupId>
+            <artifactId>tycho-packaging-plugin</artifactId>
+            <version>${tycho.version}</version>
+          </plugin>
+        </plugins>
+      </build>
     </profile>
   </profiles>
 </project>

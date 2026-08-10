@@ -1,0 +1,16 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Vellum Workbench UI Tests
+Bundle-SymbolicName: com.vellum.workbench.tests;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-Vendor: Human Factor
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Require-Bundle: org.eclipse.core.runtime,
+ org.eclipse.ui,
+ org.junit,
+ org.hamcrest.core,
+ org.eclipse.swtbot.swt.finder,
+ org.eclipse.swtbot.eclipse.finder,
+ org.eclipse.swtbot.junit4_x,
+ com.vellum.workbench.ui,
+ com.vellum.workbench.app

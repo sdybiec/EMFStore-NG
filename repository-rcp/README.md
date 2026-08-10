@@ -8,53 +8,62 @@ root's `mvn verify` stays green with no Eclipse target platform:
 
 | World | What | Built by |
 |---|---|---|
-| **Plain Maven** | `com.vellum.workbench.core` — the SWT-free `WorkspaceModel` over the SDK, fully unit-tested | the default reactor (`mvn verify` at the repo root) |
-| **Tycho / OSGi** | the bundles (`app`, `ui`, `emf`, `dev`), `feature`, `product`, and `target` | the `tycho` profile only — needs a resolvable target platform |
+| **Plain Maven** | the SWT-free view-models — promoted out of here into `repository-clientkit` / `repository-clientkit-emf` (ADR 0004/0005), fully unit-tested | the default reactor (`mvn verify` at the repo root) |
+| **Tycho / OSGi** | the bundles (`app`, `ui`, `emf`, `dev`), the `feature`, the `product` repository, the `tests` bundle, and the `target` | the `tycho` profile only — needs a resolvable target platform |
+
+The default reactor builds **nothing** under `repository-rcp` — the SWT-free logic lives in `repository-clientkit`
+now, and everything here is Tycho/OSGi.
 
 ## Layout
 
 ```
 repository-rcp/
-  com.vellum.workbench.core/     built + tested by default   (WorkspaceModel, ProjectNode, events)
-  com.vellum.workbench.target/   .target — pinned Eclipse + EMF + SWTBot        (tycho profile)
-  com.vellum.workbench.emf/      reflective editor glue (M2 scaffolding)        (tycho profile)
-  com.vellum.workbench.ui/       Model Explorer + providers                     (tycho profile)
-  com.vellum.workbench.dev/      Developer perspective (M10 scaffolding)        (tycho profile)
-  com.vellum.workbench.app/      application, advisors, perspective, .product   (tycho profile)
-  com.vellum.workbench.feature/  feature aggregating the bundles + SDK          (tycho profile)
+  com.vellum.workbench.target/   .target — pinned Eclipse + EMF + SWTBot + wrapped SDK   (tycho profile)
+  com.vellum.workbench.emf/      reflective editor (M2) + metamodel registry glue        (tycho profile)
+  com.vellum.workbench.ui/       Model Explorer, M4–M9 views/dialogs/wizard/actions       (tycho profile)
+  com.vellum.workbench.dev/      Developer perspective (M10 scaffolding)                  (tycho profile)
+  com.vellum.workbench.app/      application, advisors, perspective, branding             (tycho profile)
+  com.vellum.workbench.feature/  feature aggregating the bundles + wrapped SDK            (tycho profile)
+  com.vellum.workbench.product/  .product + category.xml → materialized runnable product  (tycho profile)
+  com.vellum.workbench.tests/    SWTBot UI smoke tests (eclipse-test-plugin)              (tycho profile)
 ```
 
-Every bundle is **manifest-first**: it carries a hand-authored `META-INF/MANIFEST.MF`, so the same
-`com.vellum.workbench.core` jar the reactor builds is also consumable as an OSGi bundle later.
+Every bundle is **manifest-first**: it carries a hand-authored `META-INF/MANIFEST.MF`, and imports the Vellum SDK
+from the target platform's bnd-wrapped bundles (`com.humanfactor.emf.repository-*`).
 
 ## Default build (works here)
 
 ```sh
-mvn -pl repository-rcp/com.vellum.workbench.core -am test
+mvn -o test        # at the repo root — builds core/client/server/clientkit/… and runs their tests
 ```
 
-Compiles and unit-tests the workspace model against the client SDK. No Eclipse required.
+`repository-rcp` contributes nothing to this build.
 
-## Tycho build (needs a target platform)
+## Tycho build (needs a target platform + a display)
 
-The `tycho` profile is **not yet wired to the Tycho build extension** — doing so, together with provisioning a
-resolvable target platform and (to launch) a display, is milestone **M0/M11** work. The bundle sources, product,
-feature, and `.target` are structurally complete scaffolding today. Once the Tycho lifecycle is in place the
-product would build with:
+The `tycho` profile is wired to the Tycho lifecycle: `tycho-maven-plugin` (the build extension that enables the
+`eclipse-plugin` / `-feature` / `-repository` / `-test-plugin` packagings), `target-platform-configuration`
+(resolving against `com.vellum.workbench.target`), the `com.vellum.workbench.product` repository (which
+`tycho-p2-director` materializes into a runnable product per platform), and `tycho-surefire` running the SWTBot
+smoke tests in a real workbench. Build the product and run the UI tests with:
 
 ```sh
-mvn -Ptycho \
-  -Dtarget-platform=repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target \
-  clean verify
+xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
 ```
 
-> This headless sandbox cannot resolve the Eclipse p2 repositories or launch an RCP product, so the
-> "empty product launches" exit criterion (M0) is verified on a developer machine or CI runner with the target
-> platform available — not here.
+`xvfb-run` supplies the virtual display SWT/SWTBot need; drop it on a machine with a real display. The materialized
+products land under `com.vellum.workbench.product/target/products/`.
+
+> This headless sandbox cannot resolve the Eclipse p2 repositories or launch an RCP product, so the Tycho build and
+> the SWTBot tests run on a developer machine or a CI runner with the target platform available — not here. The
+> non-UI logic they exercise is already covered by the headless kit/SDK tests in the default reactor.
 
 ## Status
 
-- **M0** (scaffolding) — module + bundle skeletons, `.target`, `.product`, feature: **in place** (Tycho lifecycle wiring pending).
-- **M1** (shell) — `WorkspaceModel` + events **built and tested**; advisors, Modeling perspective, and the
-  Model Explorer are **written** and compile against the target platform (unverified in this sandbox).
-- **M2–M11** — see the drill-downs; the `emf` and `dev` bundles are placeholders until their milestones.
+- **M0/M1** (scaffolding + shell) — advisors, Modeling perspective, Model Explorer, branding, `.product`, feature,
+  `.target`, and the Tycho lifecycle: **in place**. The SWTBot smoke test asserts the shell launches with its views
+  and the Vellum menu.
+- **M2** — reflective EMF editor + metamodel registry (registry core unit-tested in `repository-clientkit-emf`).
+- **M4–M9** — Model Repositories + Connect, Commit/Update dialogs, Merge Wizard, History Browser, Permissions,
+  navigator attachment actions — each over the headless-tested kit view-models.
+- **M11** — product materialization (`tycho-p2-director`) + SWTBot UI tests: **authored**, run under `-Ptycho`.

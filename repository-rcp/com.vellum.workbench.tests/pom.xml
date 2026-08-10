@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.tests</artifactId>
+  <!--
+    SWTBot UI test bundle (M11). eclipse-test-plugin runs its tests under tycho-surefire in a real workbench
+    (useUIHarness), launching the Vellum product and driving it with SWTBot from a non-UI thread. Needs a display
+    (use Xvfb on headless CI: `xvfb-run mvn -Ptycho verify`). Built only under the `tycho` profile.
+  -->
+  <packaging>eclipse-test-plugin</packaging>
+
+  <name>Vellum Workbench (UI tests)</name>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-surefire-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!-- Launch a full workbench (our product + application) and let SWTBot drive it off the UI thread. -->
+          <useUIHarness>true</useUIHarness>
+          <useUIThread>false</useUIThread>
+          <product>com.vellum.workbench.app.product</product>
+          <application>com.vellum.workbench.app.application</application>
+          <includes>
+            <include>**/*Test.java</include>
+          </includes>
+          <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
+          <argLine>-Xmx1024m</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

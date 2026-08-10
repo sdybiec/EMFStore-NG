@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site>
+   <!-- Categorizes the workbench feature in the assembled p2 repository so it can be browsed / installed. -->
+   <feature id="com.vellum.workbench.feature" version="0.0.0">
+      <category name="vellum"/>
+   </feature>
+   <category-def name="vellum" label="Vellum Workbench"/>
+</site>

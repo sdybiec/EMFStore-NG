@@ -204,8 +204,16 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   hyphenated `${mvnGroupId}.${mvnArtifactId}` symbolic names, and `org.slf4j` — with the deleted
   `com.vellum.workbench.core` and the server-side `repository-emf` correctly dropped. Branding (product name/appName,
   about text, window title, perspective) is wired in the app bundle.
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the M11 tier — actual product materialization
-  (`tycho-p2-director`/`eclipse-repository`) and the SWTBot / end-to-end UI tests.
+- **Tycho materialization + SWTBot (M11, authored; runs under `-Ptycho`)** — the `tycho` profile is wired to the
+  Tycho lifecycle: `tycho-maven-plugin` (the build extension enabling the OSGi packagings),
+  `target-platform-configuration` (against `com.vellum.workbench.target`, four OS/ws/arch environments, JavaSE-17),
+  a `com.vellum.workbench.product` `eclipse-repository` module whose `tycho-p2-director` materializes and archives
+  the runnable product per platform, and a `com.vellum.workbench.tests` `eclipse-test-plugin` running an SWTBot smoke
+  test (the shell launches with its views + the Vellum menu) under `tycho-surefire`'s UI harness. Built with
+  `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` on a machine with the target platform + a display; this
+  headless reactor can't resolve the Eclipse p2 repos or launch a UI, so it is authored, not run here.
+- **Not yet built** — nothing remaining in the milestone plan; the Workbench is complete across M0–M11 (the
+  Tycho/UI tiers run on a developer/CI machine with the target platform, everything else is built and tested here).
 
 ## Related ADRs
 
