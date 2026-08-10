@@ -17,15 +17,25 @@
       See the repository LICENSE.
    </license>
 
-   <!-- Workbench bundles -->
-   <plugin id="com.vellum.workbench.core" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- Workbench bundles. (com.vellum.workbench.core is gone: ADR 0004 promoted the SWT-free view-models out of the
+        RCP tree into the plain-Maven repository-clientkit jar, wrapped below.) -->
    <plugin id="com.vellum.workbench.ui"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.app"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
-   <!-- Vellum SDK jars, consumed as p2-wrapped bundles (M11 §3). -->
-   <plugin id="com.humanfactor.emf.repository.client" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
-   <plugin id="com.humanfactor.emf.repository.emf"    download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- Vellum SDK, consumed as the target platform's bnd-wrapped bundles. Their symbolic names follow the target's
+        Bundle-SymbolicName instruction ${mvnGroupId}.${mvnArtifactId}, so a hyphen (repository-client), not a dot —
+        the same names the workbench bundles Require-Bundle. The client tier only: repository-core (neutral model,
+        operations, security, version, transport), repository-client (client SDK + HTTP transport), repository-clientkit
+        (ADR 0004 view-models), and repository-clientkit-emf (ADR 0005 EMF layer the reflective editor uses). The
+        server-side repository-emf is deliberately absent — the client never links StructuredEmfRepository. -->
+   <plugin id="com.humanfactor.emf.repository-core"          download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.humanfactor.emf.repository-client"        download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.humanfactor.emf.repository-clientkit"     download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="com.humanfactor.emf.repository-clientkit-emf" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+
+   <!-- The SLF4J API repository-core compiles against (a real OSGi bundle in the target, left unwrapped). -->
+   <plugin id="org.slf4j" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
 </feature>

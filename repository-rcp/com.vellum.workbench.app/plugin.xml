@@ -18,6 +18,7 @@
             name="Vellum Workbench">
          <property name="appName" value="Vellum Workbench"/>
          <property name="preferenceCustomization" value="plugin_customization.ini"/>
+         <property name="aboutText" value="Vellum Workbench 0.1.0&#x0A;&#x0A;An Eclipse RCP client for the Vellum EMF model-versioning platform.&#x0A;Copyright Human Factor."/>
       </product>
    </extension>
 

@@ -196,8 +196,16 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   mapper's own `loadMetamodel`, `register(EPackage)`, and `resolve(nsUri)` (loaded metamodels first, then EMF's global
   registry). Four unit tests (dynamic-`.ecore` load, programmatic register, global fallback, unknown→empty); the RCP
   `RegistryMetamodelResolver` and Register-Metamodel action bind to it.
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging and the M11
-  SWTBot / end-to-end tiers.
+- **Product packaging (M0/M1, defined; builds under `-Ptycho`)** — the `.product`
+  (`com.vellum.workbench.app/vellum-workbench.product`: `type="features"`, the workbench feature + the `org.eclipse.rcp`
+  / `emf.ecore` / `emf.edit.ui` root features, launcher, JavaSE-17 VM, instance-area default) and the
+  `com.vellum.workbench.feature` now list the **current** bundle set: the workbench bundles (`ui`/`emf`/`dev`/`app`)
+  plus the bnd-wrapped client-tier SDK — `repository-core`/`-client`/`-clientkit`/`-clientkit-emf` under their
+  hyphenated `${mvnGroupId}.${mvnArtifactId}` symbolic names, and `org.slf4j` — with the deleted
+  `com.vellum.workbench.core` and the server-side `repository-emf` correctly dropped. Branding (product name/appName,
+  about text, window title, perspective) is wired in the app bundle.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the M11 tier — actual product materialization
+  (`tycho-p2-director`/`eclipse-repository`) and the SWTBot / end-to-end UI tests.
 
 ## Related ADRs
 

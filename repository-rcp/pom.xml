@@ -16,9 +16,9 @@
   <name>Vellum Workbench (RCP)</name>
   <description>The Vellum Workbench Eclipse RCP sample application (docs/design/vellum-rcp-application.md).
     This aggregator keeps two build worlds apart, per the M11 packaging design: the default reactor builds
-    only the SWT-free, plain-Maven core bundle (com.vellum.workbench.core), so `mvn verify` at the repository
-    root stays green with no Eclipse target platform. The Tycho/OSGi bundles, feature, product, and target
-    definition build only under the `tycho` profile, which requires a pinned Eclipse target platform and is
+    nothing here (the SWT-free view-models moved to repository-clientkit under ADR 0004), so `mvn verify` at the
+    repository root stays green with no Eclipse target platform. The Tycho/OSGi bundles, feature, product, and
+    target definition build only under the `tycho` profile, which requires a pinned Eclipse target platform and is
     invoked deliberately (see README.md). Nothing here is on any other module's compile path.</description>
 
   <!--
