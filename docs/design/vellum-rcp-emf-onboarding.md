@@ -116,9 +116,33 @@ open(project, modelElementId):
     domain      = new AdapterFactoryEditingDomain(composedAdapterFactory, new BasicCommandStack(), resourceSet)
     recorder    = new CommandStackChangeRecorder(emfProject.resource(), domain.commandStack())
     recorder.install(projectSpace)          // sink = projectSpace pending
-    editor.open(emfProject.element(modelElementId))
+    editorId = selectEditor(model resource content type)     // §4.1 — registered editor, else reflective
+    page.openEditor(input(emfProject.element(modelElementId)), editorId)
     // on close: recorder.uninstall()
 ```
+
+### 4.1 Editor selection — registered editor by content type, else reflective
+
+The workbench opens a model in the **EMF editor registered for that model's content type** when one exists (a
+metamodel's generated editor, contributed via the `org.eclipse.ui.editors` content-type binding); when none is
+registered it falls back to the **reflective editor**. This is a pure policy over a registry lookup, so it lives
+SWT-free in `core` and is headless-tested:
+
+```text
+// com.vellum.workbench.core.editor
+EditorRegistry:  editorForContentType(contentTypeId) -> Optional<editorId>   // seam over IEditorRegistry
+ModelEditorSelector.select(contentTypeIds  // model's content types, most-specific first):
+    for each contentTypeId (most specific → base):
+        if registry.editorForContentType(contentTypeId) is present: return registered(editorId)
+    return reflectiveFallback()
+```
+
+- **Most-specific wins:** Eclipse content types are hierarchical, so a precise editor is preferred over one bound
+  to a base type; the reflective editor is used only when nothing matches.
+- **Binding (`repository-rcp/com.vellum.workbench.emf`):** `WorkbenchEditorRegistry` resolves the content type via
+  the platform content-type manager and asks `IEditorRegistry.getDefaultEditor(name, contentType)`, treating the
+  generic platform fallbacks (default text / system editors) as *not registered* so they don't mask the reflective
+  editor. `ModelEditorOpener` resolves the model resource's content types and opens the chosen editor on the page.
 
 ## 5. Workspace ⇄ versioned project
 
@@ -175,7 +199,7 @@ drives it from the UI.
 | Hook | Use |
 |---|---|
 | Item-provider factories | a metamodel's generated (or custom) `ItemProviderAdapterFactory` composes in for labels/icons/menus; reflective is the fallback. |
-| Custom editors | register a specific editor for an `EClass`; default is the reflective tree. |
+| Custom editors | register an EMF editor for the model's **content type** (§4.1); the reflective tree is the fallback when none is registered. |
 | Metamodel migration | when a checked-out version's metamodel evolved, `cambium` `ModelUpgrader` migrates on load. |
 | Large models | `tessera` `TesseraPartitioningStrategy` fragments very large models across resources. |
 
