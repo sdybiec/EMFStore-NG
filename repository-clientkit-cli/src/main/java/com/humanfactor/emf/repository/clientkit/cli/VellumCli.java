@@ -1,0 +1,299 @@
+package com.humanfactor.emf.repository.clientkit.cli;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.workspace.Protocol;
+import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.files.Attachment;
+import com.humanfactor.emf.repository.clientkit.files.BlobService;
+import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
+import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
+import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
+import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
+import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
+import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
+import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
+import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/**
+ * A headless, non-RCP reference client over the offline client-kit (ADR 0004). It talks to a <b>remote</b> HTTP
+ * server and drives the kit's view-models — repositories (M4), checkout, commit (M5), file attachments (M9), and
+ * history (M7) — supplying only text presentation and a synchronous execution model. Its whole point is to prove
+ * the extraction pays off: a second consumer of the kit that reuses every view-model, seam, and HTTP binding, and
+ * embeds no server.
+ *
+ * <p>{@link #execute(String)} runs one command and returns its output, so the CLI is fully unit-testable;
+ * {@link #main(String[])} wires it to stdin/stdout.
+ */
+public final class VellumCli {
+
+    private final URI baseUri;
+    private final Supplier<HttpClient> httpClients;
+    private final Path workspaceRoot;
+
+    private RepositoryHttpClient client; // null until login
+    private String user;
+    private ServerConnection connection;
+    private WorkspaceModel workspace;
+    private final Map<String, Checkout> checkouts = new LinkedHashMap<>();
+    private String current; // the project subsequent commands act on
+
+    /** One checked-out project: its editing space plus the kit bindings that act on it. */
+    private record Checkout(ProjectSpace space, ControllerSyncGateway sync, BlobService blobs) {
+    }
+
+    public VellumCli(URI baseUri, Supplier<HttpClient> httpClients, Path workspaceRoot) {
+        this.baseUri = Objects.requireNonNull(baseUri, "baseUri");
+        this.httpClients = Objects.requireNonNull(httpClients, "httpClients");
+        this.workspaceRoot = Objects.requireNonNull(workspaceRoot, "workspaceRoot");
+    }
+
+    /** Runs one command line and returns its rendered output (never throws — errors are returned as text). */
+    public String execute(String line) {
+        String[] t = line.strip().split("\\s+");
+        if (t.length == 0 || t[0].isEmpty()) {
+            return "";
+        }
+        try {
+            return switch (t[0]) {
+                case "login" -> login(arg(t, 1), arg(t, 2));
+                case "repos" -> repos();
+                case "checkout" -> checkout(arg(t, 1));
+                case "use" -> use(arg(t, 1));
+                case "status" -> status();
+                case "attach" -> attach(arg(t, 1), arg(t, 2), tail(line, 3));
+                case "commit" -> commit(tail(line, 1));
+                case "history" -> history();
+                case "help" -> help();
+                default -> "unknown command: " + t[0] + " (try `help`)";
+            };
+        } catch (CliError e) {
+            return e.getMessage();
+        } catch (RuntimeException e) {
+            return "error: " + e.getMessage();
+        }
+    }
+
+    // ---- commands ----------------------------------------------------------------------------------
+
+    private String login(String user, String password) {
+        RepositoryHttpClient http = new RepositoryHttpClient(baseUri, httpClients.get());
+        String sid = http.login(user, password);
+        ServerConnection conn = new ServerConnection(
+                new ServerInfo("cli", baseUri.getHost(), baseUri.getPort(), Protocol.HTTPS, null));
+        SessionAuthenticator authenticator = credentials -> new SessionId(sid);
+        conn.login(new Credentials(user, password), authenticator);
+        WorkspaceModel ws = WorkspaceModel.atRoot(workspaceRoot);
+        ws.restore();
+
+        this.client = http;
+        this.user = user;
+        this.connection = conn;
+        this.workspace = ws;
+        this.checkouts.clear();
+        this.current = null;
+        return "logged in as " + user + " @ " + baseUri;
+    }
+
+    private String repos() {
+        requireLogin();
+        ModelRepositoriesModel repos = new ModelRepositoriesModel(connection, new HttpRepositoryGateway(client),
+                workspace);
+        repos.refresh();
+        List<RemoteProjectEntry> entries = repos.entries();
+        if (entries.isEmpty()) {
+            return "(no projects on the server)";
+        }
+        StringBuilder out = new StringBuilder();
+        for (RemoteProjectEntry entry : entries) {
+            out.append(entry.projectId())
+               .append(entry.checkedOutLocally() ? "\t[checked out]" : "\t[remote]")
+               .append('\n');
+        }
+        return out.toString().stripTrailing();
+    }
+
+    private String checkout(String projectId) {
+        requireLogin();
+        CheckoutResult co = client.checkout(projectId, Branch.DEFAULT);
+        ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
+        checkouts.put(projectId, new Checkout(space, new ControllerSyncGateway(client, space),
+                new BlobService(new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(client))));
+        current = projectId;
+        return "checked out " + projectId + " @ " + co.version().value();
+    }
+
+    private String use(String projectId) {
+        if (!checkouts.containsKey(projectId)) {
+            return "not checked out: " + projectId + " (run `checkout " + projectId + "`)";
+        }
+        current = projectId;
+        return "now on " + projectId;
+    }
+
+    private String status() {
+        Checkout c = requireCurrent();
+        int pending = new CommitViewModel(current, c.sync()).preview().overallCount();
+        int uploads = c.blobs().pendingUploadCount();
+        return "project " + current + " @ " + c.space().baseVersion().value()
+                + ": " + pending + " pending change(s), " + uploads + " blob(s) awaiting upload";
+    }
+
+    private String attach(String folderPath, String name, String content) {
+        Checkout c = requireCurrent();
+        if (folderPath.isEmpty() || name.isEmpty()) {
+            return "usage: attach <folder> <name> <content…>";
+        }
+        Attachment a = c.blobs().attach(folderPath, name, content.getBytes(StandardCharsets.UTF_8), contentType(name));
+        return "attached " + a.path() + "  (" + a.size() + " B, " + shortHash(a.blobHash()) + ") — commit to upload";
+    }
+
+    private String commit(String message) {
+        Checkout c = requireCurrent();
+        if (message.isBlank()) {
+            return "usage: commit <message…>";
+        }
+        CommitViewModel commit = new CommitViewModel(current, c.sync());
+        if (!commit.canCommit()) {
+            return "nothing to commit on " + current;
+        }
+        int uploaded = c.blobs().uploadPending(); // push cache-only attachment bytes before the structure change
+        CommitResult result = commit.commit(user, message);
+        if (!result.isCommitted()) {
+            return "commit rejected on " + current;
+        }
+        String blobs = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";
+        return "committed " + current + " @ " + result.newVersion().value() + blobs;
+    }
+
+    private String history() {
+        Checkout c = requireCurrent();
+        HistoryModel history = new HistoryModel(new HttpHistoryGateway(client), current, Branch.DEFAULT,
+                c.space().baseVersion());
+        history.refresh();
+        StringBuilder out = new StringBuilder();
+        for (HistoryRow row : history.rows()) {
+            String marker = row.markers().contains(HistoryMarker.HEAD) ? "HEAD"
+                    : row.markers().contains(HistoryMarker.BASE) ? "BASE" : "    ";
+            out.append(shortHash(row.entry().id().value())).append(' ')
+               .append(marker).append("  ")
+               .append(row.entry().message())
+               .append("  (").append(row.entry().author()).append(")\n");
+        }
+        return out.toString().stripTrailing();
+    }
+
+    private static String help() {
+        return String.join("\n",
+                "commands:",
+                "  login <user> <pw>            authenticate against the server",
+                "  repos                        list the server's projects",
+                "  checkout <project>           check a project out for editing",
+                "  use <project>                switch the current project",
+                "  status                       pending changes + blobs to upload",
+                "  attach <folder> <name> <…>   attach a file (content inline; committed later)",
+                "  commit <message…>            upload pending blobs, then commit",
+                "  history                      the current project's version history",
+                "  help                         this text");
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------
+
+    private void requireLogin() {
+        if (client == null) {
+            throw new CliError("not logged in (run `login <user> <pw>`)");
+        }
+    }
+
+    private Checkout requireCurrent() {
+        requireLogin();
+        if (current == null) {
+            throw new CliError("no project checked out (run `checkout <project>`)");
+        }
+        return checkouts.get(current);
+    }
+
+    private static String arg(String[] tokens, int index) {
+        return index < tokens.length ? tokens[index] : "";
+    }
+
+    /** Everything from token {@code from} onward, as one space-joined string (for free-text messages/content). */
+    private static String tail(String line, int from) {
+        String[] t = line.strip().split("\\s+", from + 1);
+        return t.length > from ? t[from] : "";
+    }
+
+    private static String shortHash(String hash) {
+        if (hash == null || hash.length() <= 10) {
+            return hash;
+        }
+        return hash.substring(0, 10) + "…";
+    }
+
+    private static String contentType(String name) {
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".png")) {
+            return "image/png";
+        }
+        if (lower.endsWith(".txt") || lower.endsWith(".md")) {
+            return "text/plain";
+        }
+        if (lower.endsWith(".json")) {
+            return "application/json";
+        }
+        return "application/octet-stream";
+    }
+
+    /** A user-facing, already-formatted error carried out of a command without a stack trace. */
+    private static final class CliError extends RuntimeException {
+        CliError(String message) {
+            super(message);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length < 1) {
+            System.err.println("usage: vellum-cli <base-url> [workspace-dir]");
+            System.exit(2);
+            return;
+        }
+        URI baseUri = URI.create(args[0]);
+        Path workspaceRoot = Path.of(args.length > 1 ? args[1] : ".vellum-cli");
+        Files.createDirectories(workspaceRoot);
+        VellumCli cli = new VellumCli(baseUri, HttpClient::newHttpClient, workspaceRoot);
+        System.out.println("Vellum client-kit CLI — `help` for commands, Ctrl-D to quit.");
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            String line;
+            System.out.print("vellum> ");
+            while ((line = reader.readLine()) != null) {
+                String output = cli.execute(line);
+                if (!output.isEmpty()) {
+                    System.out.println(output);
+                }
+                System.out.print("vellum> ");
+            }
+        }
+        System.out.println();
+    }
+}

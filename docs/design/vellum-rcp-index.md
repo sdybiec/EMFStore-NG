@@ -126,6 +126,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   choose-side file-conflict rendering for the M6 Merge Wizard),
   M10 diagnostics — plus the four gateway bindings above and the realtime auto-update seams. **103 headless
   unit tests.**
+- **Non-RCP reference consumer** — `repository-clientkit-cli` (`VellumCli`): a headless command-line client that
+  drives the kit's view-models (repos, checkout, commit, attachments, history) against a remote HTTP server with
+  no embedded server, supplying only text presentation. It is the working proof of ADR 0004 — a second consumer
+  reusing every view-model/seam/binding — and its full-session test runs end-to-end against a live server.
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
   round-trip integration test; two pieces deferred (tags, the blob-GC pass).
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.

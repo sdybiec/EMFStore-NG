@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-clientkit-cli</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client-kit CLI)</name>
+  <description>A headless, non-RCP reference client for the offline client-kit (ADR 0004): a thin command-line
+    frontend that drives the kit's view-models (repositories, checkout, commit, file attachments, history) against
+    a remote HTTP server. Its existence is the proof the extraction pays off — a second consumer of the kit that
+    supplies only its presentation (text) and a synchronous marshaller, reusing every view-model, seam, and HTTP
+    binding. Depends on repository-clientkit; it never embeds a server.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+    </dependency>
+
+    <!-- Test only: a real in-process HTTP server to drive the CLI against. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

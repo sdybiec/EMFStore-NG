@@ -27,6 +27,7 @@
     <module>repository-cli</module>
     <module>repository-transport-hessian</module>
     <module>repository-clientkit</module>
+    <module>repository-clientkit-cli</module>
     <module>repository-integration-tests</module>
     <module>repository-rcp</module>
   </modules>
@@ -69,6 +70,16 @@
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>repository-transport-hessian</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-clientkit</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>repository-clientkit-cli</artifactId>
         <version>${project.version}</version>
       </dependency>
 
