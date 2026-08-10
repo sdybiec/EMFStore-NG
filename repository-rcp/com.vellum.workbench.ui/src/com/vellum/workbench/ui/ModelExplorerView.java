@@ -70,6 +70,13 @@ public final class ModelExplorerView extends ViewPart {
         });
     }
 
+    /** Refreshes the tree on the UI thread — the M9 attachment actions call this after mutating the workspace. */
+    public void refresh() {
+        if (viewer != null && !viewer.getControl().isDisposed()) {
+            viewer.refresh();
+        }
+    }
+
     @Override
     public void setFocus() {
         viewer.getControl().setFocus();

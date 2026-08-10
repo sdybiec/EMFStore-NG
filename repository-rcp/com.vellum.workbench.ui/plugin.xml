@@ -44,6 +44,18 @@
       <command
             id="com.vellum.workbench.ui.update"
             name="Update (pull incoming changes)"/>
+      <command
+            id="com.vellum.workbench.ui.attach"
+            name="Attach File…"/>
+      <command
+            id="com.vellum.workbench.ui.openAttachment"
+            name="Open Attachment"/>
+      <command
+            id="com.vellum.workbench.ui.replaceAttachment"
+            name="Replace Attachment…"/>
+      <command
+            id="com.vellum.workbench.ui.removeAttachment"
+            name="Remove Attachment"/>
    </extension>
 
    <extension
@@ -57,6 +69,18 @@
       <handler
             commandId="com.vellum.workbench.ui.update"
             class="com.vellum.workbench.ui.UpdateHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.attach"
+            class="com.vellum.workbench.ui.AttachHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.openAttachment"
+            class="com.vellum.workbench.ui.OpenAttachmentHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.replaceAttachment"
+            class="com.vellum.workbench.ui.ReplaceAttachmentHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.removeAttachment"
+            class="com.vellum.workbench.ui.RemoveAttachmentHandler"/>
    </extension>
 
    <extension
@@ -84,6 +108,25 @@
          <command
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
+               style="push"/>
+         <separator
+               name="attachments"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.attach"
+               label="Attach File…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.openAttachment"
+               label="Open Attachment"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.replaceAttachment"
+               label="Replace Attachment…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.removeAttachment"
+               label="Remove Attachment"
                style="push"/>
       </menuContribution>
    </extension>
