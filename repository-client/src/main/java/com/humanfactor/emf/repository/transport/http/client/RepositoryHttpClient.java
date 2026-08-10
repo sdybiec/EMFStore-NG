@@ -325,7 +325,43 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                     ((Number) m.get("operations")).intValue(),
                     Boolean.TRUE.equals(m.get("hasSnapshot")),
                     m.get("previous") == null ? null : VersionId.of((String) m.get("previous")),
-                    m.get("mergedFrom") == null ? null : VersionId.of((String) m.get("mergedFrom"))));
+                    m.get("mergedFrom") == null ? null : VersionId.of((String) m.get("mergedFrom")),
+                    decodeTags(m.get("tags"))));
+        }
+        return out;
+    }
+
+    private static List<String> decodeTags(Object raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        for (Object name : asList(raw)) {
+            names.add((String) name);
+        }
+        return names;
+    }
+
+    /** Binds a named tag to a version (spec §6.3), moving it if the name already exists. Requires {@code WRITE}. */
+    public void tag(String projectId, VersionId version, String name) {
+        post("/projects/" + seg(projectId) + "/tags", Json.obj("name", name, "version", version.value()));
+    }
+
+    /** Removes a named tag; returns {@code true} if it existed. Requires {@code WRITE}. */
+    public boolean removeTag(String projectId, String name) {
+        return Boolean.TRUE.equals(
+                delete("/projects/" + seg(projectId) + "/tags?name=" + q(name)).get("removed"));
+    }
+
+    /** The project's tags as a {@code name → version} map. */
+    public Map<String, VersionId> tags(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/tags");
+        Map<String, VersionId> out = new java.util.LinkedHashMap<>();
+        Object tags = resp.get("tags");
+        if (tags instanceof Map<?, ?> m) {
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                out.put((String) e.getKey(), VersionId.of((String) e.getValue()));
+            }
         }
         return out;
     }

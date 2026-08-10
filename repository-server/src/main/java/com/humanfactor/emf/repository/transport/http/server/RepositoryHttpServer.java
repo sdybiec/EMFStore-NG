@@ -669,6 +669,19 @@ public final class RepositoryHttpServer {
                         return listGrants(sid, projectId);
                     }
                     break;
+                case "tags":
+                    if (method.equals("GET")) {
+                        return listTags(sid, projectId);
+                    }
+                    if (method.equals("POST")) {
+                        Map<String, Object> t = body(ex);
+                        server.tag(sid, projectId, VersionId.of((String) t.get("version")), (String) t.get("name"));
+                        return Json.obj("tagged", true);
+                    }
+                    if (method.equals("DELETE")) {
+                        return Json.obj("removed", server.removeTag(sid, projectId, q.get("name")));
+                    }
+                    break;
                 case "events":
                     if (method.equals("GET")) {
                         streamVersionEvents(ex, sid, projectId);
@@ -864,6 +877,11 @@ public final class RepositoryHttpServer {
     }
 
     private Object history(SessionId sid, String projectId, String branch) {
+        // Reverse the project's name → version tags into version → names so each row carries its own tags.
+        Map<String, List<String>> tagsByVersion = new LinkedHashMap<>();
+        for (Map.Entry<String, VersionId> tag : server.tags(sid, projectId).entrySet()) {
+            tagsByVersion.computeIfAbsent(tag.getValue().value(), v -> new ArrayList<>()).add(tag.getKey());
+        }
         List<Object> rows = new ArrayList<>();
         for (Version v : server.getHistory(sid, projectId, branch)) {
             ChangePackage cp = v.changePackage();
@@ -876,9 +894,19 @@ public final class RepositoryHttpServer {
                     "operations", (long) (cp == null ? 0 : cp.size()),
                     "hasSnapshot", v.hasSnapshot(),
                     "previous", v.previous() == null ? null : v.previous().value(),
-                    "mergedFrom", v.mergedFrom() == null ? null : v.mergedFrom().value()));
+                    "mergedFrom", v.mergedFrom() == null ? null : v.mergedFrom().value(),
+                    "tags", tagsByVersion.getOrDefault(v.id().value(), List.of())));
         }
         return Json.obj("versions", rows);
+    }
+
+    /** Renders a project's tags as {@code tagName → version id}. */
+    private Object listTags(SessionId sid, String projectId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, VersionId> tag : server.tags(sid, projectId).entrySet()) {
+            out.put(tag.getKey(), tag.getValue().value());
+        }
+        return Json.obj("tags", out);
     }
 
     private static Map<String, Object> encodeCheckout(CheckoutResult r) {

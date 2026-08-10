@@ -381,6 +381,24 @@ public final class SecuredRepositoryService {
         return delegate.headOf(projectId, branch);
     }
 
+    /** Tags a version (spec §6.3). A write to project metadata, so it needs {@code WRITE}. */
+    public void tag(SessionId sid, String projectId, VersionId version, String name) {
+        guard(sid, projectId, Action.WRITE);
+        delegate.tag(projectId, version, name);
+    }
+
+    /** Removes a named tag; returns {@code true} if it existed. A metadata write, so it needs {@code WRITE}. */
+    public boolean removeTag(SessionId sid, String projectId, String name) {
+        guard(sid, projectId, Action.WRITE);
+        return delegate.removeTag(projectId, name);
+    }
+
+    /** The project's {@code name → version} tags. A read, like history. */
+    public java.util.Map<String, VersionId> tags(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.tags(projectId);
+    }
+
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log) {
         return commit(sid, projectId, branch, expectedBase, cp, log, null);

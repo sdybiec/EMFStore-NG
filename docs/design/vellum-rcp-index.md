@@ -55,7 +55,7 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 
 The sample app is mostly RCP over the existing SDK. These small **additive** server/wire changes are the only
 back-end work it requires. All are now implemented in `repository-server` / `repository-client` with round-trip
-integration tests, except the one piece noted as deferred (`VersionSummary` tags).
+integration tests.
 
 | Extension | Milestone | Status | Implemented at | Verified by |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ integration tests, except the one piece noted as deferred (`VersionSummary` tags
 | `previewUpdate` (dry-run incoming change package) | M5 | ✅ done | `SynchronizationController.previewUpdate` → `client.UpdatePreview` | `SynchronizationControllerPreviewTest` |
 | `VersionSummary` topology (`previous`, `mergedFrom`) | M7 | ✅ done | `VersionSummary` + server/client `history` | `HistoryTopologyOverHttpTest` |
 | Version-event SSE stream (`GET /projects/{id}/events`) for push auto-update | realtime | ✅ done | `RepositoryHttpServer.withNotifications` + `streamVersionEvents`; `RepositoryHttpClient.subscribeVersionEvents` | `AutoUpdateOverSseTest` |
-| `VersionSummary` tags | M7 | ⏳ deferred | needs a tag store (no data source on `Version` yet) | — |
+| `VersionSummary` tags | M7 | ✅ done | `server.tag.TagStore`/`InMemoryTagStore` + `RepositoryService.{tag,removeTag,tags}` (version-exists guard, tag move) surfaced on `SecuredRepositoryService`, the `/projects/{id}/tags` endpoints, and `VersionSummary.tags`/`HistoryEntry.tags` | `VersionTagServiceTest`, `VersionTagsOverHttpTest` |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
 | Blob GC pass consuming the reachability set | M9 | ✅ done | `blob.BlobGarbageCollector` over the `blob.ReachableBlobs` seam; `server.RepositoryReachableBlobs` walks all projects/branches/versions and unions `FileNodes.reachableBlobHashes` into the keep-set | `BlobGarbageCollectorTest` (incl. history-only retention) |
 
@@ -141,8 +141,9 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   queued the size change for commit but never applied it locally, so a pre-commit `list()` showed the stale size
   (now fixed).
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
-  round-trip integration test; the blob-GC pass now has its caller (`BlobGarbageCollector` over
-  `RepositoryReachableBlobs`), leaving one piece deferred (`VersionSummary` tags).
+  round-trip integration test. The last two deferrals are now closed: the blob-GC pass has its caller
+  (`BlobGarbageCollector` over `RepositoryReachableBlobs`), and version tags have a `TagStore` surfaced through the
+  service, the `/projects/{id}/tags` endpoints, and `VersionSummary.tags`/`HistoryEntry.tags`.
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
 - **M2 EMF onboarding, over the kit** — proven headless by `EmfOnboardingOverKitTest`: an EMF model is projected
   into a versioned `Project` (`EmfModelMapper`), shared, checked out and materialized back to EMF, edited via the

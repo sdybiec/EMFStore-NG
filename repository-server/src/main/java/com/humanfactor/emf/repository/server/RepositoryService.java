@@ -6,6 +6,8 @@ import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.commit.CommitCoordinator;
 import com.humanfactor.emf.repository.server.commit.CommitTokenStore;
 import com.humanfactor.emf.repository.server.commit.InMemoryCommitTokenStore;
+import com.humanfactor.emf.repository.server.tag.InMemoryTagStore;
+import com.humanfactor.emf.repository.server.tag.TagStore;
 import com.humanfactor.emf.repository.server.commit.LocalCommitCoordinator;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
@@ -31,6 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Service-interface skeleton (spec §3.1, §6.3): the remote-facing operations a client
@@ -49,6 +52,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private LockManager locks = new LockManager();
     private CommitCoordinator commitCoordinator = new LocalCommitCoordinator();
     private CommitTokenStore commitTokens = new InMemoryCommitTokenStore();
+    private TagStore tags = new InMemoryTagStore();
     private CommitValidator validator = new CommitValidator();
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
@@ -117,6 +121,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public RepositoryService withCommitTokenStore(CommitTokenStore store) {
         this.commitTokens = store;
+        return this;
+    }
+
+    /** Swaps in a durable {@link TagStore} (default in-memory); a fleet uses a shared store so tags are global. */
+    public RepositoryService withTagStore(TagStore store) {
+        this.tags = store;
         return this;
     }
 
@@ -282,5 +292,41 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     public Branch createBranch(String projectId, VersionId from, String name) {
         return engine.createBranch(projectId, from, name);
+    }
+
+    /**
+     * Binds a named tag to a version (spec §6.3), moving the tag if the name already exists. The version must be a
+     * real version of the project — a tag pointing at nothing would render as a dangling lane in the history view.
+     */
+    public void tag(String projectId, VersionId version, String name) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("tag name must not be blank");
+        }
+        if (!versionExists(projectId, version)) {
+            throw new IllegalArgumentException(
+                    "no such version " + version.value() + " in project " + projectId);
+        }
+        tags.tag(projectId, name, version);
+    }
+
+    /** Removes a named tag; returns {@code true} if the tag existed. */
+    public boolean removeTag(String projectId, String name) {
+        return tags.removeTag(projectId, name);
+    }
+
+    /** The project's tags as a {@code name → version} map. */
+    public Map<String, VersionId> tags(String projectId) {
+        return tags.tags(projectId);
+    }
+
+    private boolean versionExists(String projectId, VersionId version) {
+        for (Branch branch : engine.branches(projectId)) {
+            for (Version candidate : engine.history(projectId, branch.name())) {
+                if (candidate.id().equals(version)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
