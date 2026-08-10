@@ -55,7 +55,7 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 
 The sample app is mostly RCP over the existing SDK. These small **additive** server/wire changes are the only
 back-end work it requires. All are now implemented in `repository-server` / `repository-client` with round-trip
-integration tests, except the two pieces noted as deferred.
+integration tests, except the one piece noted as deferred (`VersionSummary` tags).
 
 | Extension | Milestone | Status | Implemented at | Verified by |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ integration tests, except the two pieces noted as deferred.
 | Version-event SSE stream (`GET /projects/{id}/events`) for push auto-update | realtime | ✅ done | `RepositoryHttpServer.withNotifications` + `streamVersionEvents`; `RepositoryHttpClient.subscribeVersionEvents` | `AutoUpdateOverSseTest` |
 | `VersionSummary` tags | M7 | ⏳ deferred | needs a tag store (no data source on `Version` yet) | — |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
-| Blob GC pass consuming the reachability set | M9 | ⏳ deferred | `BlobStore.gc(reachable)` has no caller to wire into yet | — |
+| Blob GC pass consuming the reachability set | M9 | ✅ done | `blob.BlobGarbageCollector` over the `blob.ReachableBlobs` seam; `server.RepositoryReachableBlobs` walks all projects/branches/versions and unions `FileNodes.reachableBlobHashes` into the keep-set | `BlobGarbageCollectorTest` (incl. history-only retention) |
 
 Everything else — perspectives, views, dialogs, wizards, diagnostics, packaging — is client/RCP-only.
 
@@ -141,7 +141,8 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   queued the size change for commit but never applied it locally, so a pre-commit `list()` showed the stale size
   (now fixed).
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
-  round-trip integration test; two pieces deferred (tags, the blob-GC pass).
+  round-trip integration test; the blob-GC pass now has its caller (`BlobGarbageCollector` over
+  `RepositoryReachableBlobs`), leaving one piece deferred (`VersionSummary` tags).
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
 - **M2 EMF onboarding, over the kit** — proven headless by `EmfOnboardingOverKitTest`: an EMF model is projected
   into a versioned `Project` (`EmfModelMapper`), shared, checked out and materialized back to EMF, edited via the
