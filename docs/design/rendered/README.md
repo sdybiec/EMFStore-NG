@@ -19,3 +19,4 @@ are generated from them and refreshed when a note changes.
 | [reservation-conflict-detection.html](reservation-conflict-detection.html) | [reservation-conflict-detection.md](../reservation-conflict-detection.md) | [↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359) |
 | [persistence-and-fleet-coordination.html](persistence-and-fleet-coordination.html) | [persistence-and-fleet-coordination.md](../persistence-and-fleet-coordination.md) | [↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519) |
 | [reserved-structure-metamodel.html](reserved-structure-metamodel.html) | [reserved-structure-metamodel.md](../reserved-structure-metamodel.md) | [↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83) |
+| [vellum-rcp-index.html](vellum-rcp-index.html) | [vellum-rcp-index.md](../vellum-rcp-index.md) | [↗](https://claude.ai/code/artifact/ab7d4c44-936b-4fd5-8fa2-dbd308b3a4f3) |
