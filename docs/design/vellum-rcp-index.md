@@ -81,7 +81,7 @@ these production implementations, so the RCP view-models drive the extensions ab
 | `HttpRepositoryGateway` | M4 | `RepositoryGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
 | `HttpHistoryGateway` | M7 | `HistoryGateway` → `RepositoryHttpClient` (`VersionSummary`→`HistoryEntry`) | `WorkbenchGatewaysOverHttpTest` |
 | `HttpAclGateway` | M8 | `AclGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
-| `ControllerSyncGateway` | M5 | `SyncGateway` → `ProjectSpace` + `SynchronizationController` | `WorkbenchGatewaysOverHttpTest` |
+| `ControllerSyncGateway` | M5 · M6 | `SyncGateway` → `ProjectSpace` + `SynchronizationController` (commit/update, plus `conflicts()`→`ConflictInbox` and `resolveWith(prompt)`→interactive merge) | `WorkbenchGatewaysOverHttpTest`, `WorkbenchMergeOverHttpTest` |
 | in-process `LocalServerLauncher` | M3 | `LocalServerLauncher`/`ServerHandle` → `ServerLauncher.Node` | `LocalServerControllerOverLauncherTest` |
 | `SseCommitNotifier` | realtime | `RemoteCommitNotifier` → `RepositoryHttpClient.subscribeVersionEvents` (SSE) → `AutoUpdater` | `AutoUpdateOverSseTest` |
 

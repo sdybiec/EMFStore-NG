@@ -3,6 +3,8 @@ package com.humanfactor.emf.repository.clientkit.sync;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.util.List;
 
@@ -32,4 +34,18 @@ public interface SyncGateway {
 
     /** Apply incoming changes; a CONFLICT hands off to the Merge Wizard (M6). */
     UpdateResult update();
+
+    /**
+     * The current local-vs-incoming conflicts as a {@code ConflictInbox} a {@code MergeSession} resolves (M6). Built
+     * from the project, the local pending operations, and the incoming span — call this after {@link #update()}
+     * returns {@code CONFLICT}. An inbox with no hard decisions means an ordinary {@link #update()} would apply.
+     */
+    ConflictInbox conflicts();
+
+    /**
+     * Apply an interactively-resolved update, taking the per-conflict choice from {@code prompt} (a
+     * {@code MergeSession}'s {@code prompt()}). Returns {@code MERGED} when the session is complete, or aborts
+     * (leaving the workspace untouched) if the prompt returns {@code null} for any decision (M6).
+     */
+    UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt);
 }

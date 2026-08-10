@@ -161,5 +161,14 @@ class AutoUpdaterTest {
             updateCalls++;
             return updateResult;
         }
+
+        @Override public com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts() {
+            return new com.humanfactor.emf.repository.client.workspace.ConflictInbox(List.of(), List.of());
+        }
+
+        @Override public UpdateResult resolveWith(
+                com.humanfactor.emf.repository.merge.InteractiveMergePolicy.MergeChoicePrompt prompt) {
+            throw new UnsupportedOperationException("not used");
+        }
     }
 }

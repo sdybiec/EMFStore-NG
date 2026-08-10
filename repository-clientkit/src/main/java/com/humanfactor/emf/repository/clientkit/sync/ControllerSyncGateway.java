@@ -4,7 +4,10 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.transport.VersionSummary;
@@ -54,6 +57,18 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public UpdateResult update() {
         return controller.update();
+    }
+
+    @Override
+    public ConflictInbox conflicts() {
+        // (current project, local pending, incoming span) → the unified inbox — same inputs the SDK uses.
+        List<AbstractOperation> incoming = controller.previewUpdate().incoming();
+        return new ConflictSurface().inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming);
+    }
+
+    @Override
+    public UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt) {
+        return controller.update(new InteractiveMergePolicy(prompt));
     }
 
     /** Versions crossed on the default branch between {@code base} and {@code head} (linear, oldest-first). */
