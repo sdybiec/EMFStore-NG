@@ -27,59 +27,6 @@
         slf4j-api is listed so repository-core's (mandatory) org.slf4j import resolves; it is already an OSGi
         bundle, so missingManifest="generate" leaves it untouched and only the three plain jars get wrapped.
       -->
-      <location includeDependencyDepth="none" includeSource="false" missingManifest="generate" type="Maven">
-         <dependencies>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-core</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-client</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-emf</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <!-- The offline client-kit (ADR 0004): the workbench bundles Require-Bundle its wrapped bundle
-                    com.humanfactor.emf.repository-clientkit, which exports com.humanfactor.emf.repository.clientkit.*. -->
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-clientkit</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <!-- The opt-in client-kit EMF layer (ADR 0005): the reflective editor (com.vellum.workbench.emf)
-                    imports com.humanfactor.emf.repository.clientkit.emf.* (EmfModelMapper, NotificationChangeRecorder)
-                    from its wrapped bundle com.humanfactor.emf.repository-clientkit-emf. EMF itself comes from the
-                    Eclipse target below, so bnd leaves the org.eclipse.emf.* imports to resolve there. -->
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-clientkit-emf</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>org.slf4j</groupId>
-               <artifactId>slf4j-api</artifactId>
-               <version>2.0.16</version>
-               <type>jar</type>
-            </dependency>
-         </dependencies>
-         <instructions><![CDATA[
-Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
-Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
-Bundle-Version:         ${version_cleanup;${mvnVersion}}
-Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
-Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
-         ]]></instructions>
-      </location>
       <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <!-- SWTBot for the M11 UI test tier. -->
          <repository location="https://download.eclipse.org/technology/swtbot/snapshots"/>
@@ -100,6 +47,53 @@ Export-Package:         com.humanfactor.emf.repository.*;version="${version_clea
 	   <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
 		   <repository location="https://download.eclipse.org/eclipse/updates/4.37"/>
 		   <unit id="org.eclipse.platform.feature.group" version="0.0.0"/>
+	   </location>
+	   <location includeDependencyDepth="none" includeDependencyScopes="compile" missingManifest="generate" type="Maven">
+		   <dependencies>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-client</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit-emf</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-core</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-emf</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>org.slf4j</groupId>
+				   <artifactId>slf4j-api</artifactId>
+				   <version>2.0.16</version>
+				   <type>jar</type>
+			   </dependency>
+		   </dependencies>
+		   <instructions><![CDATA[
+Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
+Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
+Bundle-Version:         ${version_cleanup;${mvnVersion}}
+Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
+]]></instructions>
 	   </location>
    </locations>
 </target>
