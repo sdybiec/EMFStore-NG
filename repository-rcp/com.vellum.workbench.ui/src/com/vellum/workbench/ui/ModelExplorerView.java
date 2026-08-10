@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui;
 
-import com.vellum.workbench.core.WorkspaceListener;
-import com.vellum.workbench.core.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;

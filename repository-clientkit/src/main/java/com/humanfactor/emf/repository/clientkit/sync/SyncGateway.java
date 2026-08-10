@@ -1,0 +1,35 @@
+package com.humanfactor.emf.repository.clientkit.sync;
+
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import java.util.List;
+
+/**
+ * The synchronization seam behind the commit/update view-models (drill-down
+ * {@code vellum-rcp-commit-update-dialogs.md} §3, §4). Keeps the view-models headless-testable; the production
+ * binding wraps {@code ProjectSpace} + {@code SynchronizationController} + {@code Canonization}:
+ *
+ * <ul>
+ *   <li>{@link #pendingCanonized()} → {@code Canonization.canonize(projectSpace.pendingOperations())} — the exact
+ *       payload {@code commit} sends;</li>
+ *   <li>{@link #commit(LogMessage)} → {@code SynchronizationController.commit(log)};</li>
+ *   <li>{@link #previewUpdate()} → the small additive client convenience (parity with {@code update()});</li>
+ *   <li>{@link #update()} → {@code SynchronizationController.update()}.</li>
+ * </ul>
+ */
+public interface SyncGateway {
+
+    /** The canonized pending operations — what a commit will actually send. */
+    List<AbstractOperation> pendingCanonized();
+
+    /** Commit the pending change package with the given log message. */
+    CommitResult commit(LogMessage log);
+
+    /** Compute the incoming span without applying it (advisory; {@code update()} is authoritative). */
+    UpdatePreview previewUpdate();
+
+    /** Apply incoming changes; a CONFLICT hands off to the Merge Wizard (M6). */
+    UpdateResult update();
+}

@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
-import com.vellum.workbench.core.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
 
 /**
  * A tree element below a project: a {@link DirNode} paired with its owning {@link ProjectNode}. The SDK

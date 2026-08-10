@@ -20,10 +20,10 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.vellum.workbench.core.realtime.AutoUpdateEvent;
-import com.vellum.workbench.core.realtime.AutoUpdater;
-import com.vellum.workbench.core.realtime.SseCommitNotifier;
-import com.vellum.workbench.core.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;

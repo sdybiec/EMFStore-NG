@@ -1,0 +1,146 @@
+package com.humanfactor.emf.repository.clientkit;
+
+import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
+import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.Workspace;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * The workbench's model of the offline workspace (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §6, §8).
+ *
+ * <p>A thin projection over the client SDK's {@link Workspace}: it holds the loaded {@link Workspace} as the
+ * single source of truth for the registry (servers, sessions, project handles) and exposes a UI-facing view —
+ * {@link ProjectNode}s with lifecycle {@link ProjectState} and change events. It adds no on-disk format;
+ * persistence is delegated to the SDK's {@link WorkspaceLocator}/{@code WorkspaceStore}, rooted at the Eclipse
+ * instance area.
+ *
+ * <p>Lifecycle: {@link #restore()} at startup loads the registry and populates the nodes (project spaces stay
+ * closed until first use); {@link #persist()} at shutdown flushes the registry. This class holds no SWT and is
+ * fully headless-testable.
+ */
+public final class WorkspaceModel {
+
+    private final WorkspaceLocator locator;
+    private final List<WorkspaceListener> listeners = new CopyOnWriteArrayList<>();
+    private final List<ProjectNode> projects = new ArrayList<>();
+
+    private Workspace workspace; // the SDK registry — authoritative; null until restore()
+
+    public WorkspaceModel(WorkspaceLocator locator) {
+        this.locator = Objects.requireNonNull(locator, "locator");
+    }
+
+    /** Build a model rooted at a managed store under {@code root} (the Eclipse instance area — drill-down §8). */
+    public static WorkspaceModel atRoot(Path root) {
+        return new WorkspaceModel(WorkspaceLocator.atRoot(root));
+    }
+
+    // --- lifecycle ---
+
+    /**
+     * Load the workspace registry and (re)populate the project nodes (drill-down §8). Project spaces are not
+     * opened here — each {@link ProjectNode} materializes on first use. Fires {@link WorkspaceEvent#loaded()}.
+     */
+    public void restore() {
+        workspace = locator.locate();
+        projects.clear();
+        for (ProjectSpaceHandle handle : workspace.projectSpaces()) {
+            projects.add(new ProjectNode(handle, ProjectState.forHandle(handle), locator));
+        }
+        fire(WorkspaceEvent.loaded());
+    }
+
+    /** Flush the workspace registry durably (drill-down §8). No-op semantics require a prior {@link #restore()}. */
+    public void persist() {
+        requireLoaded();
+        locator.persist(workspace);
+    }
+
+    public boolean isLoaded() {
+        return workspace != null;
+    }
+
+    // --- registry accessors ---
+
+    /** The project nodes, in registry order (immutable view). */
+    public List<ProjectNode> projects() {
+        return List.copyOf(projects);
+    }
+
+    /** The registered servers (immutable view). Empty before {@link #restore()}. */
+    public List<ServerInfo> servers() {
+        return workspace == null ? List.of() : workspace.servers();
+    }
+
+    public Optional<ProjectNode> project(String localName) {
+        return projects.stream().filter(p -> p.localName().equals(localName)).findFirst();
+    }
+
+    // --- mutators (kept minimal for the foundation; share/checkout milestones extend this) ---
+
+    /** Register a server and fire nothing structural (servers surface via {@link #servers()}). */
+    public void addServer(ServerInfo server) {
+        requireLoaded();
+        workspace.addServer(server);
+    }
+
+    /**
+     * Register a checked-out/shared project handle and surface it as a node (drill-down §6). Upserts by local
+     * name, mirroring {@link Workspace#addHandle}. Fires {@link WorkspaceEvent#added}.
+     */
+    public ProjectNode addProject(ProjectSpaceHandle handle, ProjectState state) {
+        requireLoaded();
+        workspace.addHandle(handle);
+        projects.removeIf(p -> p.localName().equals(handle.localName()));
+        ProjectNode node = new ProjectNode(handle, state, locator);
+        projects.add(node);
+        fire(WorkspaceEvent.added(node));
+        return node;
+    }
+
+    /** Transition a project's lifecycle state (e.g. Share promotes LOCAL → SHARED). Fires state-changed. */
+    public void setState(ProjectNode node, ProjectState state) {
+        Objects.requireNonNull(node, "node");
+        node.setState(state);
+        fire(WorkspaceEvent.stateChanged(node));
+    }
+
+    /** Materialize a node's project space through the model so listeners learn of it. Fires opened. */
+    public void open(ProjectNode node) {
+        Objects.requireNonNull(node, "node");
+        boolean wasOpen = node.isOpen();
+        node.open();
+        if (!wasOpen) {
+            fire(WorkspaceEvent.opened(node));
+        }
+    }
+
+    // --- events ---
+
+    public void addListener(WorkspaceListener listener) {
+        listeners.add(Objects.requireNonNull(listener, "listener"));
+    }
+
+    public void removeListener(WorkspaceListener listener) {
+        listeners.remove(listener);
+    }
+
+    private void fire(WorkspaceEvent event) {
+        for (WorkspaceListener listener : listeners) {
+            listener.workspaceChanged(event);
+        }
+    }
+
+    private void requireLoaded() {
+        if (workspace == null) {
+            throw new IllegalStateException("workspace not restored; call restore() first");
+        }
+    }
+}

@@ -1,0 +1,133 @@
+package com.humanfactor.emf.repository.clientkit.diag;
+
+import com.humanfactor.emf.repository.tracing.TraceContext;
+import com.humanfactor.emf.repository.tracing.SpanContext;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * The Sync Trace recorder (drill-down {@code vellum-rcp-developer-perspective.md} §3): an app-level wrapper that
+ * runs an SDK operation inside a {@link TraceContext} scope, captures the propagated {@code traceId}, times it,
+ * and appends a {@link TraceEntry} to a bounded ring buffer. No SDK change — it only wraps the action layer — so
+ * it exists solely in the Developer perspective and the modeling path pays nothing.
+ *
+ * <p>The captured {@code traceId} is the same W3C id the client sends on the wire, so a trace row correlates with
+ * the server span/audit (drill-down §5). SWT-free and headless-testable.
+ */
+public final class DiagnosticsRecorder {
+
+    private static final int DEFAULT_CAPACITY = 200;
+
+    private final int capacity;
+    private final TimeSource clock;
+    private final Deque<TraceEntry> buffer = new ArrayDeque<>();
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private long seq;
+
+    public DiagnosticsRecorder() {
+        this(DEFAULT_CAPACITY, TimeSource.systemClock());
+    }
+
+    public DiagnosticsRecorder(int capacity, TimeSource clock) {
+        if (capacity < 1) {
+            throw new IllegalArgumentException("capacity must be >= 1: " + capacity);
+        }
+        this.capacity = capacity;
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * Run {@code action} inside a fresh trace scope, recording its timing, {@code traceId}, and summarized
+     * outcome. On success the entry's status is {@code summarize.apply(result)}; on a thrown exception the entry
+     * is marked ERROR (with the message as detail) and the exception is rethrown.
+     */
+    public <T> T around(String op, String projectId, Supplier<T> action, Function<T, String> summarize) {
+        Objects.requireNonNull(action, "action");
+        Objects.requireNonNull(summarize, "summarize");
+        try (TraceContext.Scope scope = TraceContext.begin(null)) {
+            long start = clock.nowMillis();
+            SpanContext span = TraceContext.current();
+            String traceId = span == null ? null : span.traceId();
+            try {
+                T result = action.get();
+                append(op, projectId, traceId, start, summarize.apply(result), false, null);
+                return result;
+            } catch (RuntimeException e) {
+                append(op, projectId, traceId, start, "ERROR", true, e.getMessage());
+                throw e;
+            }
+        }
+    }
+
+    /** The recorded entries, oldest first (immutable copy). */
+    public List<TraceEntry> entries() {
+        return List.copyOf(buffer);
+    }
+
+    public void clear() {
+        buffer.clear();
+    }
+
+    /** Export the trace as NDJSON (one JSON object per line) for a bug report. */
+    public String toNdjson() {
+        StringBuilder out = new StringBuilder();
+        for (TraceEntry e : buffer) {
+            out.append('{')
+                    .append("\"seq\":").append(e.seq()).append(',')
+                    .append("\"startMillis\":").append(e.startMillis()).append(',')
+                    .append("\"durationMillis\":").append(e.durationMillis()).append(',')
+                    .append("\"op\":").append(json(e.op())).append(',')
+                    .append("\"projectId\":").append(json(e.projectId())).append(',')
+                    .append("\"traceId\":").append(json(e.traceId())).append(',')
+                    .append("\"status\":").append(json(e.status())).append(',')
+                    .append("\"error\":").append(e.error()).append(',')
+                    .append("\"detail\":").append(json(e.detail()))
+                    .append('}').append('\n');
+        }
+        return out.toString();
+    }
+
+    public void addChangeListener(Runnable listener) {
+        listeners.add(Objects.requireNonNull(listener, "listener"));
+    }
+
+    public void removeChangeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    private void append(String op, String projectId, String traceId, long start,
+                        String status, boolean error, String detail) {
+        long duration = clock.nowMillis() - start;
+        buffer.addLast(new TraceEntry(seq++, start, duration, op, projectId, traceId, status, error, detail));
+        while (buffer.size() > capacity) {
+            buffer.removeFirst();
+        }
+        for (Runnable listener : listeners) {
+            listener.run();
+        }
+    }
+
+    private static String json(String value) {
+        if (value == null) {
+            return "null";
+        }
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> sb.append(c);
+            }
+        }
+        return sb.append('"').toString();
+    }
+}

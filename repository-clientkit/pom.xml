@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-clientkit</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client-kit)</name>
+  <description>The offline client-kit (ADR 0004): SWT-free, presentation-agnostic view-models over the Client Core
+    SDK — workspace model, local-server control, repositories, commit/update, merge (incl. choose-side file
+    conflicts), history, permissions, diagnostics, editor selection, realtime auto-update, and file attachments —
+    plus their production HTTP gateway/transport bindings. Every view-model sits over an injectable seam, so any
+    offline JVM client (RCP, JavaFX, CLI, a daemon) reuses the logic and supplies only its presentation and a
+    thread marshaller. Depends only on repository-client; it never reaches into the server (ADR 0001), which the
+    invariant ModuleBoundaryTest proves.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

@@ -1,6 +1,6 @@
 package com.vellum.workbench.app;
 
-import com.vellum.workbench.core.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.vellum.workbench.ui.WorkbenchSession;
 import java.nio.file.Path;
 import java.nio.file.Paths;
