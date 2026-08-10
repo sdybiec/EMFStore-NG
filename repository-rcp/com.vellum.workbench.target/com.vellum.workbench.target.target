@@ -4,10 +4,64 @@
    <!--
      Pinned target platform for the Vellum Workbench (drill-down vellum-rcp-scaffolding-and-shell.md §3;
      vellum-rcp-packaging-and-tests.md §3, §9). Fixed release URLs so bundle resolution is reproducible.
-     Update deliberately, never with a floating "latest". The Vellum SDK location (repository-client /
-     repository-emf, p2-wrapped) is added by the M11 p2-wrap step and referenced here once available.
+     Update deliberately, never with a floating "latest".
+
+     The Vellum SDK jars are supplied by the Maven location below: Tycho bnd-wraps the plain-Maven
+     repository-core / repository-client / repository-emf artifacts into OSGi bundles (missingManifest=
+     "generate"), so the workbench bundles' Import-Package headers for com.humanfactor.emf.repository.*
+     resolve in both the PDE target editor and the Tycho command-line build — no separate p2-wrap step.
+
+     Resolving the Maven location needs those artifacts in the local Maven repository; build them once with
+     `mvn -q -pl repository-emf -am install` from the repository root (repository-emf pulls core + client).
+     In the IDE this location requires the PDE "m2e Maven target" support (bundle org.eclipse.m2e.pde.target,
+     shipped with the Eclipse IDE for RCP/Committers); reload the target after installing the artifacts.
    -->
    <locations>
+      <!--
+        Vellum SDK (client side). Explicit artifact set with includeDependencyDepth="none" so the server's
+        Jetty stack is NOT pulled into this client product. Three imports the bnd analyzer infers are made
+        optional rather than dragging extra bundles in, because none is on the RCP client path:
+          - com.humanfactor.emf.repository.server — StructuredEmfRepository's in-process façade (repository-emf);
+          - com.sun.net.httpserver — JDK-internal, used only by repository-core's server-side transport helpers;
+          - ch.qos.logback.* — LogLevelController reaches it purely by reflection and already no-ops when absent.
+        slf4j-api is listed so repository-core's (mandatory) org.slf4j import resolves; it is already an OSGi
+        bundle, so missingManifest="generate" leaves it untouched and only the three plain jars get wrapped.
+      -->
+      <location includeDependencyDepth="none" includeSource="false" missingManifest="generate" type="Maven">
+         <dependencies>
+            <dependency>
+               <groupId>com.humanfactor.emf</groupId>
+               <artifactId>repository-core</artifactId>
+               <version>0.1.0-SNAPSHOT</version>
+               <type>jar</type>
+            </dependency>
+            <dependency>
+               <groupId>com.humanfactor.emf</groupId>
+               <artifactId>repository-client</artifactId>
+               <version>0.1.0-SNAPSHOT</version>
+               <type>jar</type>
+            </dependency>
+            <dependency>
+               <groupId>com.humanfactor.emf</groupId>
+               <artifactId>repository-emf</artifactId>
+               <version>0.1.0-SNAPSHOT</version>
+               <type>jar</type>
+            </dependency>
+            <dependency>
+               <groupId>org.slf4j</groupId>
+               <artifactId>slf4j-api</artifactId>
+               <version>2.0.16</version>
+               <type>jar</type>
+            </dependency>
+         </dependencies>
+         <instructions><![CDATA[
+Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
+Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
+Bundle-Version:         ${version_cleanup;${mvnVersion}}
+Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
+         ]]></instructions>
+      </location>
       <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <!-- SWTBot for the M11 UI test tier. -->
          <repository location="https://download.eclipse.org/technology/swtbot/snapshots"/>
