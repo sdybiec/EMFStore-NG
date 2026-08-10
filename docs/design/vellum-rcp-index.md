@@ -63,6 +63,7 @@ integration tests, except the two pieces noted as deferred.
 | `listProjects` / `deleteProject` | M4 | ✅ done | `SecuredRepositoryService` + `PersistenceProvider.deleteProject`; `RepositoryHttpClient.{listProjects,deleteProject}` | `ProjectAdminOverHttpTest` |
 | `previewUpdate` (dry-run incoming change package) | M5 | ✅ done | `SynchronizationController.previewUpdate` → `client.UpdatePreview` | `SynchronizationControllerPreviewTest` |
 | `VersionSummary` topology (`previous`, `mergedFrom`) | M7 | ✅ done | `VersionSummary` + server/client `history` | `HistoryTopologyOverHttpTest` |
+| Version-event SSE stream (`GET /projects/{id}/events`) for push auto-update | realtime | ✅ done | `RepositoryHttpServer.withNotifications` + `streamVersionEvents`; `RepositoryHttpClient.subscribeVersionEvents` | `AutoUpdateOverSseTest` |
 | `VersionSummary` tags | M7 | ⏳ deferred | needs a tag store (no data source on `Version` yet) | — |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
 | Blob GC pass consuming the reachability set | M9 | ⏳ deferred | `BlobStore.gc(reachable)` has no caller to wire into yet | — |
@@ -82,6 +83,7 @@ these production implementations, so the RCP view-models drive the extensions ab
 | `HttpAclGateway` | M8 | `AclGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
 | `ControllerSyncGateway` | M5 | `SyncGateway` → `ProjectSpace` + `SynchronizationController` | `WorkbenchGatewaysOverHttpTest` |
 | in-process `LocalServerLauncher` | M3 | `LocalServerLauncher`/`ServerHandle` → `ServerLauncher.Node` | `LocalServerControllerOverLauncherTest` |
+| `SseCommitNotifier` | realtime | `RemoteCommitNotifier` → `RepositoryHttpClient.subscribeVersionEvents` (SSE) → `AutoUpdater` | `AutoUpdateOverSseTest` |
 
 ## Implementation status
 

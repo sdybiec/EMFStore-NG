@@ -357,6 +357,70 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         post("/projects/" + seg(projectId) + "/delete", Json.obj("confirm", confirmation));
     }
 
+    /**
+     * Subscribes to a project's {@code VersionEvent}s over SSE ({@code GET /projects/&#123;id&#125;/events},
+     * spec §14.5) — real-time commit notifications for a remote server. Delivers each event to {@code listener}
+     * on a daemon reader thread; the returned handle's {@code close()} ends the stream. Blocks until the server's
+     * connected handshake, so no event is missed between subscribing and reading. Requires READ on the project.
+     */
+    public AutoCloseable subscribeVersionEvents(String projectId,
+                                                java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/projects/" + seg(projectId) + "/events")).GET();
+        if (sessionId != null) {
+            builder.header(SESSION_HEADER, sessionId);
+        }
+        HttpResponse<java.io.InputStream> response;
+        try {
+            response = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (java.io.IOException e) {
+            throw new TransportException("version-event stream failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("version-event stream interrupted", e);
+        }
+        if (response.statusCode() / 100 != 2) {
+            throw mapError(response.statusCode(), "version-event stream unavailable", null);
+        }
+        java.io.InputStream stream = response.body();
+        java.io.BufferedReader in = new java.io.BufferedReader(
+                new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
+        try {
+            String first;
+            while ((first = in.readLine()) != null && first.isEmpty()) {
+                // skip blank frame terminators until the ": connected" handshake
+            }
+        } catch (Exception e) {
+            throw new TransportException("version-event stream failed to connect", e);
+        }
+        Thread reader = new Thread(() -> readVersionEvents(in, listener), "vellum-version-sse");
+        reader.setDaemon(true);
+        reader.start();
+        return () -> {
+            try {
+                stream.close(); // unblocks the reader thread
+            } catch (Exception ignored) {
+                // best-effort
+            }
+        };
+    }
+
+    private void readVersionEvents(java.io.BufferedReader in,
+                                   java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener) {
+        try {
+            String line;
+            while ((line = in.readLine()) != null) {
+                if (line.startsWith("data:")) {
+                    Map<String, Object> m = Json.parseObject(line.substring(5).trim());
+                    listener.accept(new com.humanfactor.emf.repository.event.VersionEvent(
+                            (String) m.get("projectId"), (String) m.get("branch"),
+                            VersionId.of((String) m.get("version"))));
+                }
+            }
+        } catch (Exception closed) {
+            // stream closed by unsubscribe or server stop — end the reader quietly
+        }
+    }
+
     /** Lists a project's role grants (M8 extension) — requires ADMINISTER on the project. */
     public Map<String, Role> listGrants(String projectId) {
         Map<String, Object> resp = get("/projects/" + seg(projectId) + "/acl");

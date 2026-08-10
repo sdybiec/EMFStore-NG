@@ -346,8 +346,9 @@ human description, exactly as prototyped.
 **Real-time auto-update (optional).** A checked-out project can update itself when someone else commits, so the
 workbench does not rely only on a manual **Update**. An `AutoUpdater` (`com.vellum.workbench.core.realtime`)
 watches the project through a `RemoteCommitNotifier` — the production `NotificationTransportCommitNotifier` wraps
-the SDK `NotificationTransport` version-event bus a co-located server publishes to; a remote server can be watched
-by a polling source (the SDK `RealtimeSynchronizer`). On a remote `VersionEvent` it runs the same
+the SDK `NotificationTransport` version-event bus a co-located server publishes to; a **remote HTTP** server is
+watched push-style by the `SseCommitNotifier`, which subscribes to the server's version-event stream
+(`GET /projects/{id}/events`, Server-Sent Events) so no polling is needed. On a remote `VersionEvent` it runs the same
 `SyncGateway.update()` as §7.5 through an `UpdateGuard` (which the UI uses to marshal onto the display thread and
 suspend the change recorder), then reports the outcome: editors/History refresh on `UPDATED`, and a `CONFLICT`
 hands off to the Merge Wizard (§7.5) — never a silent merge.
