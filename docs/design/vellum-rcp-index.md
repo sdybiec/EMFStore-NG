@@ -183,10 +183,17 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `OpenAttachmentHandler` / `ReplaceAttachmentHandler` / `RemoveAttachmentHandler`, on the navigator's context menu)
   attach a picked file to the selected folder, open a File node's bytes in the OS app, replace or remove it — all
   over a per-project `BlobService` (`ProjectSpaceFileNodeStore` + `HttpBlobTransport`), with a selected File node
-  mapped back to its `Attachment` by element id. Presentation only — every decision stays in the kit's
+  mapped back to its `Attachment` by element id. A **Reflective model editor** (M2, `com.vellum.workbench.emf`:
+  `ReflectiveModelEditor` + `OpenModelHandler`) materializes a checked-out project's versioned `Project` back into an
+  EMF `XMIResource` (`EmfModelMapper`, ADR-0005 layer) against its metamodel, edits it reflectively through EMF.Edit's
+  `ReflectiveItemProviderAdapterFactory` (tree + Properties view, no generated code), and installs a
+  `NotificationChangeRecorder` so every EMF edit becomes a recorded operation on the `ProjectSpace` — feeding the same
+  pending change set the M5 Commit dialog sends. The metamodel is resolved through a `MetamodelResolver` seam
+  (default: EMF's global `EPackage.Registry` by nsURI); the dynamic-`.ecore` metamodel registry is the one remaining
+  M2 scaffolding piece and is a drop-in behind that seam. Presentation only — every decision stays in the kit's
   headless-tested view-models.
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the M2
-  reflective-editor UI, and the M11 SWTBot / end-to-end tiers.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the
+  dynamic-`.ecore` metamodel registry behind `MetamodelResolver`, and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 
