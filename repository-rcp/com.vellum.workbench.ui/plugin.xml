@@ -42,6 +42,9 @@
             id="com.vellum.workbench.ui.disconnect"
             name="Disconnect"/>
       <command
+            id="com.vellum.workbench.ui.commit"
+            name="Commit…"/>
+      <command
             id="com.vellum.workbench.ui.update"
             name="Update (pull incoming changes)"/>
       <command
@@ -66,6 +69,9 @@
       <handler
             commandId="com.vellum.workbench.ui.disconnect"
             class="com.vellum.workbench.ui.DisconnectHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.commit"
+            class="com.vellum.workbench.ui.CommitHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.update"
             class="com.vellum.workbench.ui.UpdateHandler"/>
@@ -99,12 +105,20 @@
       <menuContribution
             locationURI="menu:com.vellum.workbench.menu?after=sync">
          <command
+               commandId="com.vellum.workbench.ui.commit"
+               label="Commit…"
+               style="push"/>
+         <command
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
                style="push"/>
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelExplorer?after=additions">
+         <command
+               commandId="com.vellum.workbench.ui.commit"
+               label="Commit…"
+               style="push"/>
          <command
                commandId="com.vellum.workbench.ui.update"
                label="Update…"

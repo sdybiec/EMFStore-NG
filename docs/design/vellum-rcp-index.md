@@ -169,11 +169,14 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
-  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. An
-  **Update action** (`UpdateHandler`, M5 entry point) pulls incoming changes for the selected checked-out project
-  over a per-project `ControllerSyncGateway`; a `CONFLICT` opens the **Merge Wizard** (M6: `MergeWizard` +
-  `MergeWizardPage` over `MergeSession`, with per-row and bulk keep-mine/keep-theirs, soft warnings, choose-side file
-  rendering, and `resolveWith(prompt)` on finish). A **Permissions view** (M8: `PermissionsView` + `GrantDialog`)
+  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it.
+  **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
+  set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
+  (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling
+  the user to update on a rejected commit. An **Update dialog** (`UpdateDialog` + `UpdateHandler`) previews the
+  incoming span over `UpdateViewModel` (base→head, version count, operations) and, on confirm, applies it; a
+  `CONFLICT` opens the **Merge Wizard** (M6: `MergeWizard` + `MergeWizardPage` over `MergeSession`, with per-row and
+  bulk keep-mine/keep-theirs, soft warnings, choose-side file rendering, and `resolveWith(prompt)` on finish). A **Permissions view** (M8: `PermissionsView` + `GrantDialog`)
   shows the selected project's role grants over `PermissionsModel` and grants/changes/revokes through it — the
   last-admin invariant is enforced by the view-model (`canRevoke`/`canChangeTo`), which refuses a change that would
   leave a project adminless rather than send it. **Model-Explorer attachment actions** (M9: `AttachHandler` /
@@ -183,8 +186,7 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   mapped back to its `Attachment` by element id. Presentation only — every decision stays in the kit's
   headless-tested view-models.
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the M2
-  reflective-editor UI, the full M5 commit/update dialogs (attachments upload at commit via the existing
-  `BlobService.uploadPending`), and the M11 SWTBot / end-to-end tiers.
+  reflective-editor UI, and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

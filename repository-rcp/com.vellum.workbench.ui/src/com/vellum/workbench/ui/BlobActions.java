@@ -58,6 +58,15 @@ final class BlobActions {
         return first instanceof StructuredEntry entry && entry.node().kind() == NodeKind.FILE ? entry : null;
     }
 
+    /** The project the current selection belongs to (a project node, or a node under one), else {@code null}. */
+    static ProjectNode selectedProject(ExecutionEvent event) {
+        Object first = firstElement(event);
+        if (first instanceof ProjectNode project) {
+            return project;
+        }
+        return first instanceof StructuredEntry entry ? entry.project() : null;
+    }
+
     static Object firstElement(ExecutionEvent event) {
         IStructuredSelection selection = HandlerUtil.getCurrentStructuredSelection(event);
         return selection == null || selection.isEmpty() ? null : selection.getFirstElement();

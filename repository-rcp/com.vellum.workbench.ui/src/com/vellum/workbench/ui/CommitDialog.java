@@ -1,0 +1,97 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.clientkit.sync.CommitPreview;
+import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
+import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
+import org.eclipse.jface.dialogs.TitleAreaDialog;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Combo;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.List;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Text;
+
+/**
+ * The Commit dialog (M5; drill-down {@code vellum-rcp-commit-update-dialogs.md}): previews the pending change set of
+ * a {@link CommitViewModel} — each operation labelled by the shared {@link OperationRenderer} — and collects the log
+ * message (optionally seeded from a previous message). Input + preview only; {@link CommitHandler} uploads pending
+ * blobs and calls {@link CommitViewModel#commit} once the dialog is confirmed.
+ */
+public final class CommitDialog extends TitleAreaDialog {
+
+    private final CommitViewModel viewModel;
+    private final OperationRenderer renderer = OperationRenderer.basic();
+    private Text messageText;
+    private String message = "";
+
+    public CommitDialog(Shell parentShell, CommitViewModel viewModel) {
+        super(parentShell);
+        this.viewModel = viewModel;
+    }
+
+    @Override
+    protected void configureShell(Shell shell) {
+        super.configureShell(shell);
+        shell.setText("Commit Changes");
+    }
+
+    @Override
+    protected Control createDialogArea(Composite parent) {
+        CommitPreview preview = viewModel.preview();
+        setTitle("Commit Changes");
+        setMessage(preview.overallCount() + " change(s) in " + preview.compositeCount()
+                + " operation(s) on " + preview.projectId());
+
+        Composite area = (Composite) super.createDialogArea(parent);
+        Composite form = new Composite(area, SWT.NONE);
+        form.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+        form.setLayout(new GridLayout(1, false));
+
+        new Label(form, SWT.NONE).setText("Changes:");
+        List operations = new List(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
+        opData.heightHint = 140;
+        operations.setLayoutData(opData);
+        for (var operation : preview.operations()) {
+            operations.add(renderer.label(operation));
+        }
+
+        java.util.List<String> previous = viewModel.previousMessages();
+        if (!previous.isEmpty()) {
+            new Label(form, SWT.NONE).setText("Reuse a previous message:");
+            Combo previousCombo = new Combo(form, SWT.READ_ONLY | SWT.DROP_DOWN);
+            previousCombo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+            for (String candidate : previous) {
+                previousCombo.add(candidate);
+            }
+            previousCombo.addListener(SWT.Selection, event -> messageText.setText(previousCombo.getText()));
+        }
+
+        new Label(form, SWT.NONE).setText("Message:");
+        messageText = new Text(form, SWT.BORDER | SWT.MULTI | SWT.WRAP | SWT.V_SCROLL);
+        GridData messageData = new GridData(SWT.FILL, SWT.FILL, true, true);
+        messageData.heightHint = 70;
+        messageText.setLayoutData(messageData);
+
+        return area;
+    }
+
+    @Override
+    protected void okPressed() {
+        String entered = messageText.getText().trim();
+        if (entered.isEmpty()) {
+            setErrorMessage("A commit message is required.");
+            return;
+        }
+        message = entered;
+        super.okPressed();
+    }
+
+    public String message() {
+        return message;
+    }
+}
