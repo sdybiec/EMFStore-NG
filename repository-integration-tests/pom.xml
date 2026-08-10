@@ -35,6 +35,13 @@
       <artifactId>repository-server</artifactId>
     </dependency>
     <dependency>
+      <!-- The RCP workbench core, so its production gateway bindings can be exercised over a real server. -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>com.vellum.workbench.core</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-emf</artifactId>
     </dependency>

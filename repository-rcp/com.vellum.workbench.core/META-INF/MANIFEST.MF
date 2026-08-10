@@ -24,4 +24,5 @@ Import-Package: com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.security,
  com.humanfactor.emf.repository.tracing,
  com.humanfactor.emf.repository.transport,
+ com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.version
