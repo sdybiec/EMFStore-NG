@@ -13,6 +13,18 @@
             category="com.vellum.workbench.ui.category"
             class="com.vellum.workbench.ui.ModelExplorerView"
             restorable="true"/>
+      <view
+            id="com.vellum.workbench.ui.modelRepositories"
+            name="Model Repositories"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.ModelRepositoriesView"
+            restorable="true"/>
+      <view
+            id="com.vellum.workbench.ui.historyBrowser"
+            name="History Browser"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.HistoryBrowserView"
+            restorable="true"/>
    </extension>
 
 </plugin>

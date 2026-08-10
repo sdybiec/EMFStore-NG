@@ -12,4 +12,6 @@ Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.ui,
  com.humanfactor.emf.repository-clientkit
 Export-Package: com.vellum.workbench.ui
-Import-Package: com.humanfactor.emf.repository.client.workspace.directory
+Import-Package: com.humanfactor.emf.repository.client,
+ com.humanfactor.emf.repository.client.workspace.directory,
+ com.humanfactor.emf.repository.version

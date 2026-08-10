@@ -25,8 +25,8 @@ public final class ModelingPerspectiveFactory implements IPerspectiveFactory {
         left.addView(MODEL_EXPLORER_VIEW);
 
         IFolderLayout auxiliary = layout.createFolder("auxiliary", IPageLayout.BOTTOM, 0.62f, editorArea);
-        auxiliary.addPlaceholder(MODEL_REPOSITORIES_VIEW);
-        auxiliary.addPlaceholder(HISTORY_BROWSER_VIEW);
+        auxiliary.addView(MODEL_REPOSITORIES_VIEW);
+        auxiliary.addView(HISTORY_BROWSER_VIEW);
         auxiliary.addPlaceholder("org.eclipse.ui.views.PropertySheet");
 
         layout.addShowViewShortcut(MODEL_EXPLORER_VIEW);

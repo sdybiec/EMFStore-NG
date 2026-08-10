@@ -162,9 +162,17 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   conformance TCK (`EmfMappingContract`: ids, scalar/int/enum attributes, multi-valued containment) runs both
   in-process and over a live server so the mapper and the wire path can never drift. **50 unit tests move with the
   layer; the two-way TCK and the full reactor stay green.**
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product + SWT shell and
-  views (structurally scaffolded, unbuilt here), the M2 reflective-editor UI, the M9 navigator UI (Attach/Open/
-  Replace/Remove actions + streaming Jobs over the `BlobService` above), and the M11 SWTBot / end-to-end tiers.
+- **RCP UI tier (`repository-rcp`, authored under `-Ptycho`)** — SWT/JFace parts binding the kit's view-models,
+  compiled only against the Eclipse target platform (not in this headless reactor). Beyond the M0/M1 shell (advisors,
+  Modeling perspective, Model Explorer), the two perspective-declared auxiliary views are now written: the **Model
+  Repositories view** (M4) over `ModelRepositoriesModel` (project id / head / checked-out) and the **History Browser
+  view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
+  `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. Presentation only — every decision
+  stays in the kit's headless-tested view-models.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the Connect/login dialog that publishes the
+  `RepositorySession`, the M0/M1 Tycho product packaging, the M2 reflective-editor UI, the M5/M6/M8 commit/merge/
+  permissions parts, the M9 navigator UI (Attach/Open/Replace/Remove + streaming Jobs over `BlobService`), and the
+  M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

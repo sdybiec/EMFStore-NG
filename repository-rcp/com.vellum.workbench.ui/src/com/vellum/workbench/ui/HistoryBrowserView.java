@@ -1,0 +1,165 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
+import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
+import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
+import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
+import com.humanfactor.emf.repository.version.Branch;
+import java.util.List;
+import java.util.function.Function;
+import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.ColumnLabelProvider;
+import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.viewers.TableViewerColumn;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Table;
+import org.eclipse.ui.ISelectionListener;
+import org.eclipse.ui.IWorkbenchPart;
+import org.eclipse.ui.part.ViewPart;
+
+/**
+ * The History Browser view (M7; drill-down {@code vellum-rcp-history-browser.md}): the version graph of the project
+ * selected in the Model Explorer, over the kit's {@link HistoryModel}. Each row shows the version's short id, its
+ * HEAD/BASE marker, message, author, and any tags (M7 tag lanes). It follows the workbench selection and reads the
+ * connected {@link RepositorySession}; with no connection or no project selected it is empty. Presentation only —
+ * the topology, markers, and tags are all the view-model's.
+ */
+public final class HistoryBrowserView extends ViewPart {
+
+    public static final String ID = "com.vellum.workbench.ui.historyBrowser";
+
+    private TableViewer viewer;
+    private HistoryModel history;
+    private final Runnable changeListener = this::refreshRowsAsync;
+    private final ISelectionListener selectionListener = this::onSelection;
+
+    @Override
+    public void createPartControl(Composite parent) {
+        viewer = new TableViewer(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+        Table table = viewer.getTable();
+        table.setHeaderVisible(true);
+        table.setLinesVisible(true);
+        viewer.setContentProvider(ArrayContentProvider.getInstance());
+
+        column("Version", 110, row -> Hashes.shortHash(row.entry().id().value()));
+        column("", 56, HistoryBrowserView::marker);
+        column("Message", 320, row -> row.entry().message());
+        column("Author", 120, row -> row.entry().author());
+        column("Tags", 160, row -> row.entry().isTagged() ? String.join(", ", row.entry().tags()) : "");
+
+        getSite().getPage().addSelectionListener(selectionListener);
+        showFor(currentSelection());
+        getSite().setSelectionProvider(viewer);
+    }
+
+    private static String marker(HistoryRow row) {
+        if (row.markers().contains(HistoryMarker.HEAD)) {
+            return "HEAD";
+        }
+        return row.markers().contains(HistoryMarker.BASE) ? "BASE" : "";
+    }
+
+    private void column(String title, int width, Function<HistoryRow, String> text) {
+        TableViewerColumn col = new TableViewerColumn(viewer, SWT.NONE);
+        col.getColumn().setText(title);
+        col.getColumn().setWidth(width);
+        col.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                return element instanceof HistoryRow row ? text.apply(row) : "";
+            }
+        });
+    }
+
+    private void onSelection(IWorkbenchPart part, org.eclipse.jface.viewers.ISelection selection) {
+        if (part != this) {
+            showFor(resolveProject(selection));
+        }
+    }
+
+    private ProjectNode currentSelection() {
+        return resolveProject(getSite().getPage().getSelection());
+    }
+
+    /** Resolves a workbench selection to the project it belongs to (a project node, or a node under one). */
+    private static ProjectNode resolveProject(org.eclipse.jface.viewers.ISelection selection) {
+        if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
+            Object first = structured.getFirstElement();
+            if (first instanceof ProjectNode project) {
+                return project;
+            }
+            if (first instanceof StructuredEntry entry) {
+                return entry.project();
+            }
+        }
+        return null;
+    }
+
+    /** Rebinds the history to {@code project} (or clears it), building the model from the connected session. */
+    private void showFor(ProjectNode project) {
+        detachHistory();
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (project == null || session == null) {
+            setInput(List.of());
+            return;
+        }
+        HistoryGateway gateway = session.history();
+        try {
+            history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, project.open().baseVersion());
+            history.addChangeListener(changeListener);
+            history.refresh();
+            setInput(history.rows());
+        } catch (RuntimeException failed) {
+            // A project that cannot be opened (never checked out) simply shows no history rather than an error.
+            history = null;
+            setInput(List.of());
+        }
+    }
+
+    private void detachHistory() {
+        if (history != null) {
+            history.removeChangeListener(changeListener);
+            history = null;
+        }
+    }
+
+    private void refreshRowsAsync() {
+        runOnViewer(() -> {
+            if (history != null) {
+                setInput(history.rows());
+            }
+        });
+    }
+
+    private void setInput(List<HistoryRow> rows) {
+        if (viewer != null && !viewer.getControl().isDisposed()) {
+            viewer.setInput(rows);
+        }
+    }
+
+    private void runOnViewer(Runnable action) {
+        if (viewer == null || viewer.getControl().isDisposed()) {
+            return;
+        }
+        viewer.getControl().getDisplay().asyncExec(() -> {
+            if (!viewer.getControl().isDisposed()) {
+                action.run();
+            }
+        });
+    }
+
+    @Override
+    public void setFocus() {
+        viewer.getControl().setFocus();
+    }
+
+    @Override
+    public void dispose() {
+        getSite().getPage().removeSelectionListener(selectionListener);
+        detachHistory();
+        super.dispose();
+    }
+}
