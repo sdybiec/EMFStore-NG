@@ -89,6 +89,10 @@ public final class SyncTraceView extends ViewPart {
         column("Status", 110, TraceEntry::status);
         column("Detail", 260, e -> e.detail() == null ? "" : e.detail());
 
+        // Selecting a row posts the TraceEntry as this part's selection, so the Change-Package Inspector and Server
+        // Status views correlate to it (M10 §5).
+        getSite().setSelectionProvider(viewer);
+
         // Install the recorder for this view's lifetime so actions record into the same buffer this table shows.
         recorder = new DiagnosticsRecorder();
         recorder.addChangeListener(changeListener);

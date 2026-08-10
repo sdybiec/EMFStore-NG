@@ -84,4 +84,18 @@ public final class WorkbenchSession {
         DiagnosticsRecorder recorder = diagnostics;
         return recorder == null ? action.get() : recorder.around(op, projectId, action, summary);
     }
+
+    /**
+     * Like {@link #traced} but for an operation that lands a new version (M10 §5 correlation): {@code fromVersion}
+     * is the base known before the call, and {@code toVersion} extracts the version the result produced — so the
+     * recorded trace row carries the range the Change-Package Inspector jumps to. Runs unwrapped (and unversioned)
+     * when no recorder is installed, so the Modeling perspective still pays nothing.
+     */
+    public static <T> T tracedVersioned(String op, String projectId, String fromVersion, Supplier<T> action,
+                                        Function<T, String> summary, Function<T, String> toVersion) {
+        DiagnosticsRecorder recorder = diagnostics;
+        return recorder == null
+                ? action.get()
+                : recorder.aroundVersioned(op, projectId, fromVersion, action, summary, toVersion);
+    }
 }

@@ -55,8 +55,10 @@ public final class CommitHandler extends AbstractHandler {
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
             int uploaded = blobs.uploadPending();
-            CommitResult result = WorkbenchSession.traced("commit", project.projectId(),
-                    () -> commit.commit(author, dialog.message()), r -> r.status().name());
+            String base = space.baseVersion().value(); // the version this commit applies onto (M10 §5 range)
+            CommitResult result = WorkbenchSession.tracedVersioned("commit", project.projectId(), base,
+                    () -> commit.commit(author, dialog.message()), r -> r.status().name(),
+                    r -> r.isCommitted() ? r.newVersion().value() : null);
             if (result.isCommitted()) {
                 BlobActions.refreshNavigator(event);
                 String blobNote = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";

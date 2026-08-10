@@ -167,6 +167,17 @@ flowchart LR
 Click a Sync Trace row → jump to the change package it sent (Inspector) and to the matching server audit entry
 (Server Status), all keyed by `traceId` (the W3C `traceparent` the client already propagates).
 
+**Implemented (authored; kit logic tested here).** A commit/update records the version range it produced on its trace
+row (`DiagnosticsRecorder.aroundVersioned` — `fromVersion`→`toVersion` — driven by `WorkbenchSession.tracedVersioned`
+from the Commit/Update handlers). Selecting the row publishes it as the Sync Trace part's selection; the Inspector
+resolves the row to a `TraceCorrelation` and, for a row that has a change package, switches to a VERSION source —
+`getChanges(projectId, from, to)` — showing exactly what it sent. Server Status surfaces the `traceId` for an
+authoritative server-log grep and marks recent-audit rows that name the resulting version. That audit leg is
+**best-effort by design**: the persisted `AuditEvent` (`actor, timestamp, action, target, detail`) carries no
+`traceId` column, so exact server-side keying is the `traceId`-against-logs path the view always exposes; adding a
+`traceId` to the audit schema would be a separate, additive server change. The `TraceCorrelation` range + audit-match
+logic is unit-tested (`TraceCorrelationTest`).
+
 ## 6. Safety & overhead
 
 - **Read-only everywhere** — no mutation; no new server endpoint; operator surface is read-only.

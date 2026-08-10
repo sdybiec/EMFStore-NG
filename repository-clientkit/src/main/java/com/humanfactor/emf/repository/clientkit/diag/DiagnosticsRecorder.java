@@ -47,18 +47,32 @@ public final class DiagnosticsRecorder {
      * is marked ERROR (with the message as detail) and the exception is rethrown.
      */
     public <T> T around(String op, String projectId, Supplier<T> action, Function<T, String> summarize) {
+        return aroundVersioned(op, projectId, null, action, summarize, result -> null);
+    }
+
+    /**
+     * Like {@link #around} but for an operation that lands a new version: {@code fromVersion} is the base the change
+     * applied onto (known before the action), and {@code toVersionOf} extracts the version the successful result
+     * produced ({@code null} when it did not move the head). The recorded {@link TraceEntry} carries the
+     * {@code fromVersion}→{@code toVersion} range, so the Developer perspective can jump from the row to the exact
+     * change package it sent (drill-down §5). On a thrown exception the entry is ERROR with no {@code toVersion}.
+     */
+    public <T> T aroundVersioned(String op, String projectId, String fromVersion,
+                                 Supplier<T> action, Function<T, String> summarize, Function<T, String> toVersionOf) {
         Objects.requireNonNull(action, "action");
         Objects.requireNonNull(summarize, "summarize");
+        Objects.requireNonNull(toVersionOf, "toVersionOf");
         try (TraceContext.Scope scope = TraceContext.begin(null)) {
             long start = clock.nowMillis();
             SpanContext span = TraceContext.current();
             String traceId = span == null ? null : span.traceId();
             try {
                 T result = action.get();
-                append(op, projectId, traceId, start, summarize.apply(result), false, null);
+                append(op, projectId, traceId, start, summarize.apply(result), false, null,
+                        fromVersion, toVersionOf.apply(result));
                 return result;
             } catch (RuntimeException e) {
-                append(op, projectId, traceId, start, "ERROR", true, e.getMessage());
+                append(op, projectId, traceId, start, "ERROR", true, e.getMessage(), fromVersion, null);
                 throw e;
             }
         }
@@ -86,7 +100,9 @@ public final class DiagnosticsRecorder {
                     .append("\"traceId\":").append(json(e.traceId())).append(',')
                     .append("\"status\":").append(json(e.status())).append(',')
                     .append("\"error\":").append(e.error()).append(',')
-                    .append("\"detail\":").append(json(e.detail()))
+                    .append("\"detail\":").append(json(e.detail())).append(',')
+                    .append("\"fromVersion\":").append(json(e.fromVersion())).append(',')
+                    .append("\"toVersion\":").append(json(e.toVersion()))
                     .append('}').append('\n');
         }
         return out.toString();
@@ -101,9 +117,10 @@ public final class DiagnosticsRecorder {
     }
 
     private void append(String op, String projectId, String traceId, long start,
-                        String status, boolean error, String detail) {
+                        String status, boolean error, String detail, String fromVersion, String toVersion) {
         long duration = clock.nowMillis() - start;
-        buffer.addLast(new TraceEntry(seq++, start, duration, op, projectId, traceId, status, error, detail));
+        buffer.addLast(new TraceEntry(seq++, start, duration, op, projectId, traceId, status, error, detail,
+                fromVersion, toVersion));
         while (buffer.size() > capacity) {
             buffer.removeFirst();
         }

@@ -13,7 +13,9 @@ Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.ui,
  com.vellum.workbench.ui,
  com.humanfactor.emf.repository-clientkit
-Import-Package: com.humanfactor.emf.repository.change,
+Import-Package: com.humanfactor.emf.repository.api.admin,
+ com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.operation,
- com.humanfactor.emf.repository.transport.http.client
+ com.humanfactor.emf.repository.transport.http.client,
+ com.humanfactor.emf.repository.version

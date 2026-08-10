@@ -65,8 +65,9 @@ public final class UpdateHandler extends AbstractHandler {
 
         UpdateResult result;
         try {
-            result = WorkbenchSession.traced("update", project.projectId(),
-                    updates::update, r -> r.status().name());
+            String base = space.baseVersion().value(); // the version this update applies onto (M10 §5 range)
+            result = WorkbenchSession.tracedVersioned("update", project.projectId(), base,
+                    updates::update, r -> r.status().name(), UpdateHandler::landedVersion);
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Update failed",
                     "Could not update " + project.projectId() + ".\n\n" + failed.getMessage());
@@ -89,5 +90,13 @@ public final class UpdateHandler extends AbstractHandler {
             default -> MessageDialog.openInformation(shell, "Update", "Update finished: " + result.status() + ".");
         }
         return null;
+    }
+
+    /** The version an update landed, for the M10 trace range — only when it actually moved the head. */
+    private static String landedVersion(UpdateResult result) {
+        return switch (result.status()) {
+            case UPDATED, MERGED -> result.version().value();
+            default -> null;
+        };
     }
 }

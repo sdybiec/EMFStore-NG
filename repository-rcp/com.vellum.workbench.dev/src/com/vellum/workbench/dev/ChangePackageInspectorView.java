@@ -4,9 +4,13 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
+import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
+import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
+import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.WorkbenchSession;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +33,11 @@ import org.eclipse.ui.part.ViewPart;
  * behind a commit at two levels — <em>semantic</em> (the shared {@code OperationRenderer}, via the kit's
  * {@link ChangePackageInspector}) and <em>raw wire</em> (the exact JSON a commit encodes). A <b>Canonize</b> toggle
  * shows the recorded operations side-by-side with the canonized set that commit/update actually applies, making the
- * M5 "preview = payload" and conflict-reduction behaviour visible. The source is the pending change set of the
- * project selected in the Model Explorer; it refreshes live as the model is edited ({@link ProjectSpace#onChange}).
- * Read-only over existing surfaces — no server change. Every rendering decision is the kit view-model's; this part
- * only lays out text.
+ * M5 "preview = payload" and conflict-reduction behaviour visible. It has two sources: the pending change set of the
+ * project selected in the Model Explorer (refreshing live as the model is edited, {@link ProjectSpace#onChange}), and
+ * — when a Sync Trace row is selected — the exact change package that row's commit/update sent, fetched over
+ * {@code getChanges} for the trace's captured version range (M10 §5 correlation). Read-only over existing surfaces —
+ * no server change. Every rendering decision is the kit view-model's; this part only lays out text.
  */
 public final class ChangePackageInspectorView extends ViewPart {
 
@@ -48,6 +53,10 @@ public final class ChangePackageInspectorView extends ViewPart {
     private Label header;
     private Text body;
     private ProjectSpace boundSpace;
+    // When non-null the inspector is showing a committed version's change package (M10 §5 correlation), fetched via
+    // getChanges, rather than a project's live pending set.
+    private List<AbstractOperation> versionOps;
+    private String versionLabel;
 
     @Override
     public void createPartControl(Composite parent) {
@@ -76,26 +85,38 @@ public final class ChangePackageInspectorView extends ViewPart {
     }
 
     private void onSelection(IWorkbenchPart part, ISelection selection) {
-        if (part != this) {
+        if (part == this) {
+            return;
+        }
+        Object first = firstElement(selection);
+        if (first instanceof TraceEntry entry) {
+            correlateToVersion(entry); // a Sync Trace row → the change package it sent (M10 §5)
+        } else if (first instanceof ProjectNode || first instanceof StructuredEntry) {
             bind(resolveProject(selection));
         }
+        // Any other selection leaves the current view untouched, so glancing elsewhere does not wipe it.
+    }
+
+    private static Object firstElement(ISelection selection) {
+        return selection instanceof IStructuredSelection structured && !structured.isEmpty()
+                ? structured.getFirstElement() : null;
     }
 
     private static ProjectNode resolveProject(ISelection selection) {
-        if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
-            Object first = structured.getFirstElement();
-            if (first instanceof ProjectNode project) {
-                return project;
-            }
-            if (first instanceof StructuredEntry entry) {
-                return entry.project();
-            }
+        Object first = firstElement(selection);
+        if (first instanceof ProjectNode project) {
+            return project;
+        }
+        if (first instanceof StructuredEntry entry) {
+            return entry.project();
         }
         return null;
     }
 
     /** Binds the inspector to a project's pending change set (or clears it when nothing suitable is selected). */
     private void bind(ProjectNode project) {
+        versionOps = null; // leave any correlated-version view for the live pending set
+        versionLabel = null;
         ProjectSpace space = null;
         if (project != null) {
             try {
@@ -113,26 +134,76 @@ public final class ChangePackageInspectorView extends ViewPart {
         render();
     }
 
+    /**
+     * Correlates a Sync Trace row to the change package it sent (M10 §5): fetches the committed operations for the
+     * row's {@code from}→{@code to} version range over {@code getChanges} and shows them. A row with no change
+     * package (login, a no-op update, an error) explains that instead.
+     */
+    private void correlateToVersion(TraceEntry entry) {
+        if (body == null || body.isDisposed()) {
+            return;
+        }
+        versionOps = null;
+        versionLabel = null;
+        boundSpace = null;
+        TraceCorrelation correlation = new TraceCorrelation(entry);
+        if (!correlation.hasChangePackage()) {
+            header.setText("Trace row " + entry.op() + " (" + entry.status() + ") has no change package to inspect.");
+            body.setText("");
+            return;
+        }
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            header.setText("Connect to a server to inspect the change package for trace " + entry.traceId() + ".");
+            body.setText("");
+            return;
+        }
+        try {
+            versionOps = session.client().getChanges(correlation.projectId(), correlation.from(), correlation.to());
+            versionLabel = "change package " + shortId(entry.fromVersion()) + "→"
+                    + shortId(entry.toVersion()) + " · trace " + entry.traceId();
+        } catch (RuntimeException failed) {
+            header.setText("Could not fetch the change package for trace " + entry.traceId() + ".");
+            body.setText(failed.getMessage() == null ? "" : failed.getMessage());
+            return;
+        }
+        render();
+    }
+
     private void render() {
         if (body == null || body.isDisposed()) {
             return;
         }
-        if (boundSpace == null) {
-            header.setText("Select a checked-out project in the Model Explorer.");
+        List<AbstractOperation> recorded;
+        String sourceLabel;
+        if (versionOps != null) {
+            recorded = versionOps;
+            sourceLabel = versionLabel + " · ";
+        } else if (boundSpace != null) {
+            recorded = boundSpace.pendingOperations();
+            sourceLabel = "";
+        } else {
+            header.setText("Select a checked-out project, or a Sync Trace row, to inspect its change package.");
             body.setText("");
             return;
         }
-        List<AbstractOperation> recorded = boundSpace.pendingOperations();
         boolean canonize = canonizeCheck.getSelection();
         List<AbstractOperation> ops = canonize ? Canonization.canonize(recorded) : recorded;
 
-        header.setText(recorded.size() + " recorded op(s) · " + inspector.compositeCount(ops) + " composite / "
+        header.setText(sourceLabel + recorded.size() + " op(s) · " + inspector.compositeCount(ops) + " composite / "
                 + inspector.overallCount(ops) + " overall"
                 + (canonize ? " · canonized from " + recorded.size() : "")
-                + (recorded.isEmpty() ? "  — nothing pending" : ""));
+                + (recorded.isEmpty() ? "  — empty" : ""));
 
         ViewMode mode = modeCombo.getSelectionIndex() == 1 ? ViewMode.RAW_WIRE : ViewMode.SEMANTIC;
         body.setText(mode == ViewMode.RAW_WIRE ? renderRaw(ops) : renderSemantic(ops));
+    }
+
+    private static String shortId(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= 10 ? value : value.substring(0, 10);
     }
 
     private String renderSemantic(List<AbstractOperation> ops) {

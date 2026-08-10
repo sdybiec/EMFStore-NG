@@ -1,5 +1,8 @@
 package com.vellum.workbench.dev;
 
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
+import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
@@ -8,12 +11,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.ui.ISelectionListener;
+import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.part.ViewPart;
 
 /**
@@ -38,6 +45,8 @@ public final class ServerStatusView extends ViewPart {
     private AdminHttpClient operator;      // non-null once an operator has signed in
     private String operatorName;
     private boolean disposed;
+    private TraceCorrelation correlation;  // set when a Sync Trace row is selected (M10 §5)
+    private final ISelectionListener selectionListener = this::onSelection;
 
     @Override
     public void createPartControl(Composite parent) {
@@ -54,8 +63,20 @@ public final class ServerStatusView extends ViewPart {
         body = new Text(parent, SWT.MULTI | SWT.READ_ONLY | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         body.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
 
+        getSite().getPage().addSelectionListener(selectionListener);
         render();
         body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
+    }
+
+    private void onSelection(IWorkbenchPart part, ISelection selection) {
+        if (part == this) {
+            return;
+        }
+        if (selection instanceof IStructuredSelection structured
+                && structured.getFirstElement() instanceof TraceEntry entry) {
+            correlation = new TraceCorrelation(entry); // correlate audit + surface the trace id (M10 §5)
+            render();
+        }
     }
 
     private void onTimer() {
@@ -102,6 +123,16 @@ public final class ServerStatusView extends ViewPart {
         URI base = session.client().baseUri();
         StringBuilder out = new StringBuilder();
         out.append("Server: ").append(base).append("\n\n");
+        if (correlation != null) {
+            out.append("── Correlating Sync Trace row ──\n");
+            out.append("traceId: ").append(correlation.traceId())
+                    .append("   (grep the server logs by this id for the authoritative span)\n");
+            if (correlation.hasChangePackage()) {
+                out.append("version: ").append(correlation.to().value())
+                        .append("   — audit rows naming it are marked ◀ below\n");
+            }
+            out.append('\n');
+        }
         out.append("── /metrics (unauthenticated) ──\n");
         out.append(scrapeMetrics(base)).append("\n\n");
 
@@ -147,8 +178,9 @@ public final class ServerStatusView extends ViewPart {
         }
         try {
             out.append("\nRecent audit (last ").append(AUDIT_LIMIT).append("):\n");
-            for (var event : operator.recentAudit(AUDIT_LIMIT)) {
-                out.append("  ").append(String.valueOf(event)).append('\n');
+            for (AuditEvent event : operator.recentAudit(AUDIT_LIMIT)) {
+                boolean matched = correlation != null && correlation.matchesAudit(event);
+                out.append(matched ? "◀ " : "  ").append(String.valueOf(event)).append('\n');
             }
         } catch (RuntimeException failed) {
             out.append("  audit unavailable (").append(failed.getMessage()).append(")\n");
@@ -172,6 +204,7 @@ public final class ServerStatusView extends ViewPart {
     @Override
     public void dispose() {
         disposed = true;
+        getSite().getPage().removeSelectionListener(selectionListener);
         super.dispose();
     }
 }

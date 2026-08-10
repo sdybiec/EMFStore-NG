@@ -213,7 +213,12 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   read accessor (compiled + unit-tested here) so the status view can derive the `/metrics` and admin endpoints on the
   same server. The **export bundle** (§7) — Sync Trace NDJSON + a best-effort `/metrics` snapshot collected into one
   zip for a bug report — is the kit's `DiagnosticBundle` (headless, reproducible, **unit-tested here**) behind an
-  "Export Bundle…" action on the Sync Trace view. All read-only; no server change.
+  "Export Bundle…" action on the Sync Trace view. **Trace correlation** (§5) links the views by a captured version
+  range: a commit/update records its `fromVersion`→`toVersion` on the trace row (`DiagnosticsRecorder.aroundVersioned`
+  via `WorkbenchSession.tracedVersioned`), so selecting that row drives the Inspector to a VERSION source — the exact
+  change package it sent, fetched over `getChanges(from,to)` — and marks the Server Status audit rows that name the
+  resulting version, surfacing the `traceId` for authoritative server-log correlation. The `TraceCorrelation` value
+  type (range + best-effort audit match) is **unit-tested here**. All read-only; no server change.
 - **Product packaging (M0/M1, defined; builds under `-Ptycho`)** — the `.product`
   (`com.vellum.workbench.app/vellum-workbench.product`: `type="features"`, the workbench feature + the `org.eclipse.rcp`
   / `emf.ecore` / `emf.edit.ui` root features, launcher, JavaSE-17 VM, instance-area default) and the
