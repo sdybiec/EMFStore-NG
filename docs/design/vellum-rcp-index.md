@@ -143,9 +143,14 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
   round-trip integration test; two pieces deferred (tags, the blob-GC pass).
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
+- **M2 EMF onboarding, over the kit** — proven headless by `EmfOnboardingOverKitTest`: an EMF model is projected
+  into a versioned `Project` (`EmfModelMapper`), shared, checked out and materialized back to EMF, edited via the
+  plain EMF API (auto-recorded by `NotificationChangeRecorder`), committed through the kit's `ControllerSyncGateway`,
+  and pulled by a second client who sees the edit in its EMF model — the Workbench's core purpose (versioning EMF
+  models) against the kit's sync, with no reflective-editor UI.
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product + SWT shell and
-  views (structurally scaffolded, unbuilt here), M2 EMF onboarding, the M9 navigator UI (Attach/Open/Replace/
-  Remove actions + streaming Jobs over the `BlobService` above), and the M11 SWTBot / end-to-end tiers.
+  views (structurally scaffolded, unbuilt here), the M2 reflective-editor UI, the M9 navigator UI (Attach/Open/
+  Replace/Remove actions + streaming Jobs over the `BlobService` above), and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 
