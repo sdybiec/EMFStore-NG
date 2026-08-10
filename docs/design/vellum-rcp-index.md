@@ -67,6 +67,7 @@ integration tests.
 | `VersionSummary` tags | M7 | ✅ done | `server.tag.TagStore`/`InMemoryTagStore` + `RepositoryService.{tag,removeTag,tags}` (version-exists guard, tag move) surfaced on `SecuredRepositoryService`, the `/projects/{id}/tags` endpoints, and `VersionSummary.tags`/`HistoryEntry.tags` | `VersionTagServiceTest`, `VersionTagsOverHttpTest` |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
 | Blob GC pass consuming the reachability set | M9 | ✅ done | `blob.BlobGarbageCollector` over the `blob.ReachableBlobs` seam; `server.RepositoryReachableBlobs` walks all projects/branches/versions and unions `FileNodes.reachableBlobHashes` into the keep-set | `BlobGarbageCollectorTest` (incl. history-only retention) |
+| `AuditEvent.traceId` (exact trace↔audit correlation) | M10 | ✅ done | `AuditEvent` gains `traceId`; `AdminControlApi`/`AdminService.record` stamp `TraceContext.current()` at record time; threaded through the wire (`AdminHttpServer`↔`AdminHttpClient`), the JDBC trail (`audit_log.trace_id` + additive migration), and the WORM hash chain | `AuditTraceIdOverHttpTest`, `AuditEventTest` |
 
 Everything else — perspectives, views, dialogs, wizards, diagnostics, packaging — is client/RCP-only.
 
@@ -216,9 +217,12 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   "Export Bundle…" action on the Sync Trace view. **Trace correlation** (§5) links the views by a captured version
   range: a commit/update records its `fromVersion`→`toVersion` on the trace row (`DiagnosticsRecorder.aroundVersioned`
   via `WorkbenchSession.tracedVersioned`), so selecting that row drives the Inspector to a VERSION source — the exact
-  change package it sent, fetched over `getChanges(from,to)` — and marks the Server Status audit rows that name the
-  resulting version, surfacing the `traceId` for authoritative server-log correlation. The `TraceCorrelation` value
-  type (range + best-effort audit match) is **unit-tested here**. All read-only; no server change.
+  change package it sent, fetched over `getChanges(from,to)` — and marks the Server Status audit rows for the same
+  request. That audit match is **exact**: the `AuditEvent` schema now carries a `traceId` the server stamps from the
+  request's `traceparent` at record time (through the wire, the JDBC trail, and the WORM hash chain), so
+  `TraceCorrelation.matchesAudit` keys on it (falling back to the resulting-version heuristic only for trace-less
+  background-job events). The `TraceCorrelation` logic, the `AuditEvent` schema, and the propagation are
+  **tested here** (`TraceCorrelationTest`, `AuditEventTest`, `AuditTraceIdOverHttpTest`).
 - **Product packaging (M0/M1, defined; builds under `-Ptycho`)** — the `.product`
   (`com.vellum.workbench.app/vellum-workbench.product`: `type="features"`, the workbench feature + the `org.eclipse.rcp`
   / `emf.ecore` / `emf.edit.ui` root features, launcher, JavaSE-17 VM, instance-area default) and the

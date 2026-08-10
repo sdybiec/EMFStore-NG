@@ -493,7 +493,7 @@ public final class AdminHttpServer {
         List<Object> rows = new ArrayList<>();
         for (com.humanfactor.emf.repository.api.admin.AuditEvent e : events) {
             rows.add(Json.obj("actor", e.actor(), "timestamp", e.timestamp(), "action", e.action(),
-                    "target", e.target(), "detail", e.detail()));
+                    "target", e.target(), "detail", e.detail(), "traceId", e.traceId()));
         }
         return Json.obj("events", rows);
     }

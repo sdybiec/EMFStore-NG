@@ -255,7 +255,7 @@ public final class AdminHttpClient {
             Map<?, ?> e = (Map<?, ?>) o;
             events.add(new com.humanfactor.emf.repository.api.admin.AuditEvent(
                     (String) e.get("actor"), longOf(e.get("timestamp")), (String) e.get("action"),
-                    (String) e.get("target"), (String) e.get("detail")));
+                    (String) e.get("target"), (String) e.get("detail"), (String) e.get("traceId")));
         }
         return events;
     }

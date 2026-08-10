@@ -133,7 +133,7 @@ public final class WormAuditLog implements AuditLog {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             String payload = prevHash + "|" + seq + "|" + e.actor() + "|" + e.timestamp() + "|"
-                    + e.action() + "|" + e.target() + "|" + e.detail();
+                    + e.action() + "|" + e.target() + "|" + e.detail() + "|" + e.traceId();
             byte[] digest = md.digest(payload.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(64);
             for (byte b : digest) {

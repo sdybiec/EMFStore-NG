@@ -14,10 +14,11 @@ import java.util.Objects;
  *   <li><b>Inspector (exact).</b> {@link #hasChangePackage()} rows carry a {@link #from()}→{@link #to()} version
  *       range, so the Change-Package Inspector can fetch {@code getChanges(projectId, from, to)} and show exactly
  *       what the commit/update sent.</li>
- *   <li><b>Server audit (best-effort).</b> The persisted {@link AuditEvent} carries no {@code traceId}, so
- *       {@link #matchesAudit(AuditEvent)} keys on the resulting version id appearing in the event's target or
- *       detail. Exact server correlation is by the {@link #traceId()} against the server's own logs — the value this
- *       type always surfaces for a manual grep (§5's "or server logs by traceId").</li>
+ *   <li><b>Server audit (exact, with a fallback).</b> {@link #matchesAudit(AuditEvent)} first keys on the
+ *       {@link AuditEvent#traceId()} the server now stamps from the request's propagated {@code traceparent} — an
+ *       exact match with this row's {@link #traceId()}. For an event with no trace id (a background job, or a trail
+ *       recorded before trace capture) it falls back to the heuristic of the resulting version id appearing in the
+ *       event's target or detail. {@link #traceId()} is always exposed for a manual server-log grep.</li>
  * </ul>
  */
 public final class TraceCorrelation {
@@ -57,16 +58,21 @@ public final class TraceCorrelation {
     }
 
     /**
-     * Best-effort match of a server audit record to this trace row: true when the resulting version id appears in
-     * the event's {@code target} or {@code detail}. Audit records carry no trace id, so this is a heuristic; the
-     * authoritative correlation is {@link #traceId()} against the server logs.
+     * Matches a server audit record to this trace row. The exact key is the {@code traceId}: when the audit event
+     * carries one (stamped by the server from the request's {@code traceparent}) it must equal this row's trace id.
+     * When the event has no trace id — a background job, or a trail recorded before trace capture — it falls back to
+     * the heuristic that the resulting version id appears in the event's {@code target} or {@code detail}.
      */
     public boolean matchesAudit(AuditEvent event) {
-        String version = entry.toVersion();
-        if (version == null || event == null) {
+        if (event == null) {
             return false;
         }
-        return contains(event.target(), version) || contains(event.detail(), version);
+        String rowTrace = entry.traceId();
+        if (event.traceId() != null && rowTrace != null) {
+            return event.traceId().equals(rowTrace); // exact: same request produced both the trace row and the audit
+        }
+        String version = entry.toVersion();
+        return version != null && (contains(event.target(), version) || contains(event.detail(), version));
     }
 
     private static boolean contains(String haystack, String needle) {

@@ -534,7 +534,14 @@ public final class AdminControlApi {
     }
 
     private void record(Session s, String action, String target, String detail) {
-        audit.record(new AuditEvent(s.username(), clock.getAsLong(), action, target, detail));
+        audit.record(new AuditEvent(s.username(), clock.getAsLong(), action, target, detail, currentTraceId()));
+    }
+
+    /** The W3C trace id of the current request (propagated by the client), or {@code null} outside a request. */
+    private static String currentTraceId() {
+        com.humanfactor.emf.repository.tracing.SpanContext span =
+                com.humanfactor.emf.repository.tracing.TraceContext.current();
+        return span == null ? null : span.traceId();
     }
 
     private void emit(String kind, String action, String target) {

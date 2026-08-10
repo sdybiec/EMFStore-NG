@@ -38,6 +38,28 @@ class TraceCorrelationTest {
     }
 
     @Test
+    void matchesAnAuditEventByExactTraceId() {
+        TraceCorrelation c = new TraceCorrelation(versioned("v1", "v2"));
+        String trace = "abc123def456abc123def456abc12300";
+        AuditEvent sameTrace = new AuditEvent("alice", 1000, "acl-grant", "lib", "carol=WRITER", trace);
+        AuditEvent otherTrace = new AuditEvent("alice", 1000, "acl-grant", "lib", "carol=WRITER",
+                "ffffffffffffffffffffffffffffffff");
+
+        assertTrue(c.matchesAudit(sameTrace), "same propagated trace id → exact match");
+        assertFalse(c.matchesAudit(otherTrace), "a different trace id does not match, even on the same target");
+    }
+
+    @Test
+    void exactTraceIdWinsOverTheVersionHeuristic() {
+        // The event names the row's version (would match heuristically) but carries a different trace id — the
+        // exact trace-id key takes precedence and rejects it.
+        TraceCorrelation c = new TraceCorrelation(versioned("v1", "v2"));
+        AuditEvent misleading = new AuditEvent("alice", 1000, "acl-grant", "lib @ v2", "landed v2",
+                "ffffffffffffffffffffffffffffffff");
+        assertFalse(c.matchesAudit(misleading));
+    }
+
+    @Test
     void matchesAnAuditEventThatNamesTheResultingVersion() {
         TraceCorrelation c = new TraceCorrelation(versioned("v1", "v2"));
         AuditEvent onVersion = new AuditEvent("alice", 1000, "commit", "project P @ v2", "committed 3 ops");
