@@ -63,6 +63,7 @@ integration tests, except the two pieces noted as deferred.
 | `listProjects` / `deleteProject` | M4 | ✅ done | `SecuredRepositoryService` + `PersistenceProvider.deleteProject`; `RepositoryHttpClient.{listProjects,deleteProject}` | `ProjectAdminOverHttpTest` |
 | `previewUpdate` (dry-run incoming change package) | M5 | ✅ done | `SynchronizationController.previewUpdate` → `client.UpdatePreview` | `SynchronizationControllerPreviewTest` |
 | `VersionSummary` topology (`previous`, `mergedFrom`) | M7 | ✅ done | `VersionSummary` + server/client `history` | `HistoryTopologyOverHttpTest` |
+| Version-event SSE stream (`GET /projects/{id}/events`) for push auto-update | realtime | ✅ done | `RepositoryHttpServer.withNotifications` + `streamVersionEvents`; `RepositoryHttpClient.subscribeVersionEvents` | `AutoUpdateOverSseTest` |
 | `VersionSummary` tags | M7 | ⏳ deferred | needs a tag store (no data source on `Version` yet) | — |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
 | Blob GC pass consuming the reachability set | M9 | ⏳ deferred | `BlobStore.gc(reachable)` has no caller to wire into yet | — |
@@ -82,6 +83,40 @@ these production implementations, so the RCP view-models drive the extensions ab
 | `HttpAclGateway` | M8 | `AclGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
 | `ControllerSyncGateway` | M5 | `SyncGateway` → `ProjectSpace` + `SynchronizationController` | `WorkbenchGatewaysOverHttpTest` |
 | in-process `LocalServerLauncher` | M3 | `LocalServerLauncher`/`ServerHandle` → `ServerLauncher.Node` | `LocalServerControllerOverLauncherTest` |
+| `SseCommitNotifier` | realtime | `RemoteCommitNotifier` → `RepositoryHttpClient.subscribeVersionEvents` (SSE) → `AutoUpdater` | `AutoUpdateOverSseTest` |
+
+## Real-time auto-update (push, no polling)
+
+A checked-out project can refresh itself the moment someone else commits, instead of relying only on a manual
+**Update**. The `AutoUpdater` (`com.vellum.workbench.core.realtime`) watches a project through a
+`RemoteCommitNotifier` seam; on each remote `VersionEvent` it runs the same `SyncGateway.update()` as M5 through an
+`UpdateGuard`, then reports the outcome (`UPDATED` refreshes editors/History; `CONFLICT` hands off to the Merge
+Wizard — never a silent merge). The seam has two production bindings, one per deployment shape:
+
+- **Co-located server** — `NotificationTransportCommitNotifier` subscribes directly to the in-process SDK
+  `NotificationTransport` version-event bus the server publishes to. No network hop.
+- **Remote HTTP server** — `SseCommitNotifier` subscribes to a **Server-Sent Events** stream over the same HTTP
+  transport as every other call, so a remote workbench gets push notifications without polling.
+
+### Version-event SSE endpoint
+
+`GET /projects/{id}/events` — a long-lived `text/event-stream` (spec §14.5), READ-gated (authorized via `headOf`
+before the stream is held open, so authz failures return cleanly rather than mid-stream).
+
+- **Frames.** One `data:` frame per commit carrying `{ projectId, branch, version }` as JSON; a `: ping` comment
+  frame every 20 s while idle keeps the connection and any intermediaries warm.
+- **Server fan-out.** `RepositoryHttpServer.withNotifications(bus)` attaches the same `NotificationTransport` the
+  service publishes to. The server subscribes **once per project** and fans each event into a per-connection queue;
+  the write to each queue is a non-blocking `offer`, so one slow client can never stall the publisher or the other
+  subscribers. Needs a worker pool (`withWorkerThreads`) so a held-open stream never starves other requests.
+- **Client.** `RepositoryHttpClient.subscribeVersionEvents(projectId, onCommit)` opens the stream, blocks until
+  the server's handshake line arrives (so no commit is missed between subscribe and the first read), then a daemon
+  reader thread parses frames; it returns an `AutoCloseable` that closes the stream and stops the thread.
+
+The auto-update logic is identical across both bindings — only the source of the `VersionEvent`s differs — and
+`com.vellum.workbench.core` still depends only on `repository-client`, never `repository-server` (ADR 0001).
+Verified end-to-end by `AutoUpdateOverSseTest`: client A commits over HTTP and client B auto-updates over its SSE
+stream, with a second case asserting the frame carries the right `projectId`/`branch`/`version`.
 
 ## Implementation status
 

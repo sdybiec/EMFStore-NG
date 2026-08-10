@@ -124,6 +124,12 @@ public final class RepositoryHttpServer {
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
 
+    // Version-event SSE (GET /projects/{id}/events). null transport ⇒ the stream opens but only heartbeats.
+    private com.humanfactor.emf.repository.event.NotificationTransport notifications;
+    private final java.util.Map<String, java.util.List<java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent>>>
+            eventClients = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> eventSubscribedProjects = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
         this(server, sessions, port, null);
@@ -289,6 +295,18 @@ public final class RepositoryHttpServer {
     public RepositoryHttpServer withExecutor(Executor executor) {
         this.executor = executor;
         this.ownedExecutor = null; // caller-owned — do not shut down on stop()
+        return this;
+    }
+
+    /**
+     * Attaches the version-event bus so {@code GET /projects/&#123;id&#125;/events} streams {@code VersionEvent}s
+     * over SSE (spec §14.5). Pass the same {@link com.humanfactor.emf.repository.event.NotificationTransport} the
+     * {@code RepositoryService} publishes to. Must be called before {@link #start()}; needs a worker pool
+     * ({@link #withWorkerThreads}) so a held-open stream never starves other requests.
+     */
+    public RepositoryHttpServer withNotifications(
+            com.humanfactor.emf.repository.event.NotificationTransport notifications) {
+        this.notifications = notifications;
         return this;
     }
 
@@ -651,6 +669,12 @@ public final class RepositoryHttpServer {
                         return listGrants(sid, projectId);
                     }
                     break;
+                case "events":
+                    if (method.equals("GET")) {
+                        streamVersionEvents(ex, sid, projectId);
+                        return HANDLED;
+                    }
+                    break;
                 case "lock":
                     if (method.equals("POST")) {
                         return Json.obj("token", WireCodec.encodeLock(server.acquireLock(sid, projectId)));
@@ -689,6 +713,69 @@ public final class RepositoryHttpServer {
             grants.put(e.getKey(), e.getValue().name());
         }
         return Json.obj("grants", grants);
+    }
+
+    /**
+     * Streams a project's {@code VersionEvent}s over SSE (spec §14.5). READ-gated. Holds the connection open,
+     * pushing a {@code data:} frame per commit and a {@code : ping} heartbeat while idle; ends when the client
+     * disconnects. Requires {@link #withNotifications}; without it the stream opens but only heartbeats.
+     */
+    private void streamVersionEvents(ServerExchange ex, SessionId sid, String projectId) throws IOException {
+        server.headOf(sid, projectId, Branch.DEFAULT); // authorize READ (throws cleanly before we hold the stream)
+        ex.setResponseHeader("Content-Type", "text/event-stream; charset=utf-8");
+        ex.setResponseHeader("Cache-Control", "no-cache");
+        ex.setResponseHeader("Connection", "keep-alive");
+
+        java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue = connectEvents(projectId);
+        try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
+            os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            while (!Thread.currentThread().isInterrupted()) {
+                com.humanfactor.emf.repository.event.VersionEvent event =
+                        queue.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+                if (event == null) {
+                    os.write(": ping\n\n".getBytes(StandardCharsets.UTF_8)); // heartbeat
+                } else {
+                    os.write(("data: " + Json.write(Json.obj(
+                            "projectId", event.projectId(),
+                            "branch", event.branch(),
+                            "version", event.version().value())) + "\n\n").getBytes(StandardCharsets.UTF_8));
+                }
+                os.flush();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException disconnected) {
+            // client closed the stream — normal
+        } finally {
+            disconnectEvents(projectId, queue);
+        }
+    }
+
+    /** Registers a per-connection queue and (once per project) fans the bus into every connected queue. */
+    private java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> connectEvents(String projectId) {
+        java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+        eventClients.computeIfAbsent(projectId, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(queue);
+        if (notifications != null && eventSubscribedProjects.add(projectId)) {
+            notifications.subscribe(projectId, event -> {
+                var queues = eventClients.get(event.projectId());
+                if (queues != null) {
+                    for (var q : queues) {
+                        q.offer(event); // non-blocking: a slow client never blocks the publisher
+                    }
+                }
+            });
+        }
+        return queue;
+    }
+
+    private void disconnectEvents(String projectId,
+                                  java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue) {
+        var queues = eventClients.get(projectId);
+        if (queues != null) {
+            queues.remove(queue);
+        }
     }
 
     /** True for the routes that append a new version — the ones a draining node must refuse. */

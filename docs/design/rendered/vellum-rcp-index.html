@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Vellum Workbench — Specification Index</title>
+<style>
+  :root {
+    --bg: #F5F6F8;
+    --surface: #FFFFFF;
+    --surface-2: #EEF0F4;
+    --ink: #171A21;
+    --muted: #59606E;
+    --faint: #868D9B;
+    --line: #E1E4EA;
+    --line-strong: #CDD2DC;
+    --accent: #3552B5;
+    --accent-soft: #E8ECF9;
+    --amber: #A9640C;
+    --amber-soft: #F4E9D6;
+    --schematic-bg: #0E1524;
+    --schematic-ink: #E6ECF8;
+    --schematic-line: #33405E;
+
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+    --maxw: 1060px;
+    --textw: 70ch;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1218;
+      --surface: #171B23;
+      --surface-2: #1E232E;
+      --ink: #E9ECF2;
+      --muted: #9AA2B1;
+      --faint: #6B7382;
+      --line: #262C38;
+      --line-strong: #333B49;
+      --accent: #8298F2;
+      --accent-soft: #1B2440;
+      --amber: #DDA24C;
+      --amber-soft: #2A2313;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1218;
+    --surface: #171B23;
+    --surface-2: #1E232E;
+    --ink: #E9ECF2;
+    --muted: #9AA2B1;
+    --faint: #6B7382;
+    --line: #262C38;
+    --line-strong: #333B49;
+    --accent: #8298F2;
+    --accent-soft: #1B2440;
+    --amber: #DDA24C;
+    --amber-soft: #2A2313;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .wrap {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: clamp(2rem, 5vw, 4.5rem) clamp(1.1rem, 4vw, 2.5rem) 5rem;
+  }
+
+  /* ---------- masthead ---------- */
+  .masthead { position: relative; }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 1.1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 26px; height: 2px;
+    background: var(--accent);
+    display: inline-block;
+  }
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(2.3rem, 5.4vw, 3.5rem);
+    line-height: 1.04;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+    margin: 0 0 0.5rem;
+  }
+  h1 .sub { color: var(--muted); font-style: italic; font-weight: 500; }
+  .dek {
+    max-width: var(--textw);
+    color: var(--muted);
+    font-size: 1.08rem;
+    margin: 0.6rem 0 0;
+  }
+  .metarow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.9rem;
+    margin-top: 1.7rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .metarow span {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.28rem 0.75rem;
+    white-space: nowrap;
+  }
+  .metarow b { color: var(--ink); font-weight: 600; }
+
+  .rule {
+    height: 1px;
+    background: var(--line);
+    border: 0;
+    margin: clamp(2.2rem, 5vw, 3.4rem) 0;
+  }
+
+  /* ---------- section headings ---------- */
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.85rem;
+    margin: 0 0 1.4rem;
+  }
+  .sec-head .idx {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--accent);
+    letter-spacing: 0.04em;
+  }
+  .sec-head h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.35rem, 3vw, 1.75rem);
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  .sec-note { color: var(--muted); font-size: 0.96rem; max-width: var(--textw); margin: 0 0 1.6rem; }
+  .rt-list { list-style: none; max-width: var(--textw); margin: 0 0 0.4rem; padding: 0; display: grid; gap: 0.7rem; }
+  .rt-list li { position: relative; padding-left: 1.15rem; color: var(--muted); font-size: 0.96rem; line-height: 1.5; }
+  .rt-list li::before { content: "→"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .rt-list li b { color: var(--ink); }
+
+  /* ---------- master spec card ---------- */
+  .master {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 12px;
+    padding: 1.5rem 1.6rem;
+    text-decoration: none;
+    color: inherit;
+  }
+  .master .kicker {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.55rem;
+  }
+  .master h3 {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin: 0 0 0.4rem;
+  }
+  .master p { margin: 0 0 0.7rem; color: var(--muted); max-width: 64ch; }
+  .filepath {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    color: var(--faint);
+  }
+  .filepath .dir { opacity: 0.72; }
+
+  /* ---------- schematic panel ---------- */
+  .schematic {
+    background: var(--schematic-bg);
+    border: 1px solid #1c2740;
+    border-radius: 14px;
+    padding: 1.6rem 1.4rem 1.3rem;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.03) inset;
+  }
+  .schematic .sch-label {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #7f8cad;
+    margin-bottom: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+  }
+  .sch-scroll { overflow-x: auto; }
+  .mermaid { min-width: 640px; text-align: center; }
+  .mermaid svg { max-width: 100%; height: auto; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.4rem;
+    margin-top: 1.1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #1e2942;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: #aeb8d2;
+  }
+  .legend .lg { display: flex; align-items: center; gap: 0.5rem; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+  .swatch.crit { background: #2f6df6; }
+  .swatch.br { background: #182740; border: 1px solid #3a4d78; }
+  .critpath {
+    margin-top: 1.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.86rem;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.55rem;
+  }
+  .critpath .lab {
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 0.72rem;
+    margin-right: 0.3rem;
+  }
+  .critpath b {
+    color: var(--ink);
+    background: var(--accent-soft);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.12rem 0.5rem;
+    font-weight: 600;
+  }
+  .critpath .arw { color: var(--faint); }
+
+  /* ---------- drill-down list ---------- */
+  .docs { display: flex; flex-direction: column; gap: 0.85rem; }
+  .doc {
+    display: grid;
+    grid-template-columns: 128px 1fr;
+    gap: 0 1.3rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--line-strong);
+    border-radius: 11px;
+    padding: 1.15rem 1.35rem;
+  }
+  .doc[data-track="crit"] { border-left-color: var(--accent); }
+  .doc .badge {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 0.92rem;
+    letter-spacing: 0.02em;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    align-content: start;
+  }
+  .doc .badge .m {
+    padding: 0.14rem 0.46rem;
+    border-radius: 6px;
+    line-height: 1.3;
+  }
+  .doc .badge .m.crit { background: var(--accent); color: #fff; }
+  .doc[data-theme] { }
+  .doc .badge .m.br {
+    background: var(--surface-2);
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .doc .body h3 {
+    font-family: var(--font-display);
+    font-size: 1.16rem;
+    font-weight: 600;
+    margin: 0.05rem 0 0.35rem;
+  }
+  .doc .body p { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.96rem; max-width: 66ch; }
+  .doc .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+  }
+  .ext-pill {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--amber);
+    background: var(--amber-soft);
+    border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+    border-radius: 999px;
+    padding: 0.18rem 0.62rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .ext-pill::before {
+    content: "";
+    width: 7px; height: 7px; border-radius: 999px;
+    background: var(--amber);
+  }
+
+  .status {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    display: inline-block;
+  }
+  .status.done {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .status.deferred {
+    color: var(--amber);
+    background: var(--amber-soft);
+    border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+  }
+
+  @media (max-width: 620px) {
+    .doc { grid-template-columns: 1fr; gap: 0.6rem; }
+  }
+
+  /* ---------- extensions table ---------- */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 580px; }
+  thead th {
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    font-weight: 600;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  tbody td {
+    padding: 0.9rem 1.1rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    font-size: 0.94rem;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td .code { font-family: var(--font-mono); font-size: 0.86rem; color: var(--ink); }
+  td .ms { font-family: var(--font-mono); font-weight: 600; color: var(--amber); }
+  td .nat { color: var(--muted); }
+
+  /* ---------- ADRs ---------- */
+  .adrs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem; }
+  .adr {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 1.1rem 1.2rem;
+  }
+  .adr .num {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .adr h4 { font-family: var(--font-display); font-size: 1.08rem; font-weight: 600; margin: 0.35rem 0 0.4rem; }
+  .adr p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+  /* ---------- footer ---------- */
+  footer {
+    margin-top: 3.5rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--faint);
+  }
+
+  /* ---------- theme toggle ---------- */
+  .toggle {
+    position: absolute;
+    top: 0; right: 0;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.4rem 0.85rem;
+    cursor: pointer;
+  }
+  .toggle:hover { border-color: var(--line-strong); color: var(--ink); }
+  .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  section { margin-top: clamp(2.4rem, 5vw, 3.6rem); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <p class="eyebrow">Specification Index</p>
+    <h1>Vellum Workbench<br><span class="sub">Eclipse RCP sample application</span></h1>
+    <p class="dek">A reference client that lets first-time users try the Vellum model-versioning platform with their
+      own EMF models, and lets developers exercise its client/server features through the offline SDK. This index
+      maps the master spec to one drill-down per milestone, and consolidates the small server extensions the app
+      requires.</p>
+    <div class="metarow">
+      <span><b>12</b> milestones</span>
+      <span><b>10</b> drill-downs</span>
+      <span><b>8</b> server extensions</span>
+      <span><b>6</b> gateway bindings</span>
+      <span><b>72</b> core tests</span>
+      <span><b>3</b> ADRs</span>
+      <span>module <b>repository-rcp</b></span>
+    </div>
+  </header>
+
+  <hr class="rule">
+
+  <!-- MASTER SPEC -->
+  <div class="sec-head"><span class="idx">00</span><h2>Master specification</h2></div>
+  <p class="sec-note">Start here for the whole picture; open a drill-down for the design detail, pseudo-code, and
+    diagrams of a single milestone.</p>
+  <a class="master" href="#">
+    <div class="kicker">Root document</div>
+    <h3>Vellum Workbench — RCP Sample Application Specification</h3>
+    <p>Purpose, personas, bundle/feature structure, workbench UI, domain model, the sync workflows, the server ACL
+      extension (§8), and the full M0–M11 plan.</p>
+    <div class="filepath"><span class="dir">docs/design/</span>vellum-rcp-application.md</div>
+  </a>
+
+  <!-- MILESTONE MAP -->
+  <section>
+    <div class="sec-head"><span class="idx">01</span><h2>Milestone map</h2></div>
+    <p class="sec-note">Dependencies between milestones. The bright spine is the critical path; muted nodes branch
+      off once their prerequisite lands and later reconverge on packaging.</p>
+    <div class="schematic">
+      <div class="sch-label"><span>Build dependency graph</span><span>M0 → M11</span></div>
+      <div class="sch-scroll">
+<div class="mermaid"><svg id="mmd0" width="100%" xmlns="http://www.w3.org/2000/svg" class="flowchart" style="max-width: 1450.359375px;" viewBox="0 0 1450.359375 563" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#mmd0{font-size:13px;fill:#e6ecf8;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mmd0 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mmd0 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mmd0 .error-icon{fill:hsl(40.9756097561, 48.2352941176%, 21.6666666667%);}#mmd0 .error-text{fill:rgb(173.0999999999, 189.9999999999, 226.3999999999);stroke:rgb(173.0999999999, 189.9999999999, 226.3999999999);}#mmd0 .edge-thickness-normal{stroke-width:1px;}#mmd0 .edge-thickness-thick{stroke-width:3.5px;}#mmd0 .edge-pattern-solid{stroke-dasharray:0;}#mmd0 .edge-thickness-invisible{stroke-width:0;fill:none;}#mmd0 .edge-pattern-dashed{stroke-dasharray:3;}#mmd0 .edge-pattern-dotted{stroke-dasharray:2;}#mmd0 .marker{fill:#4a5a80;stroke:#4a5a80;}#mmd0 .marker.cross{stroke:#4a5a80;}#mmd0 svg{font-size:13px;}#mmd0 p{margin:0;}#mmd0 .label{color:#e6ecf8;}#mmd0 .cluster-label text{fill:rgb(173.0999999999, 189.9999999999, 226.3999999999);}#mmd0 .cluster-label span{color:rgb(173.0999999999, 189.9999999999, 226.3999999999);}#mmd0 .cluster-label span p{background-color:transparent;}#mmd0 .label text,#mmd0 span{fill:#e6ecf8;color:#e6ecf8;}#mmd0 .node rect,#mmd0 .node circle,#mmd0 .node ellipse,#mmd0 .node polygon,#mmd0 .node path{fill:#16233f;stroke:#3a4d78;stroke-width:1px;}#mmd0 .rough-node .label text,#mmd0 .node .label text,#mmd0 .image-shape .label,#mmd0 .icon-shape .label{text-anchor:middle;}#mmd0 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mmd0 .rough-node .label,#mmd0 .node .label,#mmd0 .image-shape .label,#mmd0 .icon-shape .label{text-align:center;}#mmd0 .node.clickable{cursor:pointer;}#mmd0 .root .anchor path{fill:#4a5a80!important;stroke-width:0;stroke:#4a5a80;}#mmd0 .arrowheadPath{fill:#f1eadb;}#mmd0 .edgePath .path{stroke:#4a5a80;stroke-width:1px;}#mmd0 .flowchart-link{stroke:#4a5a80;fill:none;}#mmd0 .edgeLabel{background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);text-align:center;}#mmd0 .edgeLabel p{background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);}#mmd0 .edgeLabel rect{opacity:0.5;background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);fill:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);}#mmd0 .labelBkg{background-color:rgba(35.0000000001, 63.0000000001, 22.0000000001, 0.5);}#mmd0 .cluster rect{fill:hsl(40.9756097561, 48.2352941176%, 21.6666666667%);stroke:hsl(40.9756097561, 8.2352941176%, 11.6666666667%);stroke-width:1px;}#mmd0 .cluster text{fill:rgb(173.0999999999, 189.9999999999, 226.3999999999);}#mmd0 .cluster span{color:rgb(173.0999999999, 189.9999999999, 226.3999999999);}#mmd0 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-size:12px;background:hsl(40.9756097561, 48.2352941176%, 21.6666666667%);border:1px solid hsl(40.9756097561, 8.2352941176%, 11.6666666667%);border-radius:2px;pointer-events:none;z-index:100;}#mmd0 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#e6ecf8;}#mmd0 rect.text{fill:none;stroke-width:0;}#mmd0 .icon-shape,#mmd0 .image-shape{background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);text-align:center;}#mmd0 .icon-shape p,#mmd0 .image-shape p{background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);padding:2px;}#mmd0 .icon-shape .label rect,#mmd0 .image-shape .label rect{opacity:0.5;background-color:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);fill:hsl(100.9756097561, 48.2352941176%, 16.6666666667%);}#mmd0 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mmd0 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mmd0 .node .neo-node{stroke:#3a4d78;}#mmd0 [data-look="neo"].node rect,#mmd0 [data-look="neo"].cluster rect,#mmd0 [data-look="neo"].node polygon{stroke:url(#mmd0-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd0 [data-look="neo"].swimlane.cluster rect{filter:none;}#mmd0 [data-look="neo"].node path{stroke:url(#mmd0-gradient);stroke-width:1px;}#mmd0 [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd0 [data-look="neo"].node .neo-line path{stroke:#3a4d78;filter:none;}#mmd0 [data-look="neo"].node circle{stroke:url(#mmd0-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd0 [data-look="neo"].node circle .state-start{fill:#000000;}#mmd0 [data-look="neo"].icon-shape .icon{fill:url(#mmd0-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd0 [data-look="neo"].icon-shape .icon-neo path{stroke:url(#mmd0-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd0 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}#mmd0 .crit>*{fill:rgb(47, 109, 246)!important;stroke:rgb(126, 166, 255)!important;color:rgb(255, 255, 255)!important;stroke-width:1.2px!important;}#mmd0 .crit span{fill:rgb(47, 109, 246)!important;stroke:rgb(126, 166, 255)!important;color:rgb(255, 255, 255)!important;stroke-width:1.2px!important;}#mmd0 .crit tspan{fill:rgb(255, 255, 255)!important;}#mmd0 .br>*{fill:rgb(24, 39, 64)!important;stroke:rgb(58, 77, 120)!important;color:rgb(201, 214, 239)!important;stroke-width:1px!important;}#mmd0 .br span{fill:rgb(24, 39, 64)!important;stroke:rgb(58, 77, 120)!important;color:rgb(201, 214, 239)!important;stroke-width:1px!important;}#mmd0 .br tspan{fill:rgb(201, 214, 239)!important;}</style><g><marker id="mmd0_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd0_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd0_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd0_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></polygon></marker><marker id="mmd0_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd0_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd0_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd0_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd0_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd0_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd0_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"></path></marker><marker id="mmd0_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M157.313,281.5L161.479,281.5C165.646,281.5,173.979,281.5,181.646,281.5C189.313,281.5,196.313,281.5,199.813,281.5L203.313,281.5" id="mmd0-L_M0_M1_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M0_M1_0" data-points="W3sieCI6MTU3LjMxMjUsInkiOjI4MS41fSx7IngiOjE4Mi4zMTI1LCJ5IjoyODEuNX0seyJ4IjoyMDcuMzEyNSwieSI6MjgxLjV9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M273.365,256.75L285.793,219.417C298.222,182.083,323.08,107.417,352.467,70.083C381.854,32.75,415.771,32.75,449.688,32.75C483.604,32.75,517.521,32.75,553.273,32.75C589.026,32.75,626.615,32.75,664.203,32.75C701.792,32.75,739.38,32.75,777.031,32.75C814.682,32.75,852.396,32.75,890.109,32.75C927.823,32.75,965.536,32.75,987.893,32.75C1010.25,32.75,1017.25,32.75,1020.75,32.75L1024.25,32.75" id="mmd0-L_M1_M2_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M1_M2_0" data-points="W3sieCI6MjczLjM2NDYzNTY3ODM5MTk1LCJ5IjoyNTYuNzV9LHsieCI6MzQ3LjkzNzUsInkiOjMyLjc1fSx7IngiOjQ0OS42ODc1LCJ5IjozMi43NX0seyJ4Ijo1NTEuNDM3NSwieSI6MzIuNzV9LHsieCI6NjY0LjIwMzEyNSwieSI6MzIuNzV9LHsieCI6Nzc2Ljk2ODc1LCJ5IjozMi43NX0seyJ4Ijo4OTAuMTA5Mzc1LCJ5IjozMi43NX0seyJ4IjoxMDAzLjI1LCJ5IjozMi43NX0seyJ4IjoxMDI4LjI1LCJ5IjozMi43NX1d" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M278.858,306.25L290.371,327C301.884,347.75,324.911,389.25,339.924,410C354.938,430.75,361.938,430.75,365.438,430.75L368.938,430.75" id="mmd0-L_M1_M3_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M1_M3_0" data-points="W3sieCI6Mjc4Ljg1NzcyNjEzMDY1MzI1LCJ5IjozMDYuMjV9LHsieCI6MzQ3LjkzNzUsInkiOjQzMC43NX0seyJ4IjozNzIuOTM3NSwieSI6NDMwLjc1fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M474.997,406L487.737,393.542C500.477,381.083,525.957,356.167,542.197,343.708C558.438,331.25,565.438,331.25,568.938,331.25L572.438,331.25" id="mmd0-L_M3_M4_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M3_M4_0" data-points="W3sieCI6NDc0Ljk5NzE3MzM2NjgzNDE1LCJ5Ijo0MDZ9LHsieCI6NTUxLjQzNzUsInkiOjMzMS4yNX0seyJ4Ijo1NzYuNDM3NSwieSI6MzMxLjI1fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M682.903,306.5L698.581,285.75C714.258,265,745.613,223.5,764.791,202.75C783.969,182,790.969,182,794.469,182L797.969,182" id="mmd0-L_M4_M5_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M4_M5_0" data-points="W3sieCI6NjgyLjkwMjk1MjI2MTMwNjUsInkiOjMwNi41fSx7IngiOjc3Ni45Njg3NSwieSI6MTgyfSx7IngiOjgwMS45Njg3NSwieSI6MTgyfV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M946.395,157.25L955.871,153.083C965.347,148.917,984.298,140.583,998.505,136.417C1012.711,132.25,1022.172,132.25,1026.902,132.25L1031.633,132.25" id="mmd0-L_M5_M6_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M5_M6_0" data-points="W3sieCI6OTQ2LjM5NTQxNDU3Mjg2NDMsInkiOjE1Ny4yNX0seyJ4IjoxMDAzLjI1LCJ5IjoxMzIuMjV9LHsieCI6MTAzNS42MzI4MTI1LCJ5IjoxMzIuMjV9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1188.307,107.5L1195.48,105C1202.653,102.5,1216.998,97.5,1239.912,113.575C1262.826,129.649,1294.309,166.799,1310.05,185.374L1325.791,203.948" id="mmd0-L_M6_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M6_M11_0" data-points="W3sieCI6MTE4OC4zMDcxOTMzOTYyMjY1LCJ5IjoxMDcuNX0seyJ4IjoxMjMxLjM0Mzc1LCJ5Ijo5Mi41fSx7IngiOjEzMjguMzc3MTAzOTA0ODQ3NCwieSI6MjA3fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M946.395,206.75L955.871,210.917C965.347,215.083,984.298,223.417,1001.458,227.583C1018.617,231.75,1033.984,231.75,1041.668,231.75L1049.352,231.75" id="mmd0-L_M5_M7_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M5_M7_0" data-points="W3sieCI6OTQ2LjM5NTQxNDU3Mjg2NDMsInkiOjIwNi43NX0seyJ4IjoxMDAzLjI1LCJ5IjoyMzEuNzV9LHsieCI6MTA1My4zNTE1NjI1LCJ5IjoyMzEuNzV9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M751.969,331.25L756.135,331.25C760.302,331.25,768.635,331.25,791.659,331.25C814.682,331.25,852.396,331.25,890.109,331.25C927.823,331.25,965.536,331.25,988.979,331.25C1012.422,331.25,1021.594,331.25,1026.18,331.25L1030.766,331.25" id="mmd0-L_M4_M8_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M4_M8_0" data-points="W3sieCI6NzUxLjk2ODc1LCJ5IjozMzEuMjV9LHsieCI6Nzc2Ljk2ODc1LCJ5IjozMzEuMjV9LHsieCI6ODkwLjEwOTM3NSwieSI6MzMxLjI1fSx7IngiOjEwMDMuMjUsInkiOjMzMS4yNX0seyJ4IjoxMDM0Ljc2NTYyNSwieSI6MzMxLjI1fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M692.253,356L706.372,368.458C720.491,380.917,748.73,405.833,781.706,418.292C814.682,430.75,852.396,430.75,890.109,430.75C927.823,430.75,965.536,430.75,990.872,430.75C1016.208,430.75,1029.167,430.75,1035.646,430.75L1042.125,430.75" id="mmd0-L_M4_M9_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M4_M9_0" data-points="W3sieCI6NjkyLjI1Mjg2NTg5MTk1OTgsInkiOjM1Nn0seyJ4Ijo3NzYuOTY4NzUsInkiOjQzMC43NX0seyJ4Ijo4OTAuMTA5Mzc1LCJ5Ijo0MzAuNzV9LHsieCI6MTAwMy4yNSwieSI6NDMwLjc1fSx7IngiOjEwNDYuMTI1LCJ5Ijo0MzAuNzV9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M474.997,455.5L487.737,467.958C500.477,480.417,525.957,505.333,557.492,517.792C589.026,530.25,626.615,530.25,664.203,530.25C701.792,530.25,739.38,530.25,777.031,530.25C814.682,530.25,852.396,530.25,890.109,530.25C927.823,530.25,965.536,530.25,990.273,530.25C1015.01,530.25,1026.771,530.25,1032.651,530.25L1038.531,530.25" id="mmd0-L_M3_M10_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M3_M10_0" data-points="W3sieCI6NDc0Ljk5NzE3MzM2NjgzNDE1LCJ5Ijo0NTUuNX0seyJ4Ijo1NTEuNDM3NSwieSI6NTMwLjI1fSx7IngiOjY2NC4yMDMxMjUsInkiOjUzMC4yNX0seyJ4Ijo3NzYuOTY4NzUsInkiOjUzMC4yNX0seyJ4Ijo4OTAuMTA5Mzc1LCJ5Ijo1MzAuMjV9LHsieCI6MTAwMy4yNSwieSI6NTMwLjI1fSx7IngiOjEwNDIuNTMxMjUsInkiOjUzMC4yNX1d" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1206.344,32.75L1210.51,32.75C1214.677,32.75,1223.01,32.75,1244.059,61.218C1265.107,89.686,1298.871,146.623,1315.753,175.091L1332.634,203.559" id="mmd0-L_M2_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M2_M11_0" data-points="W3sieCI6MTIwNi4zNDM3NSwieSI6MzIuNzV9LHsieCI6MTIzMS4zNDM3NSwieSI6MzIuNzV9LHsieCI6MTMzNC42NzQ3MTE0NDc4NjQ0LCJ5IjoyMDd9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1188.307,157L1195.48,159.5C1202.653,162,1216.998,167,1235.097,175.032C1253.196,183.064,1275.049,194.129,1285.975,199.661L1296.901,205.193" id="mmd0-L_M6_M11_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M6_M11_2" data-points="W3sieCI6MTE4OC4zMDcxOTMzOTYyMjY1LCJ5IjoxNTd9LHsieCI6MTIzMS4zNDM3NSwieSI6MTcyfSx7IngiOjEzMDAuNDY5NjY1MjcxOTY2NSwieSI6MjA3fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1181.242,231.75L1189.592,231.75C1197.943,231.75,1214.643,231.75,1226.493,231.75C1238.344,231.75,1245.344,231.75,1248.844,231.75L1252.344,231.75" id="mmd0-L_M7_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M7_M11_0" data-points="W3sieCI6MTE4MS4yNDIxODc1LCJ5IjoyMzEuNzV9LHsieCI6MTIzMS4zNDM3NSwieSI6MjMxLjc1fSx7IngiOjEyNTYuMzQzNzUsInkiOjIzMS43NX1d" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1199.828,331.25L1205.081,331.25C1210.333,331.25,1220.839,331.25,1240.357,319.221C1259.876,307.193,1288.408,283.136,1302.674,271.107L1316.94,259.078" id="mmd0-L_M8_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M8_M11_0" data-points="W3sieCI6MTE5OS44MjgxMjUsInkiOjMzMS4yNX0seyJ4IjoxMjMxLjM0Mzc1LCJ5IjozMzEuMjV9LHsieCI6MTMxOS45OTc4NjAzOTU3Mjg2LCJ5IjoyNTYuNX1d" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1188.469,430.75L1195.615,430.75C1202.76,430.75,1217.052,430.75,1241.08,402.282C1265.107,373.814,1298.871,316.877,1315.753,288.409L1332.634,259.941" id="mmd0-L_M9_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M9_M11_0" data-points="W3sieCI6MTE4OC40Njg3NSwieSI6NDMwLjc1fSx7IngiOjEyMzEuMzQzNzUsInkiOjQzMC43NX0seyJ4IjoxMzM0LjY3NDcxMTQ0Nzg2NDQsInkiOjI1Ni41fV0=" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path><path d="M1192.063,530.25L1198.609,530.25C1205.156,530.25,1218.25,530.25,1242.589,485.245C1266.928,440.24,1302.512,350.23,1320.304,305.225L1338.096,260.22" id="mmd0-L_M10_M11_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M10_M11_0" data-points="W3sieCI6MTE5Mi4wNjI1LCJ5Ijo1MzAuMjV9LHsieCI6MTIzMS4zNDM3NSwieSI6NTMwLjI1fSx7IngiOjEzMzkuNTY2OTk1MTMxOTA5NiwieSI6MjU2LjV9XQ==" data-look="classic" marker-end="url(#mmd0_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_M0_M1_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M1_M2_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M1_M3_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M3_M4_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M4_M5_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M5_M6_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M6_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M5_M7_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M4_M8_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M4_M9_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M3_M10_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M2_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M6_M11_2" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M7_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M8_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M9_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_M10_M11_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default crit " id="mmd0-flowchart-M0-0" data-look="classic" transform="translate(82.65625, 281.5)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-74.65625" y="-24.75" width="149.3125" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-44.65625, -9.75)"><rect></rect><foreignObject width="89.3125" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M0 · Scaffolding</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M1-1" data-look="classic" transform="translate(265.125, 281.5)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-57.8125" y="-24.75" width="115.625" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-27.8125, -9.75)"><rect></rect><foreignObject width="55.625" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M1 · Shell</p></span></div></foreignObject></g></g><g class="node default br " id="mmd0-flowchart-M2-3" data-look="classic" transform="translate(1117.296875, 32.75)"><rect class="basic label-container" style="fill:#182740 !important;stroke:#3a4d78 !important;stroke-width:1px !important" x="-89.046875" y="-24.75" width="178.09375" height="49.5"></rect><g class="label" style="color:#c9d6ef !important" transform="translate(-59.046875, -9.75)"><rect></rect><foreignObject width="118.09375" height="19.5"><div style="color: rgb(201, 214, 239) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#c9d6ef !important" class="nodeLabel "><p>M2 · EMF onboarding</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M3-5" data-look="classic" transform="translate(449.6875, 430.75)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-76.75" y="-24.75" width="153.5" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-46.75, -9.75)"><rect></rect><foreignObject width="93.5" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M3 · Local server</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M4-7" data-look="classic" transform="translate(664.203125, 331.25)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-87.765625" y="-24.75" width="175.53125" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-57.765625, -9.75)"><rect></rect><foreignObject width="115.53125" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M4 · Share / checkout</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M5-9" data-look="classic" transform="translate(890.109375, 182)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-88.140625" y="-24.75" width="176.28125" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-58.140625, -9.75)"><rect></rect><foreignObject width="116.28125" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M5 · Commit / update</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M6-11" data-look="classic" transform="translate(1117.296875, 132.25)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-81.6640625" y="-24.75" width="163.328125" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-51.6640625, -9.75)"><rect></rect><foreignObject width="103.328125" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M6 · Merge Wizard</p></span></div></foreignObject></g></g><g class="node default crit " id="mmd0-flowchart-M11-13" data-look="classic" transform="translate(1349.3515625, 231.75)"><rect class="basic label-container" style="fill:#2f6df6 !important;stroke:#7ea6ff !important;stroke-width:1.2px !important" x="-93.0078125" y="-24.75" width="186.015625" height="49.5"></rect><g class="label" style="color:#ffffff !important" transform="translate(-63.0078125, -9.75)"><rect></rect><foreignObject width="126.015625" height="19.5"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#ffffff !important" class="nodeLabel "><p>M11 · Packaging + tests</p></span></div></foreignObject></g></g><g class="node default br " id="mmd0-flowchart-M7-15" data-look="classic" transform="translate(1117.296875, 231.75)"><rect class="basic label-container" style="fill:#182740 !important;stroke:#3a4d78 !important;stroke-width:1px !important" x="-63.9453125" y="-24.75" width="127.890625" height="49.5"></rect><g class="label" style="color:#c9d6ef !important" transform="translate(-33.9453125, -9.75)"><rect></rect><foreignObject width="67.890625" height="19.5"><div style="color: rgb(201, 214, 239) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#c9d6ef !important" class="nodeLabel "><p>M7 · History</p></span></div></foreignObject></g></g><g class="node default br " id="mmd0-flowchart-M8-17" data-look="classic" transform="translate(1117.296875, 331.25)"><rect class="basic label-container" style="fill:#182740 !important;stroke:#3a4d78 !important;stroke-width:1px !important" x="-82.53125" y="-24.75" width="165.0625" height="49.5"></rect><g class="label" style="color:#c9d6ef !important" transform="translate(-52.53125, -9.75)"><rect></rect><foreignObject width="105.0625" height="19.5"><div style="color: rgb(201, 214, 239) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#c9d6ef !important" class="nodeLabel "><p>M8 · Access control</p></span></div></foreignObject></g></g><g class="node default br " id="mmd0-flowchart-M9-19" data-look="classic" transform="translate(1117.296875, 430.75)"><rect class="basic label-container" style="fill:#182740 !important;stroke:#3a4d78 !important;stroke-width:1px !important" x="-71.171875" y="-24.75" width="142.34375" height="49.5"></rect><g class="label" style="color:#c9d6ef !important" transform="translate(-41.171875, -9.75)"><rect></rect><foreignObject width="82.34375" height="19.5"><div style="color: rgb(201, 214, 239) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#c9d6ef !important" class="nodeLabel "><p>M9 · File / blob</p></span></div></foreignObject></g></g><g class="node default br " id="mmd0-flowchart-M10-21" data-look="classic" transform="translate(1117.296875, 530.25)"><rect class="basic label-container" style="fill:#182740 !important;stroke:#3a4d78 !important;stroke-width:1px !important" x="-74.765625" y="-24.75" width="149.53125" height="49.5"></rect><g class="label" style="color:#c9d6ef !important" transform="translate(-44.765625, -9.75)"><rect></rect><foreignObject width="89.53125" height="19.5"><div style="color: rgb(201, 214, 239) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#c9d6ef !important" class="nodeLabel "><p>M10 · Developer</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="mmd0-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="mmd0-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><linearGradient id="mmd0-gradient" gradientUnits="objectBoundingBox" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#3a4d78" stop-opacity="1"></stop><stop offset="100%" stop-color="hsl(100.9756097561, 8.2352941176%, 6.6666666667%)" stop-opacity="1"></stop></linearGradient></svg></div>
+      </div>
+      <div class="legend">
+        <span class="lg"><span class="swatch crit"></span> critical path</span>
+        <span class="lg"><span class="swatch br"></span> parallelizable branch</span>
+      </div>
+    </div>
+    <div class="critpath">
+      <span class="lab">Critical path</span>
+      <b>M0</b><span class="arw">→</span><b>M1</b><span class="arw">→</span><b>M3</b><span class="arw">→</span><b>M4</b><span class="arw">→</span><b>M5</b><span class="arw">→</span><b>M6</b><span class="arw">→</span><b>M11</b>
+    </div>
+  </section>
+
+  <!-- DRILL-DOWNS -->
+  <section>
+    <div class="sec-head"><span class="idx">02</span><h2>Drill-downs by milestone</h2></div>
+    <p class="sec-note">Ten documents cover the twelve milestones (M0·M1 and M3·M8 are paired). Each is grounded in
+      the real client/server/EMF surfaces; an amber tag marks the additive server or wire change it introduces.</p>
+    <div class="docs">
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M0</span><span class="m crit">M1</span></div>
+        <div class="body">
+          <h3>Scaffolding &amp; Shell</h3>
+          <p>Bundle skeletons, pinned target platform, product &amp; branding so an empty product launches; then the
+            advisors, Modeling perspective, a workspace model over the SDK, the Model Explorer, and the extension
+            seams that keep everything after it additive.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-scaffolding-and-shell.md</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="br">
+        <div class="badge"><span class="m br">M2</span></div>
+        <div class="body">
+          <h3>EMF Onboarding &amp; Reflective Editing</h3>
+          <p>Metamodel registry, reflective editing over dynamic <span class="filepath">.ecore</span> and generated
+            bundles, change-recorder install, and the <span class="filepath">StructuredEmfRepository</span> mapping.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-emf-onboarding.md</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M3</span><span class="m br">M8</span></div>
+        <div class="body">
+          <h3>Local Server Controller &amp; Project ACL</h3>
+          <p>Spawn / health-probe / stop a bundled Local Vellum; and a project-scoped ACL seam — list, grant, and
+            revoke roles under a last-admin invariant.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-local-server-and-acl.md</span>
+            <span class="ext-pill">project ACL API + transport (M8)</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M4</span></div>
+        <div class="body">
+          <h3>Share &amp; Checkout</h3>
+          <p>The Model Repositories view, Share of a local project, Checkout / Checkout Branch, and Delete on server.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-share-checkout.md</span>
+            <span class="ext-pill">listProjects + deleteProject</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M5</span></div>
+        <div class="body">
+          <h3>Commit &amp; Update Dialogs</h3>
+          <p>The operations tree, composite and overall change counts, log messages, and a dry-run preview of
+            incoming changes before update.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-commit-update-dialogs.md</span>
+            <span class="ext-pill">previewUpdate</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M6</span></div>
+        <div class="body">
+          <h3>Conflict Detection &amp; Merge Wizard</h3>
+          <p>A <span class="filepath">MergeSession</span> over the SDK's <span class="filepath">ConflictSurface</span>
+            and <span class="filepath">Merger</span>: per-conflict choose-side decisions and Keep-All shortcuts.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-merge-wizard.md</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="br">
+        <div class="badge"><span class="m br">M7</span></div>
+        <div class="body">
+          <h3>History Browser</h3>
+          <p>The version graph with branch and tag lanes, HEAD/BASE markers, and version compare / diff.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-history-browser.md</span>
+            <span class="ext-pill">VersionSummary topology + tags</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="br">
+        <div class="badge"><span class="m br">M9</span></div>
+        <div class="body">
+          <h3>File / Blob Attachments</h3>
+          <p>A <span class="filepath">File</span> node and <span class="filepath">NodeKind.FILE</span> over the
+            content-addressed blob store — versioned with the project, lazy download, choose-side merge.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-file-attachments.md</span>
+            <span class="ext-pill">File node + GC reachability</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="br">
+        <div class="badge"><span class="m br">M10</span></div>
+        <div class="body">
+          <h3>Developer Perspective</h3>
+          <p>Change-package inspector, sync trace, and read-only server status — three views over existing read
+            surfaces, correlated by <span class="filepath">traceId</span>. No server change.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-developer-perspective.md</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="doc" data-track="crit">
+        <div class="badge"><span class="m crit">M11</span></div>
+        <div class="body">
+          <h3>Packaging &amp; Tests</h3>
+          <p>Tycho confined to <span class="filepath">repository-rcp</span>, p2-wrapping the client + EMF jars, a
+            cross-platform product with the bundled server dist, a four-tier test matrix, and a product SBOM.</p>
+          <div class="foot">
+            <span class="filepath"><span class="dir">docs/design/</span>vellum-rcp-packaging-and-tests.md</span>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- EXTENSIONS -->
+  <section>
+    <div class="sec-head"><span class="idx">03</span><h2>Server &amp; wire extensions</h2></div>
+    <p class="sec-note">The sample app is mostly RCP over the existing SDK. These small, additive back-end changes
+      are the only server-side work it requires — everything else is client-only. All are now implemented in
+      <span class="code">repository-server</span> / <span class="code">repository-client</span> with HTTP
+      round-trip tests, except the two marked deferred.</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Extension</th><th>Milestone</th><th>Status</th><th>Verified by</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="code">Project-scoped ACL</span> — list / grant / revoke, last-admin invariant</td>
+            <td><span class="ms">M8</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">ProjectAclOverHttpTest</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">listProjects</span> / <span class="code">deleteProject</span></td>
+            <td><span class="ms">M4</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">ProjectAdminOverHttpTest</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">previewUpdate</span> — dry-run incoming change package</td>
+            <td><span class="ms">M5</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">…PreviewTest</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">VersionSummary</span> topology (<span class="code">previous</span>, <span class="code">mergedFrom</span>)</td>
+            <td><span class="ms">M7</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">HistoryTopologyOverHttpTest</span></td>
+          </tr>
+          <tr>
+            <td>Version-event SSE stream <span class="code">GET /projects/{id}/events</span> — push auto-update</td>
+            <td><span class="ms">realtime</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">AutoUpdateOverSseTest</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">VersionSummary</span> tags</td>
+            <td><span class="ms">M7</span></td>
+            <td><span class="status deferred">⏳ deferred</span></td>
+            <td class="nat">needs a tag store</td>
+          </tr>
+          <tr>
+            <td><span class="code">File</span> node + <span class="code">NodeKind.FILE</span>; blob reachability</td>
+            <td><span class="ms">M9</span></td>
+            <td><span class="status done">✓ done</span></td>
+            <td class="nat"><span class="code">FileNodesTest</span>, <span class="code">DirectoryFacadeFileTest</span></td>
+          </tr>
+          <tr>
+            <td>Blob GC pass consuming the reachability set</td>
+            <td><span class="ms">M9</span></td>
+            <td><span class="status deferred">⏳ deferred</span></td>
+            <td class="nat"><span class="code">BlobStore.gc</span> has no caller yet</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- GATEWAY BINDINGS -->
+  <section>
+    <div class="sec-head"><span class="idx">04</span><h2>Production gateway bindings</h2></div>
+    <p class="sec-note">The workbench view-model seams (in <span class="code">com.vellum.workbench.core</span>) bind
+      to the real server through these production implementations, so the RCP view-models drive the extensions
+      above end-to-end. All depend only on <span class="code">repository-client</span> — never
+      <span class="code">repository-server</span> (ADR 0001).</p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Binding</th><th>Milestone</th><th>Seam → backed by</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="code">HttpRepositoryGateway</span></td>
+            <td><span class="ms">M4</span></td>
+            <td class="nat"><span class="code">RepositoryGateway</span> → <span class="code">RepositoryHttpClient</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">HttpHistoryGateway</span></td>
+            <td><span class="ms">M7</span></td>
+            <td class="nat"><span class="code">HistoryGateway</span> → client (<span class="code">VersionSummary</span>→<span class="code">HistoryEntry</span>)</td>
+          </tr>
+          <tr>
+            <td><span class="code">HttpAclGateway</span></td>
+            <td><span class="ms">M8</span></td>
+            <td class="nat"><span class="code">AclGateway</span> → <span class="code">RepositoryHttpClient</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">ControllerSyncGateway</span></td>
+            <td><span class="ms">M5</span></td>
+            <td class="nat"><span class="code">SyncGateway</span> → <span class="code">ProjectSpace</span> + <span class="code">SynchronizationController</span></td>
+          </tr>
+          <tr>
+            <td>in-process <span class="code">LocalServerLauncher</span></td>
+            <td><span class="ms">M3</span></td>
+            <td class="nat"><span class="code">LocalServerLauncher</span> → <span class="code">ServerLauncher.Node</span></td>
+          </tr>
+          <tr>
+            <td><span class="code">SseCommitNotifier</span></td>
+            <td><span class="ms">realtime</span></td>
+            <td class="nat"><span class="code">RemoteCommitNotifier</span> → <span class="code">RepositoryHttpClient.subscribeVersionEvents</span> (SSE) → <span class="code">AutoUpdater</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sec-note" style="margin-top:1.1rem">Verified end-to-end against a live <span class="code">RepositoryHttpServer</span> by
+      <span class="code">WorkbenchGatewaysOverHttpTest</span> (the Repositories, History, Permissions, and Commit
+      view-models over their gateways) and <span class="code">LocalServerControllerOverLauncherTest</span> (M3).</p>
+  </section>
+
+  <!-- REAL-TIME -->
+  <section>
+    <div class="sec-head"><span class="idx">05</span><h2>Real-time auto-update</h2></div>
+    <p class="sec-note">A checked-out project can refresh itself the moment someone else commits, instead of relying
+      only on a manual <b>Update</b>. The <span class="code">AutoUpdater</span>
+      (<span class="code">com.vellum.workbench.core.realtime</span>) watches a project through a
+      <span class="code">RemoteCommitNotifier</span> seam; on each remote <span class="code">VersionEvent</span> it runs
+      the same <span class="code">SyncGateway.update()</span> as M5 through an <span class="code">UpdateGuard</span>,
+      then reports the outcome — <span class="code">UPDATED</span> refreshes editors/History, and
+      <span class="code">CONFLICT</span> hands off to the Merge Wizard (never a silent merge). The seam has two
+      production bindings, one per deployment shape:</p>
+    <ul class="rt-list">
+      <li><b>Co-located server</b> — <span class="code">NotificationTransportCommitNotifier</span> subscribes
+        directly to the in-process SDK <span class="code">NotificationTransport</span> version-event bus the server
+        publishes to. No network hop.</li>
+      <li><b>Remote HTTP server</b> — <span class="code">SseCommitNotifier</span> subscribes to a
+        <b>Server-Sent Events</b> stream over the same HTTP transport as every other call, so a remote workbench
+        gets push notifications without polling.</li>
+    </ul>
+    <p class="sec-note" style="margin-top:1.1rem"><b>Endpoint <span class="code">GET /projects/{id}/events</span></b> —
+      a long-lived <span class="code">text/event-stream</span>, READ-gated (authorized via
+      <span class="code">headOf</span> before the stream is held open). One <span class="code">data:</span> frame per
+      commit carries <span class="code">{ projectId, branch, version }</span>; a <span class="code">: ping</span>
+      comment every 20&nbsp;s keeps idle connections warm.
+      <span class="code">RepositoryHttpServer.withNotifications(bus)</span> attaches the same
+      <span class="code">NotificationTransport</span> the service publishes to and fans each event into a
+      per-connection queue — subscribing <b>once per project</b> and writing with a non-blocking
+      <span class="code">offer</span>, so one slow client can never stall the publisher.
+      <span class="code">RepositoryHttpClient.subscribeVersionEvents</span> opens the stream, blocks until the
+      server handshake arrives (no commit missed between subscribe and first read), then a daemon reader thread
+      parses frames; it returns an <span class="code">AutoCloseable</span>. The auto-update logic is identical across
+      both bindings — only the source of the events differs — and <span class="code">com.vellum.workbench.core</span>
+      still depends only on <span class="code">repository-client</span> (ADR 0001). Verified end-to-end by
+      <span class="code">AutoUpdateOverSseTest</span>.</p>
+  </section>
+
+  <!-- ADRs -->
+  <section>
+    <div class="sec-head"><span class="idx">06</span><h2>Related decision records</h2></div>
+    <div class="adrs">
+      <div class="adr">
+        <div class="num">ADR 0001</div>
+        <h4>Repository module split</h4>
+        <p>Reproducible builds; the server dist ships as a launch resource, not OSGi-wired (M0 / M11).</p>
+      </div>
+      <div class="adr">
+        <div class="num">ADR 0002</div>
+        <h4>Model-level access control</h4>
+        <p>Background and options behind the M8 project ACL extension.</p>
+      </div>
+      <div class="adr">
+        <div class="num">ADR 0003</div>
+        <h4>Local credential store</h4>
+        <p>The local auth provider the bundled Local Vellum can use out of the box (M3).</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Vellum Workbench · specification index</span>
+    <span>docs/design/vellum-rcp-index.md</span>
+  </footer>
+</div>
+</body>
+</html>
