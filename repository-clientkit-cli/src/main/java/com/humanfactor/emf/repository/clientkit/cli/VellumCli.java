@@ -37,6 +37,7 @@ import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -113,6 +114,9 @@ public final class VellumCli {
                 case "keep-all-theirs" -> keepAll(com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_INCOMING);
                 case "resolve" -> resolve();
                 case "history" -> history();
+                case "tag" -> tag(arg(t, 1), arg(t, 2));
+                case "tags" -> tags();
+                case "untag" -> untag(arg(t, 1));
                 case "perms" -> perms();
                 case "grant" -> grant(arg(t, 1), arg(t, 2));
                 case "revoke" -> revoke(arg(t, 1));
@@ -236,9 +240,47 @@ public final class VellumCli {
             out.append(shortHash(row.entry().id().value())).append(' ')
                .append(marker).append("  ")
                .append(row.entry().message())
-               .append("  (").append(row.entry().author()).append(")\n");
+               .append("  (").append(row.entry().author()).append(")");
+            if (row.entry().isTagged()) {
+                out.append("  [").append(String.join(", ", row.entry().tags())).append(']');
+            }
+            out.append('\n');
         }
         return out.toString().stripTrailing();
+    }
+
+    /** Binds a named tag to a version (default: the current branch head) — M7 tags from a non-RCP client. */
+    private String tag(String name, String versionArg) {
+        requireCurrent();
+        if (name.isEmpty()) {
+            return "usage: tag <name> [versionId]";
+        }
+        VersionId target = versionArg.isEmpty() ? client.headOf(current, Branch.DEFAULT) : VersionId.of(versionArg);
+        client.tag(current, target, name);
+        return "tagged " + shortHash(target.value()) + " as " + name;
+    }
+
+    /** Lists the current project's tags as {@code name -> shortHash}. */
+    private String tags() {
+        requireCurrent();
+        Map<String, VersionId> tags = client.tags(current);
+        if (tags.isEmpty()) {
+            return "(no tags on " + current + ")";
+        }
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, VersionId> tag : tags.entrySet()) {
+            out.append(tag.getKey()).append(" -> ").append(shortHash(tag.getValue().value())).append('\n');
+        }
+        return out.toString().stripTrailing();
+    }
+
+    /** Removes a named tag from the current project. */
+    private String untag(String name) {
+        requireCurrent();
+        if (name.isEmpty()) {
+            return "usage: untag <name>";
+        }
+        return client.removeTag(current, name) ? "removed tag " + name : "no such tag: " + name;
     }
 
     private String files(String folderPath) {
@@ -478,7 +520,10 @@ public final class VellumCli {
                 "  keep-mine <n> / keep-theirs <n>   choose a side for conflict row n",
                 "  keep-all-mine / keep-all-theirs   choose a side for every conflict",
                 "  resolve                      apply the resolved merge",
-                "  history                      the current project's version history",
+                "  history                      the current project's version history (tags shown in [brackets])",
+                "  tag <name> [versionId]       tag a version (default: the branch head)",
+                "  tags                         list the current project's tags",
+                "  untag <name>                 remove a tag",
                 "  perms                        list the current project's role grants",
                 "  grant <user> <role>          grant READER|WRITER|ADMIN",
                 "  revoke <user>                revoke a grant (blocked for the last admin)",

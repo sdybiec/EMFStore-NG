@@ -94,6 +94,26 @@ class VellumCliTest {
     }
 
     @Test
+    void tagsAVersionAndSeesItInHistory(@TempDir Path workspace) {
+        VellumCli cli = cli(workspace);
+        cli.execute("login alice pw");
+        cli.execute("checkout Widgets");
+
+        assertTrue(cli.execute("tags").contains("no tags on Widgets"), "no tags yet");
+
+        String tagged = cli.execute("tag v1.0"); // tags the branch head
+        assertTrue(tagged.contains("tagged") && tagged.contains("v1.0"), tagged);
+        assertTrue(cli.execute("tags").contains("v1.0"), "the tag is listed");
+
+        String history = cli.execute("history");
+        assertTrue(history.contains("[v1.0]"), "the tagged version shows its tag in history: " + history);
+
+        assertTrue(cli.execute("untag v1.0").contains("removed tag v1.0"));
+        assertTrue(cli.execute("untag v1.0").contains("no such tag"), "removing again reports absence");
+        assertTrue(cli.execute("tags").contains("no tags on Widgets"), "tag is gone");
+    }
+
+    @Test
     void guardsCommandsThatNeedLoginOrACheckout(@TempDir Path workspace) {
         VellumCli cli = cli(workspace);
 
