@@ -196,6 +196,22 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   mapper's own `loadMetamodel`, `register(EPackage)`, and `resolve(nsUri)` (loaded metamodels first, then EMF's global
   registry). Four unit tests (dynamic-`.ecore` load, programmatic register, global fallback, unknown→empty); the RCP
   `RegistryMetamodelResolver` and Register-Metamodel action bind to it.
+- **Developer perspective (M10, `com.vellum.workbench.dev`; builds under `-Ptycho`)** — the diagnostics tier for
+  persona #2, a **Developer** perspective (`DeveloperPerspectiveFactory`) that keeps the Model Explorer + editors and
+  swaps the auxiliary area for three read-only views over the kit's headless-tested M10 view-models. The
+  **Change-Package Inspector** (`ChangePackageInspectorView` over `ChangePackageInspector`) shows the selected
+  project's pending change set at two levels — semantic (the shared `OperationRenderer`) and raw wire (the exact
+  `WireCodec.encodeChangePackage` JSON) — with a **Canonize** toggle that reveals what commit/update actually applies,
+  refreshing live on `ProjectSpace.onChange`. The **Sync Trace** (`SyncTraceView` over a session-scoped
+  `DiagnosticsRecorder`) is a live ring-buffer timeline of every commit/update — timing, `traceId`, and outcome — with
+  NDJSON **Export**; it installs the recorder on `WorkbenchSession` only for its lifetime, so `CommitHandler`/
+  `UpdateHandler` record through `WorkbenchSession.traced(...)` only while the Developer perspective observes and the
+  Modeling perspective pays nothing. The **Server Status** view (`ServerStatusView`) scrapes the unauthenticated
+  `/metrics` on a timer and, after an operator signs in (`OperatorSignInDialog`; the bundled Local Vellum accepts
+  `admin/admin`), shows node readiness / configured quotas / recent audit through the `AdminHttpClient` read methods —
+  degrading to metrics-only with a hint otherwise. The one enabling SDK change is a `RepositoryHttpClient.baseUri()`
+  read accessor (compiled + unit-tested here) so the status view can derive the `/metrics` and admin endpoints on the
+  same server. All read-only; no server change.
 - **Product packaging (M0/M1, defined; builds under `-Ptycho`)** — the `.product`
   (`com.vellum.workbench.app/vellum-workbench.product`: `type="features"`, the workbench feature + the `org.eclipse.rcp`
   / `emf.ecore` / `emf.edit.ui` root features, launcher, JavaSE-17 VM, instance-area default) and the

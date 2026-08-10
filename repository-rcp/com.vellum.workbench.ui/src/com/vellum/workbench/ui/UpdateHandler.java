@@ -65,7 +65,8 @@ public final class UpdateHandler extends AbstractHandler {
 
         UpdateResult result;
         try {
-            result = updates.update();
+            result = WorkbenchSession.traced("update", project.projectId(),
+                    updates::update, r -> r.status().name());
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Update failed",
                     "Could not update " + project.projectId() + ".\n\n" + failed.getMessage());

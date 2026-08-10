@@ -1,8 +1,11 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Holds the session-wide singletons for the running workbench (drill-down
@@ -19,6 +22,7 @@ public final class WorkbenchSession {
 
     private static volatile WorkspaceModel workspaceModel;
     private static volatile RepositorySession repositorySession;
+    private static volatile DiagnosticsRecorder diagnostics;
     private static final List<Runnable> sessionListeners = new CopyOnWriteArrayList<>();
 
     private WorkbenchSession() {
@@ -53,5 +57,31 @@ public final class WorkbenchSession {
 
     public static void removeSessionListener(Runnable listener) {
         sessionListeners.remove(listener);
+    }
+
+    /**
+     * Publishes (or clears, with {@code null}) the session-wide Sync Trace recorder (M10; drill-down
+     * {@code vellum-rcp-developer-perspective.md} §3). The Developer perspective's Sync Trace view installs a
+     * recorder when it opens and clears it when it closes, so the action layer records a {@link DiagnosticsRecorder}
+     * trace entry only while that view is live — the Modeling perspective leaves this {@code null} and pays nothing.
+     */
+    public static void setDiagnostics(DiagnosticsRecorder recorder) {
+        diagnostics = recorder;
+    }
+
+    /** The active Sync Trace recorder, or {@code null} when the Developer perspective is not observing. */
+    public static DiagnosticsRecorder diagnostics() {
+        return diagnostics;
+    }
+
+    /**
+     * Runs {@code action} through the Sync Trace recorder when one is installed, and directly otherwise — so an
+     * action (commit/update/merge) is timed and traced only while the Developer perspective is observing, and the
+     * Modeling perspective runs the identical call with no wrapping. {@code summary} labels the successful outcome
+     * (e.g. the result status); a thrown exception is recorded as an error by the recorder and rethrown unchanged.
+     */
+    public static <T> T traced(String op, String projectId, Supplier<T> action, Function<T, String> summary) {
+        DiagnosticsRecorder recorder = diagnostics;
+        return recorder == null ? action.get() : recorder.around(op, projectId, action, summary);
     }
 }

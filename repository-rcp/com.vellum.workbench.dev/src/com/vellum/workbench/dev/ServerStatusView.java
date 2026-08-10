@@ -1,0 +1,177 @@
+package com.vellum.workbench.dev;
+
+import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.vellum.workbench.ui.RepositorySession;
+import com.vellum.workbench.ui.WorkbenchSession;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Text;
+import org.eclipse.ui.part.ViewPart;
+
+/**
+ * The Server Status view (M10; drill-down {@code vellum-rcp-developer-perspective.md} §4): a read-only window on the
+ * connected server. The unauthenticated {@code /metrics} scrape is always shown and refreshed on a timer; the
+ * operator surface (node readiness, configured quotas, recent audit — the {@link AdminHttpClient} read methods) is
+ * shown only after a developer signs in as an operator, and degrades gracefully to "metrics only, with a hint"
+ * otherwise. The bundled Local Vellum ships an {@code admin/admin} operator (§4), so the full panel works out of the
+ * box for the trial; a remote server shows metrics always and the rest once the developer supplies operator
+ * credentials. Strictly read-only — the operator <em>write</em> actions belong to the separate operator console.
+ */
+public final class ServerStatusView extends ViewPart {
+
+    public static final String ID = "com.vellum.workbench.dev.serverStatus";
+
+    private static final int REFRESH_MILLIS = 5000;
+    private static final int AUDIT_LIMIT = 20;
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+    private Text body;
+    private AdminHttpClient operator;      // non-null once an operator has signed in
+    private String operatorName;
+    private boolean disposed;
+
+    @Override
+    public void createPartControl(Composite parent) {
+        parent.setLayout(new GridLayout(2, false));
+
+        Button refresh = new Button(parent, SWT.PUSH);
+        refresh.setText("Refresh");
+        refresh.addListener(SWT.Selection, e -> render());
+
+        Button signIn = new Button(parent, SWT.PUSH);
+        signIn.setText("Sign in as operator…");
+        signIn.addListener(SWT.Selection, e -> signInAsOperator());
+
+        body = new Text(parent, SWT.MULTI | SWT.READ_ONLY | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        body.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
+
+        render();
+        body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
+    }
+
+    private void onTimer() {
+        if (disposed || body == null || body.isDisposed()) {
+            return;
+        }
+        render();
+        body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
+    }
+
+    private void signInAsOperator() {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            setBody("Connect to a server first.");
+            return;
+        }
+        OperatorSignInDialog dialog = new OperatorSignInDialog(body.getShell());
+        if (dialog.open() != org.eclipse.jface.window.Window.OK) {
+            return;
+        }
+        try {
+            AdminHttpClient admin = new AdminHttpClient(session.client().baseUri(), HttpClient.newHttpClient());
+            String sessionId = admin.login(dialog.username(), dialog.password());
+            operator = admin.useSession(sessionId);
+            operatorName = dialog.username();
+        } catch (RuntimeException failed) {
+            operator = null;
+            operatorName = null;
+            org.eclipse.jface.dialogs.MessageDialog.openError(body.getShell(), "Operator sign-in failed",
+                    "Could not sign in as an operator.\n\n" + failed.getMessage());
+        }
+        render();
+    }
+
+    private void render() {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            operator = null;
+            operatorName = null;
+            setBody("Connect to a server first — then this view shows /metrics, and node readiness / quotas / audit "
+                    + "once you sign in as an operator.");
+            return;
+        }
+        URI base = session.client().baseUri();
+        StringBuilder out = new StringBuilder();
+        out.append("Server: ").append(base).append("\n\n");
+        out.append("── /metrics (unauthenticated) ──\n");
+        out.append(scrapeMetrics(base)).append("\n\n");
+
+        if (operator == null) {
+            out.append("── Operator surface ──\n");
+            out.append("Sign in as an operator for node readiness, configured quotas, and recent audit.\n");
+            out.append("(The bundled Local Vellum accepts admin / admin.)");
+        } else {
+            out.append("── Operator surface (signed in as ").append(operatorName).append(") ──\n");
+            out.append(renderOperator());
+        }
+        setBody(out.toString());
+    }
+
+    private String scrapeMetrics(URI base) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(base.resolve("/metrics"))
+                    .timeout(Duration.ofSeconds(5)).GET().build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return "metrics unavailable (HTTP " + response.statusCode() + ")";
+            }
+            return response.body().isBlank() ? "(no metrics reported)" : response.body().strip();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return "metrics scrape interrupted";
+        } catch (Exception unreachable) {
+            return "server unreachable: " + unreachable.getMessage();
+        }
+    }
+
+    private String renderOperator() {
+        StringBuilder out = new StringBuilder();
+        try {
+            out.append("Readiness: ").append(String.valueOf(operator.nodeReadiness())).append('\n');
+        } catch (RuntimeException failed) {
+            out.append("Readiness: unavailable (").append(failed.getMessage()).append(")\n");
+        }
+        try {
+            out.append("Configured quotas: ").append(String.valueOf(operator.quotaNames())).append('\n');
+        } catch (RuntimeException failed) {
+            out.append("Configured quotas: unavailable (").append(failed.getMessage()).append(")\n");
+        }
+        try {
+            out.append("\nRecent audit (last ").append(AUDIT_LIMIT).append("):\n");
+            for (var event : operator.recentAudit(AUDIT_LIMIT)) {
+                out.append("  ").append(String.valueOf(event)).append('\n');
+            }
+        } catch (RuntimeException failed) {
+            out.append("  audit unavailable (").append(failed.getMessage()).append(")\n");
+        }
+        return out.toString();
+    }
+
+    private void setBody(String text) {
+        if (body != null && !body.isDisposed()) {
+            body.setText(text);
+        }
+    }
+
+    @Override
+    public void setFocus() {
+        if (body != null && !body.isDisposed()) {
+            body.setFocus();
+        }
+    }
+
+    @Override
+    public void dispose() {
+        disposed = true;
+        super.dispose();
+    }
+}

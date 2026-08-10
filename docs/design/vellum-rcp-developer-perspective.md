@@ -1,6 +1,6 @@
 # Vellum Workbench — Drill-down: Developer Perspective (M10)
 
-- **Status:** Draft
+- **Status:** Authored (RCP tier in `com.vellum.workbench.dev`, over the kit's `DiagnosticsRecorder`/`ChangePackageInspector`; builds under `-Ptycho`)
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§4.3, M10)
 - **Grounded in:** `transport/WireCodec.encodeChangePackage`, `client/ProjectSpace.{pendingOperations,onChange}`,
   `client/…/RepositoryHttpClient.getChanges`, `tracing/{TraceContext,SpanContext}`, `client/…/AdminHttpClient`

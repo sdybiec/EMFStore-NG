@@ -21,7 +21,7 @@ repository-rcp/
   com.vellum.workbench.target/   .target — pinned Eclipse + EMF + SWTBot + wrapped SDK   (tycho profile)
   com.vellum.workbench.emf/      reflective editor (M2) + metamodel registry glue        (tycho profile)
   com.vellum.workbench.ui/       Model Explorer, M4–M9 views/dialogs/wizard/actions       (tycho profile)
-  com.vellum.workbench.dev/      Developer perspective (M10 scaffolding)                  (tycho profile)
+  com.vellum.workbench.dev/      Developer perspective + diagnostic views (M10)           (tycho profile)
   com.vellum.workbench.app/      application, advisors, perspective, branding             (tycho profile)
   com.vellum.workbench.feature/  feature aggregating the bundles + wrapped SDK            (tycho profile)
   com.vellum.workbench.product/  .product + category.xml → materialized runnable product  (tycho profile)
@@ -66,4 +66,7 @@ products land under `com.vellum.workbench.product/target/products/`.
 - **M2** — reflective EMF editor + metamodel registry (registry core unit-tested in `repository-clientkit-emf`).
 - **M4–M9** — Model Repositories + Connect, Commit/Update dialogs, Merge Wizard, History Browser, Permissions,
   navigator attachment actions — each over the headless-tested kit view-models.
+- **M10** (Developer perspective) — Change-Package Inspector (semantic / raw-wire / canonize), Sync Trace (live ring
+  buffer + NDJSON export), and read-only Server Status (`/metrics` + operator readiness/quotas/audit) over the kit's
+  `ChangePackageInspector`/`DiagnosticsRecorder`; enabled by a unit-tested `RepositoryHttpClient.baseUri()` accessor.
 - **M11** — product materialization (`tycho-p2-director`) + SWTBot UI tests: **authored**, run under `-Ptycho`.

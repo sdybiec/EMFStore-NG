@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+   <extension
+         point="org.eclipse.ui.perspectives">
+      <perspective
+            id="com.vellum.workbench.dev.perspective.developer"
+            name="Developer"
+            class="com.vellum.workbench.dev.DeveloperPerspectiveFactory"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.views">
+      <category
+            id="com.vellum.workbench.dev.diagnostics"
+            name="Vellum Diagnostics"/>
+      <view
+            id="com.vellum.workbench.dev.changePackageInspector"
+            name="Change-Package Inspector"
+            category="com.vellum.workbench.dev.diagnostics"
+            class="com.vellum.workbench.dev.ChangePackageInspectorView"/>
+      <view
+            id="com.vellum.workbench.dev.syncTrace"
+            name="Sync Trace"
+            category="com.vellum.workbench.dev.diagnostics"
+            class="com.vellum.workbench.dev.SyncTraceView"/>
+      <view
+            id="com.vellum.workbench.dev.serverStatus"
+            name="Server Status"
+            category="com.vellum.workbench.dev.diagnostics"
+            class="com.vellum.workbench.dev.ServerStatusView"/>
+   </extension>
+
+</plugin>

@@ -88,6 +88,16 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     /**
+     * The base URI this client was built on ({@code scheme://host:port[/repo]}). Read-only; exposed so a
+     * diagnostic surface can derive sibling endpoints on the same server — e.g. the unauthenticated
+     * {@code /metrics} scrape or an {@link AdminHttpClient} — without re-deriving the address from connection
+     * coordinates (drill-down {@code vellum-rcp-developer-perspective.md} §4).
+     */
+    public URI baseUri() {
+        return base;
+    }
+
+    /**
      * Builds a client with an HTTPS trust configuration (the production path). It <b>negotiates HTTP/2</b> over
      * TLS via ALPN when the server offers it (the embedded Jetty provider does), and transparently falls back
      * to HTTP/1.1 otherwise (the JDK {@code com.sun} provider) — the wire protocol is invisible to callers, who
