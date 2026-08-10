@@ -25,6 +25,13 @@ public final class HttpBlobTransport implements BlobTransport {
 
     @Override
     public byte[] getBlob(String hash) {
-        return client.getBlob(new BlobRef(hash));
+        try {
+            return client.getBlob(new BlobRef(hash));
+        } catch (IllegalArgumentException absent) {
+            // The server answers a missing blob with 404, which the client maps to IllegalArgumentException.
+            // Report it as "absent" (null) so BlobService.open raises a clean BlobUnavailableException; genuine
+            // transport and access-denied failures are other exception types and propagate unchanged.
+            return null;
+        }
     }
 }
