@@ -51,20 +51,49 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 
 > M8 shares a document with M3; its ACL extension row is folded into the M3 · M8 entry above.
 
-## Server / wire extensions (consolidated)
+## Server / wire extensions (implemented)
 
 The sample app is mostly RCP over the existing SDK. These small **additive** server/wire changes are the only
-back-end work it requires — each flagged in its drill-down:
+back-end work it requires. All are now implemented in `repository-server` / `repository-client` with round-trip
+integration tests, except the two pieces noted as deferred.
 
-| Extension | Milestone | Nature |
-|---|---|---|
-| Project-scoped ACL (list/grant/revoke roles, last-admin invariant) | M8 | new API + transport, project-role gated |
-| `listProjects` / `deleteProject` | M4 | new API + transport, project-role gated |
-| `previewUpdate` (dry-run incoming change package) | M5 | new read API + transport |
-| `VersionSummary` topology fields + tags | M7 | additive fields on an existing read |
-| `File` node + `NodeKind.FILE`; GC reachability pins blobs | M9 | reserved-structure metamodel + retention |
+| Extension | Milestone | Status | Implemented at | Verified by |
+|---|---|---|---|---|
+| Project-scoped ACL — list/grant/revoke, last-admin invariant | M8 | ✅ done | `SecuredRepositoryService.{listGrants,grantRole,revokeRole}` + `LastAdminException`; `RepositoryHttpClient.{listGrants,grantRole,revokeRole}` | `ProjectAclOverHttpTest` |
+| `listProjects` / `deleteProject` | M4 | ✅ done | `SecuredRepositoryService` + `PersistenceProvider.deleteProject`; `RepositoryHttpClient.{listProjects,deleteProject}` | `ProjectAdminOverHttpTest` |
+| `previewUpdate` (dry-run incoming change package) | M5 | ✅ done | `SynchronizationController.previewUpdate` → `client.UpdatePreview` | `SynchronizationControllerPreviewTest` |
+| `VersionSummary` topology (`previous`, `mergedFrom`) | M7 | ✅ done | `VersionSummary` + server/client `history` | `HistoryTopologyOverHttpTest` |
+| `VersionSummary` tags | M7 | ⏳ deferred | needs a tag store (no data source on `Version` yet) | — |
+| `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
+| Blob GC pass consuming the reachability set | M9 | ⏳ deferred | `BlobStore.gc(reachable)` has no caller to wire into yet | — |
 
 Everything else — perspectives, views, dialogs, wizards, diagnostics, packaging — is client/RCP-only.
+
+## Production gateway bindings (wired)
+
+The workbench view-model seams (in `repository-rcp/com.vellum.workbench.core`) bind to the real server through
+these production implementations, so the RCP view-models drive the extensions above end-to-end. All live in
+`com.vellum.workbench.core`, which depends only on `repository-client` — never `repository-server` (ADR 0001).
+
+| Binding | Milestone | Seam → backed by | Verified by |
+|---|---|---|---|
+| `HttpRepositoryGateway` | M4 | `RepositoryGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
+| `HttpHistoryGateway` | M7 | `HistoryGateway` → `RepositoryHttpClient` (`VersionSummary`→`HistoryEntry`) | `WorkbenchGatewaysOverHttpTest` |
+| `HttpAclGateway` | M8 | `AclGateway` → `RepositoryHttpClient` | `WorkbenchGatewaysOverHttpTest` |
+| `ControllerSyncGateway` | M5 | `SyncGateway` → `ProjectSpace` + `SynchronizationController` | `WorkbenchGatewaysOverHttpTest` |
+| in-process `LocalServerLauncher` | M3 | `LocalServerLauncher`/`ServerHandle` → `ServerLauncher.Node` | `LocalServerControllerOverLauncherTest` |
+
+## Implementation status
+
+- **Workbench core (SWT-free view-models)** — `repository-rcp/com.vellum.workbench.core`: M1 workspace model,
+  M3 local-server controller, M4 repositories, M5 commit/update, M6 merge, M7 history, M8 permissions,
+  M10 diagnostics — plus the four gateway bindings above. **72 headless unit tests.**
+- **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
+  round-trip integration test; two pieces deferred (tags, the blob-GC pass).
+- **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product + SWT shell and
+  views (structurally scaffolded, unbuilt here), M2 EMF onboarding, the M9 blob-service + navigator UI, and the
+  M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 
