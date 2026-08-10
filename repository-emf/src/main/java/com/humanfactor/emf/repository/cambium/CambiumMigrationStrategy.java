@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.cambium;
 
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.migration.MigrationStrategy;
 import com.humanfactor.emf.repository.model.Project;
 

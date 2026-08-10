@@ -2,9 +2,9 @@ package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.ResourcePerModelMapper;
-import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.Checkout;
 import com.humanfactor.emf.repository.emf.StructuredEmfRepository.IncrementalCheckout;

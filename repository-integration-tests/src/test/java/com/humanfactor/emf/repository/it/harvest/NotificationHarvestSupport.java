@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.it.harvest;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;

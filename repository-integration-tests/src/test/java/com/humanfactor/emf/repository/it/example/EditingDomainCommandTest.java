@@ -1,9 +1,9 @@
 package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.emf.CommandStackChangeRecorder;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.EmfProject;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.command.BasicCommandStack;

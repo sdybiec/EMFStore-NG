@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.it.cambium;
 import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.migration.AttributeRenameMigration;
 import com.humanfactor.emf.repository.migration.MigrationService;
 import com.humanfactor.emf.repository.model.InMemoryProject;

@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.TransactionalChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.TransactionalChangeRecorder;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;

@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.it.emf.GutenbergModel;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;

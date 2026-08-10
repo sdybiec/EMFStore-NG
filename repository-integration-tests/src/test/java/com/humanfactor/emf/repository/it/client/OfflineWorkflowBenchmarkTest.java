@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.it.client;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.it.emf.GutenbergModel;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;

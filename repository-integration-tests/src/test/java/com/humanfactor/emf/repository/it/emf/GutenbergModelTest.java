@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.it.emf;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;

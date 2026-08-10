@@ -40,6 +40,10 @@ class ModuleBoundaryTest {
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.humanfactor.emf.repository.clientkit");
 
+    private static final JavaClasses CLIENTKIT_EMF = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("com.humanfactor.emf.repository.clientkit.emf");
+
     /**
      * The client tier must not reach into the server — the edge that would make {@code repository-client}
      * unbuildable without {@code repository-server}. The {@code ..client..} match spans both the client SDK
@@ -129,6 +133,28 @@ class ModuleBoundaryTest {
                         "com.humanfactor.emf.repository.server..",
                         "com.humanfactor.emf.repository.transport.http.server..");
         rule.check(CLIENTKIT);
+    }
+
+    /**
+     * ADR 0005's invariant for the opt-in client-kit EMF layer ({@code repository-clientkit-emf}, package
+     * {@code clientkit.emf}): the extracted EMF mapping/recorders that non-RCP clients reuse must reach neither the
+     * server tier ({@code ...repository.server..}, {@code ...transport.http.server..}) nor — the regression this
+     * split exists to prevent — <em>back into the server-side EMF facade</em> that stayed behind in
+     * {@code repository-emf} ({@code ...repository.emf..}: {@code StructuredEmfRepository}). If the mapper ever
+     * imported {@code StructuredEmfRepository}, depending on the EMF layer would drag {@code repository-server} (and
+     * its Jetty/EMF stack) back in, defeating the whole reuse cut. The general {@code ..clientkit..} rule above
+     * already spans this package; this states the EMF-specific edge explicitly so the boundary is named where ADR
+     * 0005 lives.
+     */
+    @Test
+    void theClientKitEmfLayerDependsOnTheClientTierNotTheServerFacade() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..clientkit.emf..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.humanfactor.emf.repository.server..",
+                        "com.humanfactor.emf.repository.transport.http.server..",
+                        "com.humanfactor.emf.repository.emf..");
+        rule.check(CLIENTKIT_EMF);
     }
 
     /**

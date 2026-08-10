@@ -37,6 +37,12 @@
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-server</artifactId>
     </dependency>
+    <!-- The server-side EMF facade here (StructuredEmfRepository) and the cambium migration strategy reuse the
+         client-side EMF mapping/recorders, which ADR 0005 extracted to the opt-in client-kit EMF layer. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+    </dependency>
 
     <!-- EMF binding. 'provided' keeps EMF opt-in, matching the pre-reactor scope; available to this module's
          own main + test compilation and test runtime. -->

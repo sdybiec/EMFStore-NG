@@ -49,6 +49,23 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- The opt-in client-kit EMF layer (ADR 0005): its EMF mapping/recorders are onboarded through the kit
+           over a real server (EmfOnboardingOverKitTest) and its round-trip TCK runs against a materialized model. -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- The EMF layer's round-trip conformance contract (EmfMappingContract), extended here against the real
+           share/checkout path so the over-the-wire round-trip matches the in-process mapper (ADR 0005, Option C). -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-emf</artifactId>
     </dependency>

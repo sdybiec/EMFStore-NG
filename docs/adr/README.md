@@ -11,3 +11,4 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0002](0002-model-level-access-control.md) | Model-level access control over the project directory hierarchy | Proposed |
 | [0003](0003-local-credential-store.md) | Local username/password credential store (`local` auth provider) | Accepted (implemented) |
 | [0004](0004-offline-client-kit.md) | Extract the offline client-kit (`repository-clientkit`) for non-RCP clients | Implemented |
+| [0005](0005-client-kit-emf-layer.md) | Extract the opt-in client-kit EMF layer (`repository-clientkit-emf`) for non-RCP EMF clients | Implemented |

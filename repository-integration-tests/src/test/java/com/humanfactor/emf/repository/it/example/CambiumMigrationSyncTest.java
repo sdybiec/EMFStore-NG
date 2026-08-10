@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.cambium.CambiumMigrationStrategy;
 import com.humanfactor.emf.repository.cambium.ModelUpgrader;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.migration.AttributeRenameMigration;
 import com.humanfactor.emf.repository.migration.MigrationService;
 import com.humanfactor.emf.repository.model.InMemoryProject;

@@ -2,8 +2,8 @@ package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.EmfValidationConstraint;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfValidationConstraint;
 import com.humanfactor.emf.repository.integrity.IntegrityChecker;
 import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.model.InMemoryProject;

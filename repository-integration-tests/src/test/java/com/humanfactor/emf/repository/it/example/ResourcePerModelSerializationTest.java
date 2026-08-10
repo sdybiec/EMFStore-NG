@@ -1,8 +1,8 @@
 package com.humanfactor.emf.repository.it.example;
 
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
-import com.humanfactor.emf.repository.emf.ResourcePerModelMapper;
-import com.humanfactor.emf.repository.emf.ResourcePerModelMapper.ProjectLayout;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.ResourcePerModelMapper.ProjectLayout;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;

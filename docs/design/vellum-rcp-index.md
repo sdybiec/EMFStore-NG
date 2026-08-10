@@ -148,6 +148,17 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   plain EMF API (auto-recorded by `NotificationChangeRecorder`), committed through the kit's `ControllerSyncGateway`,
   and pulled by a second client who sees the edit in its EMF model — the Workbench's core purpose (versioning EMF
   models) against the kit's sync, with no reflective-editor UI.
+- **Opt-in client-kit EMF layer (`repository-clientkit-emf`, ADR 0005)** — the client-side EMF code that M2 uses
+  (`EmfModelMapper`, `ResourcePerModelMapper`, the `EmfMaps`/`EmfEnums`/`EmfFeatureMaps`/`EmfTypes`/`EmfElementIds`/
+  `EmfProject` helpers, and the `NotificationChangeRecorder`/`CommandStackChangeRecorder`/`TransactionalChangeRecorder`
+  recorders) is extracted out of `repository-emf` into its own module under `com.humanfactor.emf.repository.clientkit.emf`,
+  depending only on `repository-clientkit` + Ecore — never on `repository-server`. The server-side EMF façade
+  (`StructuredEmfRepository`) stays in `repository-emf`. EMF is a `compile` dependency of the new module (opt-in
+  *layer*: the base kit stays EMF-free), so a non-RCP client versions EMF models by adding one dependency with no
+  server/Jetty on its classpath. The no-server edge is enforced by a `ModuleBoundaryTest` rule, and a round-trip
+  conformance TCK (`EmfMappingContract`: ids, scalar/int/enum attributes, multi-valued containment) runs both
+  in-process and over a live server so the mapper and the wire path can never drift. **50 unit tests move with the
+  layer; the two-way TCK and the full reactor stay green.**
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product + SWT shell and
   views (structurally scaffolded, unbuilt here), the M2 reflective-editor UI, the M9 navigator UI (Attach/Open/
   Replace/Remove actions + streaming Jobs over the `BlobService` above), and the M11 SWTBot / end-to-end tiers.
@@ -160,3 +171,7 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   extension).
 - [ADR 0003 — local credential store](../adr/0003-local-credential-store.md) (the local auth provider the bundled
   Local Vellum can use — M3).
+- [ADR 0004 — offline client-kit](../adr/0004-offline-client-kit.md) (the SWT-free view-model layer extracted to
+  `repository-clientkit` for non-RCP clients).
+- [ADR 0005 — client-kit EMF layer](../adr/0005-client-kit-emf-layer.md) (the opt-in EMF mapping/recorders extracted
+  to `repository-clientkit-emf` for non-RCP EMF clients — M2).

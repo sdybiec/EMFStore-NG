@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-clientkit-emf</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client-kit EMF layer)</name>
+  <description>The opt-in EMF layer of the offline client-kit (ADR 0005): the server-free EMF binding that other
+    non-RCP/SWT clients reuse to version EMF models. Holds the EMF-to-neutral-model mapping (EmfModelMapper,
+    ResourcePerModelMapper and the EmfMaps/EmfEnums/EmfFeatureMaps/EmfTypes/EmfElementIds value helpers, EmfProject)
+    and the change recorders that turn ordinary EMF edits into recorded operations (NotificationChangeRecorder,
+    CommandStackChangeRecorder, TransactionalChangeRecorder). Depends only on repository-clientkit (hence the client
+    tier, never the server — ADR 0001/0004) plus EMF; the server-side EMF facade (StructuredEmfRepository) stays in
+    repository-emf. EMF is a normal compile dependency here — a consumer of this artifact has already opted into EMF,
+    so it gets Ecore transitively; the base kit stays EMF-free for clients that do not. The invariant
+    ModuleBoundaryTest proves this layer never reaches into the server.</description>
+
+  <dependencies>
+    <!-- The EMF layer builds over the offline client-kit (which brings repository-client + repository-core). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+    </dependency>
+
+    <!-- EMF binding. Compile-scoped: depending on this artifact IS opting into EMF, so consumers get Ecore
+         transitively. The base repository-clientkit stays EMF-free for clients that never touch EMF. -->
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.ecore</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.common</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Publish a test-jar so repository-integration-tests can extend the round-trip conformance contract
+           (EmfMappingContract) against the over-the-wire share/checkout path (ADR 0005, Option C). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

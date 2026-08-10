@@ -1,0 +1,495 @@
+package com.humanfactor.emf.repository.clientkit.emf;
+
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAnnotation;
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.EcoreResourceFactoryImpl;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * The foundational EMF binding (spec §4.1, §6.1): bridges a real EMF {@link Resource}
+ * (EObjects, XMI) and the repository's metamodel-agnostic {@link Project} graph.
+ *
+ * <p>This is the share/checkout boundary — an EMF model is mapped <b>into</b> a
+ * {@code Project} to be versioned/operated on, and a {@code Project} state is mapped
+ * <b>back</b> to EMF for the client. Each {@code EObject}'s XMI id is used as its stable
+ * {@link ModelElementId}, so identity survives the round trip. Operations continue to run
+ * on the metamodel-agnostic {@code Project}; only this class touches EMF.
+ */
+public final class EmfModelMapper {
+
+    /** A ResourceSet configured for XMI instances, {@code .ecore} metamodels, and the given metamodels. */
+    public ResourceSet newResourceSet(EPackage... metamodels) {
+        ResourceSet rs = new ResourceSetImpl();
+        Map<String, Object> factories = rs.getResourceFactoryRegistry().getExtensionToFactoryMap();
+        factories.put(Resource.Factory.Registry.DEFAULT_EXTENSION, new XMIResourceFactoryImpl());
+        factories.put("ecore", new EcoreResourceFactoryImpl()); // so an .ecore metamodel can be loaded too
+        for (EPackage metamodel : metamodels) {
+            rs.getPackageRegistry().put(metamodel.getNsURI(), metamodel);
+        }
+        return rs;
+    }
+
+    /**
+     * Loads an {@code .ecore} metamodel, registers every {@link EPackage} it defines by nsURI in the
+     * resource set (so instances loaded into the same set resolve their types), and returns the roots.
+     * The share/checkout methods still take an {@code EPackage}; this is the file-based way to obtain one.
+     */
+    public List<EPackage> loadMetamodel(ResourceSet resourceSet, URI ecoreUri) {
+        Resource resource = resourceSet.getResource(ecoreUri, true);
+        List<EPackage> packages = new ArrayList<>();
+        for (EObject root : resource.getContents()) {
+            if (root instanceof EPackage ePackage) {
+                // Register this package and every metamodel it references (e.g. the external Person
+                // package a Library reaches through `patrons`), so instances resolve their types.
+                for (EPackage reachable : EmfTypes.reachable(ePackage)) {
+                    resourceSet.getPackageRegistry().put(reachable.getNsURI(), reachable);
+                }
+                packages.add(ePackage);
+            }
+        }
+        if (packages.isEmpty()) {
+            throw new IllegalArgumentException("no EPackage found in " + ecoreUri);
+        }
+        return packages;
+    }
+
+    // ---- metamodel-derived conflict policy (spec §8.3, §8.5) -------------------
+
+    /**
+     * EAnnotation source for explicit per-feature conflict-policy overrides on an {@code EReference}. Details:
+     * {@code order} = {@code "ignore"} | {@code "significant"} (overrides {@code isOrdered()}), and
+     * {@code key} = {@code "<attributeName>"} (declares a keyed containment feature). An override always wins
+     * over the structural derivation below.
+     */
+    public static final String CONFLICT_ANNOTATION_SOURCE = "http://humanfactor.com/emf/conflict";
+
+    /**
+     * Derives a {@link FeatureConflictPolicy} from the metamodel(s), so the conflict detector learns the
+     * per-feature semantics the operation algebra erases at this boundary (the motivation in §8.5). For every
+     * many-valued reference reachable from the given roots:
+     *
+     * <ul>
+     *   <li><b>Order</b> — a feature is <em>unordered</em> (its ordering conflicts relax to none) iff
+     *       {@code EReference.isOrdered()} is false, or an override annotation says {@code order=ignore}.</li>
+     *   <li><b>Keyed uniqueness</b> — a <em>containment</em> feature is keyed by an attribute when its target
+     *       {@code EClass} has an {@code isID()} attribute, or an override annotation names one via {@code key}.</li>
+     * </ul>
+     *
+     * <p>The {@link FeatureConflictPolicy} is keyed by feature <em>name</em> (all an operation carries), so
+     * homonyms across classes are merged <b>conservatively</b>: a name is declared unordered only when
+     * <em>every</em> many-reference with that name is unordered (never silently relax an ordering conflict —
+     * §8.2), and a key is registered only when all keyed homonyms agree on it (an ambiguous key is dropped
+     * rather than guessed). Features not covered keep the safe defaults (ordered, unkeyed).
+     */
+    public FeatureConflictPolicy conflictPolicy(EPackage... metamodels) {
+        Map<String, Boolean> unorderedByName = new HashMap<>();      // name -> every homonym is unordered
+        Map<String, Set<String>> keysByName = new HashMap<>();       // name -> distinct derived key attributes
+
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (!(classifier instanceof EClass eClass)) {
+                        continue;
+                    }
+                    for (EReference reference : eClass.getEAllReferences()) {
+                        if (!reference.isMany() || EmfMaps.isMapFeature(reference)) {
+                            continue; // map features carry intrinsic key conflicts, not name-keyed list policy
+                        }
+                        String name = reference.getName();
+                        unorderedByName.merge(name, !isOrdered(reference), (x, y) -> x && y);
+                        if (reference.isContainment()) {
+                            String key = keyAttribute(reference);
+                            if (key != null) {
+                                keysByName.computeIfAbsent(name, n -> new HashSet<>()).add(key);
+                            }
+                        }
+                    }
+                    // Many-valued attributes carry the same order policy: an unordered attribute (a set) relaxes
+                    // its ordering conflicts, exactly as an unordered reference does.
+                    for (EAttribute attribute : eClass.getEAllAttributes()) {
+                        if (attribute.isMany() && !EmfFeatureMaps.isFeatureMapFeature(attribute)
+                                && !EmfFeatureMaps.isFeatureMapMember(attribute)) {
+                            unorderedByName.merge(attribute.getName(), !attribute.isOrdered(), (x, y) -> x && y);
+                        }
+                    }
+                }
+            }
+        }
+
+        FeatureConflictPolicy.Builder builder = FeatureConflictPolicy.builder();
+        unorderedByName.forEach((name, unordered) -> {
+            if (Boolean.TRUE.equals(unordered)) {
+                builder.unordered(name);
+            }
+        });
+        keysByName.forEach((name, keys) -> {
+            if (keys.size() == 1) { // unambiguous across homonyms; otherwise don't guess
+                builder.keyedBy(name, keys.iterator().next());
+            }
+        });
+        return builder.build();
+    }
+
+    private static boolean isOrdered(EReference reference) {
+        String override = conflictDetail(reference, "order");
+        if ("ignore".equalsIgnoreCase(override)) {
+            return false;
+        }
+        if ("significant".equalsIgnoreCase(override)) {
+            return true;
+        }
+        return reference.isOrdered();
+    }
+
+    private static String keyAttribute(EReference reference) {
+        String override = conflictDetail(reference, "key");
+        if (override != null && !override.isBlank()) {
+            return override;
+        }
+        EClass target = reference.getEReferenceType();
+        if (target == null) {
+            return null;
+        }
+        for (EAttribute attribute : target.getEAllAttributes()) {
+            if (attribute.isID()) {
+                return attribute.getName();
+            }
+        }
+        return null;
+    }
+
+    private static String conflictDetail(EReference reference, String detail) {
+        EAnnotation annotation = reference.getEAnnotation(CONFLICT_ANNOTATION_SOURCE);
+        return annotation == null ? null : annotation.getDetails().get(detail);
+    }
+
+    /**
+     * The name of {@code reference}'s opposite feature, or {@code null} if the reference is not bidirectional.
+     * This is the metamodel fact ({@code EReference.getEOpposite()}) that the notification translator stamps onto
+     * the reference operations it mints ({@code bidirectional}/{@code oppositeFeature}), so an operation carries
+     * which feature on the other end an edit also touches — the input a reservation-based detector needs to
+     * reserve both ends of a bidirectional edit (spec §8.5). Previously left unpopulated (erased at this
+     * boundary); reading it here keeps every EMF-metadata lookup in one class.
+     */
+    public static String oppositeFeatureName(EReference reference) {
+        EReference opposite = reference.getEOpposite();
+        return opposite == null ? null : opposite.getName();
+    }
+
+    /**
+     * The names of reference features that are <b>single-valued</b> across the metamodel(s) — the lookup a
+     * reservation detector uses to treat an operation's opposite endpoint as 1:1 (a contradiction slot) via
+     * {@code ReservationConflictDetector.withOpposites}. Because operations are keyed by feature <em>name</em>, a
+     * name is included only when <em>every</em> reference with that name is single-valued (a many-valued homonym
+     * excludes it) — conservative for a hard-conflict-<em>raising</em> rule, so a many-valued opposite is never
+     * mistaken for a 1:1 endpoint.
+     */
+    public Set<String> singleValuedReferenceFeatures(EPackage... metamodels) {
+        Map<String, Boolean> allSingleValued = new HashMap<>();
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (classifier instanceof EClass eClass) {
+                        for (EReference reference : eClass.getEAllReferences()) {
+                            if (EmfMaps.isMapFeature(reference)) {
+                                continue;
+                            }
+                            allSingleValued.merge(reference.getName(), !reference.isMany(), (x, y) -> x && y);
+                        }
+                    }
+                }
+            }
+        }
+        Set<String> singleValued = new HashSet<>();
+        allSingleValued.forEach((name, single) -> {
+            if (Boolean.TRUE.equals(single)) {
+                singleValued.add(name);
+            }
+        });
+        return singleValued;
+    }
+
+    /**
+     * The names of <b>containment</b> reference features across the metamodel(s) — the lookup a reservation
+     * detector uses to reserve the container slot (so a concurrent reparent is a conflict) via
+     * {@code ReservationConflictDetector.withContainers}. Any reference with a containment homonym is included:
+     * over-including only makes an extra candidate, never a missed conflict.
+     */
+    public Set<String> containmentFeatures(EPackage... metamodels) {
+        Set<String> containment = new HashSet<>();
+        for (EPackage root : metamodels) {
+            for (EPackage pkg : EmfTypes.reachable(root)) {
+                for (EClassifier classifier : pkg.getEClassifiers()) {
+                    if (classifier instanceof EClass eClass) {
+                        for (EReference reference : eClass.getEAllReferences()) {
+                            if (reference.isContainment() && !EmfMaps.isMapFeature(reference)) {
+                                containment.add(reference.getName());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return containment;
+    }
+
+    // ---- EMF Resource -> Project ----------------------------------------------
+
+    /** Reads an EMF resource into a fresh {@link Project} (elements keyed by XMI id). */
+    public Project toProject(XMIResource resource) {
+        EmfElementIds ids = new EmfElementIds(resource);
+        InMemoryProject project = new InMemoryProject();
+        resource.getAllContents().forEachRemaining(o -> {
+            EObject eo = (EObject) o;
+            if (EmfMaps.isMapEntry(eo)) {
+                return; // a map entry is carried as a cell on its owner, not as a standalone element
+            }
+            project.addElement(toModelElement(eo, ids::of));
+        });
+        return project;
+    }
+
+    /**
+     * Maps one {@link EObject} to a {@link ModelElement} (attributes + references by id),
+     * resolving element ids through {@code idFn}. Shared by {@link #toProject} and the
+     * notification recorder.
+     */
+    public static ModelElement toModelElement(EObject eo, Function<EObject, ModelElementId> idFn) {
+        ModelElement element = ModelElement.create(idFn.apply(eo), eo.eClass().getName());
+        for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
+            if (EmfFeatureMaps.isFeatureMapMember(attribute)) {
+                continue; // a derived view into a feature-map group — the group feature carries the data
+            }
+            if (EmfFeatureMaps.isFeatureMapFeature(attribute)) {
+                element.featureMap(attribute.getName()).addAll(EmfFeatureMaps.read(eo, attribute, idFn));
+                continue;
+            }
+            if (attribute.isMany()) {
+                for (Object value : (List<?>) eo.eGet(attribute)) {
+                    element.attributeValues(attribute.getName()).add(EmfEnums.toStorable(attribute, value));
+                }
+                continue;
+            }
+            if (eo.eIsSet(attribute)) {
+                element.setAttribute(attribute.getName(), EmfEnums.toStorable(attribute, eo.eGet(attribute)));
+            }
+        }
+        for (EReference reference : eo.eClass().getEAllReferences()) {
+            if (EmfFeatureMaps.isFeatureMapMember(reference)) {
+                continue; // a derived view into a feature-map group — the group feature carries the data
+            }
+            if (EmfMaps.isMapFeature(reference)) {
+                element.mapValues(reference.getName()).putAll(EmfMaps.read(eo, reference, idFn));
+                continue;
+            }
+            Object value = eo.eGet(reference);
+            if (reference.isMany()) {
+                for (Object target : (List<?>) value) {
+                    element.references(reference.getName()).add(idFn.apply((EObject) target));
+                }
+            } else if (value != null) {
+                element.references(reference.getName()).add(idFn.apply((EObject) value));
+            }
+        }
+        return element;
+    }
+
+    // ---- Project -> EMF Resource ----------------------------------------------
+
+    /** Materializes a {@link Project} state as an EMF resource under the given metamodel. */
+    public XMIResource toResource(Project project, EPackage metamodel, ResourceSet resourceSet, URI uri) {
+        XMIResource resource = (XMIResource) resourceSet.createResource(uri);
+        Map<ModelElementId, EObject> objects = new LinkedHashMap<>();
+
+        // Pass 1: create EObjects + set attributes.
+        for (ModelElementId id : project.elementIds()) {
+            ModelElement element = project.element(id);
+            EClass eClass = EmfTypes.resolve(resourceSet, metamodel, element.type());
+            if (eClass == null) {
+                throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable from "
+                        + metamodel.getNsURI());
+            }
+            EObject eo = EcoreUtil.create(eClass);
+            resource.setID(eo, id.value());
+            objects.put(id, eo);
+            for (Map.Entry<String, Object> attr : element.attributes().entrySet()) {
+                EStructuralFeature feature = eClass.getEStructuralFeature(attr.getKey());
+                if (feature instanceof EAttribute && !feature.isMany()) {
+                    eo.eSet(feature, EmfEnums.toEmf(feature, attr.getValue()));
+                }
+            }
+            // Many-valued attributes: append each datatype value to the feature's list, in order.
+            for (Map.Entry<String, List<Object>> ma : element.allMultiAttributes().entrySet()) {
+                EStructuralFeature feature = eClass.getEStructuralFeature(ma.getKey());
+                if (!(feature instanceof EAttribute) || !feature.isMany()
+                        || EmfFeatureMaps.isFeatureMapFeature(feature)) {
+                    continue;
+                }
+                @SuppressWarnings("unchecked")
+                List<Object> list = (List<Object>) eo.eGet(feature);
+                for (Object value : ma.getValue()) {
+                    list.add(EmfEnums.toEmf(feature, value));
+                }
+            }
+        }
+
+        // Pass 2: wire references and collect which objects are contained.
+        Map<EObject, Boolean> contained = new IdentityHashMap<>();
+        for (ModelElementId id : project.elementIds()) {
+            EObject eo = objects.get(id);
+            for (Map.Entry<String, List<ModelElementId>> ref : project.element(id).allReferences().entrySet()) {
+                EStructuralFeature feature = eo.eClass().getEStructuralFeature(ref.getKey());
+                if (!(feature instanceof EReference reference)) {
+                    continue;
+                }
+                for (ModelElementId targetId : ref.getValue()) {
+                    EObject target = objects.get(targetId);
+                    if (target == null) {
+                        continue;
+                    }
+                    if (reference.isMany()) {
+                        @SuppressWarnings("unchecked")
+                        List<EObject> list = (List<EObject>) eo.eGet(reference);
+                        list.add(target);
+                    } else {
+                        eo.eSet(reference, target);
+                    }
+                    if (reference.isContainment()) {
+                        contained.put(target, Boolean.TRUE);
+                    }
+                }
+            }
+            // Map-valued features (EMap): rebuild each entry through the EMap; a containment-keyed or
+            // containment-valued entry contains that element, so it is not also a resource root.
+            for (Map.Entry<String, Map<Object, MapValue>> mf : project.element(id).allMaps().entrySet()) {
+                EStructuralFeature feature = eo.eClass().getEStructuralFeature(mf.getKey());
+                if (!EmfMaps.isMapFeature(feature)) {
+                    continue;
+                }
+                EReference mapRef = (EReference) feature;
+                boolean containmentValue = EmfMaps.hasContainmentValue(mapRef);
+                boolean containmentKey = EmfMaps.hasContainmentKey(mapRef);
+                for (Map.Entry<Object, MapValue> entry : mf.getValue().entrySet()) {
+                    MapValue cell = entry.getValue();
+                    EmfMaps.put(eo, mapRef, entry.getKey(), cell, objects::get);
+                    if (containmentValue && cell.isReference()) {
+                        EObject target = objects.get(cell.reference());
+                        if (target != null) {
+                            contained.put(target, Boolean.TRUE);
+                        }
+                    }
+                    if (containmentKey && entry.getKey() instanceof ModelElementId keyId) {
+                        EObject keyElement = objects.get(keyId);
+                        if (keyElement != null) {
+                            contained.put(keyElement, Boolean.TRUE);
+                        }
+                    }
+                }
+            }
+            // Feature-map-valued features (FeatureMap): rebuild each group in order; a containment member
+            // contains its value element, so that element is not also a resource root.
+            for (Map.Entry<String, List<FeatureMapEntry>> fm : project.element(id).allFeatureMaps().entrySet()) {
+                EStructuralFeature feature = eo.eClass().getEStructuralFeature(fm.getKey());
+                if (!EmfFeatureMaps.isFeatureMapFeature(feature)) {
+                    continue;
+                }
+                EAttribute fmFeature = (EAttribute) feature;
+                int index = 0;
+                for (FeatureMapEntry entry : fm.getValue()) {
+                    EStructuralFeature member = EmfFeatureMaps.memberFeature(eo, entry.feature());
+                    EmfFeatureMaps.add(eo, fmFeature, index++, entry, objects::get);
+                    if (entry.isReference() && member != null && EmfFeatureMaps.isContainmentMember(member)) {
+                        EObject target = objects.get(entry.value().reference());
+                        if (target != null) {
+                            contained.put(target, Boolean.TRUE);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Roots (not contained anywhere) become resource contents.
+        for (EObject eo : objects.values()) {
+            if (!contained.containsKey(eo)) {
+                resource.getContents().add(eo);
+            }
+        }
+        return resource;
+    }
+
+    // ---- XMI serialization -----------------------------------------------------
+
+    /** Serializes a resource to an XMI string. */
+    public String toXmi(XMIResource resource) {
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            resource.save(out, Map.of());
+            return out.toString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot serialize XMI", e);
+        }
+    }
+
+    /** Loads an XMI string into a new resource in the given resource set. */
+    public XMIResource loadXmi(ResourceSet resourceSet, URI uri, String xmi) {
+        XMIResource resource = (XMIResource) resourceSet.createResource(uri);
+        try {
+            resource.load(new ByteArrayInputStream(xmi.getBytes(StandardCharsets.UTF_8)), Map.of());
+            return resource;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot load XMI", e);
+        }
+    }
+
+    /**
+     * Loads an XMI instance from a file, streamed rather than buffered as a {@link String} — the path to
+     * take for a large model (a big {@code .xmi} should not be read into a heap {@code String} first).
+     */
+    public XMIResource loadXmi(ResourceSet resourceSet, URI uri, Path xmiFile) {
+        XMIResource resource = (XMIResource) resourceSet.createResource(uri);
+        try (InputStream in = Files.newInputStream(xmiFile)) {
+            resource.load(in, Map.of());
+            return resource;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot load XMI from " + xmiFile, e);
+        }
+    }
+}

@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.it.emf;
 
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;

@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.it.client;
 
-import com.humanfactor.emf.repository.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.it.emf.GutenbergModel;
 import com.humanfactor.emf.repository.it.example.GutenbergLibrary;
 import com.humanfactor.emf.repository.model.ModelElement;
