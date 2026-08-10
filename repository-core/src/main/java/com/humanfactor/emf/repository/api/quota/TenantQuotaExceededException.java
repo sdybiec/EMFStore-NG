@@ -9,6 +9,7 @@ package com.humanfactor.emf.repository.api.quota;
  * client-side.
  */
 public final class TenantQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public TenantQuotaExceededException(String message) {
         super(message);

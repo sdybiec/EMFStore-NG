@@ -11,4 +11,5 @@ import java.io.Serializable;
  */
 public record CustodyTransfer(String from, String to, byte[] bundleDigest, byte[] priorLink, byte[] signature)
         implements Serializable {
+    private static final long serialVersionUID = 1L;
 }

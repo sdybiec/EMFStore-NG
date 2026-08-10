@@ -2,7 +2,6 @@ package com.humanfactor.emf.repository.it.transport;
 
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
-import com.humanfactor.emf.repository.api.admin.UserAccount;
 import com.humanfactor.emf.repository.security.InMemoryCredentialStore;
 import com.humanfactor.emf.repository.security.Pbkdf2PasswordHasher;
 import com.humanfactor.emf.repository.security.SessionManager;

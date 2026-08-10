@@ -20,6 +20,7 @@ import java.util.List;
  */
 public record MergeAuditExport(List<MergeAuditEvent> events, String algorithm, String digest, String canonical)
         implements Serializable {
+    private static final long serialVersionUID = 1L;
 
     public MergeAuditExport {
         events = List.copyOf(events);

@@ -64,7 +64,6 @@ class EmfFeatureMapMappingTest {
         return ModelElementId.fromString(v);
     }
 
-    @SuppressWarnings("unchecked")
     private EObject book(XMIResource resource, String bookId, String name, EObject author) {
         EObject book = EcoreUtil.create(bookClass);
         resource.setID(book, bookId);

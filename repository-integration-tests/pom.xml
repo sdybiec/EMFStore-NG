@@ -38,14 +38,12 @@
       <!-- The offline client-kit, so its production gateway/transport bindings are exercised over a real server. -->
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit</artifactId>
-      <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <!-- The conformance TCK: run its seam contracts against the production HTTP bindings over a real server. -->
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit-testkit</artifactId>
-      <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -53,7 +51,6 @@
            over a real server (EmfOnboardingOverKitTest) and its round-trip TCK runs against a materialized model. -->
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit-emf</artifactId>
-      <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

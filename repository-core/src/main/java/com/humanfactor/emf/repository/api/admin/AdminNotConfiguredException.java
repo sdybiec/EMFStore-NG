@@ -7,6 +7,7 @@ package com.humanfactor.emf.repository.api.admin;
  * than a generic conflict.
  */
 public final class AdminNotConfiguredException extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
 
     public AdminNotConfiguredException(String subsystem) {
         super("admin control not configured with " + subsystem);

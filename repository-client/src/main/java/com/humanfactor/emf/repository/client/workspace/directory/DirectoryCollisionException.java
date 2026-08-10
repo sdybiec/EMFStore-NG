@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
  * (or CLI) can offer a resolution.
  */
 public final class DirectoryCollisionException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     private final transient ModelElementId existing;
     private final String suggestedName;

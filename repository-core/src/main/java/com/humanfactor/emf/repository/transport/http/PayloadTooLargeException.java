@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.transport.http;
  * on the client so an over-sized upload fails with the same type on both sides.
  */
 public final class PayloadTooLargeException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public PayloadTooLargeException(String message) {
         super(message);

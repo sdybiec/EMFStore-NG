@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.security;
  * from an authentication failure.
  */
 public class WeakPasswordException extends IllegalArgumentException {
+    private static final long serialVersionUID = 1L;
 
     public WeakPasswordException(String message) {
         super(message);

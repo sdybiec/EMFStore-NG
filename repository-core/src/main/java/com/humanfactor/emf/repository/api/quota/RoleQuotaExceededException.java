@@ -8,6 +8,7 @@ package com.humanfactor.emf.repository.api.quota;
  * the transport (with an {@code X-Quota-Scope: role} marker) and reconstructed client-side.
  */
 public final class RoleQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public RoleQuotaExceededException(String message) {
         super(message);

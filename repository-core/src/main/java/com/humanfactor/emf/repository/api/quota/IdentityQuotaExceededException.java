@@ -7,6 +7,7 @@ package com.humanfactor.emf.repository.api.quota;
  * contribute. Mapped to HTTP {@code 402} over the transport and reconstructed client-side.
  */
 public final class IdentityQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public IdentityQuotaExceededException(String message) {
         super(message);

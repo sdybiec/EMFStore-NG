@@ -8,6 +8,7 @@ package com.humanfactor.emf.repository.crypto;
  * with the specific type for callers that distinguish revocation from other cipher failures.
  */
 public final class KeyRevokedException extends CipherException {
+    private static final long serialVersionUID = 1L;
 
     public KeyRevokedException(String message) {
         super(message, null);

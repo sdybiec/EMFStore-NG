@@ -52,6 +52,7 @@ import java.util.Map;
 public final class HessianDomainSerializerFactory extends AbstractSerializerFactory {
 
     @Override
+    @SuppressWarnings("rawtypes") // AbstractSerializerFactory declares getSerializer(Class); a parameterized override would not bind
     public Serializer getSerializer(Class cl) {
         if (cl == Instant.class) {
             return INSTANT_SERIALIZER;
@@ -69,6 +70,7 @@ public final class HessianDomainSerializerFactory extends AbstractSerializerFact
     }
 
     @Override
+    @SuppressWarnings("rawtypes") // AbstractSerializerFactory declares getDeserializer(Class); a parameterized override would not bind
     public Deserializer getDeserializer(Class cl) {
         if (cl == Instant.class) {
             return INSTANT_DESERIALIZER;

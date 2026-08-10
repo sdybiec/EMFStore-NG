@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.crypto;
  * it surfaces cleanly through the persistence seam it decorates.
  */
 public class CipherException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public CipherException(String message, Throwable cause) {
         super(message, cause);

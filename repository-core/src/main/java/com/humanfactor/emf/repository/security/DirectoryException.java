@@ -7,6 +7,7 @@ package com.humanfactor.emf.repository.security;
  * password" (and is not silently treated as a successful login).
  */
 public final class DirectoryException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public DirectoryException(String message, Throwable cause) {
         super(message, cause);

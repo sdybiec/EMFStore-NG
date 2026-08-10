@@ -580,6 +580,8 @@ public final class VellumCli {
 
     /** A user-facing, already-formatted error carried out of a command without a stack trace. */
     private static final class CliError extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         CliError(String message) {
             super(message);
         }

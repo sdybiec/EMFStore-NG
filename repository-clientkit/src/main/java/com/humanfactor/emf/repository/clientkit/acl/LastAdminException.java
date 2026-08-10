@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.clientkit.acl;
  * server, which enforces the same invariant.
  */
 public class LastAdminException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public LastAdminException(String message) {
         super(message);

@@ -7,6 +7,7 @@ package com.humanfactor.emf.repository.transport.http;
  * commits are refused, and in-flight work is left to finish.
  */
 public final class NodeDrainingException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public NodeDrainingException() {
         super("node is draining; retry against another node");

@@ -27,8 +27,7 @@
       <perspective
             id="com.vellum.workbench.app.perspective.modeling"
             name="Modeling"
-            class="com.vellum.workbench.app.ModelingPerspectiveFactory"
-            default="true"/>
+            class="com.vellum.workbench.app.ModelingPerspectiveFactory"/>
    </extension>
 
 </plugin>

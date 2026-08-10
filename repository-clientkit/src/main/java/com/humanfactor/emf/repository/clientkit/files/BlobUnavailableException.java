@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.clientkit.files;
  * UI can report it and offer a re-attach.
  */
 public final class BlobUnavailableException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     private final String hash;
 

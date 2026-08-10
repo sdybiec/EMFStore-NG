@@ -8,6 +8,7 @@ package com.humanfactor.emf.repository.transport;
  * calls).
  */
 public final class TransportException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public TransportException(String message) {
         super(message);

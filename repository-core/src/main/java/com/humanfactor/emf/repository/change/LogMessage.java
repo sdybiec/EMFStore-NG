@@ -8,4 +8,5 @@ import java.time.Instant;
  * modifying user, a timestamp, and a human-readable log message.
  */
 public record LogMessage(String author, Instant timestamp, String message) implements Serializable {
+    private static final long serialVersionUID = 1L;
 }

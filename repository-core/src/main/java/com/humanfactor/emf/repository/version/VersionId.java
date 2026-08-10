@@ -9,6 +9,7 @@ import java.io.Serializable;
  * the full version tree, branches and snapshots arrive in Phase 2.
  */
 public record VersionId(String value) implements Serializable {
+    private static final long serialVersionUID = 1L;
 
     public VersionId {
         if (value == null || value.isEmpty()) {

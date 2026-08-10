@@ -7,6 +7,7 @@ package com.humanfactor.emf.repository.editsession;
  * backpressure signal when a node's edit-session budget is exhausted.
  */
 public final class EditSessionUnavailableException extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
 
     public EditSessionUnavailableException(int maxSessions) {
         super("edit-session host is at capacity (" + maxSessions + " sessions); retry later or use another node");

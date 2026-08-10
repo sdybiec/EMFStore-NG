@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.resilience;
  * refused call never returns a fabricated result.
  */
 public final class CircuitOpenException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public CircuitOpenException(String breakerName) {
         super("circuit '" + breakerName + "' is open; dependency unhealthy, failing fast");

@@ -9,6 +9,7 @@ package com.humanfactor.emf.repository.api.quota;
  * {@code X-Quota-Scope: operation-type} marker) and reconstructed client-side.
  */
 public final class OperationTypeQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public OperationTypeQuotaExceededException(String message) {
         super(message);

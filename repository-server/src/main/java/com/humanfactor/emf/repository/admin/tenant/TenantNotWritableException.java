@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.api.admin.TenantStatus;
  * commit path to enforce it.
  */
 public final class TenantNotWritableException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     private final TenantStatus status;
 

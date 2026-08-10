@@ -9,6 +9,7 @@ package com.humanfactor.emf.repository.api.quota;
  * transport (with an {@code X-Quota-Scope: metamodel-type} marker) and reconstructed client-side.
  */
 public final class MetamodelTypeQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public MetamodelTypeQuotaExceededException(String message) {
         super(message);

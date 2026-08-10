@@ -9,6 +9,7 @@ import java.util.List;
  * originator (the bundle's custodian) is the first holder; each transfer moves it to the next.
  */
 public record CustodyChain(CustodyBundle bundle, List<CustodyTransfer> transfers) implements Serializable {
+    private static final long serialVersionUID = 1L;
 
     public CustodyChain {
         transfers = List.copyOf(transfers);

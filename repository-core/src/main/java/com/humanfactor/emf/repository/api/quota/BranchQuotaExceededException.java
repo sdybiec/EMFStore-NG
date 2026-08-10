@@ -9,6 +9,7 @@ package com.humanfactor.emf.repository.api.quota;
  * transport (with an {@code X-Quota-Scope: branch} marker) and reconstructed client-side.
  */
 public final class BranchQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public BranchQuotaExceededException(String message) {
         super(message);

@@ -18,6 +18,7 @@ import java.util.Map;
 public record CustodyBundle(VersionId root, List<SignedCommitLog.Entry> entries,
                             Map<String, HybridPublicKey> authorKeys, String custodian, byte[] seal)
         implements Serializable {
+    private static final long serialVersionUID = 1L;
 
     public CustodyBundle {
         entries = List.copyOf(entries);

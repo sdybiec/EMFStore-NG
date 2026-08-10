@@ -5,6 +5,7 @@ package com.humanfactor.emf.repository.merge;
  * the workspace unchanged; the caller typically reports a conflict for later resolution.
  */
 public final class MergeAbortedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public MergeAbortedException(String message) {
         super(message);

@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.transport.http;
  * client so a throttled call fails with the same type on both sides.
  */
 public final class RateLimitedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public RateLimitedException(String message) {
         super(message);

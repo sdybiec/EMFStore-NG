@@ -40,7 +40,6 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
 public final class ReflectiveModelEditor extends EditorPart {
 
     private AdapterFactory adapterFactory;
-    private AdapterFactoryEditingDomain editingDomain;
     private BasicCommandStack commandStack;
     private XMIResource resource;
     private TreeViewer viewer;
@@ -74,7 +73,9 @@ public final class ReflectiveModelEditor extends EditorPart {
                     URI.createURI(modelInput.getName()));
             adapterFactory = new ReflectiveItemProviderAdapterFactory();
             commandStack = new BasicCommandStack();
-            editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
+            // The editing domain registers itself as an adapter on the resource set, so the reflective
+            // item providers reach it through the model; it needs no field of its own here.
+            new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
             commandStack.addCommandStackListener(event -> refreshDirty());
             new NotificationChangeRecorder(resource).install(space); // EMF edits → recorded operations on the space
         } catch (RuntimeException failed) {

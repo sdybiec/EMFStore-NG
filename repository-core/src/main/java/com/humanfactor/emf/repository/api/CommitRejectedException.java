@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.version.VersionId;
  * {@code sync} lock (spec §7.3). The client must {@code update} and retry.
  */
 public final class CommitRejectedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public CommitRejectedException(String message) {
         super(message);

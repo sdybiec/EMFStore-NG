@@ -6,6 +6,7 @@ package com.humanfactor.emf.repository.security;
  * so the HTTP transport maps it to 409 Conflict.
  */
 public class LastAdminException extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
 
     public LastAdminException(String message) {
         super(message);

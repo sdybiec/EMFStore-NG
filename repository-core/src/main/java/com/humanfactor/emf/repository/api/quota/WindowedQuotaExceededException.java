@@ -10,6 +10,7 @@ package com.humanfactor.emf.repository.api.quota;
  * client-side.
  */
 public final class WindowedQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
 
     public WindowedQuotaExceededException(String message) {
         super(message);

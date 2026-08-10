@@ -160,7 +160,6 @@ public interface ViewCommand {
         return n.intValue();
     }
 
-    @SuppressWarnings("unchecked")
     private static List<String> strings(Object value) {
         if (!(value instanceof List<?> list)) {
             throw new IllegalArgumentException("expected a list, got: " + value);
