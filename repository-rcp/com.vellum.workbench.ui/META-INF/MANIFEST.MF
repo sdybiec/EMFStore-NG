@@ -7,11 +7,15 @@ Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.core.runtime,
+ org.eclipse.core.commands,
  org.eclipse.swt,
  org.eclipse.jface,
  org.eclipse.ui,
  com.humanfactor.emf.repository-clientkit
 Export-Package: com.vellum.workbench.ui
 Import-Package: com.humanfactor.emf.repository.client,
+ com.humanfactor.emf.repository.client.workspace,
  com.humanfactor.emf.repository.client.workspace.directory,
+ com.humanfactor.emf.repository.security,
+ com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.version

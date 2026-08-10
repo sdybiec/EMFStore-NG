@@ -167,12 +167,13 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   Modeling perspective, Model Explorer), the two perspective-declared auxiliary views are now written: the **Model
   Repositories view** (M4) over `ModelRepositoriesModel` (project id / head / checked-out) and the **History Browser
   view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
-  `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. Presentation only — every decision
-  stays in the kit's headless-tested view-models.
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the Connect/login dialog that publishes the
-  `RepositorySession`, the M0/M1 Tycho product packaging, the M2 reflective-editor UI, the M5/M6/M8 commit/merge/
-  permissions parts, the M9 navigator UI (Attach/Open/Replace/Remove + streaming Jobs over `BlobService`), and the
-  M11 SWTBot / end-to-end tiers.
+  `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
+  + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
+  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it.
+  Presentation only — every decision stays in the kit's headless-tested view-models.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the M2
+  reflective-editor UI, the M5/M6/M8 commit/merge/permissions parts, the M9 navigator UI (Attach/Open/Replace/Remove
+  + streaming Jobs over `BlobService`), and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

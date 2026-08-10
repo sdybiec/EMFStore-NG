@@ -27,4 +27,39 @@
             restorable="true"/>
    </extension>
 
+   <extension
+         point="org.eclipse.ui.commands">
+      <command
+            id="com.vellum.workbench.ui.connect"
+            name="Connect…"/>
+      <command
+            id="com.vellum.workbench.ui.disconnect"
+            name="Disconnect"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.handlers">
+      <handler
+            commandId="com.vellum.workbench.ui.connect"
+            class="com.vellum.workbench.ui.ConnectHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.disconnect"
+            class="com.vellum.workbench.ui.DisconnectHandler"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.menus">
+      <menuContribution
+            locationURI="menu:com.vellum.workbench.menu?after=share">
+         <command
+               commandId="com.vellum.workbench.ui.connect"
+               label="Connect…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.disconnect"
+               label="Disconnect"
+               style="push"/>
+      </menuContribution>
+   </extension>
+
 </plugin>
