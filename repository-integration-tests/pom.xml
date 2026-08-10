@@ -42,6 +42,13 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- The conformance TCK: run its seam contracts against the production HTTP bindings over a real server. -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-testkit</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-emf</artifactId>
     </dependency>

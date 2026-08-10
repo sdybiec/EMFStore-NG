@@ -38,10 +38,14 @@ public final class ProjectSpaceFileNodeStore implements FileNodeStore {
 
     @Override
     public void replace(ModelElementId id, String newBlobHash, long newSize) {
-        directory.setBlobHash(id, newBlobHash); // records the blobHash change
+        directory.setBlobHash(id, newBlobHash); // applies + records the blobHash change
         long oldSize = longAttr(space.project().element(id), FileNodes.SIZE);
         if (oldSize != newSize) {
-            space.record(new AttributeOperation(id, FileNodes.SIZE, oldSize, newSize));
+            // Apply locally as well as record, so a subsequent list()/reachability sees the new size before commit
+            // — mirroring DirectoryFacade.applyRecord (record() alone only queues the op for the next commit).
+            AttributeOperation sizeChange = new AttributeOperation(id, FileNodes.SIZE, oldSize, newSize);
+            sizeChange.apply(space.project());
+            space.record(sizeChange);
         }
     }
 

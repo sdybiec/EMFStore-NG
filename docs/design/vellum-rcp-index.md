@@ -132,6 +132,11 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   (M7), permissions with the last-admin guard (M8), and realtime auto-update over SSE (`watch`/`updates`). It is
   the working proof of ADR 0004 — a second consumer reusing every view-model/seam/binding — verified by a
   full-session test plus a two-client auto-update-over-SSE scenario against a live server.
+- **Conformance TCK** — `repository-clientkit-testkit` (ADR 0004): reusable in-memory fakes plus JUnit contract
+  base classes (`BlobTransportContract`, `FileNodeStoreContract`) run against the fakes, the real
+  `ProjectSpaceFileNodeStore`, and the HTTP `HttpBlobTransport` (over a live server) — so the seams'
+  implementations provably agree. It immediately caught a real bug: `ProjectSpaceFileNodeStore.replace` queued the
+  size change for commit but never applied it locally, so a pre-commit `list()` showed the stale size (now fixed).
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
   round-trip integration test; two pieces deferred (tags, the blob-GC pass).
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
