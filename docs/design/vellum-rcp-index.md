@@ -122,13 +122,15 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
 
 - **Workbench core (SWT-free view-models)** — `repository-rcp/com.vellum.workbench.core`: M1 workspace model,
   M3 local-server controller, M4 repositories, M5 commit/update, M6 merge, M7 history, M8 permissions,
-  M10 diagnostics — plus the four gateway bindings above. **72 headless unit tests.**
+  M9 file attachments (`BlobService` — client-side hashing, local cache, commit-time upload with dedup),
+  M10 diagnostics — plus the four gateway bindings above and the realtime auto-update seams. **96 headless
+  unit tests.**
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
   round-trip integration test; two pieces deferred (tags, the blob-GC pass).
 - **Gateway bindings** — wired and verified end-to-end against a live `RepositoryHttpServer`.
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product + SWT shell and
-  views (structurally scaffolded, unbuilt here), M2 EMF onboarding, the M9 blob-service + navigator UI, and the
-  M11 SWTBot / end-to-end tiers.
+  views (structurally scaffolded, unbuilt here), M2 EMF onboarding, the M9 navigator UI (Attach/Open/Replace/
+  Remove actions + streaming Jobs over the `BlobService` above), and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 
