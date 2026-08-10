@@ -1,0 +1,62 @@
+package com.humanfactor.emf.repository.clientkit.testkit;
+
+import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
+import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A reusable in-memory {@link HistoryGateway} for tests and offline development: a linear version log seeded via
+ * {@link #version}, on the default branch. {@code changesBetween} walks the {@code previous} chain from {@code to}
+ * back to {@code from}. Verified against {@link HistoryGatewayContract}, so it behaves like the real
+ * {@code HttpHistoryGateway} for the topology the History Browser reads.
+ */
+public final class InMemoryHistoryGateway implements HistoryGateway {
+
+    private final Map<String, HistoryEntry> byId = new LinkedHashMap<>();     // insertion order = oldest-first
+    private final Map<String, List<AbstractOperation>> opsById = new LinkedHashMap<>();
+    private String head;
+
+    /** Append a version ({@code previousId} {@code null} = the root), carrying the ops that produced it. Fluent. */
+    public InMemoryHistoryGateway version(String id, String previousId, String author, String message,
+                                          AbstractOperation... ops) {
+        VersionId previous = previousId == null ? null : VersionId.of(previousId);
+        byId.put(id, new HistoryEntry(VersionId.of(id), Branch.DEFAULT, author, message, ops.length, false,
+                previous, null, List.of()));
+        opsById.put(id, List.of(ops));
+        head = id;
+        return this;
+    }
+
+    @Override
+    public List<HistoryEntry> history(String projectId, String branch) {
+        return new ArrayList<>(byId.values());
+    }
+
+    @Override
+    public List<String> branches(String projectId) {
+        return List.of(Branch.DEFAULT);
+    }
+
+    @Override
+    public VersionId headOf(String projectId, String branch) {
+        return head == null ? null : VersionId.of(head);
+    }
+
+    @Override
+    public List<AbstractOperation> changesBetween(String projectId, VersionId from, VersionId to) {
+        List<AbstractOperation> out = new ArrayList<>();
+        String cursor = to == null ? null : to.value();
+        while (cursor != null && !cursor.equals(from == null ? null : from.value())) {
+            out.addAll(opsById.getOrDefault(cursor, List.of()));
+            HistoryEntry entry = byId.get(cursor);
+            cursor = entry == null || entry.previous() == null ? null : entry.previous().value();
+        }
+        return out;
+    }
+}
