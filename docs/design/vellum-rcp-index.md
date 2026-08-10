@@ -169,11 +169,15 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
-  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it.
-  Presentation only — every decision stays in the kit's headless-tested view-models.
+  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. An
+  **Update action** (`UpdateHandler`, M5 entry point) pulls incoming changes for the selected checked-out project
+  over a per-project `ControllerSyncGateway`; a `CONFLICT` opens the **Merge Wizard** (M6: `MergeWizard` +
+  `MergeWizardPage` over `MergeSession`, with per-row and bulk keep-mine/keep-theirs, soft warnings, choose-side file
+  rendering, and `resolveWith(prompt)` on finish). Presentation only — every decision stays in the kit's
+  headless-tested view-models.
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the M2
-  reflective-editor UI, the M5/M6/M8 commit/merge/permissions parts, the M9 navigator UI (Attach/Open/Replace/Remove
-  + streaming Jobs over `BlobService`), and the M11 SWTBot / end-to-end tiers.
+  reflective-editor UI, the full M5 commit/update dialogs and M8 permissions parts, the M9 navigator UI (Attach/Open/
+  Replace/Remove + streaming Jobs over `BlobService`), and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

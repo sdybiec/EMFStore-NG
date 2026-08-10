@@ -16,6 +16,7 @@ Export-Package: com.vellum.workbench.ui
 Import-Package: com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.client.workspace,
  com.humanfactor.emf.repository.client.workspace.directory,
+ com.humanfactor.emf.repository.merge,
  com.humanfactor.emf.repository.security,
  com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.version

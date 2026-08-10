@@ -34,6 +34,6 @@ public final class RepositoryConnector {
         connection.login(new Credentials(user, password), authenticator);
 
         return new RepositorySession(
-                connection, new HttpRepositoryGateway(client), new HttpHistoryGateway(client));
+                connection, client, new HttpRepositoryGateway(client), new HttpHistoryGateway(client));
     }
 }
