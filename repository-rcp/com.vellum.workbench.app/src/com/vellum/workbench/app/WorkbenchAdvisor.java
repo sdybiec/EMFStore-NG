@@ -2,9 +2,12 @@ package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.vellum.workbench.ui.WorkbenchSession;
+import java.io.File;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.ui.application.IWorkbenchConfigurer;
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
 import org.eclipse.ui.application.WorkbenchWindowAdvisor;
@@ -54,7 +57,17 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
     private static Path instanceAreaRoot() {
         var location = Platform.getInstanceLocation();
         if (location != null && location.getURL() != null) {
-            return Paths.get(location.getURL().getPath());
+            try {
+                // The instance-area URL is a file: URL; convert URL → URI → File so a Windows path
+                // ("/C:/…", a leading slash before the drive that Paths.get rejects) and encoded spaces
+                // both resolve to a real filesystem path.
+                File file = URIUtil.toFile(URIUtil.toURI(location.getURL()));
+                if (file != null) {
+                    return file.toPath();
+                }
+            } catch (URISyntaxException malformed) {
+                // fall through to the user-home default
+            }
         }
         return Paths.get(System.getProperty("user.home"), ".vellum-workbench", "workspace");
     }
