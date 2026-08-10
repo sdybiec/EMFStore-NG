@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.vellum.workbench.core.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.ui.ISharedImages;

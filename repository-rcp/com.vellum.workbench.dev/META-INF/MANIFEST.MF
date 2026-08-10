@@ -9,4 +9,4 @@ Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.ui,
  com.vellum.workbench.ui,
- com.vellum.workbench.core
+ com.humanfactor.emf.repository-clientkit

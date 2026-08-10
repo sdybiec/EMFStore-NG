@@ -72,9 +72,9 @@ Everything else — perspectives, views, dialogs, wizards, diagnostics, packagin
 
 ## Production gateway bindings (wired)
 
-The workbench view-model seams (in `repository-rcp/com.vellum.workbench.core`) bind to the real server through
+The workbench view-model seams (in `repository-clientkit`) bind to the real server through
 these production implementations, so the RCP view-models drive the extensions above end-to-end. All live in
-`com.vellum.workbench.core`, which depends only on `repository-client` — never `repository-server` (ADR 0001).
+`com.humanfactor.emf.repository.clientkit`, which depends only on `repository-client` — never `repository-server` (ADR 0001).
 
 | Binding | Milestone | Seam → backed by | Verified by |
 |---|---|---|---|
@@ -88,7 +88,7 @@ these production implementations, so the RCP view-models drive the extensions ab
 ## Real-time auto-update (push, no polling)
 
 A checked-out project can refresh itself the moment someone else commits, instead of relying only on a manual
-**Update**. The `AutoUpdater` (`com.vellum.workbench.core.realtime`) watches a project through a
+**Update**. The `AutoUpdater` (`com.humanfactor.emf.repository.clientkit.realtime`) watches a project through a
 `RemoteCommitNotifier` seam; on each remote `VersionEvent` it runs the same `SyncGateway.update()` as M5 through an
 `UpdateGuard`, then reports the outcome (`UPDATED` refreshes editors/History; `CONFLICT` hands off to the Merge
 Wizard — never a silent merge). The seam has two production bindings, one per deployment shape:
@@ -114,13 +114,13 @@ before the stream is held open, so authz failures return cleanly rather than mid
   reader thread parses frames; it returns an `AutoCloseable` that closes the stream and stops the thread.
 
 The auto-update logic is identical across both bindings — only the source of the `VersionEvent`s differs — and
-`com.vellum.workbench.core` still depends only on `repository-client`, never `repository-server` (ADR 0001).
+`com.humanfactor.emf.repository.clientkit` still depends only on `repository-client`, never `repository-server` (ADR 0001).
 Verified end-to-end by `AutoUpdateOverSseTest`: client A commits over HTTP and client B auto-updates over its SSE
 stream, with a second case asserting the frame carries the right `projectId`/`branch`/`version`.
 
 ## Implementation status
 
-- **Workbench core (SWT-free view-models)** — `repository-rcp/com.vellum.workbench.core`: M1 workspace model,
+- **Offline client-kit (SWT-free view-models, `repository-clientkit`)** — `repository-clientkit`: M1 workspace model,
   M3 local-server controller, M4 repositories, M5 commit/update, M6 merge, M7 history, M8 permissions,
   M9 file attachments (`BlobService` — client-side hashing, local cache, commit-time upload with dedup; plus
   choose-side file-conflict rendering for the M6 Merge Wizard),

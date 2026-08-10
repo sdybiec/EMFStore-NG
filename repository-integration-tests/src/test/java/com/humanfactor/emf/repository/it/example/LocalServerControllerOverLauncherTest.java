@@ -2,11 +2,11 @@ package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
-import com.vellum.workbench.core.server.LocalServerConfig;
-import com.vellum.workbench.core.server.LocalServerController;
-import com.vellum.workbench.core.server.ReadinessProbe;
-import com.vellum.workbench.core.server.ServerHandle;
-import com.vellum.workbench.core.server.ServerState;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerConfig;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerController;
+import com.humanfactor.emf.repository.clientkit.server.ReadinessProbe;
+import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
+import com.humanfactor.emf.repository.clientkit.server.ServerState;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;

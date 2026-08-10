@@ -2,8 +2,8 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.vellum.workbench.core.ProjectNode;
-import com.vellum.workbench.core.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import java.util.List;
 import org.eclipse.jface.viewers.ITreeContentProvider;
 

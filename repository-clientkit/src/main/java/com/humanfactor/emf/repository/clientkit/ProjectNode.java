@@ -1,0 +1,98 @@
+package com.humanfactor.emf.repository.clientkit;
+
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * The workbench's view of one workspace project (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §6).
+ * Wraps a durable SDK {@link ProjectSpaceHandle} and adds only UI-facing state — the lifecycle
+ * {@link ProjectState} and the lazily-materialized {@link ProjectSpace}/{@link DirectoryFacade}. It is not a
+ * second source of truth: the handle and, once opened, the project space remain authoritative.
+ *
+ * <p>Materialization is deferred: {@link #open()} asks the {@link WorkspaceLocator} to open the handle on first
+ * use and caches the result, so restoring a workspace does not read every project's snapshot up front.
+ */
+public final class ProjectNode {
+
+    private final ProjectSpaceHandle handle;
+    private final WorkspaceLocator locator;
+    private ProjectState state;
+
+    private ProjectSpace projectSpace; // null until opened
+    private DirectoryFacade directory; // null until opened
+
+    ProjectNode(ProjectSpaceHandle handle, ProjectState state, WorkspaceLocator locator) {
+        this.handle = Objects.requireNonNull(handle, "handle");
+        this.state = Objects.requireNonNull(state, "state");
+        this.locator = Objects.requireNonNull(locator, "locator");
+    }
+
+    public ProjectSpaceHandle handle() {
+        return handle;
+    }
+
+    public String localName() {
+        return handle.localName();
+    }
+
+    public String projectId() {
+        return handle.projectId();
+    }
+
+    public ProjectState state() {
+        return state;
+    }
+
+    /** Package-private: the model drives lifecycle transitions and fires the event. */
+    void setState(ProjectState state) {
+        this.state = Objects.requireNonNull(state, "state");
+    }
+
+    /** True once the project space has been materialized. */
+    public boolean isOpen() {
+        return projectSpace != null;
+    }
+
+    /**
+     * Materialize the project space lazily and cache it (drill-down §6, §8). Idempotent: repeated calls
+     * return the same instance and open the store only once.
+     */
+    public ProjectSpace open() {
+        if (projectSpace == null) {
+            projectSpace = locator.open(handle);
+            directory = new DirectoryFacade(projectSpace);
+        }
+        return projectSpace;
+    }
+
+    /** The directory overlay for this project (opens the project space if needed). */
+    public DirectoryFacade directory() {
+        open();
+        return directory;
+    }
+
+    /** Children of {@code path} in the reserved structure; {@code ""} is the project root. */
+    public List<DirNode> list(String path) {
+        return directory().list(path);
+    }
+
+    /**
+     * True when the open project space has recorded, uncommitted operations. Reported only for an open
+     * project; a project not yet materialized reports {@code false} (the Model Explorer opens on demand to
+     * decorate the dirty badge — drill-down §7).
+     */
+    public boolean hasUncommittedChanges() {
+        return projectSpace != null && projectSpace.hasPendingOperations();
+    }
+
+    @Override
+    public String toString() {
+        return "ProjectNode[" + localName() + " (" + projectId() + "), " + state + "]";
+    }
+}

@@ -1,7 +1,7 @@
 package com.vellum.workbench.emf;
 
-import com.vellum.workbench.core.editor.EditorSelection;
-import com.vellum.workbench.core.editor.ModelEditorSelector;
+import com.humanfactor.emf.repository.clientkit.editor.EditorSelection;
+import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.core.runtime.Platform;

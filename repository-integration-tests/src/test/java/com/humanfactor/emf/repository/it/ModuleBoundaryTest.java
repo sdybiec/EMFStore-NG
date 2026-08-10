@@ -21,9 +21,24 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 class ModuleBoundaryTest {
 
+    /**
+     * The downstream offline client-kit (ADR 0004, {@code repository-clientkit}) is an application layer <em>over</em>
+     * the client SDK, not part of the core/client/server module cut these rules guard. Its {@code clientkit.server}
+     * sub-package (local-server <em>control</em>) legitimately uses the client SDK, so a {@code ..server..} matcher
+     * would false-positive {@link #theServerDoesNotDependOnTheClient}. Keep it out of the SDK-cut scan; its own
+     * boundary is checked by {@link #theClientKitDependsOnTheClientTierNotTheServerTier}.
+     */
+    private static final ImportOption EXCLUDE_CLIENTKIT =
+            location -> !location.contains("com/humanfactor/emf/repository/clientkit/");
+
     private static final JavaClasses PRODUCTION = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .withImportOption(EXCLUDE_CLIENTKIT)
             .importPackages("com.humanfactor.emf.repository");
+
+    private static final JavaClasses CLIENTKIT = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("com.humanfactor.emf.repository.clientkit");
 
     /**
      * The client tier must not reach into the server — the edge that would make {@code repository-client}
@@ -96,6 +111,24 @@ class ModuleBoundaryTest {
                 .that().resideInAPackage("..server..")
                 .should().dependOnClassesThat().resideInAPackage("..client..");
         rule.check(PRODUCTION);
+    }
+
+    /**
+     * ADR 0004's invariant for the offline client-kit: it is built over {@code repository-client} and must never
+     * reach into the <em>server</em> tier — neither the service surface ({@code ...repository.server..}) nor the
+     * transport server ({@code ...transport.http.server..}). Stated with full package prefixes rather than
+     * {@code ..server..} so it targets the SDK server module precisely and does not catch the kit's own
+     * {@code clientkit.server} (local-server control) sub-package. This is what keeps a thin non-RCP client from
+     * dragging a server/Jetty stack in through the kit.
+     */
+    @Test
+    void theClientKitDependsOnTheClientTierNotTheServerTier() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..clientkit..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.humanfactor.emf.repository.server..",
+                        "com.humanfactor.emf.repository.transport.http.server..");
+        rule.check(CLIENTKIT);
     }
 
     /**

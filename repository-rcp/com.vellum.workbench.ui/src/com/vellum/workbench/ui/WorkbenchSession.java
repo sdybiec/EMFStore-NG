@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui;
 
-import com.vellum.workbench.core.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 
 /**
  * Holds the single {@link WorkspaceModel} for the running workbench (drill-down

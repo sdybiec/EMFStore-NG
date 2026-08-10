@@ -1,6 +1,6 @@
 package com.vellum.workbench.emf;
 
-import com.vellum.workbench.core.editor.EditorRegistry;
+import com.humanfactor.emf.repository.clientkit.editor.EditorRegistry;
 import java.util.Optional;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.content.IContentType;

@@ -22,12 +22,12 @@
     invoked deliberately (see README.md). Nothing here is on any other module's compile path.</description>
 
   <!--
-    Default reactor build: the verifiable, SWT-free core only. This is the layer that projects the SDK
-    workspace (Workspace / WorkspaceLocator / DirectoryFacade) into the UI-facing WorkspaceModel, and it is
-    fully headless-unit-tested. Everything the UI needs sits behind it.
+    Default reactor build: nothing here. The SWT-free view-models that used to live in this aggregator as
+    com.vellum.workbench.core were promoted to the top-level, presentation-agnostic `repository-clientkit`
+    module (ADR 0004) so non-RCP offline clients can reuse them; the RCP bundles below now consume that kit.
+    Everything remaining under repository-rcp is Tycho/OSGi and builds only under the `tycho` profile.
   -->
   <modules>
-    <module>com.vellum.workbench.core</module>
   </modules>
 
   <profiles>

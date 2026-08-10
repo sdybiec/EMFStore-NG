@@ -1,0 +1,159 @@
+package com.humanfactor.emf.repository.clientkit.files;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The workbench view-model behind the navigator's file-attachment actions (milestone M9, drill-down
+ * {@code vellum-rcp-file-attachments.md}). SWT-free and headless-testable over two seams — a {@link FileNodeStore}
+ * (the versioned {@code File}-node references) and a {@link BlobTransport} (the content bytes) — plus a
+ * {@link LocalBlobCache}.
+ *
+ * <p>The key idea (§1): the blob <em>content</em> lives in the content-addressed store; the project holds only a
+ * {@code blobHash} reference on a {@code File} node. Attach hashes the bytes <em>client-side</em> — with the exact
+ * algorithm the store uses (lowercase-hex SHA-256, {@link #sha256(byte[])}) — so the reference can be recorded and
+ * the file opened immediately, even offline, and identical bytes deduplicate. Content uploads at <em>commit</em>
+ * time ({@link #uploadPending()}), never on the attach itself:
+ *
+ * <ul>
+ *   <li>{@link #attach} — hash, cache, record a {@code File} node; bytes stay cache-only (pending upload);</li>
+ *   <li>{@link #open} — return cached bytes, else fetch once and cache;</li>
+ *   <li>{@link #replace} — repoint at new bytes (a set-attribute change); old hash may become unreferenced;</li>
+ *   <li>{@link #remove} — drop the reference (content lingers until server GC, §7);</li>
+ *   <li>{@link #uploadPending} — before a commit, {@code putBlob} every referenced cache-only blob (dedup means
+ *       re-attaching an identical file uploads nothing).</li>
+ * </ul>
+ *
+ * <p>A node is "pending upload" (§9 badge) iff its bytes are in the local cache but not yet known on the server —
+ * exactly the locally-created attachments a checkout never produces, so checked-out files are never mislabelled.
+ */
+public final class BlobService {
+
+    private final FileNodeStore store;
+    private final BlobTransport transport;
+    private final LocalBlobCache cache = new LocalBlobCache();
+    /** Hashes known to be present on the server (uploaded here, or fetched from there). */
+    private final Set<String> onServer = ConcurrentHashMap.newKeySet();
+
+    public BlobService(FileNodeStore store, BlobTransport transport) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.transport = Objects.requireNonNull(transport, "transport");
+    }
+
+    /** Lowercase-hex SHA-256 — the same content address the {@code BlobStore} computes (offline-safe, dedup). */
+    public static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e); // never on a conformant JRE
+        }
+    }
+
+    /**
+     * Attaches {@code bytes} as {@code name} under {@code folderPath}: hashes and caches the content, then records a
+     * {@code File} node referencing the hash. The bytes are not uploaded now — {@link #uploadPending()} pushes them
+     * before the next commit. Returns the new attachment.
+     */
+    public Attachment attach(String folderPath, String name, byte[] bytes, String contentType) {
+        Objects.requireNonNull(bytes, "bytes");
+        String hash = sha256(bytes);
+        cache.put(hash, bytes);
+        return store.addFile(folderPath, name, hash, bytes.length, contentType);
+    }
+
+    /**
+     * The bytes of {@code attachment} — from the local cache when present (immediate, works offline), otherwise
+     * fetched once from the server and cached. Throws {@link BlobUnavailableException} if the blob is neither
+     * cached nor on the server.
+     */
+    public byte[] open(Attachment attachment) {
+        String hash = attachment.blobHash();
+        byte[] cached = cache.get(hash);
+        if (cached != null) {
+            return cached;
+        }
+        byte[] fetched = transport.getBlob(hash);
+        if (fetched == null) {
+            throw new BlobUnavailableException(hash);
+        }
+        cache.put(hash, fetched);
+        onServer.add(hash); // it came from the server, so it is there
+        return fetched;
+    }
+
+    /**
+     * Repoints {@code attachment} at new {@code bytes} (a Replace): hashes and caches the new content and records
+     * the {@code blobHash}/size change. Returns the updated attachment; the previous hash may now be unreferenced
+     * and eligible for GC once it is unreferenced across every retained version.
+     */
+    public Attachment replace(Attachment attachment, byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
+        String hash = sha256(bytes);
+        cache.put(hash, bytes);
+        store.replace(attachment.id(), hash, bytes.length);
+        return new Attachment(attachment.id(), attachment.name(), attachment.path(), hash, bytes.length,
+                attachment.contentType());
+    }
+
+    /** Removes {@code attachment}'s {@code File} node (a recorded delete). Content stays on the server until GC. */
+    public void remove(Attachment attachment) {
+        store.remove(attachment.id());
+    }
+
+    /** The attachments directly under {@code folderPath}. */
+    public List<Attachment> list(String folderPath) {
+        return store.list(folderPath);
+    }
+
+    /**
+     * Whether {@code attachment}'s bytes are still only in the local cache and not yet on the server — the
+     * "not-yet-uploaded" badge (§9). A checked-out attachment (bytes not locally cached) is never pending.
+     */
+    public boolean isPendingUpload(Attachment attachment) {
+        String hash = attachment.blobHash();
+        return cache.contains(hash) && !onServer.contains(hash);
+    }
+
+    /** How many distinct referenced blobs are still cache-only and awaiting upload. */
+    public int pendingUploadCount() {
+        int pending = 0;
+        for (String hash : store.referencedHashes()) {
+            if (cache.contains(hash) && !onServer.contains(hash)) {
+                pending++;
+            }
+        }
+        return pending;
+    }
+
+    /**
+     * Uploads every referenced, cache-only blob that is not yet on the server (call before a commit, §6). Dedup
+     * makes re-attaching identical bytes upload nothing. Returns the number of blobs actually uploaded. Verifies
+     * the server's returned hash matches the client-computed one, surfacing any hashing divergence rather than
+     * committing a dangling reference.
+     */
+    public int uploadPending() {
+        int uploaded = 0;
+        for (String hash : store.referencedHashes()) {
+            if (onServer.contains(hash)) {
+                continue;
+            }
+            byte[] bytes = cache.get(hash);
+            if (bytes == null) {
+                continue; // referenced but not local (e.g. a checked-out blob) — already on the server
+            }
+            String returned = transport.putBlob(bytes);
+            if (!hash.equals(returned)) {
+                throw new IllegalStateException(
+                        "blob hash mismatch on upload: computed " + hash + " but server returned " + returned);
+            }
+            onServer.add(hash);
+            uploaded++;
+        }
+        return uploaded;
+    }
+}
