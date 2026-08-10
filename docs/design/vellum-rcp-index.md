@@ -135,9 +135,9 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   two-client auto-update-over-SSE scenario, and a two-client file-conflict-and-resolve scenario against a live server.
 - **Conformance TCK** — `repository-clientkit-testkit` (ADR 0004): reusable in-memory fakes plus JUnit contract
   base classes for five seams — `BlobTransportContract`, `FileNodeStoreContract` (M9), `AclGatewayContract` (M8),
-  `RepositoryGatewayContract` (M4), `HistoryGatewayContract` (M7, pinning the `previous`/`headOf` topology) — each
-  run against the fake **and** the production binding over a live server, so the seams' implementations provably
-  agree. It immediately caught a real bug: `ProjectSpaceFileNodeStore.replace`
+  `RepositoryGatewayContract` (M4), `HistoryGatewayContract` (M7, pinning the `previous`/`headOf` topology and that
+  a tag surfaces only on the version it points at) — each run against the fake **and** the production binding over a
+  live server, so the seams' implementations provably agree. It immediately caught a real bug: `ProjectSpaceFileNodeStore.replace`
   queued the size change for commit but never applied it locally, so a pre-commit `list()` showed the stale size
   (now fixed).
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP

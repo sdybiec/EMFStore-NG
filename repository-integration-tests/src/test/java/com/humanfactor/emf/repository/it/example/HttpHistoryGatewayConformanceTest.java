@@ -53,8 +53,9 @@ class HttpHistoryGatewayConformanceTest extends HistoryGatewayContract {
         InMemoryProject project = new InMemoryProject();
         project.addElement(ModelElement.create(X, "Thing"));
         VersionId root = client.share("P", project, LOG);
-        client.commit("P", Branch.DEFAULT, root,
-                new ChangePackage(List.of(new AttributeOperation(X, "name", null, "n1")), LOG), LOG, "alice");
+        VersionId head = client.commit("P", Branch.DEFAULT, root,
+                new ChangePackage(List.of(new AttributeOperation(X, "name", null, "n1")), LOG), LOG, "alice").id();
+        client.tag("P", head, "v1.0");
         gateway = new HttpHistoryGateway(client);
     }
 
@@ -73,5 +74,10 @@ class HttpHistoryGatewayConformanceTest extends HistoryGatewayContract {
     @Override
     protected String projectId() {
         return "P";
+    }
+
+    @Override
+    protected String headTag() {
+        return "v1.0";
     }
 }

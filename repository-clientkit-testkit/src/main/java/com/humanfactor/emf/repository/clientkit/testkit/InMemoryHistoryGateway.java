@@ -33,6 +33,19 @@ public final class InMemoryHistoryGateway implements HistoryGateway {
         return this;
     }
 
+    /** Attach a named tag to an already-seeded version (like the server's tag store). Fluent. */
+    public InMemoryHistoryGateway tag(String id, String name) {
+        HistoryEntry e = byId.get(id);
+        if (e == null) {
+            throw new IllegalArgumentException("no such version " + id);
+        }
+        List<String> tags = new ArrayList<>(e.tags());
+        tags.add(name);
+        byId.put(id, new HistoryEntry(e.id(), e.branch(), e.author(), e.message(), e.operations(),
+                e.hasSnapshot(), e.previous(), e.mergedFrom(), tags));
+        return this;
+    }
+
     @Override
     public List<HistoryEntry> history(String projectId, String branch) {
         return new ArrayList<>(byId.values());

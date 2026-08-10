@@ -35,6 +35,9 @@ public abstract class HistoryGatewayContract {
         return Branch.DEFAULT;
     }
 
+    /** The single tag the fixture must place on the <em>head</em> version, so tag surfacing can be pinned. */
+    protected abstract String headTag();
+
     private List<HistoryEntry> history() {
         return gateway().history(projectId(), branch());
     }
@@ -66,6 +69,18 @@ public abstract class HistoryGatewayContract {
     @Test
     void branchesIncludesTheQueriedBranch() {
         assertTrue(gateway().branches(projectId()).contains(branch()));
+    }
+
+    @Test
+    void tagsSurfaceOnlyOnTheirVersion() {
+        VersionId head = gateway().headOf(projectId(), branch());
+        List<HistoryEntry> history = history();
+        HistoryEntry headEntry = history.stream().filter(entry -> head.equals(entry.id())).findFirst().orElseThrow();
+
+        assertTrue(headEntry.isTagged(), "the tagged head version reports a tag");
+        assertTrue(headEntry.tags().contains(headTag()), "the head carries the fixture's tag");
+        assertTrue(history.stream().filter(entry -> !head.equals(entry.id())).noneMatch(HistoryEntry::isTagged),
+                "a tag surfaces only on the version it points at");
     }
 
     @Test

@@ -10,7 +10,8 @@ class InMemoryHistoryGatewayConformanceTest extends HistoryGatewayContract {
     private final InMemoryHistoryGateway gateway = new InMemoryHistoryGateway()
             .version("1", null, "alice", "share")
             .version("2", "1", "alice", "edit",
-                    new AttributeOperation(ModelElementId.fromString("x"), "name", null, "n1"));
+                    new AttributeOperation(ModelElementId.fromString("x"), "name", null, "n1"))
+            .tag("2", "v1.0");
 
     @Override
     protected HistoryGateway gateway() {
@@ -20,5 +21,10 @@ class InMemoryHistoryGatewayConformanceTest extends HistoryGatewayContract {
     @Override
     protected String projectId() {
         return "P";
+    }
+
+    @Override
+    protected String headTag() {
+        return "v1.0";
     }
 }
