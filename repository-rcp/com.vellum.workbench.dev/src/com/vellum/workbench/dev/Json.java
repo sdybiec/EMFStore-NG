@@ -15,14 +15,20 @@ final class Json {
     }
 
     static void write(Object value, StringBuilder out, int indent) {
-        switch (value) {
-            case null -> out.append("null");
-            case Map<?, ?> map -> writeMap(map, out, indent);
-            case List<?> list -> writeList(list, out, indent);
-            case String s -> writeString(s, out);
-            case Boolean b -> out.append(b);
-            case Number n -> out.append(n);
-            default -> writeString(String.valueOf(value), out);
+        if (value == null) {
+            out.append("null");
+        } else if (value instanceof Map<?, ?> map) {
+            writeMap(map, out, indent);
+        } else if (value instanceof List<?> list) {
+            writeList(list, out, indent);
+        } else if (value instanceof String s) {
+            writeString(s, out);
+        } else if (value instanceof Boolean b) {
+            out.append(b);
+        } else if (value instanceof Number n) {
+            out.append(n);
+        } else {
+            writeString(String.valueOf(value), out);
         }
     }
 
