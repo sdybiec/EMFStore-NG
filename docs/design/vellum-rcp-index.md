@@ -211,7 +211,9 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `admin/admin`), shows node readiness / configured quotas / recent audit through the `AdminHttpClient` read methods —
   degrading to metrics-only with a hint otherwise. The one enabling SDK change is a `RepositoryHttpClient.baseUri()`
   read accessor (compiled + unit-tested here) so the status view can derive the `/metrics` and admin endpoints on the
-  same server. All read-only; no server change.
+  same server. The **export bundle** (§7) — Sync Trace NDJSON + a best-effort `/metrics` snapshot collected into one
+  zip for a bug report — is the kit's `DiagnosticBundle` (headless, reproducible, **unit-tested here**) behind an
+  "Export Bundle…" action on the Sync Trace view. All read-only; no server change.
 - **Product packaging (M0/M1, defined; builds under `-Ptycho`)** — the `.product`
   (`com.vellum.workbench.app/vellum-workbench.product`: `type="features"`, the workbench feature + the `org.eclipse.rcp`
   / `emf.ecore` / `emf.edit.ui` root features, launcher, JavaSE-17 VM, instance-area default) and the

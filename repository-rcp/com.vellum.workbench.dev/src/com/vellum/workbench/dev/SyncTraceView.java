@@ -1,10 +1,17 @@
 package com.vellum.workbench.dev;
 
+import com.humanfactor.emf.repository.clientkit.diag.DiagnosticBundle;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
+import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -30,7 +37,9 @@ import org.eclipse.ui.part.ViewPart;
  * server's span/audit (§5 correlation). It installs a {@link DiagnosticsRecorder} on the {@link WorkbenchSession}
  * for its lifetime, so the recorder — and its cost — exist only while the Developer perspective shows this view; the
  * Modeling perspective leaves the seam {@code null} and the identical actions run unwrapped. The trace is a ring
- * buffer (oldest rows drop); <b>Export</b> writes it to NDJSON for a bug report before it wraps.
+ * buffer (oldest rows drop); <b>Export NDJSON</b> writes the trace alone, and <b>Export Bundle</b> assembles the
+ * trace plus a best-effort {@code /metrics} snapshot into one zip (the M10 §7 bug-report bundle) — both before it
+ * wraps.
  */
 public final class SyncTraceView extends ViewPart {
 
@@ -45,11 +54,15 @@ public final class SyncTraceView extends ViewPart {
 
     @Override
     public void createPartControl(Composite parent) {
-        parent.setLayout(new GridLayout(2, false));
+        parent.setLayout(new GridLayout(3, false));
 
         Button export = new Button(parent, SWT.PUSH);
         export.setText("Export NDJSON…");
         export.addListener(SWT.Selection, e -> exportNdjson());
+
+        Button bundle = new Button(parent, SWT.PUSH);
+        bundle.setText("Export Bundle…");
+        bundle.addListener(SWT.Selection, e -> exportBundle());
 
         Button clear = new Button(parent, SWT.PUSH);
         clear.setText("Clear");
@@ -64,7 +77,7 @@ public final class SyncTraceView extends ViewPart {
         Table table = viewer.getTable();
         table.setHeaderVisible(true);
         table.setLinesVisible(true);
-        table.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
+        table.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 3, 1));
         viewer.setContentProvider(ArrayContentProvider.getInstance());
 
         column("#", 50, e -> Long.toString(e.seq()));
@@ -120,6 +133,59 @@ public final class SyncTraceView extends ViewPart {
         } catch (Exception failed) {
             org.eclipse.jface.dialogs.MessageDialog.openError(viewer.getControl().getShell(),
                     "Export failed", "Could not write the trace to " + path + ".\n\n" + failed.getMessage());
+        }
+    }
+
+    /**
+     * Assembles the M10 §7 bug-report bundle: a README, the Sync Trace NDJSON, and a best-effort {@code /metrics}
+     * snapshot of the connected server, written as one zip through the kit's {@link DiagnosticBundle}.
+     */
+    private void exportBundle() {
+        if (recorder == null) {
+            return;
+        }
+        FileDialog dialog = new FileDialog(viewer.getControl().getShell(), SWT.SAVE);
+        dialog.setText("Export Diagnostic Bundle");
+        dialog.setFileName("vellum-diagnostics.zip");
+        dialog.setFilterExtensions(new String[] {"*.zip", "*.*"});
+        dialog.setOverwrite(true);
+        String path = dialog.open();
+        if (path == null) {
+            return;
+        }
+
+        RepositorySession session = WorkbenchSession.repositorySession();
+        String server = session == null ? "(not connected)" : session.client().baseUri().toString();
+        DiagnosticBundle bundle = new DiagnosticBundle()
+                .add("README.txt", "Vellum Workbench diagnostic bundle\n"
+                        + "server: " + server + "\n"
+                        + "trace entries: " + recorder.entries().size() + "\n")
+                .addTrace(recorder);
+        if (session != null) {
+            bundle.addServerStatus(scrapeMetrics(session.client().baseUri()));
+        }
+        try {
+            bundle.writeTo(Path.of(path));
+        } catch (Exception failed) {
+            org.eclipse.jface.dialogs.MessageDialog.openError(viewer.getControl().getShell(),
+                    "Export failed", "Could not write the bundle to " + path + ".\n\n" + failed.getMessage());
+        }
+    }
+
+    private static String scrapeMetrics(URI base) {
+        try {
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            HttpRequest request = HttpRequest.newBuilder(base.resolve("/metrics"))
+                    .timeout(Duration.ofSeconds(5)).GET().build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            return response.statusCode() == 200
+                    ? response.body()
+                    : "metrics unavailable (HTTP " + response.statusCode() + ")";
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return "metrics scrape interrupted";
+        } catch (Exception unreachable) {
+            return "server unreachable: " + unreachable.getMessage();
         }
     }
 
