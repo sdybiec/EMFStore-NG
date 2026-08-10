@@ -7,8 +7,12 @@ target/
 *.iml
 
 # Keep the Eclipse PDE plugin projects for the Vellum Workbench Tycho bundles,
-# so they import into Eclipse as plug-in projects (the .project ignore above is global).
+# so they import into Eclipse as plug-in projects (the .project/.classpath ignores above are global).
 !repository-rcp/com.vellum.workbench.emf/.project
 !repository-rcp/com.vellum.workbench.ui/.project
 !repository-rcp/com.vellum.workbench.dev/.project
 !repository-rcp/com.vellum.workbench.app/.project
+!repository-rcp/com.vellum.workbench.emf/.classpath
+!repository-rcp/com.vellum.workbench.ui/.classpath
+!repository-rcp/com.vellum.workbench.dev/.classpath
+!repository-rcp/com.vellum.workbench.app/.classpath
