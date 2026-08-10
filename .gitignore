@@ -16,6 +16,7 @@ target/
 !repository-rcp/com.vellum.workbench.ui/.classpath
 !repository-rcp/com.vellum.workbench.dev/.classpath
 !repository-rcp/com.vellum.workbench.app/.classpath
+!repository-rcp/com.vellum.workbench.core/.settings/
 !repository-rcp/com.vellum.workbench.emf/.settings/
 !repository-rcp/com.vellum.workbench.ui/.settings/
 !repository-rcp/com.vellum.workbench.dev/.settings/
