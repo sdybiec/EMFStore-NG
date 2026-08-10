@@ -122,8 +122,9 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
 
 - **Workbench core (SWT-free view-models)** — `repository-rcp/com.vellum.workbench.core`: M1 workspace model,
   M3 local-server controller, M4 repositories, M5 commit/update, M6 merge, M7 history, M8 permissions,
-  M9 file attachments (`BlobService` — client-side hashing, local cache, commit-time upload with dedup),
-  M10 diagnostics — plus the four gateway bindings above and the realtime auto-update seams. **96 headless
+  M9 file attachments (`BlobService` — client-side hashing, local cache, commit-time upload with dedup; plus
+  choose-side file-conflict rendering for the M6 Merge Wizard),
+  M10 diagnostics — plus the four gateway bindings above and the realtime auto-update seams. **103 headless
   unit tests.**
 - **Server & wire extensions** — implemented in `repository-server` / `repository-client`, each with an HTTP
   round-trip integration test; two pieces deferred (tags, the blob-GC pass).
