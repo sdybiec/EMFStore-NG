@@ -42,11 +42,12 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
     }
 
     @Override
-    public void preShutdown() {
+    public boolean preShutdown() {
         WorkspaceModel model = WorkbenchSession.workspaceModel();
         if (model != null && model.isLoaded()) {
             model.persist();
         }
+        return true;
     }
 
     /** The Eclipse instance area is the workbench's workspace root (drill-down §8). */
