@@ -16,6 +16,9 @@
       <command
             id="com.vellum.workbench.emf.openModel"
             name="Open Model"/>
+      <command
+            id="com.vellum.workbench.emf.registerMetamodel"
+            name="Register Metamodel…"/>
    </extension>
 
    <extension
@@ -23,6 +26,9 @@
       <handler
             commandId="com.vellum.workbench.emf.openModel"
             class="com.vellum.workbench.emf.OpenModelHandler"/>
+      <handler
+            commandId="com.vellum.workbench.emf.registerMetamodel"
+            class="com.vellum.workbench.emf.RegisterMetamodelHandler"/>
    </extension>
 
    <extension
@@ -32,6 +38,13 @@
          <command
                commandId="com.vellum.workbench.emf.openModel"
                label="Open Model"
+               style="push"/>
+      </menuContribution>
+      <menuContribution
+            locationURI="menu:com.vellum.workbench.menu?after=share">
+         <command
+               commandId="com.vellum.workbench.emf.registerMetamodel"
+               label="Register Metamodel…"
                style="push"/>
       </menuContribution>
    </extension>

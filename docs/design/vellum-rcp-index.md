@@ -188,12 +188,16 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   EMF `XMIResource` (`EmfModelMapper`, ADR-0005 layer) against its metamodel, edits it reflectively through EMF.Edit's
   `ReflectiveItemProviderAdapterFactory` (tree + Properties view, no generated code), and installs a
   `NotificationChangeRecorder` so every EMF edit becomes a recorded operation on the `ProjectSpace` — feeding the same
-  pending change set the M5 Commit dialog sends. The metamodel is resolved through a `MetamodelResolver` seam
-  (default: EMF's global `EPackage.Registry` by nsURI); the dynamic-`.ecore` metamodel registry is the one remaining
-  M2 scaffolding piece and is a drop-in behind that seam. Presentation only — every decision stays in the kit's
-  headless-tested view-models.
-- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the
-  dynamic-`.ecore` metamodel registry behind `MetamodelResolver`, and the M11 SWTBot / end-to-end tiers.
+  pending change set the M5 Commit dialog sends. The metamodel is resolved through a `MetamodelResolver` seam backed
+  by the **metamodel registry**: dynamic `.ecore` metamodels are loaded via a **Register Metamodel** action
+  (`RegisterMetamodelHandler`) and resolve by nsURI, with generated metamodels resolving through the global
+  `EPackage.Registry` fallback. Presentation only — every decision stays in the kit's headless-tested view-models.
+- **Metamodel registry** (`repository-clientkit-emf`, headless-tested) — `MetamodelRegistry`: `load(.ecore)` via the
+  mapper's own `loadMetamodel`, `register(EPackage)`, and `resolve(nsUri)` (loaded metamodels first, then EMF's global
+  registry). Four unit tests (dynamic-`.ecore` load, programmatic register, global fallback, unknown→empty); the RCP
+  `RegistryMetamodelResolver` and Register-Metamodel action bind to it.
+- **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging and the M11
+  SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

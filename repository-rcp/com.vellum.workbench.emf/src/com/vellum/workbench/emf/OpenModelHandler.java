@@ -34,8 +34,12 @@ public final class OpenModelHandler extends AbstractHandler {
         String projectId = entry.project().projectId();
         String modelName = entry.node().name();
 
+        // Prefill from the registered metamodels (M2 registry) — a single registered metamodel is one OK away.
+        java.util.Set<String> registered = WorkbenchMetamodels.registry().registeredNsUris();
+        String initial = registered.isEmpty() ? "" : registered.iterator().next();
+        String hint = registered.isEmpty() ? "" : "  (registered: " + String.join(", ", registered) + ")";
         InputDialog prompt = new InputDialog(shell, "Open Model",
-                "Metamodel namespace URI for " + modelName + ":", "",
+                "Metamodel namespace URI for " + modelName + hint + ":", initial,
                 value -> value == null || value.isBlank() ? "Enter a metamodel namespace URI." : null);
         if (prompt.open() != Window.OK) {
             return null;
