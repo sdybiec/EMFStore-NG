@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.cli;
 
 import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -173,6 +174,38 @@ class VellumCliTest {
 
         assertTrue(b.execute("update").contains("updated Widgets"), "B pulls A's commit on demand");
         assertTrue(b.execute("files /").contains("readme.md"));
+    }
+
+    @Test
+    void resolvesAFileConflictChooseSideInTheCli(@TempDir Path workspace) throws Exception {
+        VellumCli a = cli(Files.createDirectories(workspace.resolve("a")));
+        VellumCli b = cli(Files.createDirectories(workspace.resolve("b")));
+
+        // A creates and commits an attachment; B checks out the version that has it.
+        a.execute("login alice pw");
+        a.execute("checkout Widgets");
+        a.execute("attach / logo.png original-bytes");
+        assertTrue(a.execute("commit add logo").contains("committed"));
+
+        b.execute("login alice pw");
+        b.execute("checkout Widgets");
+
+        // Both sides repoint the same file at different bytes; A commits first.
+        a.execute("replace logo.png A-version");
+        assertTrue(a.execute("commit swap logo").contains("committed"));
+        b.execute("replace logo.png B-version");
+
+        // B's update collides — an interactive merge opens, rendered as a choose-side file row.
+        assertTrue(b.execute("update").contains("conflict: 1 conflict"));
+        String rows = b.execute("merge");
+        assertTrue(rows.contains("logo.png") && rows.contains("yours") && rows.contains("incoming"), rows);
+
+        assertTrue(b.execute("keep-mine 0").contains("keep mine"));
+        assertTrue(b.execute("resolve").contains("merged Widgets"));
+
+        // Local side won: B's file now references B's bytes.
+        String bHash = BlobService.sha256("B-version".getBytes(java.nio.charset.StandardCharsets.UTF_8)).substring(0, 10);
+        assertTrue(b.execute("files /").contains(bHash), "B keeps its own content: " + b.execute("files /"));
     }
 
     /** Polls {@code action} until its output contains {@code needle} or the timeout elapses; returns the last output. */

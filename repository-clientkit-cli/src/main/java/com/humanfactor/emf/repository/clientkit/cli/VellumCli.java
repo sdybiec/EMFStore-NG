@@ -18,6 +18,9 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
+import com.humanfactor.emf.repository.clientkit.merge.MergeRow;
+import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
@@ -72,6 +75,7 @@ public final class VellumCli {
     private final Map<String, Checkout> checkouts = new LinkedHashMap<>();
     private final Map<String, AutoUpdater> watchers = new LinkedHashMap<>();
     private final Map<String, Queue<String>> notifications = new ConcurrentHashMap<>();
+    private final Map<String, MergeSession> merges = new LinkedHashMap<>(); // an in-flight merge per conflicted project
     private String current; // the project subsequent commands act on
 
     /** One checked-out project: its editing space plus the kit bindings that act on it. */
@@ -99,8 +103,15 @@ public final class VellumCli {
                 case "status" -> status();
                 case "files" -> files(t.length > 1 ? arg(t, 1) : "/");
                 case "attach" -> attach(arg(t, 1), arg(t, 2), tail(line, 3));
+                case "replace" -> replace(arg(t, 1), tail(line, 2));
                 case "commit" -> commit(tail(line, 1));
                 case "update" -> update();
+                case "merge" -> merge();
+                case "keep-mine" -> keep(arg(t, 1), com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL);
+                case "keep-theirs" -> keep(arg(t, 1), com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_INCOMING);
+                case "keep-all-mine" -> keepAll(com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL);
+                case "keep-all-theirs" -> keepAll(com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_INCOMING);
+                case "resolve" -> resolve();
                 case "history" -> history();
                 case "perms" -> perms();
                 case "grant" -> grant(arg(t, 1), arg(t, 2));
@@ -137,6 +148,7 @@ public final class VellumCli {
         this.workspace = ws;
         this.checkouts.clear();
         this.notifications.clear();
+        this.merges.clear();
         this.current = null;
         return "logged in as " + user + " @ " + baseUri;
     }
@@ -238,21 +250,121 @@ public final class VellumCli {
         StringBuilder out = new StringBuilder();
         for (Attachment a : attachments) {
             out.append(a.path()).append('\t').append(a.size()).append(" B")
+               .append('\t').append(shortHash(a.blobHash()))
                .append(c.blobs().isPendingUpload(a) ? "\t[not uploaded]" : "")
                .append('\n');
         }
         return out.toString().stripTrailing();
     }
 
+    private String replace(String name, String content) {
+        Checkout c = requireCurrent();
+        if (name.isEmpty()) {
+            return "usage: replace <name> <content…>";
+        }
+        Attachment target = c.blobs().list("/").stream()
+                .filter(a -> a.name().equals(name) || a.path().equals(name))
+                .findFirst().orElse(null);
+        if (target == null) {
+            return "no such attachment: " + name + " (see `files`)";
+        }
+        Attachment updated = c.blobs().replace(target, content.getBytes(StandardCharsets.UTF_8));
+        return "replaced " + updated.path() + "  (" + updated.size() + " B, " + shortHash(updated.blobHash())
+                + ") — commit to upload";
+    }
+
     private String update() {
         Checkout c = requireCurrent();
         UpdateResult result = new UpdateViewModel(c.sync()).update();
-        return switch (result.status()) {
-            case UP_TO_DATE -> current + " is already up to date";
-            case UPDATED -> "updated " + current + " to " + result.version().value();
-            case MERGED -> "merged incoming changes into " + current + " at " + result.version().value();
-            case CONFLICT -> "conflict: local changes clash with the incoming version — resolve in the Merge Wizard";
-        };
+        switch (result.status()) {
+            case UP_TO_DATE:
+                return current + " is already up to date";
+            case UPDATED:
+                merges.remove(current);
+                return "updated " + current + " to " + result.version().value();
+            case MERGED:
+                merges.remove(current);
+                return "merged incoming changes into " + current + " at " + result.version().value();
+            case CONFLICT:
+            default:
+                // Open an interactive merge over the conflict inbox; file conflicts render as choose-side file rows.
+                MergeSession session = new MergeSession(c.sync().conflicts(),
+                        new FileConflictRenderer(c.space().project()));
+                merges.put(current, session);
+                return "conflict: " + session.rows().size() + " conflict(s) to resolve — `merge` to list, "
+                        + "keep-mine/keep-theirs <n> (or keep-all-mine/keep-all-theirs), then `resolve`";
+        }
+    }
+
+    private String merge() {
+        requireCurrent();
+        MergeSession session = requireMerge();
+        StringBuilder out = new StringBuilder();
+        List<MergeRow> rows = session.rows();
+        for (int i = 0; i < rows.size(); i++) {
+            MergeRow row = rows.get(i);
+            String mark = row.choice().map(ch -> ch == com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL
+                    ? "[mine]  " : "[theirs]").orElse("[ ? ]  ");
+            out.append('[').append(i).append("] ").append(mark).append(' ').append(row.description()).append('\n');
+        }
+        for (String warning : session.softWarnings()) {
+            out.append("  (soft) ").append(warning).append('\n');
+        }
+        out.append(session.isComplete() ? "all resolved — run `resolve`"
+                : session.unresolvedCount() + " unresolved");
+        return out.toString();
+    }
+
+    private String keep(String indexArg, com.humanfactor.emf.repository.merge.MergeChoice choice) {
+        requireCurrent();
+        MergeSession session = requireMerge();
+        int index;
+        try {
+            index = Integer.parseInt(indexArg);
+        } catch (NumberFormatException bad) {
+            return "usage: keep-mine <row>  /  keep-theirs <row>";
+        }
+        if (index < 0 || index >= session.rows().size()) {
+            return "no such conflict row: " + index;
+        }
+        session.resolve(index, choice);
+        return "row " + index + " → " + (choice == com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL
+                ? "keep mine" : "keep theirs")
+                + (session.isComplete() ? " (all resolved — run `resolve`)" : "");
+    }
+
+    private String keepAll(com.humanfactor.emf.repository.merge.MergeChoice choice) {
+        requireCurrent();
+        MergeSession session = requireMerge();
+        if (choice == com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL) {
+            session.keepAllLocal();
+        } else {
+            session.keepAllIncoming();
+        }
+        return "kept all " + (choice == com.humanfactor.emf.repository.merge.MergeChoice.ACCEPT_LOCAL ? "mine" : "theirs")
+                + " — run `resolve`";
+    }
+
+    private String resolve() {
+        Checkout c = requireCurrent();
+        MergeSession session = requireMerge();
+        if (!session.isComplete()) {
+            return session.unresolvedCount() + " conflict(s) still unresolved — see `merge`";
+        }
+        UpdateResult result = c.sync().resolveWith(session.prompt());
+        if (result.status() == UpdateResult.Status.MERGED) {
+            merges.remove(current);
+            return "merged " + current + " @ " + result.version().value();
+        }
+        return "merge did not apply (" + result.status() + ")";
+    }
+
+    private MergeSession requireMerge() {
+        MergeSession session = merges.get(current);
+        if (session == null) {
+            throw new CliError("no active merge on " + current + " (run `update`)");
+        }
+        return session;
     }
 
     private String perms() {
@@ -357,10 +469,15 @@ public final class VellumCli {
                 "  checkout <project>           check a project out for editing",
                 "  use <project>                switch the current project",
                 "  status                       pending changes + blobs to upload",
-                "  files [folder]               list attachments under a folder (default /)",
+                "  files [folder]               list attachments (path, size, hash, upload badge)",
                 "  attach <folder> <name> <…>   attach a file (content inline; committed later)",
+                "  replace <name> <…>           repoint an attachment at new bytes (committed later)",
                 "  commit <message…>            upload pending blobs, then commit",
-                "  update                       pull incoming changes (CONFLICT → Merge Wizard)",
+                "  update                       pull incoming changes (CONFLICT opens a merge)",
+                "  merge                        list the open merge's conflicts",
+                "  keep-mine <n> / keep-theirs <n>   choose a side for conflict row n",
+                "  keep-all-mine / keep-all-theirs   choose a side for every conflict",
+                "  resolve                      apply the resolved merge",
                 "  history                      the current project's version history",
                 "  perms                        list the current project's role grants",
                 "  grant <user> <role>          grant READER|WRITER|ADMIN",
