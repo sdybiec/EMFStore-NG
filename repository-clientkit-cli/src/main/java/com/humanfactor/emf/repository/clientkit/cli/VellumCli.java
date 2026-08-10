@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
+import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -32,9 +33,13 @@ import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -43,6 +48,7 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -102,6 +108,7 @@ public final class VellumCli {
                 case "checkout" -> checkout(arg(t, 1));
                 case "use" -> use(arg(t, 1));
                 case "status" -> status();
+                case "inspect" -> inspect(t);
                 case "files" -> files(t.length > 1 ? arg(t, 1) : "/");
                 case "attach" -> attach(arg(t, 1), arg(t, 2), tail(line, 3));
                 case "replace" -> replace(arg(t, 1), tail(line, 2));
@@ -199,6 +206,48 @@ public final class VellumCli {
         int uploads = c.blobs().pendingUploadCount();
         return "project " + current + " @ " + c.space().baseVersion().value()
                 + ": " + pending + " pending change(s), " + uploads + " blob(s) awaiting upload";
+    }
+
+    /**
+     * The pending change package for the current checkout — what the next {@code commit} will send (M10 diagnostics
+     * through the kit's {@link ChangePackageInspector}). {@code inspect --canonize} shows the canonized set commit
+     * actually applies; {@code inspect --raw} prints the exact wire JSON instead of semantic labels.
+     */
+    private String inspect(String[] tokens) {
+        Checkout c = requireCurrent();
+        boolean raw = hasFlag(tokens, "--raw");
+        boolean canonize = hasFlag(tokens, "--canonize");
+        List<AbstractOperation> recorded = c.space().pendingOperations();
+        List<AbstractOperation> ops = canonize ? Canonization.canonize(recorded) : recorded;
+        ChangePackageInspector inspector = new ChangePackageInspector();
+
+        StringBuilder out = new StringBuilder("project ").append(current)
+                .append(" @ ").append(c.space().baseVersion().value()).append(": ")
+                .append(recorded.size()).append(" recorded op(s) · ")
+                .append(inspector.compositeCount(ops)).append(" composite / ")
+                .append(inspector.overallCount(ops)).append(" overall")
+                .append(canonize ? " (canonized)" : "");
+        if (recorded.isEmpty()) {
+            return out.append("\n  nothing pending").toString();
+        }
+        if (raw) {
+            LogMessage log = new LogMessage(user, Instant.EPOCH, "(pending — not yet committed)");
+            return out.append('\n').append(Json.write(inspector.rawWire(ops, log))).toString();
+        }
+        List<String> labels = inspector.semantic(ops);
+        for (int i = 0; i < labels.size(); i++) {
+            out.append("\n  ").append(i + 1).append(". ").append(labels.get(i));
+        }
+        return out.toString();
+    }
+
+    private static boolean hasFlag(String[] tokens, String flag) {
+        for (String token : tokens) {
+            if (token.equals(flag)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String attach(String folderPath, String name, String content) {
@@ -511,6 +560,7 @@ public final class VellumCli {
                 "  checkout <project>           check a project out for editing",
                 "  use <project>                switch the current project",
                 "  status                       pending changes + blobs to upload",
+                "  inspect [--canonize] [--raw] the pending change package (semantic; or canonized / raw wire)",
                 "  files [folder]               list attachments (path, size, hash, upload badge)",
                 "  attach <folder> <name> <…>   attach a file (content inline; committed later)",
                 "  replace <name> <…>           repoint an attachment at new bytes (committed later)",

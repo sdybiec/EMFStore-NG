@@ -94,6 +94,29 @@ class VellumCliTest {
     }
 
     @Test
+    void inspectShowsThePendingChangePackageSemanticAndRaw(@TempDir Path workspace) {
+        VellumCli cli = cli(workspace);
+        cli.execute("login alice pw");
+        cli.execute("checkout Widgets");
+
+        assertTrue(cli.execute("inspect").contains("nothing pending"), "clean after checkout");
+
+        cli.execute("attach / notes.txt hello from the cli"); // a File node — one pending op
+
+        String semantic = cli.execute("inspect");
+        assertTrue(semantic.contains("recorded op(s)"), "reports the pending count: " + semantic);
+        assertTrue(!semantic.contains("0 recorded op(s)"), "the attach is pending: " + semantic);
+        assertTrue(semantic.contains("1. "), "lists the operation with a semantic label: " + semantic);
+
+        String raw = cli.execute("inspect --raw");
+        assertTrue(raw.contains("{") && raw.contains("operations"),
+                "the raw view is the wire change package: " + raw);
+
+        assertTrue(cli.execute("inspect --canonize").contains("(canonized)"),
+                "the canonize flag reports the canonized set");
+    }
+
+    @Test
     void tagsAVersionAndSeesItInHistory(@TempDir Path workspace) {
         VellumCli cli = cli(workspace);
         cli.execute("login alice pw");

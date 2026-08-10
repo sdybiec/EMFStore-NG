@@ -131,8 +131,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   drives the kit's view-models against a remote HTTP server with no embedded server, supplying only text
   presentation. It exercises repositories + checkout (M4), commit/update (M5), interactive choose-side merge (M6:
   `update`→`merge`→`keep-mine`/`keep-theirs`→`resolve`), file attachments + replace (M9), history with tag lanes and
-  version tagging (M7: `tag`/`tags`/`untag`), permissions with the last-admin guard (M8), and realtime auto-update
-  over SSE (`watch`/`updates`). It is the working proof of
+  version tagging (M7: `tag`/`tags`/`untag`), permissions with the last-admin guard (M8), realtime auto-update
+  over SSE (`watch`/`updates`), and change-package inspection (M10: `inspect [--canonize] [--raw]` over the kit's
+  `ChangePackageInspector` — the pending change package as semantic labels, the canonized set, or the raw wire JSON).
+  It is the working proof of
   ADR 0004 — a second consumer reusing every view-model/seam/binding — verified by a full-session test, a
   two-client auto-update-over-SSE scenario, and a two-client file-conflict-and-resolve scenario against a live server.
 - **Conformance TCK** — `repository-clientkit-testkit` (ADR 0004): reusable in-memory fakes plus JUnit contract
