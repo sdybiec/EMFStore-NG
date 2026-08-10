@@ -117,6 +117,27 @@ class VellumCliTest {
     }
 
     @Test
+    void tracesCommitsAndWritesADiagnosticBundle(@TempDir Path workspace) throws Exception {
+        VellumCli cli = cli(workspace);
+        cli.execute("login alice pw");
+        cli.execute("checkout Widgets");
+
+        assertTrue(cli.execute("trace").contains("no operations traced yet"), "nothing before a commit");
+
+        cli.execute("attach / notes.txt hello from the cli");
+        assertTrue(cli.execute("commit added notes").contains("committed Widgets"));
+
+        String trace = cli.execute("trace");
+        assertTrue(trace.contains("commit") && trace.contains("COMMITTED"), "the commit is traced: " + trace);
+        assertTrue(trace.contains("trace="), "the row carries the propagated trace id: " + trace);
+
+        Path zip = workspace.resolve("diag.zip");
+        String wrote = cli.execute("bundle " + zip);
+        assertTrue(wrote.contains("wrote diagnostic bundle"), wrote);
+        assertTrue(Files.size(zip) > 0, "the bundle zip was written");
+    }
+
+    @Test
     void tagsAVersionAndSeesItInHistory(@TempDir Path workspace) {
         VellumCli cli = cli(workspace);
         cli.execute("login alice pw");

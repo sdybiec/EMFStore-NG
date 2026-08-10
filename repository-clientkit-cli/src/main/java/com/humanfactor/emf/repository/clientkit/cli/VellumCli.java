@@ -11,6 +11,9 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
 import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
+import com.humanfactor.emf.repository.clientkit.diag.DiagnosticBundle;
+import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
+import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -83,6 +86,7 @@ public final class VellumCli {
     private final Map<String, AutoUpdater> watchers = new LinkedHashMap<>();
     private final Map<String, Queue<String>> notifications = new ConcurrentHashMap<>();
     private final Map<String, MergeSession> merges = new LinkedHashMap<>(); // an in-flight merge per conflicted project
+    private final DiagnosticsRecorder trace = new DiagnosticsRecorder(); // M10 sync trace over this session's ops
     private String current; // the project subsequent commands act on
 
     /** One checked-out project: its editing space plus the kit bindings that act on it. */
@@ -130,6 +134,8 @@ public final class VellumCli {
                 case "watch" -> watch();
                 case "updates" -> updates();
                 case "unwatch" -> unwatch();
+                case "trace" -> showTrace();
+                case "bundle" -> bundle(arg(t, 1));
                 case "help" -> help();
                 default -> "unknown command: " + t[0] + " (try `help`)";
             };
@@ -250,6 +256,56 @@ public final class VellumCli {
         return false;
     }
 
+    /** The version an update landed, for the M10 trace range — only when it actually moved the head. */
+    private static String landedVersion(UpdateResult result) {
+        return switch (result.status()) {
+            case UPDATED, MERGED -> result.version().value();
+            default -> null;
+        };
+    }
+
+    /**
+     * The session's Sync Trace (M10 through the kit's {@link DiagnosticsRecorder}): every {@code commit}/{@code
+     * update} timed and recorded with the W3C {@code traceId} it propagated and the version range it produced.
+     */
+    private String showTrace() {
+        requireLogin();
+        List<TraceEntry> entries = trace.entries();
+        if (entries.isEmpty()) {
+            return "no operations traced yet (commit or update to record one)";
+        }
+        StringBuilder out = new StringBuilder("sync trace (" + entries.size() + " op(s)):");
+        for (TraceEntry e : entries) {
+            out.append("\n  #").append(e.seq()).append(' ').append(e.op())
+                    .append(' ').append(e.durationMillis()).append("ms ").append(e.status());
+            if (e.hasChangePackage()) {
+                out.append(' ').append(shortHash(e.fromVersion())).append('→').append(shortHash(e.toVersion()));
+            }
+            if (e.traceId() != null) {
+                out.append(" trace=").append(e.traceId());
+            }
+        }
+        return out.toString();
+    }
+
+    /** Writes a diagnostic bundle (README + the sync-trace NDJSON) as a zip for a bug report (M10 §7). */
+    private String bundle(String path) {
+        requireLogin();
+        if (path.isBlank()) {
+            return "usage: bundle <path>";
+        }
+        DiagnosticBundle bundle = new DiagnosticBundle()
+                .add("README.txt", "Vellum CLI diagnostic bundle\nuser: " + user
+                        + "\nserver: " + baseUri + "\ntrace entries: " + trace.entries().size() + "\n")
+                .addTrace(trace);
+        try {
+            bundle.writeTo(Path.of(path));
+        } catch (Exception failed) {
+            return "could not write bundle to " + path + ": " + failed.getMessage();
+        }
+        return "wrote diagnostic bundle to " + path + " (" + trace.entries().size() + " trace op(s))";
+    }
+
     private String attach(String folderPath, String name, String content) {
         Checkout c = requireCurrent();
         if (folderPath.isEmpty() || name.isEmpty()) {
@@ -269,7 +325,10 @@ public final class VellumCli {
             return "nothing to commit on " + current;
         }
         int uploaded = c.blobs().uploadPending(); // push cache-only attachment bytes before the structure change
-        CommitResult result = commit.commit(user, message);
+        String base = c.space().baseVersion().value();
+        CommitResult result = trace.aroundVersioned("commit", current, base,
+                () -> commit.commit(user, message), r -> r.status().name(),
+                r -> r.isCommitted() ? r.newVersion().value() : null);
         if (!result.isCommitted()) {
             return "commit rejected on " + current;
         }
@@ -366,7 +425,10 @@ public final class VellumCli {
 
     private String update() {
         Checkout c = requireCurrent();
-        UpdateResult result = new UpdateViewModel(c.sync()).update();
+        String base = c.space().baseVersion().value();
+        UpdateViewModel updates = new UpdateViewModel(c.sync());
+        UpdateResult result = trace.aroundVersioned("update", current, base,
+                () -> updates.update(), r -> r.status().name(), VellumCli::landedVersion);
         switch (result.status()) {
             case UP_TO_DATE:
                 return current + " is already up to date";
@@ -578,6 +640,8 @@ public final class VellumCli {
                 "  grant <user> <role>          grant READER|WRITER|ADMIN",
                 "  revoke <user>                revoke a grant (blocked for the last admin)",
                 "  watch / updates / unwatch    auto-update on remote commits; drain notifications",
+                "  trace                        the session's sync trace (commit/update timings, trace ids, versions)",
+                "  bundle <path>                write a diagnostic bundle (README + sync-trace NDJSON) as a zip",
                 "  help                         this text");
     }
 

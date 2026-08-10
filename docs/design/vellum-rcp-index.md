@@ -132,8 +132,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   presentation. It exercises repositories + checkout (M4), commit/update (M5), interactive choose-side merge (M6:
   `update`→`merge`→`keep-mine`/`keep-theirs`→`resolve`), file attachments + replace (M9), history with tag lanes and
   version tagging (M7: `tag`/`tags`/`untag`), permissions with the last-admin guard (M8), realtime auto-update
-  over SSE (`watch`/`updates`), and change-package inspection (M10: `inspect [--canonize] [--raw]` over the kit's
-  `ChangePackageInspector` — the pending change package as semantic labels, the canonized set, or the raw wire JSON).
+  over SSE (`watch`/`updates`), and the M10 diagnostics through the kit — change-package inspection
+  (`inspect [--canonize] [--raw]` over `ChangePackageInspector`), a session sync trace (`commit`/`update` timed and
+  recorded through `DiagnosticsRecorder`, dumped by `trace` with the propagated `traceId` and version range), and a
+  bug-report bundle (`bundle <path>` writing README + sync-trace NDJSON as a zip via `DiagnosticBundle`).
   It is the working proof of
   ADR 0004 — a second consumer reusing every view-model/seam/binding — verified by a full-session test, a
   two-client auto-update-over-SSE scenario, and a two-client file-conflict-and-resolve scenario against a live server.
