@@ -5,3 +5,10 @@ target/
 .settings/
 .idea/
 *.iml
+
+# Keep the Eclipse PDE plugin projects for the Vellum Workbench Tycho bundles,
+# so they import into Eclipse as plug-in projects (the .project ignore above is global).
+!repository-rcp/com.vellum.workbench.emf/.project
+!repository-rcp/com.vellum.workbench.ui/.project
+!repository-rcp/com.vellum.workbench.dev/.project
+!repository-rcp/com.vellum.workbench.app/.project
