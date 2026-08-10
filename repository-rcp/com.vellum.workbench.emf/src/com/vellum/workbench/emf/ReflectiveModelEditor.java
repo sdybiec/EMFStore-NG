@@ -41,6 +41,7 @@ public final class ReflectiveModelEditor extends EditorPart {
 
     private AdapterFactory adapterFactory;
     private AdapterFactoryEditingDomain editingDomain;
+    private BasicCommandStack commandStack;
     private XMIResource resource;
     private TreeViewer viewer;
     private boolean dirty;
@@ -72,8 +73,9 @@ public final class ReflectiveModelEditor extends EditorPart {
             resource = mapper.toResource(space.project(), metamodel, resourceSet,
                     URI.createURI(modelInput.getName()));
             adapterFactory = new ReflectiveItemProviderAdapterFactory();
-            editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resourceSet);
-            editingDomain.getCommandStack().addCommandStackListener(event -> refreshDirty());
+            commandStack = new BasicCommandStack();
+            editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
+            commandStack.addCommandStackListener(event -> refreshDirty());
             new NotificationChangeRecorder(resource).install(space); // EMF edits → recorded operations on the space
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
@@ -103,7 +105,7 @@ public final class ReflectiveModelEditor extends EditorPart {
     }
 
     private void refreshDirty() {
-        boolean nowDirty = editingDomain.getCommandStack().isSaveNeeded();
+        boolean nowDirty = commandStack.isSaveNeeded();
         if (nowDirty != dirty) {
             dirty = nowDirty;
             if (viewer != null && !viewer.getControl().isDisposed()) {
@@ -126,7 +128,7 @@ public final class ReflectiveModelEditor extends EditorPart {
     public void doSave(IProgressMonitor monitor) {
         // The edits are already recorded on the ProjectSpace; Save only clears the editor's dirty marker. The
         // durable, versioned step is Commit (M5), which sends the recorded operations.
-        ((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+        commandStack.saveIsDone();
         dirty = false;
         firePropertyChange(PROP_DIRTY);
     }
