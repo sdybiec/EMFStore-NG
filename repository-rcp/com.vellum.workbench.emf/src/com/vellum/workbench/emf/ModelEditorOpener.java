@@ -22,7 +22,7 @@ import org.eclipse.ui.PartInitException;
 public final class ModelEditorOpener {
 
     /** The reflective editor contributed by this bundle (declared in {@code plugin.xml}). */
-    public static final String REFLECTIVE_EDITOR_ID = "com.vellum.workbench.emf.reflectiveEditor";
+    public static final String REFLECTIVE_EDITOR_ID = ModelEditorSelector.VELLUM_REFLECTIVE_EDITOR_ID;
 
     private final ModelEditorSelector selector = new ModelEditorSelector(new WorkbenchEditorRegistry());
 

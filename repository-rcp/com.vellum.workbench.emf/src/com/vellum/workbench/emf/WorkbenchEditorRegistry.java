@@ -10,10 +10,12 @@ import org.eclipse.ui.PlatformUI;
 
 /**
  * Production {@link EditorRegistry} over Eclipse's editor registry (drill-down
- * {@code vellum-rcp-emf-onboarding.md} §5). Reports the editor registered for a content type via the
- * {@code org.eclipse.ui.editors} content-type binding — i.e. a metamodel's generated EMF editor. The workbench's
- * generic default editors (the platform text editor, the system in-place/external editor) are treated as
- * <em>not registered</em>, so a model with no purpose-built editor falls back to the reflective editor.
+ * {@code vellum-rcp-emf-onboarding.md} §4.1). Reports the default editor Eclipse resolves for a content type via
+ * the {@code org.eclipse.ui.editors} content-type binding — i.e. a metamodel's generated EMF editor.
+ *
+ * <p>It returns whatever Eclipse resolves (a dummy file name forces resolution purely by content type); deciding
+ * whether that id is a purpose-built editor or a generic/reflective fallback is the job of
+ * {@code ModelEditorSelector} (its tunable fallback set), so that policy stays SWT-free and headless-tested.
  */
 public final class WorkbenchEditorRegistry implements EditorRegistry {
 
@@ -24,20 +26,8 @@ public final class WorkbenchEditorRegistry implements EditorRegistry {
         if (contentType == null) {
             return Optional.empty();
         }
-        // A dummy file name lets the registry resolve purely by content-type binding.
         IEditorDescriptor editor = PlatformUI.getWorkbench().getEditorRegistry()
                 .getDefaultEditor("model", contentType);
-        if (editor == null || isGenericFallback(editor)) {
-            return Optional.empty();
-        }
-        return Optional.of(editor.getId());
-    }
-
-    /** The platform's built-in fallbacks are not a purpose-built editor for the content type. */
-    private static boolean isGenericFallback(IEditorDescriptor editor) {
-        String id = editor.getId();
-        return "org.eclipse.ui.DefaultTextEditor".equals(id)
-                || "org.eclipse.ui.systemInPlaceEditor".equals(id)
-                || "org.eclipse.ui.systemExternalEditor".equals(id);
+        return editor == null ? Optional.empty() : Optional.of(editor.getId());
     }
 }

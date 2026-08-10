@@ -138,11 +138,16 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
 ```
 
 - **Most-specific wins:** Eclipse content types are hierarchical, so a precise editor is preferred over one bound
-  to a base type; the reflective editor is used only when nothing matches.
+  to a base type; the reflective editor is used only when nothing purpose-built matches.
+- **Fallback set (the tuning point):** "registered" means a *purpose-built* editor. The platform generics
+  (default text / system editors) and the reflective editors — Vellum's own and EMF's stock
+  `ReflectiveEditorID` — are held in `ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS`; an id in that set counts as
+  *not registered*, so it never masks the reflective fallback and the reflective editor is never mistaken for a
+  content-type editor. Pass a custom set to the selector to tune it for the workbench's registered editors.
 - **Binding (`repository-rcp/com.vellum.workbench.emf`):** `WorkbenchEditorRegistry` resolves the content type via
-  the platform content-type manager and asks `IEditorRegistry.getDefaultEditor(name, contentType)`, treating the
-  generic platform fallbacks (default text / system editors) as *not registered* so they don't mask the reflective
-  editor. `ModelEditorOpener` resolves the model resource's content types and opens the chosen editor on the page.
+  the platform content-type manager and returns whatever `IEditorRegistry.getDefaultEditor(name, contentType)`
+  gives; the purpose-built-vs-fallback decision lives in the (headless-tested) selector, not the binding.
+  `ModelEditorOpener` resolves the model resource's content types and opens the chosen editor on the page.
 
 ## 5. Workspace ⇄ versioned project
 
