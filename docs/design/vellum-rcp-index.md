@@ -173,11 +173,14 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   **Update action** (`UpdateHandler`, M5 entry point) pulls incoming changes for the selected checked-out project
   over a per-project `ControllerSyncGateway`; a `CONFLICT` opens the **Merge Wizard** (M6: `MergeWizard` +
   `MergeWizardPage` over `MergeSession`, with per-row and bulk keep-mine/keep-theirs, soft warnings, choose-side file
-  rendering, and `resolveWith(prompt)` on finish). Presentation only — every decision stays in the kit's
+  rendering, and `resolveWith(prompt)` on finish). A **Permissions view** (M8: `PermissionsView` + `GrantDialog`)
+  shows the selected project's role grants over `PermissionsModel` and grants/changes/revokes through it — the
+  last-admin invariant is enforced by the view-model (`canRevoke`/`canChangeTo`), which refuses a change that would
+  leave a project adminless rather than send it. Presentation only — every decision stays in the kit's
   headless-tested view-models.
 - **Not yet built** (needs the Eclipse UI runtime / target platform): the M0/M1 Tycho product packaging, the M2
-  reflective-editor UI, the full M5 commit/update dialogs and M8 permissions parts, the M9 navigator UI (Attach/Open/
-  Replace/Remove + streaming Jobs over `BlobService`), and the M11 SWTBot / end-to-end tiers.
+  reflective-editor UI, the full M5 commit/update dialogs, the M9 navigator UI (Attach/Open/Replace/Remove +
+  streaming Jobs over `BlobService`), and the M11 SWTBot / end-to-end tiers.
 
 ## Related ADRs
 

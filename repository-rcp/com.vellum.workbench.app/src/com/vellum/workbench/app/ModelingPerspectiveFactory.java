@@ -14,6 +14,7 @@ public final class ModelingPerspectiveFactory implements IPerspectiveFactory {
     public static final String MODEL_EXPLORER_VIEW = "com.vellum.workbench.ui.modelExplorer";
     public static final String MODEL_REPOSITORIES_VIEW = "com.vellum.workbench.ui.modelRepositories";
     public static final String HISTORY_BROWSER_VIEW = "com.vellum.workbench.ui.historyBrowser";
+    public static final String PERMISSIONS_VIEW = "com.vellum.workbench.ui.permissions";
     public static final String DEVELOPER_PERSPECTIVE = "com.vellum.workbench.dev.perspective.developer";
 
     @Override
@@ -27,11 +28,13 @@ public final class ModelingPerspectiveFactory implements IPerspectiveFactory {
         IFolderLayout auxiliary = layout.createFolder("auxiliary", IPageLayout.BOTTOM, 0.62f, editorArea);
         auxiliary.addView(MODEL_REPOSITORIES_VIEW);
         auxiliary.addView(HISTORY_BROWSER_VIEW);
+        auxiliary.addPlaceholder(PERMISSIONS_VIEW);
         auxiliary.addPlaceholder("org.eclipse.ui.views.PropertySheet");
 
         layout.addShowViewShortcut(MODEL_EXPLORER_VIEW);
         layout.addShowViewShortcut(MODEL_REPOSITORIES_VIEW);
         layout.addShowViewShortcut(HISTORY_BROWSER_VIEW);
+        layout.addShowViewShortcut(PERMISSIONS_VIEW);
         layout.addShowViewShortcut("org.eclipse.ui.views.PropertySheet");
         layout.addPerspectiveShortcut(DEVELOPER_PERSPECTIVE);
     }

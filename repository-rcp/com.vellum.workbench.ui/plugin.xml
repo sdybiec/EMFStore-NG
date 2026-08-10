@@ -25,6 +25,12 @@
             category="com.vellum.workbench.ui.category"
             class="com.vellum.workbench.ui.HistoryBrowserView"
             restorable="true"/>
+      <view
+            id="com.vellum.workbench.ui.permissions"
+            name="Permissions"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.PermissionsView"
+            restorable="true"/>
    </extension>
 
    <extension
