@@ -1,7 +1,22 @@
 package com.humanfactor.emf.repository.it.transport;
 
-import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
-import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+
+import javax.net.ssl.SSLContext;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -16,34 +31,20 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
-import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.Tls;
+import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.transport.Tls;
-import com.humanfactor.emf.repository.transport.TransportException;
-
-import javax.net.ssl.SSLContext;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.nio.file.Path;
-import java.time.Instant;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A real client↔server round trip for the JSON/HTTPS transport (spec §3.2, §14.7): a

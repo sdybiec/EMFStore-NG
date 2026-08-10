@@ -1,25 +1,12 @@
 package com.humanfactor.emf.repository.it.launch;
 
-import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.model.InMemoryProject;
-import com.humanfactor.emf.repository.model.ModelElement;
-import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.api.CheckoutResult;
-import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
-import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
-import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
-import com.humanfactor.emf.repository.transport.Tls;
-import com.humanfactor.emf.repository.version.Branch;
-import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.api.admin.NodeState;
-import com.humanfactor.emf.repository.api.admin.NodeReadiness;
-import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
-import com.humanfactor.emf.repository.security.server.JdbcAclStore;
-import com.humanfactor.emf.repository.launch.ServerLauncher;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.h2.jdbcx.JdbcDataSource;
-import org.junit.jupiter.api.Test;
-import javax.net.ssl.SSLContext;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -28,12 +15,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import javax.net.ssl.SSLContext;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.api.admin.NodeState;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.launch.ServerLauncher;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.transport.Tls;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
+import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 
 /**
  * The runnable server bootstrap ({@link ServerLauncher}): a standalone node boots both ports, each serving its

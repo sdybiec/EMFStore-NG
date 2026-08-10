@@ -1,7 +1,19 @@
 package com.humanfactor.emf.repository.it.editsession;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.editsession.ViewSnapshot;
+import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
+import com.humanfactor.emf.repository.editsession.ViewCommand;
 import com.humanfactor.emf.repository.editsession.ViewCommand.AddReference;
 import com.humanfactor.emf.repository.editsession.ViewCommand.BeginGroup;
 import com.humanfactor.emf.repository.editsession.ViewCommand.Create;
@@ -11,6 +23,9 @@ import com.humanfactor.emf.repository.editsession.ViewCommand.MoveReference;
 import com.humanfactor.emf.repository.editsession.ViewCommand.RemoveReference;
 import com.humanfactor.emf.repository.editsession.ViewCommand.SetAttribute;
 import com.humanfactor.emf.repository.editsession.ViewCommand.SetReference;
+import com.humanfactor.emf.repository.editsession.ViewSnapshot;
+import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
+import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -21,25 +36,10 @@ import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.WireCodec;
-import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
-import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
-import com.humanfactor.emf.repository.editsession.server.EditViewProtocol;
-import com.humanfactor.emf.repository.editsession.ViewCommand;
-import com.humanfactor.emf.repository.editsession.ViewSnapshot;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import java.time.Instant;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tier B, build-out step 3 — the thin browser-view protocol ({@link EditViewProtocol}, design note

@@ -1,13 +1,10 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
-import com.humanfactor.emf.repository.model.InMemoryProject;
-import com.humanfactor.emf.repository.model.ModelElement;
-import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.operation.AttributeOperation;
-import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
-import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+import java.util.List;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -24,11 +21,13 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 /** The write-through EMF-backed Project: operations mutate real EObjects (spec §4.1). */
 class EmfProjectTest {

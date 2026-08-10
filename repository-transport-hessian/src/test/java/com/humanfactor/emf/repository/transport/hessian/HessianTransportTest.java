@@ -1,5 +1,21 @@
 package com.humanfactor.emf.repository.transport.hessian;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.Serializable;
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.api.CommitRejectedException;
+import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -13,29 +29,14 @@ import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
-import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.WireCodec;
+import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
-import com.humanfactor.emf.repository.transport.hessian.server.HessianRepositoryServer;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import java.io.Serializable;
-import java.net.URI;
-import java.time.Instant;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A real client↔server round trip over the Hessian binary transport (spec §3.2, §14.7): a

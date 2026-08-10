@@ -1,26 +1,25 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
-import com.humanfactor.emf.repository.transport.Json;
-import com.humanfactor.emf.repository.transport.WireCodec;
-import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
-
 import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.BRANCH_PARAM;
 import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.PROJECT_PARAM;
 import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol.VERSION_PARAM;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Streaming checkout for the Jetty / Hessian deployment (spec §3.2): a Jakarta servlet that hands a

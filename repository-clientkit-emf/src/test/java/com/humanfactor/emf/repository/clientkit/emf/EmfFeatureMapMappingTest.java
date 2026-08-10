@@ -1,14 +1,11 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
-import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.model.FeatureMapEntry;
-import com.humanfactor.emf.repository.model.InMemoryProject;
-import com.humanfactor.emf.repository.model.MapValue;
-import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
@@ -22,12 +19,15 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 
 /**
  * EMF {@code FeatureMap} support at the model boundary (spec §4.1). The real {@code library230} metamodel's
