@@ -1,6 +1,9 @@
 # Vellum Workbench — Drill-down: History Browser (M7)
 
-- **Status:** Draft
+- **Status:** History Browser view + graph markers/lanes done; **Compare / diff** (§7) wired — the History Browser
+  context menu's *Compare* renders the attribute-level change log for one selected version (vs its parent) or two
+  (the range, ordered older→newer by the kit), over `HistoryModel.compareSingle`/`compareRange` and the shared
+  `OperationRenderer`. Element-scoped history (§8) and read-only open-version (§9) remain.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.6, M7)
 - **Grounded in:** `version/{Version,VersionId,Branch}.java`, `change/{ChangePackage,LogMessage}.java`,
   `transport/VersionSummary.java`, `client/…/RepositoryHttpClient.{history,branches,getChanges,checkoutVersion,

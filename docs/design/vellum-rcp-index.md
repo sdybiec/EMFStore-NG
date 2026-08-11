@@ -171,7 +171,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   compiled only against the Eclipse target platform (not in this headless reactor). Beyond the M0/M1 shell (advisors,
   Modeling perspective, Model Explorer), the two perspective-declared auxiliary views are now written: the **Model
   Repositories view** (M4) over `ModelRepositoriesModel` (project id / head / checked-out) and the **History Browser
-  view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
+  view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes, and a **Compare** action —
+  `CompareVersionsHandler` + `CompareDialog` on its context menu — that renders the attribute-level change log for one
+  selected version, vs its parent, or two, the range ordered older→newer, over `HistoryModel.compareSingle`/
+  `compareRange` and the shared `OperationRenderer`; **the ordering is kit-tested**), both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
   M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. A

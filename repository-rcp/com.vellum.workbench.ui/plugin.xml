@@ -54,6 +54,9 @@
             id="com.vellum.workbench.ui.deleteProject"
             name="Delete on server…"/>
       <command
+            id="com.vellum.workbench.ui.compareVersions"
+            name="Compare"/>
+      <command
             id="com.vellum.workbench.ui.commit"
             name="Commit…"/>
       <command
@@ -93,6 +96,9 @@
       <handler
             commandId="com.vellum.workbench.ui.deleteProject"
             class="com.vellum.workbench.ui.DeleteProjectHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.compareVersions"
+            class="com.vellum.workbench.ui.CompareVersionsHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.commit"
             class="com.vellum.workbench.ui.CommitHandler"/>
@@ -154,6 +160,13 @@
          <command
                commandId="com.vellum.workbench.ui.deleteProject"
                label="Delete on server…"
+               style="push"/>
+      </menuContribution>
+      <menuContribution
+            locationURI="popup:com.vellum.workbench.ui.historyBrowser?after=additions">
+         <command
+               commandId="com.vellum.workbench.ui.compareVersions"
+               label="Compare"
                style="push"/>
       </menuContribution>
       <menuContribution

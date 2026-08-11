@@ -71,6 +71,49 @@ public final class HistoryModel {
         return new VersionDiff(from, to, gateway.changesBetween(projectId, from, to));
     }
 
+    /**
+     * Compare a single version against its parent — that version's own change set
+     * ({@code getChanges(previous, id)}; drill-down §7). For the root ({@code previous == null}) this is the change
+     * set that produced the initial version.
+     */
+    public VersionDiff compareSingle(VersionId id) {
+        return compare(parentOf(id), id);
+    }
+
+    /**
+     * Compare a range of two versions, ordering them older→newer by ancestry among the loaded rows so the diff reads
+     * forward regardless of the order the user picked them (drill-down §7). When neither is an ancestor of the other
+     * (a cross-branch pair, §13) the two are compared as given — the renderer is topology-agnostic.
+     */
+    public VersionDiff compareRange(VersionId a, VersionId b) {
+        if (isAncestor(a, b)) {
+            return compare(a, b);
+        }
+        if (isAncestor(b, a)) {
+            return compare(b, a);
+        }
+        return compare(a, b);
+    }
+
+    /** The parent of a loaded version (its {@code previous}), or {@code null} for the root or an unknown id. */
+    private VersionId parentOf(VersionId id) {
+        return rows.stream()
+                .filter(row -> row.entry().id().equals(id))
+                .findFirst()
+                .map(row -> row.entry().previous())
+                .orElse(null);
+    }
+
+    /** True if {@code ancestor} is reachable from {@code descendant} by walking parent links among the loaded rows. */
+    private boolean isAncestor(VersionId ancestor, VersionId descendant) {
+        for (VersionId cursor = parentOf(descendant); cursor != null; cursor = parentOf(cursor)) {
+            if (cursor.equals(ancestor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void addChangeListener(Runnable listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));
     }

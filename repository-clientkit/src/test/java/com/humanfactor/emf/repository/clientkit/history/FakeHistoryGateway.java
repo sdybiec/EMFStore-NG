@@ -11,6 +11,8 @@ final class FakeHistoryGateway implements HistoryGateway {
     List<String> branches = List.of();
     VersionId head;
     List<AbstractOperation> changes = List.of();
+    VersionId lastFrom; // captures the last changesBetween(from, …) so ordering can be asserted
+    VersionId lastTo;
 
     @Override
     public List<HistoryEntry> history(String projectId, String branch) {
@@ -29,6 +31,8 @@ final class FakeHistoryGateway implements HistoryGateway {
 
     @Override
     public List<AbstractOperation> changesBetween(String projectId, VersionId from, VersionId to) {
+        lastFrom = from;
+        lastTo = to;
         return changes;
     }
 }

@@ -9,6 +9,7 @@ import static com.humanfactor.emf.repository.clientkit.history.HistoryFixtures.l
 import static com.humanfactor.emf.repository.clientkit.history.HistoryFixtures.v;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Headless coverage of {@link HistoryModel} (drill-down {@code vellum-rcp-history-browser.md}). */
@@ -64,6 +65,72 @@ class HistoryModelTest {
         assertEquals(v("v3"), diff.to());
         assertEquals(2, diff.compositeCount());
         assertEquals(3, diff.overallCount());
+    }
+
+    @Test
+    void compareSingleIsTheVersionsOwnChangeAgainstItsParent() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(
+                entry("v1", "trunk", null),
+                entry("v2", "trunk", "v1"),
+                entry("v3", "trunk", "v2"));
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        VersionDiff diff = model.compareSingle(v("v2"));
+
+        assertEquals(v("v1"), diff.from(), "compares against the parent");
+        assertEquals(v("v2"), diff.to());
+        assertEquals(v("v1"), gateway.lastFrom);
+        assertEquals(v("v2"), gateway.lastTo);
+    }
+
+    @Test
+    void compareSingleOnTheRootUsesNoParent() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(entry("v1", "trunk", null));
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        VersionDiff diff = model.compareSingle(v("v1"));
+
+        assertNull(diff.from(), "the root has no parent");
+        assertEquals(v("v1"), diff.to());
+    }
+
+    @Test
+    void compareRangeOrdersOlderToNewerRegardlessOfPickOrder() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(
+                entry("v1", "trunk", null),
+                entry("v2", "trunk", "v1"),
+                entry("v3", "trunk", "v2"));
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        // Pick the newer one first, then the older one — the range still reads v1 → v3.
+        VersionDiff diff = model.compareRange(v("v3"), v("v1"));
+
+        assertEquals(v("v1"), diff.from());
+        assertEquals(v("v3"), diff.to());
+        assertEquals(v("v1"), gateway.lastFrom);
+        assertEquals(v("v3"), gateway.lastTo);
+    }
+
+    @Test
+    void compareRangeAcrossBranchesComparesAsGiven() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(
+                entry("v1", "trunk", null),
+                entry("v2", "trunk", "v1"),
+                entry("v3", "feature", "v1")); // sibling of v2, neither is an ancestor of the other
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        VersionDiff diff = model.compareRange(v("v2"), v("v3"));
+
+        assertEquals(v("v2"), diff.from(), "no ancestry → compared in the order given");
+        assertEquals(v("v3"), diff.to());
     }
 
     @Test

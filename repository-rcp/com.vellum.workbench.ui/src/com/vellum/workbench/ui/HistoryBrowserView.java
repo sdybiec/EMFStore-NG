@@ -5,9 +5,12 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
+import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
 import com.humanfactor.emf.repository.version.Branch;
 import java.util.List;
 import java.util.function.Function;
+import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
@@ -15,8 +18,10 @@ import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.TableViewerColumn;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.ui.ISelectionListener;
+import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.part.ViewPart;
 
@@ -38,7 +43,7 @@ public final class HistoryBrowserView extends ViewPart {
 
     @Override
     public void createPartControl(Composite parent) {
-        viewer = new TableViewer(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+        viewer = new TableViewer(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
         Table table = viewer.getTable();
         table.setHeaderVisible(true);
         table.setLinesVisible(true);
@@ -52,7 +57,33 @@ public final class HistoryBrowserView extends ViewPart {
 
         getSite().getPage().addSelectionListener(selectionListener);
         showFor(currentSelection());
+        createContextMenu();
         getSite().setSelectionProvider(viewer);
+    }
+
+    private void createContextMenu() {
+        MenuManager menuManager = new MenuManager("#PopupMenu");
+        menuManager.setRemoveAllWhenShown(true);
+        // The Compare action (and any future history actions) contribute to the additions group.
+        menuManager.addMenuListener(manager -> manager.add(new Separator(IWorkbenchActionConstants.MB_ADDITIONS)));
+        Menu menu = menuManager.createContextMenu(viewer.getControl());
+        viewer.getControl().setMenu(menu);
+        getSite().registerContextMenu(menuManager, viewer);
+    }
+
+    /**
+     * Compares the given history rows over the bound model: one row compares against its parent (that version's own
+     * change set), two rows compare the range (ordered older→newer by the model). Returns {@code null} when there is
+     * no bound history or the selection is not one or two rows — the {@link CompareVersionsHandler} reports why.
+     */
+    public VersionDiff compare(List<HistoryRow> selected) {
+        if (history == null || selected.isEmpty() || selected.size() > 2) {
+            return null;
+        }
+        if (selected.size() == 1) {
+            return history.compareSingle(selected.get(0).entry().id());
+        }
+        return history.compareRange(selected.get(0).entry().id(), selected.get(1).entry().id());
     }
 
     private static String marker(HistoryRow row) {
