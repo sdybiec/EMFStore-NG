@@ -109,35 +109,50 @@
             commandId="com.vellum.workbench.ui.checkout"
             class="com.vellum.workbench.ui.CheckoutHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.checkoutBranch"
             class="com.vellum.workbench.ui.CheckoutBranchHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.share"
             class="com.vellum.workbench.ui.ShareHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.deleteProject"
             class="com.vellum.workbench.ui.DeleteProjectHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.compareVersions"
             class="com.vellum.workbench.ui.CompareVersionsHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.historyVersionSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
@@ -153,14 +168,20 @@
             commandId="com.vellum.workbench.ui.commit"
             class="com.vellum.workbench.ui.CommitHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.update"
             class="com.vellum.workbench.ui.UpdateHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+            </and>
          </enabledWhen>
       </handler>
       <handler
@@ -359,6 +380,31 @@
       <definition id="com.vellum.workbench.isDisconnected">
          <with variable="com.vellum.workbench.connected">
             <equals value="false"/>
+         </with>
+      </definition>
+      <!-- Selection gates: the active part's selection holds an element of the expected kind. -->
+      <definition id="com.vellum.workbench.workspaceProjectSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <or>
+                  <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectNode"/>
+                  <instanceof value="com.vellum.workbench.ui.StructuredEntry"/>
+               </or>
+            </iterate>
+         </with>
+      </definition>
+      <definition id="com.vellum.workbench.remoteProjectSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+            </iterate>
+         </with>
+      </definition>
+      <definition id="com.vellum.workbench.historyVersionSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <instanceof value="com.humanfactor.emf.repository.clientkit.history.HistoryRow"/>
+            </iterate>
          </with>
       </definition>
    </extension>

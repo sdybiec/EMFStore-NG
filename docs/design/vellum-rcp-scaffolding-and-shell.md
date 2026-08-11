@@ -138,10 +138,13 @@ The shell now presents the full set of actions through familiar chrome, all over
 - **Connection-aware enablement** (`WorkbenchSessionSourceProvider`): a source provider publishes the
   `com.vellum.workbench.connected` core-expression variable (tracked off the session, re-fired on the UI thread), and
   `org.eclipse.core.expressions.definitions` (`isConnected` / `isDisconnected`) drive `enabledWhen` on the handlers —
-  Connect enables only when disconnected; Disconnect / Commit / Update / Checkout / Share / Delete / Compare /
-  Open-Version enable only when connected — so the buttons **grey out** instead of popping a "connect first" dialog.
-  The runtime guards remain as a safety net. Selection-aware enablement (project selected) stays a guard-dialog for
-  now; the connection gate is the high-value case.
+  Connect enables only when disconnected; Disconnect enables only when connected — so the buttons **grey out** instead
+  of popping a "connect first" dialog. **Selection-aware** gates compose on top via built-in `selection` expression
+  definitions (`workspaceProjectSelected` / `remoteProjectSelected` / `historyVersionSelected`, each an
+  `<iterate>`+`<instanceof>` over the active selection): Commit / Update / Share enable only with a connection **and** a
+  workspace project selected; Checkout / Checkout Branch / Delete only with a connection and a Model Repositories row;
+  Compare / Open Version only with a connection and a History Browser row; Export Model (no connection) only with a
+  workspace project. The runtime guards remain as a safety net.
 
 ## 6. M1 — workspace model over the SDK
 

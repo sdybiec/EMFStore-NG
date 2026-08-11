@@ -43,12 +43,19 @@
             class="com.vellum.workbench.emf.ImportModelHandler"/>
       <handler
             commandId="com.vellum.workbench.emf.exportModel"
-            class="com.vellum.workbench.emf.ExportModelHandler"/>
+            class="com.vellum.workbench.emf.ExportModelHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+         </enabledWhen>
+      </handler>
       <handler
             commandId="com.vellum.workbench.emf.openVersion"
             class="com.vellum.workbench.emf.OpenVersionHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isConnected"/>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.historyVersionSelected"/>
+            </and>
          </enabledWhen>
       </handler>
    </extension>
