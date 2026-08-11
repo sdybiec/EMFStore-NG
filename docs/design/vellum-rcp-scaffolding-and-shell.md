@@ -119,10 +119,11 @@ class ActionBarAdvisor extends ActionBarAdvisor:
 
 The shell now presents the full set of actions through familiar chrome, all over the commands/handlers model:
 
-- **Standard menus** (`VellumActionBarAdvisor`, `ActionFactory`): **File** (Save, Import Model / Register Metamodel
-  contributed here by the emf bundle, Exit), **Edit** (Undo/Redo), **Window** (Show View, Open Perspective,
-  **Preferences**), **Help** (**About** — the product's `aboutText`). Each standard menu carries an `additions` group
-  so command contributions have an anchor.
+- **Standard menus** (`VellumActionBarAdvisor`, `ActionFactory`): **File** (Save, **Import / Export Model**, Register
+  Metamodel — contributed here by the emf bundle, Exit), **Edit** (Undo/Redo), **Window** (Show View, Open
+  Perspective, **Preferences**), **Help** (**About** — the product's `aboutText`). Each standard menu carries an
+  `additions` group so command contributions have an anchor. **Export Model** (`ExportModelHandler`) is the inverse of
+  Import: it serializes the selected project's model back to a standard `.xmi` via the shared `EmfModelMapper`.
 - **Vellum menu** (unchanged id/groups) carries the domain actions: server (Start/Stop, Connect/Disconnect), share
   (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin.
 - **Main toolbar** (`toolbar:org.eclipse.ui.main.toolbar`, the coolbar already enabled): grouped buttons for the
@@ -133,8 +134,14 @@ The shell now presents the full set of actions through familiar chrome, all over
   `VellumPreferenceInitializer` (localhost:8080 / admin, matching the bundled Local Vellum).
 - **Real-time toggle** (`toggleRealtime`, a toggle-state command): flips `AutoUpdateService` on/off and persists the
   choice (`VellumPreferences.REALTIME_ENABLED`); `postStartup` applies the persisted value and reconciles the
-  toggle's visible state. Toolbar buttons stay enabled and guard at runtime (as the menus do) — connection/selection
-  -aware enablement (a source provider driving `enabledWhen`) is the natural follow-up.
+  toggle's visible state.
+- **Connection-aware enablement** (`WorkbenchSessionSourceProvider`): a source provider publishes the
+  `com.vellum.workbench.connected` core-expression variable (tracked off the session, re-fired on the UI thread), and
+  `org.eclipse.core.expressions.definitions` (`isConnected` / `isDisconnected`) drive `enabledWhen` on the handlers —
+  Connect enables only when disconnected; Disconnect / Commit / Update / Checkout / Share / Delete / Compare /
+  Open-Version enable only when connected — so the buttons **grey out** instead of popping a "connect first" dialog.
+  The runtime guards remain as a safety net. Selection-aware enablement (project selected) stays a guard-dialog for
+  now; the connection gate is the high-value case.
 
 ## 6. M1 — workspace model over the SDK
 
