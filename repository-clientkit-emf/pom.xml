@@ -55,6 +55,27 @@
 
   <build>
     <plugins>
+      <!-- Always compile the test sources, even under -Dmaven.test.skip=true, so the published test-jar (below)
+           exists for repository-integration-tests to resolve. maven.test.skip otherwise skips test compilation,
+           leaving target/test-classes empty and the test-jar goal a no-op ("Skipping packaging of the test-jar"),
+           which breaks the downstream reactor. Test *execution* still honours the user's skip — only compilation is
+           forced here. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default-testCompile</id>
+            <phase>test-compile</phase>
+            <goals>
+              <goal>testCompile</goal>
+            </goals>
+            <configuration>
+              <skip>false</skip>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <!-- Publish a test-jar so repository-integration-tests can extend the round-trip conformance contract
            (EmfMappingContract) against the over-the-wire share/checkout path (ADR 0005, Option C). -->
       <plugin>
@@ -68,6 +89,11 @@
             <goals>
               <goal>test-jar</goal>
             </goals>
+            <configuration>
+              <!-- The test-jar goal also honours maven.test.skip; override it so the jar is always published
+                   (the sources are force-compiled above). -->
+              <skip>false</skip>
+            </configuration>
           </execution>
         </executions>
       </plugin>
