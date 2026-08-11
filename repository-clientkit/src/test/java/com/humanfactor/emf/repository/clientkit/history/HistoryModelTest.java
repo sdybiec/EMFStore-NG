@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.clientkit.history;
 
+import com.humanfactor.emf.repository.model.ModelElementId;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static com.humanfactor.emf.repository.clientkit.history.HistoryFixtures.composite;
@@ -131,6 +133,37 @@ class HistoryModelTest {
 
         assertEquals(v("v2"), diff.from(), "no ancestry → compared in the order given");
         assertEquals(v("v3"), diff.to());
+    }
+
+    @Test
+    void rowsInvolvingKeepsOnlyVersionsThatTouchTheElement() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(
+                entry("v1", "trunk", null),
+                entry("v2", "trunk", "v1"),
+                entry("v3", "trunk", "v2"));
+        gateway.changesByTo = Map.of(
+                v("v1"), List.of(leaf("A")),
+                v("v2"), List.of(leaf("B")),
+                v("v3"), List.of(leaf("A"), leaf("C")));
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        List<HistoryRow> touchingA = model.rowsInvolving(ModelElementId.fromString("A"));
+
+        assertEquals(List.of(v("v1"), v("v3")), touchingA.stream().map(r -> r.entry().id()).toList(),
+                "only the versions whose own change set touches A, in history order");
+    }
+
+    @Test
+    void rowsInvolvingIsEmptyForAnUntouchedElement() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(entry("v1", "trunk", null), entry("v2", "trunk", "v1"));
+        gateway.changesByTo = Map.of(v("v1"), List.of(leaf("A")), v("v2"), List.of(leaf("B")));
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        assertTrue(model.rowsInvolving(ModelElementId.fromString("Z")).isEmpty());
     }
 
     @Test

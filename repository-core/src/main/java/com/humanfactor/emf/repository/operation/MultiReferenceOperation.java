@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.model.Project;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Adds ({@code isAdd == true}) or removes ({@code isAdd == false}) one or more
@@ -16,6 +17,9 @@ import java.util.Objects;
  * vice versa — so cancellation restores the original ordered list.
  */
 public class MultiReferenceOperation extends ReferenceOperation {
+
+    // Pinned to the original auto-computed value so the persisted binary format survives method additions.
+    private static final long serialVersionUID = 3584582241061204727L;
 
     protected final boolean isAdd;
     protected final int index;
@@ -66,6 +70,13 @@ public class MultiReferenceOperation extends ReferenceOperation {
     public MultiReferenceOperation reverse() {
         return new MultiReferenceOperation(
                 elementId, featureName, bidirectional, oppositeFeature, !isAdd, index, values);
+    }
+
+    @Override
+    public Set<ModelElementId> involvedModelElements() {
+        Set<ModelElementId> ids = super.involvedModelElements();
+        ids.addAll(values); // the referenced elements added/removed/moved (the move subclass reuses values)
+        return ids;
     }
 
     @Override

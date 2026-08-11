@@ -57,6 +57,12 @@
             id="com.vellum.workbench.ui.compareVersions"
             name="Compare"/>
       <command
+            id="com.vellum.workbench.ui.showElementHistory"
+            name="Show Element History"/>
+      <command
+            id="com.vellum.workbench.ui.clearElementScope"
+            name="Show All Versions"/>
+      <command
             id="com.vellum.workbench.ui.commit"
             name="Commit…"/>
       <command
@@ -99,6 +105,12 @@
       <handler
             commandId="com.vellum.workbench.ui.compareVersions"
             class="com.vellum.workbench.ui.CompareVersionsHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.showElementHistory"
+            class="com.vellum.workbench.ui.ShowElementHistoryHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.clearElementScope"
+            class="com.vellum.workbench.ui.ClearElementScopeHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.commit"
             class="com.vellum.workbench.ui.CommitHandler"/>
@@ -168,6 +180,10 @@
                commandId="com.vellum.workbench.ui.compareVersions"
                label="Compare"
                style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.clearElementScope"
+               label="Show All Versions"
+               style="push"/>
       </menuContribution>
       <menuContribution
             locationURI="menu:com.vellum.workbench.menu?after=sync">
@@ -212,6 +228,13 @@
          <command
                commandId="com.vellum.workbench.ui.removeAttachment"
                label="Remove Attachment"
+               style="push"/>
+         <separator
+               name="history"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.showElementHistory"
+               label="Show Element History"
                style="push"/>
       </menuContribution>
    </extension>

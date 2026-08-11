@@ -63,6 +63,7 @@ integration tests.
 | `listProjects` / `deleteProject` | M4 | ✅ done | `SecuredRepositoryService` + `PersistenceProvider.deleteProject`; `RepositoryHttpClient.{listProjects,deleteProject}` | `ProjectAdminOverHttpTest` |
 | `previewUpdate` (dry-run incoming change package) | M5 | ✅ done | `SynchronizationController.previewUpdate` → `client.UpdatePreview` | `SynchronizationControllerPreviewTest` |
 | `VersionSummary` topology (`previous`, `mergedFrom`) | M7 | ✅ done | `VersionSummary` + server/client `history` | `HistoryTopologyOverHttpTest` |
+| `AbstractOperation.involvedModelElements()` (element-scoped history primitive) | M7 | ✅ done | `AbstractOperation` default (primary + recursive sub-ops) with `Single`/`MultiReferenceOperation` overrides for referenced ends; `serialVersionUID` pinned to keep the persisted format | `InvolvedModelElementsTest`, `BinaryVersionCodecTest` (golden blob) |
 | Version-event SSE stream (`GET /projects/{id}/events`) for push auto-update | realtime | ✅ done | `RepositoryHttpServer.withNotifications` + `streamVersionEvents`; `RepositoryHttpClient.subscribeVersionEvents` | `AutoUpdateOverSseTest` |
 | `VersionSummary` tags | M7 | ✅ done | `server.tag.TagStore`/`InMemoryTagStore` + `RepositoryService.{tag,removeTag,tags}` (version-exists guard, tag move) surfaced on `SecuredRepositoryService`, the `/projects/{id}/tags` endpoints, and `VersionSummary.tags`/`HistoryEntry.tags` | `VersionTagServiceTest`, `VersionTagsOverHttpTest` |
 | `File` node + `NodeKind.FILE`; blob reachability | M9 | ✅ done | `DirectoryFacade.{createFile,setBlobHash}`, `NodeKind.FILE`, `model.FileNodes.reachableBlobHashes` | `FileNodesTest`, `DirectoryFacadeFileTest` |
@@ -174,7 +175,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes, and a **Compare** action —
   `CompareVersionsHandler` + `CompareDialog` on its context menu — that renders the attribute-level change log for one
   selected version, vs its parent, or two, the range ordered older→newer, over `HistoryModel.compareSingle`/
-  `compareRange` and the shared `OperationRenderer`; **the ordering is kit-tested**), both observing a published
+  `compareRange` and the shared `OperationRenderer`; **the ordering is kit-tested**, and an **element-scope filter** —
+  the Model Explorer's *Show Element History* (`ShowElementHistoryHandler`) narrows the browser to the versions that
+  touched the selected node's element via `HistoryModel.rowsInvolving`, over the new SDK primitive
+  `AbstractOperation.involvedModelElements()` (**kit- and SDK-tested**); *Show All Versions* clears it), both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
   M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. A

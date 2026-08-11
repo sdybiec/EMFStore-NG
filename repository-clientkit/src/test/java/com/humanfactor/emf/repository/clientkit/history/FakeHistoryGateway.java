@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.clientkit.history;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
+import java.util.Map;
 
 /** An in-memory {@link HistoryGateway} for the History Browser tests. */
 final class FakeHistoryGateway implements HistoryGateway {
@@ -11,6 +12,7 @@ final class FakeHistoryGateway implements HistoryGateway {
     List<String> branches = List.of();
     VersionId head;
     List<AbstractOperation> changes = List.of();
+    Map<VersionId, List<AbstractOperation>> changesByTo = Map.of(); // per-version own change set (keyed by `to`)
     VersionId lastFrom; // captures the last changesBetween(from, …) so ordering can be asserted
     VersionId lastTo;
 
@@ -33,6 +35,6 @@ final class FakeHistoryGateway implements HistoryGateway {
     public List<AbstractOperation> changesBetween(String projectId, VersionId from, VersionId to) {
         lastFrom = from;
         lastTo = to;
-        return changes;
+        return changesByTo.getOrDefault(to, changes);
     }
 }

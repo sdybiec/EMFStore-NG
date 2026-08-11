@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.version.Branch;
 import java.util.List;
 import java.util.function.Function;
@@ -38,6 +39,8 @@ public final class HistoryBrowserView extends ViewPart {
 
     private TableViewer viewer;
     private HistoryModel history;
+    private ModelElementId elementScope;  // when set, only versions that touch this element are shown (§8)
+    private String elementScopeLabel;
     private final Runnable changeListener = this::refreshRowsAsync;
     private final ISelectionListener selectionListener = this::onSelection;
 
@@ -132,9 +135,11 @@ public final class HistoryBrowserView extends ViewPart {
     /** Rebinds the history to {@code project} (or clears it), building the model from the connected session. */
     private void showFor(ProjectNode project) {
         detachHistory();
+        elementScope = null; // a fresh binding drops any element scope; scopeToElement re-applies after binding
+        elementScopeLabel = null;
         RepositorySession session = WorkbenchSession.repositorySession();
         if (project == null || session == null) {
-            setInput(List.of());
+            applyRows();
             return;
         }
         HistoryGateway gateway = session.history();
@@ -142,11 +147,54 @@ public final class HistoryBrowserView extends ViewPart {
             history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, project.open().baseVersion());
             history.addChangeListener(changeListener);
             history.refresh();
-            setInput(history.rows());
+            applyRows();
         } catch (RuntimeException failed) {
             // A project that cannot be opened (never checked out) simply shows no history rather than an error.
             history = null;
+            applyRows();
+        }
+    }
+
+    /**
+     * Scopes the browser to {@code element} within {@code project} — element-scoped history (drill-down §8): only the
+     * versions whose change set touches the element are shown. Binds to the project first, so it applies regardless of
+     * what the browser is currently showing.
+     */
+    public void scopeToElement(ProjectNode project, ModelElementId element, String label) {
+        showFor(project);
+        if (history == null) {
+            return; // the project has no history (never checked out) — nothing to scope
+        }
+        elementScope = element;
+        elementScopeLabel = label;
+        applyRows();
+    }
+
+    /** Clears any element scope, restoring the project's full history. */
+    public void clearScope() {
+        elementScope = null;
+        elementScopeLabel = null;
+        applyRows();
+    }
+
+    /** Whether an element scope is currently active (drives the clear action's visibility). */
+    public boolean isElementScoped() {
+        return elementScope != null;
+    }
+
+    /** Sets the viewer to the scoped or full row set, reflecting the active element scope in the view's subtitle. */
+    private void applyRows() {
+        if (history == null) {
             setInput(List.of());
+            setContentDescription("");
+            return;
+        }
+        if (elementScope != null) {
+            setInput(history.rowsInvolving(elementScope));
+            setContentDescription("History of " + elementScopeLabel);
+        } else {
+            setInput(history.rows());
+            setContentDescription("");
         }
     }
 
@@ -158,11 +206,7 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     private void refreshRowsAsync() {
-        runOnViewer(() -> {
-            if (history != null) {
-                setInput(history.rows());
-            }
-        });
+        runOnViewer(this::applyRows);
     }
 
     private void setInput(List<HistoryRow> rows) {

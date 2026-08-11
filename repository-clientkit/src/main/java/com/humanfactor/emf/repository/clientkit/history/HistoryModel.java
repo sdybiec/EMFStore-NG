@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.history;
 
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -108,6 +110,33 @@ public final class HistoryModel {
     private boolean isAncestor(VersionId ancestor, VersionId descendant) {
         for (VersionId cursor = parentOf(descendant); cursor != null; cursor = parentOf(cursor)) {
             if (cursor.equals(ancestor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The loaded rows whose own change set involves {@code element} — element-scoped history (drill-down §8, the
+     * client-side tier): "every commit that touched E". Each version's own change set ({@code getChanges(previous,
+     * id)}) is fetched and kept when any of its operations involves the element (its primary element, a referenced
+     * element, or any sub-operation's — {@link AbstractOperation#involvedModelElements()}). Preserves history order.
+     * O(history) fetches; the scale path is the CQRS projection behind the same view.
+     */
+    public List<HistoryRow> rowsInvolving(ModelElementId element) {
+        Objects.requireNonNull(element, "element");
+        List<HistoryRow> involved = new ArrayList<>();
+        for (HistoryRow row : rows) {
+            if (touches(row.entry().id(), element)) {
+                involved.add(row);
+            }
+        }
+        return List.copyOf(involved);
+    }
+
+    private boolean touches(VersionId version, ModelElementId element) {
+        for (AbstractOperation op : gateway.changesBetween(projectId, parentOf(version), version)) {
+            if (op.involvedModelElements().contains(element)) {
                 return true;
             }
         }

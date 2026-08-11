@@ -4,7 +4,9 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 
 import java.io.Serializable;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Root of the operation taxonomy (spec §4.2). An operation is a reversible
@@ -43,5 +45,24 @@ public abstract class AbstractOperation implements Serializable {
     /** Direct sub-operations (composites); primitives return an empty list. */
     public List<AbstractOperation> subOperations() {
         return List.of();
+    }
+
+    /**
+     * All model elements this operation involves: its {@link #modelElementId() primary} element plus — for reference
+     * operations — the elements it links to (the reference's other end), unioned recursively with those of any
+     * sub-operations. Used to scope a project's history to a single element ("every commit that touched E";
+     * drill-down {@code vellum-rcp-history-browser.md} §8). The default is the primary element (when set) together
+     * with the sub-operations'; reference operations override to add their referenced ids. Insertion-ordered.
+     */
+    public Set<ModelElementId> involvedModelElements() {
+        Set<ModelElementId> ids = new LinkedHashSet<>();
+        ModelElementId primary = modelElementId();
+        if (primary != null) {
+            ids.add(primary);
+        }
+        for (AbstractOperation sub : subOperations()) {
+            ids.addAll(sub.involvedModelElements());
+        }
+        return ids;
     }
 }

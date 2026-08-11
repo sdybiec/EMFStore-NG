@@ -6,12 +6,16 @@ import com.humanfactor.emf.repository.model.Project;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Sets a single-valued reference from {@code oldValue} to {@code newValue}
  * (spec §4.2). A {@code null} value means the reference is unset.
  */
 public final class SingleReferenceOperation extends ReferenceOperation {
+
+    // Pinned to the original auto-computed value so the persisted binary format survives method additions.
+    private static final long serialVersionUID = 2323399325018417557L;
 
     private final ModelElementId oldValue;
     private final ModelElementId newValue;
@@ -48,6 +52,18 @@ public final class SingleReferenceOperation extends ReferenceOperation {
         if (newValue != null) {
             ref.add(newValue);
         }
+    }
+
+    @Override
+    public Set<ModelElementId> involvedModelElements() {
+        Set<ModelElementId> ids = super.involvedModelElements();
+        if (oldValue != null) {
+            ids.add(oldValue);
+        }
+        if (newValue != null) {
+            ids.add(newValue);
+        }
+        return ids;
     }
 
     @Override

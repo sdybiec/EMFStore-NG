@@ -3,7 +3,10 @@
 - **Status:** History Browser view + graph markers/lanes done; **Compare / diff** (§7) wired — the History Browser
   context menu's *Compare* renders the attribute-level change log for one selected version (vs its parent) or two
   (the range, ordered older→newer by the kit), over `HistoryModel.compareSingle`/`compareRange` and the shared
-  `OperationRenderer`. Element-scoped history (§8) and read-only open-version (§9) remain.
+  `OperationRenderer`. **Element-scoped history** (§8) wired — the Model Explorer's *Show Element History* filters the
+  browser to the versions that touched the selected node's element, over `HistoryModel.rowsInvolving` and the new SDK
+  primitive `AbstractOperation.involvedModelElements()`; *Show All Versions* clears the filter. Read-only open-version
+  (§9) remains.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.6, M7)
 - **Grounded in:** `version/{Version,VersionId,Branch}.java`, `change/{ChangePackage,LogMessage}.java`,
   `transport/VersionSummary.java`, `client/…/RepositoryHttpClient.{history,branches,getChanges,checkoutVersion,
@@ -175,8 +178,12 @@ sequenceDiagram
 
 The brief wants per-element history too. No first-class API today, so two tiers:
 
-- **Now (sample app):** client-side filter — walk the branch timeline, keep versions whose change package
-  **involves** the selected `ModelElementId` (`op.modelElementId()` and referenced ids). Correct, O(history) fetches.
+- **Now (sample app) — implemented:** client-side filter — `HistoryModel.rowsInvolving(element)` walks the branch
+  timeline, fetches each version's own change set (`getChanges(previous, id)`), and keeps those that **involve** the
+  selected `ModelElementId`. Involvement is the new SDK primitive `AbstractOperation.involvedModelElements()` — an
+  operation's primary element (`modelElementId()`) plus, for reference ops, the referenced elements (the link's other
+  end), unioned recursively over sub-operations. Correct, O(history) fetches. Driven from the Model Explorer
+  (*Show Element History*); *Show All Versions* clears the scope.
 - **Scale:** the CQRS read-model in [history-audit-projection.md](history-audit-projection.md) answers "every
   commit that touched element E" without decoding blobs — the efficient backend behind the same view (flagged as
   the projection's first consumer).
