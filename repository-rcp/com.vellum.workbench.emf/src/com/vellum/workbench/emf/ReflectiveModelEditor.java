@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
+import com.vellum.workbench.ui.WorkspaceModelEditor;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -44,8 +45,13 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * {@link ReflectiveModelEditorInput#version() version}, the editor materializes the {@code Project} the server returns
  * from {@code checkoutVersion} — a point-in-time snapshot — and opens it read-only: no editing domain, no change
  * recorder, never dirty. It is a viewer over history; nothing it shows flows back to the workspace or the server.
+ *
+ * <p><b>Live refresh</b> (realtime auto-update): a live editor implements {@link WorkspaceModelEditor} so the
+ * {@code AutoUpdateService} can re-materialize it after a remote commit advances its {@code ProjectSpace} — the
+ * editor and the auto-updater share the same cached space, so {@link #reload()} rebuilds the EMF resource from the
+ * merged state. Read-only historical editors do not track the workspace and ignore the call.
  */
-public final class ReflectiveModelEditor extends EditorPart {
+public final class ReflectiveModelEditor extends EditorPart implements WorkspaceModelEditor {
 
     private AdapterFactory adapterFactory;
     private BasicCommandStack commandStack; // null in read-only historical mode
@@ -53,6 +59,9 @@ public final class ReflectiveModelEditor extends EditorPart {
     private TreeViewer viewer;
     private boolean dirty;
     private boolean readOnly;
+    private EPackage metamodel;                 // resolved once in init(); reused by reload()
+    private ProjectSpace space;                 // the live checked-out space (null in read-only mode)
+    private NotificationChangeRecorder recorder; // installed on the current resource (null in read-only mode)
 
     @Override
     public void init(IEditorSite site, IEditorInput input) throws PartInitException {
@@ -64,19 +73,19 @@ public final class ReflectiveModelEditor extends EditorPart {
         setPartName(modelInput.getName());
         readOnly = modelInput.isReadOnly();
 
-        EPackage metamodel = new RegistryMetamodelResolver().resolve(modelInput.metamodelNsUri())
+        metamodel = new RegistryMetamodelResolver().resolve(modelInput.metamodelNsUri())
                 .orElseThrow(() -> new PartInitException(
                         "Metamodel is not registered: " + modelInput.metamodelNsUri()));
 
         if (readOnly) {
-            initHistorical(modelInput, metamodel);
+            initHistorical(modelInput);
         } else {
-            initLive(modelInput, metamodel);
+            initLive(modelInput);
         }
     }
 
-    /** The live workspace checkout: materialize the checked-out {@code ProjectSpace} and record edits onto it. */
-    private void initLive(ReflectiveModelEditorInput modelInput, EPackage metamodel) throws PartInitException {
+    /** The live workspace checkout: locate the checked-out {@code ProjectSpace} and materialize it with a recorder. */
+    private void initLive(ReflectiveModelEditorInput modelInput) throws PartInitException {
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         ProjectNode project = workspace == null ? null : workspace.projects().stream()
                 .filter(candidate -> candidate.projectId().equals(modelInput.projectId()))
@@ -85,28 +94,37 @@ public final class ReflectiveModelEditor extends EditorPart {
             throw new PartInitException("Project is not checked out: " + modelInput.projectId());
         }
         try {
-            ProjectSpace space = project.open();
-            EmfModelMapper mapper = new EmfModelMapper();
-            ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-            resource = mapper.toResource(space.project(), metamodel, resourceSet,
-                    URI.createURI(modelInput.getName()));
-            adapterFactory = new ReflectiveItemProviderAdapterFactory();
-            commandStack = new BasicCommandStack();
-            // The editing domain registers itself as an adapter on the resource set, so the reflective
-            // item providers reach it through the model; it needs no field of its own here.
-            new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
-            commandStack.addCommandStackListener(event -> refreshDirty());
-            new NotificationChangeRecorder(resource).install(space); // EMF edits → recorded operations on the space
+            space = project.open();
+            buildLiveResource(modelInput.getName());
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
         }
     }
 
     /**
+     * (Re)materialize the live {@link #space} into an editable resource: a fresh reflective adapter factory, editing
+     * domain, command stack, and a {@link NotificationChangeRecorder} installed so EMF edits become recorded
+     * operations on the space. Reused by {@link #reload()} after a realtime auto-update advances the space.
+     */
+    private void buildLiveResource(String resourceName) {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+        resource = mapper.toResource(space.project(), metamodel, resourceSet, URI.createURI(resourceName));
+        adapterFactory = new ReflectiveItemProviderAdapterFactory();
+        commandStack = new BasicCommandStack();
+        // The editing domain registers itself as an adapter on the resource set, so the reflective
+        // item providers reach it through the model; it needs no field of its own here.
+        new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
+        commandStack.addCommandStackListener(event -> refreshDirty());
+        recorder = new NotificationChangeRecorder(resource);
+        recorder.install(space); // EMF edits → recorded operations on the space
+    }
+
+    /**
      * Read-only historical version (History Browser §9): materialize the {@code checkoutVersion} snapshot the server
      * returns and present it with no editing domain and no change recorder, so nothing it shows can flow back.
      */
-    private void initHistorical(ReflectiveModelEditorInput modelInput, EPackage metamodel) throws PartInitException {
+    private void initHistorical(ReflectiveModelEditorInput modelInput) throws PartInitException {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             throw new PartInitException("Connect to a server to open a historical version.");
@@ -122,6 +140,45 @@ public final class ReflectiveModelEditor extends EditorPart {
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
         }
+    }
+
+    @Override
+    public void reloadIfShowing(String projectId) {
+        if (!readOnly
+                && getEditorInput() instanceof ReflectiveModelEditorInput input
+                && input.projectId().equals(projectId)) {
+            reload();
+        }
+    }
+
+    /**
+     * Re-materialize the live editor from the current (auto-updated) project space: tear down the old adapter factory
+     * and recorder, rebuild the resource, and re-point the tree. Runs on the UI thread.
+     *
+     * <p>Skipped when the editor has <em>uncommitted local edits</em>: an auto-update keeps the pending operations
+     * (only the base advances and the incoming changes land in the space), so rebuilding from the space would show
+     * the incoming state but drop the in-progress edits from the tree. Leaving the working copy untouched is the safe
+     * choice — the incoming changes are already in the space and surface on the next manual commit/update. A passive
+     * viewer with no pending edits refreshes to the merged state.
+     */
+    private void reload() {
+        if (readOnly || viewer == null || viewer.getControl().isDisposed() || space.hasPendingOperations()) {
+            return;
+        }
+        AdapterFactory previous = adapterFactory;
+        if (recorder != null) {
+            recorder.uninstall();
+        }
+        buildLiveResource(((ReflectiveModelEditorInput) getEditorInput()).getName());
+        viewer.setContentProvider(new AdapterFactoryContentProvider(adapterFactory));
+        viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
+        viewer.setInput(resource);
+        viewer.expandToLevel(2);
+        if (previous instanceof IDisposable disposable) {
+            disposable.dispose();
+        }
+        dirty = false;
+        firePropertyChange(PROP_DIRTY);
     }
 
     @Override
@@ -192,6 +249,9 @@ public final class ReflectiveModelEditor extends EditorPart {
 
     @Override
     public void dispose() {
+        if (recorder != null) {
+            recorder.uninstall(); // detach the content adapter from the resource
+        }
         if (adapterFactory instanceof IDisposable disposable) {
             disposable.dispose();
         }

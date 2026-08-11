@@ -21,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IViewPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -142,10 +144,13 @@ public final class AutoUpdateService {
 
     private void react(AutoUpdateEvent event) {
         if (event.isConflict()) {
-            openMergeWizard(event.projectId());
+            openMergeWizard(event.projectId()); // applies the merge on finish, advancing the project space
         }
         // Refresh regardless: an applied update advances History/Explorer; a conflict may have moved the server head.
         refreshViews();
+        if (event.wasApplied() || event.isConflict()) {
+            reloadEditors(event.projectId()); // re-materialize open editors from the advanced project space
+        }
     }
 
     private void openMergeWizard(String projectId) {
@@ -173,6 +178,20 @@ public final class AutoUpdateService {
         IViewPart history = page.findView(HistoryBrowserView.ID);
         if (history instanceof HistoryBrowserView view) {
             view.refresh();
+        }
+    }
+
+    /** Re-materialize any open editor that is live-editing {@code projectId} (WorkspaceModelEditor). UI-thread. */
+    private void reloadEditors(String projectId) {
+        IWorkbenchWindow window = activeWindow();
+        if (window == null || window.getActivePage() == null) {
+            return;
+        }
+        for (IEditorReference reference : window.getActivePage().getEditorReferences()) {
+            IEditorPart editor = reference.getEditor(false); // don't restore editors that were never opened
+            if (editor instanceof WorkspaceModelEditor workspaceEditor) {
+                workspaceEditor.reloadIfShowing(projectId);
+            }
         }
     }
 

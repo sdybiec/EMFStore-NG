@@ -127,7 +127,11 @@ project** — each over a `SseCommitNotifier` on the connected client and a per-
 tears watchers down on disconnect or when a project goes away. The update runs on the UI thread (an `UpdateGuard`
 marshals it there, serializing it with editing), and the reaction is marshaled onto the display thread: an applied
 update refreshes the History Browser and Model Explorer; a `CONFLICT` opens the same `MergeWizard` the manual Update
-uses (with choose-side file rendering) — never a silent merge. The kit realtime seams stay headless-tested
+uses (with choose-side file rendering) — never a silent merge. It also **re-materializes open editors**: any editor
+implementing the ui-bundle `WorkspaceModelEditor` seam is asked to reload — the reflective editor rebuilds its EMF
+resource from the (now-advanced, shared) `ProjectSpace`, so a passive viewer follows remote commits live. An editor
+with **uncommitted local edits is left untouched** (the incoming changes are already in the space and surface on the
+next manual commit/update), so a working copy is never disturbed. The kit realtime seams stay headless-tested
 (`AutoUpdateOverSseTest`); the service is the thin SWT lifecycle glue over them.
 Verified end-to-end by `AutoUpdateOverSseTest`: client A commits over HTTP and client B auto-updates over its SSE
 stream, with a second case asserting the frame carries the right `projectId`/`branch`/`version`.
@@ -240,8 +244,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `NotificationChangeRecorder` so every EMF edit becomes a recorded operation on the `ProjectSpace` — feeding the same
   pending change set the M5 Commit dialog sends. The same editor also serves a **read-only historical mode** (M7 §9):
   when its input carries a `version`, it materializes the `checkoutVersion` snapshot with no editing domain and no
-  recorder — a viewer over history that opens beside the live editor. The metamodel is resolved through a
-  `MetamodelResolver` seam backed
+  recorder — a viewer over history that opens beside the live editor. A live editor also implements the
+  `WorkspaceModelEditor` seam so the realtime `AutoUpdateService` can **re-materialize it** after a remote commit
+  advances its (shared) `ProjectSpace`; an editor with uncommitted local edits is left untouched. The metamodel is
+  resolved through a `MetamodelResolver` seam backed
   by the **metamodel registry**: dynamic `.ecore` metamodels are loaded via a **Register Metamodel** action
   (`RegisterMetamodelHandler`) and resolve by nsURI, with generated metamodels resolving through the global
   `EPackage.Registry` fallback. Presentation only — every decision stays in the kit's headless-tested view-models.
