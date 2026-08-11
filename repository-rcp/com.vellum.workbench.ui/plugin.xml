@@ -48,6 +48,9 @@
             id="com.vellum.workbench.ui.checkoutBranch"
             name="Checkout Branch…"/>
       <command
+            id="com.vellum.workbench.ui.share"
+            name="Share…"/>
+      <command
             id="com.vellum.workbench.ui.commit"
             name="Commit…"/>
       <command
@@ -81,6 +84,9 @@
       <handler
             commandId="com.vellum.workbench.ui.checkoutBranch"
             class="com.vellum.workbench.ui.CheckoutBranchHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.share"
+            class="com.vellum.workbench.ui.ShareHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.commit"
             class="com.vellum.workbench.ui.CommitHandler"/>
@@ -121,6 +127,10 @@
                commandId="com.vellum.workbench.ui.checkoutBranch"
                label="Checkout Branch…"
                style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.share"
+               label="Share…"
+               style="push"/>
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelRepositories?after=additions">
@@ -146,6 +156,10 @@
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelExplorer?after=additions">
+         <command
+               commandId="com.vellum.workbench.ui.share"
+               label="Share…"
+               style="push"/>
          <command
                commandId="com.vellum.workbench.ui.commit"
                label="Commit…"

@@ -7,6 +7,8 @@ import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.Workspace;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -118,17 +120,41 @@ public final class WorkspaceModel {
      * {@code checkout} and passes the {@link CheckoutResult}, so this stays free of the transport client.
      */
     public ProjectNode checkout(String projectId, String localName, CheckoutResult result, ServerRef origin) {
+        Objects.requireNonNull(result, "result");
+        return register(projectId, localName, result.project(), result.version(), origin, ProjectState.CHECKED_OUT);
+    }
+
+    /**
+     * Promote a project to a server as a durable, shared {@link ProjectNode} (M4 Share; drill-down
+     * {@code vellum-rcp-share-checkout.md} §4) — the recipe the SDK's own {@code WorkspaceSdk.share} uses. The caller
+     * performs the transport {@code share} (which mints {@code root} = v0 and makes the sharer the project ADMIN) and
+     * passes the shared {@code base} project and {@code root} version; this checkpoints it against {@code origin} as
+     * {@link ProjectState#SHARED} and fires {@link WorkspaceEvent#added}, replacing any prior node of the same
+     * {@code localName}. Stays free of the transport client.
+     */
+    public ProjectNode share(String projectId, String localName, Project base, VersionId root, ServerRef origin) {
+        return register(projectId, localName, base, root, origin, ProjectState.SHARED);
+    }
+
+    /**
+     * The shared durable-registration recipe behind {@link #checkout} and {@link #share}: checkpoint the base project
+     * into the managed store under {@code projectId} (so it survives a restart and reopens on demand), register the
+     * handle with {@code state}, flush the registry, and fire {@link WorkspaceEvent#added}.
+     */
+    private ProjectNode register(String projectId, String localName, Project base, VersionId version,
+                                 ServerRef origin, ProjectState state) {
         requireLoaded();
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(localName, "localName");
-        Objects.requireNonNull(result, "result");
+        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(version, "version");
         Objects.requireNonNull(origin, "origin");
         Path stateDir = locator.projectDir(projectId);
-        ProjectSpace space = new ProjectSpace(projectId, result.project(), result.version());
-        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, result.version(), stateDir);
-        locator.checkpoint(handle, space);                              // durable state (header + snapshot)
-        ProjectNode node = addProject(handle, ProjectState.CHECKED_OUT); // registers handle + node, fires added
-        persist();                                                       // flush the workspace registry
+        ProjectSpace space = new ProjectSpace(projectId, base, version);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateDir);
+        locator.checkpoint(handle, space);           // durable state (header + snapshot)
+        ProjectNode node = addProject(handle, state); // registers handle + node, fires added
+        persist();                                    // flush the workspace registry
         return node;
     }
 

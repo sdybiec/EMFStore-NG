@@ -40,6 +40,24 @@ class WorkspaceModelCheckoutTest {
     }
 
     @Test
+    void shareMaterializesADurableSharedNode(@TempDir Path root) {
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+
+        InMemoryProject shared = new InMemoryProject();
+        shared.addElement(ModelElement.create(WIDGET, "Widget"));
+
+        ProjectNode node = model.share("Widgets", "Widgets", shared, VersionId.of("v0"), new ServerRef("srv"));
+
+        assertEquals(ProjectState.SHARED, node.state(), "a shared project is SHARED, not CHECKED_OUT");
+        assertTrue(node.open().project().contains(WIDGET), "the shared project is checkpointed at v0");
+
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+        assertTrue(reloaded.project("Widgets").isPresent(), "the share is durable across a restart");
+    }
+
+    @Test
     void aCheckoutSurvivesAWorkbenchRestart(@TempDir Path root) {
         WorkspaceModel first = WorkspaceModel.atRoot(root);
         first.restore();

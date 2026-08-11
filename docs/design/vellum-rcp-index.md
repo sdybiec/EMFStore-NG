@@ -185,7 +185,11 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   workspace through the kit's **`WorkspaceModel.checkout`** — a durable, checked-out `ProjectNode` that the Model
   Explorer shows and that survives a restart (the recipe the SDK's own `WorkspaceSdk.checkout` uses; **unit-tested
   here**, `WorkspaceModelCheckoutTest`). This is the path that populates the workspace so the commit/update/attach/edit
-  flows have something to act on.
+  flows have something to act on. **Share** (M4: `ShareHandler` + `ShareDialog` on the Model Explorer context menu)
+  promotes a `LOCAL` project to the connected server — `client.share` mints v0 and makes the sharer ADMIN — then
+  transitions the node to `SHARED` via the kit's **`WorkspaceModel.share`** (same durable-register recipe as checkout;
+  **unit-tested here**). Its source — a LOCAL project (EMF onboarding → local, or a New Project action) — is a distinct
+  companion gap still to wire.
   **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
   set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
   (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling
