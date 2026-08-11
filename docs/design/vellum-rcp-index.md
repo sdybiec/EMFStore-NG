@@ -193,6 +193,11 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `EmfModelMapper` the reflective editor uses, and adds it to the workspace as a durable LOCAL project via
   **`WorkspaceModel.createLocal`** (**unit-tested here**, including the local→share transition; enabled by a
   `FilesystemWorkspaceStore` fix that round-trips a null-origin/LOCAL handle).
+  **Delete on server** (M4: `DeleteProjectHandler` on the Model Repositories context menu only — destructive, so
+  kept off the Vellum top menu) permanently removes the selected server project (versions/branches/ACL) via the
+  kit's `RepositoryGateway.deleteProject` (ADMINISTER-gated, the `deleteProject` server extension). It demands a
+  **typed confirmation** equal to the project id before firing, then re-publishes the `RepositorySession` so the
+  Model Repositories view re-lists and drops the project — completing M4.
   **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
   set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
   (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling
