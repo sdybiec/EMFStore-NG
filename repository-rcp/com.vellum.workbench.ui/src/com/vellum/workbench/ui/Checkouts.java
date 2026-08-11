@@ -1,0 +1,57 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.client.workspace.ServerRef;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
+import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.handlers.HandlerUtil;
+
+/**
+ * Shared checkout wiring for the M4 Model Repositories actions (drill-down {@code vellum-rcp-share-checkout.md}
+ * §7.3): resolves the selected server project and materializes a checkout into the local {@link WorkspaceModel} so
+ * the Model Explorer shows it and the M5/M6/M9/M2 flows have something to act on. The durable-checkout logic lives
+ * in the kit ({@link WorkspaceModel#checkout}); this only performs the transport {@code checkout} and hands the
+ * result over.
+ */
+final class Checkouts {
+
+    private Checkouts() {
+    }
+
+    /** The project id selected in the Model Repositories view, or {@code null} when nothing suitable is selected. */
+    static String selectedProjectId(ExecutionEvent event) {
+        ISelection selection = HandlerUtil.getCurrentSelection(event);
+        if (selection instanceof IStructuredSelection structured
+                && structured.getFirstElement() instanceof RemoteProjectEntry entry) {
+            return entry.projectId();
+        }
+        return null;
+    }
+
+    /**
+     * Checks {@code projectId} out at {@code branch} into the workspace (replacing any prior checkout of the same
+     * project), reporting the outcome. One workspace node per project — a branch checkout repoints it.
+     */
+    static void checkout(Shell shell, RepositorySession session, String projectId, String branch) {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        if (workspace == null || !workspace.isLoaded()) {
+            MessageDialog.openError(shell, "Checkout", "The workspace is not ready yet.");
+            return;
+        }
+        try {
+            CheckoutResult result = session.client().checkout(projectId, branch);
+            ServerRef origin = session.connection().server().ref();
+            workspace.checkout(projectId, projectId, result, origin);
+            MessageDialog.openInformation(shell, "Checkout",
+                    "Checked out " + projectId + " (" + branch + ") at " + result.version().value() + ".");
+        } catch (RuntimeException failed) {
+            MessageDialog.openError(shell, "Checkout failed",
+                    "Could not check out " + projectId + ".\n\n" + failed.getMessage());
+        }
+    }
+}

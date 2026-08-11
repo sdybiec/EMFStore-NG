@@ -1,7 +1,10 @@
 package com.humanfactor.emf.repository.clientkit;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.ProjectSpaceHandle;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.Workspace;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceLocator;
 
@@ -102,6 +105,30 @@ public final class WorkspaceModel {
         ProjectNode node = new ProjectNode(handle, state, locator);
         projects.add(node);
         fire(WorkspaceEvent.added(node));
+        return node;
+    }
+
+    /**
+     * Materialize a server checkout into the workspace as a durable, checked-out {@link ProjectNode} (M4; drill-down
+     * {@code vellum-rcp-share-checkout.md} §7.3) — the recipe the SDK's own {@code WorkspaceSdk.checkout} uses.
+     * Checkpoints the {@code result}'s project into the managed store under {@code projectId} (so it survives a
+     * restart and reopens on demand), registers the handle as {@link ProjectState#CHECKED_OUT}, flushes the
+     * registry, and fires {@link WorkspaceEvent#added} so the Model Explorer shows it. Re-checking-out the same
+     * {@code localName} (e.g. switching branch) replaces the prior node. The caller performs the transport
+     * {@code checkout} and passes the {@link CheckoutResult}, so this stays free of the transport client.
+     */
+    public ProjectNode checkout(String projectId, String localName, CheckoutResult result, ServerRef origin) {
+        requireLoaded();
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(localName, "localName");
+        Objects.requireNonNull(result, "result");
+        Objects.requireNonNull(origin, "origin");
+        Path stateDir = locator.projectDir(projectId);
+        ProjectSpace space = new ProjectSpace(projectId, result.project(), result.version());
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, result.version(), stateDir);
+        locator.checkpoint(handle, space);                              // durable state (header + snapshot)
+        ProjectNode node = addProject(handle, ProjectState.CHECKED_OUT); // registers handle + node, fires added
+        persist();                                                       // flush the workspace registry
         return node;
     }
 

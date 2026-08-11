@@ -1,0 +1,59 @@
+package com.humanfactor.emf.repository.clientkit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.client.workspace.ServerRef;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.version.VersionId;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Headless coverage of {@link WorkspaceModel#checkout} (M4; drill-down {@code vellum-rcp-share-checkout.md} §7.3):
+ * a server checkout becomes a durable, checked-out node that reopens with its content and survives a restart —
+ * over the real managed store, the same recipe the SDK's {@code WorkspaceSdk.checkout} uses.
+ */
+class WorkspaceModelCheckoutTest {
+
+    private static final ModelElementId WIDGET = ModelElementId.fromString("w");
+
+    @Test
+    void checkoutMaterializesADurableCheckedOutNode(@TempDir Path root) {
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(WIDGET, "Widget"));
+        CheckoutResult result = new CheckoutResult(project, VersionId.of("v1"), "trunk");
+
+        ProjectNode node = model.checkout("Widgets", "Widgets", result, new ServerRef("srv"));
+
+        assertEquals("Widgets", node.projectId());
+        assertEquals(ProjectState.CHECKED_OUT, node.state());
+        assertTrue(model.project("Widgets").isPresent(), "the node surfaces in the workspace");
+        assertTrue(node.open().project().contains(WIDGET), "reopens from the checkpoint with the checked-out content");
+    }
+
+    @Test
+    void aCheckoutSurvivesAWorkbenchRestart(@TempDir Path root) {
+        WorkspaceModel first = WorkspaceModel.atRoot(root);
+        first.restore();
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(WIDGET, "Widget"));
+        first.checkout("Widgets", "Widgets", new CheckoutResult(project, VersionId.of("v1"), "trunk"),
+                new ServerRef("srv"));
+        first.persist();
+
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+
+        ProjectNode restored = reloaded.project("Widgets").orElseThrow();
+        assertEquals(ProjectState.CHECKED_OUT, restored.state());
+        assertTrue(restored.open().project().contains(WIDGET), "the checkout is durable across a restart");
+    }
+}

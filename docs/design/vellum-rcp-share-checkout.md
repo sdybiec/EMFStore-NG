@@ -1,6 +1,6 @@
 # Vellum Workbench — Drill-down: Share & Checkout (M4)
 
-- **Status:** Draft
+- **Status:** Server APIs (listProjects/deleteProject/branches) + Model Repositories view done; **Checkout / Checkout Branch wired** (RCP, over the kit-tested `WorkspaceModel.checkout`). Share and Delete-on-server actions still to wire.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.2, §7.3, M4)
 - **Grounded in:** `server/SecuredRepositoryService.{share,checkout,checkoutVersion}`, `api/CheckoutResult`,
   `client/…/RepositoryHttpClient.{share,checkout,checkoutVersion,branches}`, `emf/StructuredEmfRepository`,

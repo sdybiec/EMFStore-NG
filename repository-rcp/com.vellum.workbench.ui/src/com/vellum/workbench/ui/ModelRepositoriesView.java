@@ -5,13 +5,17 @@ import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import java.util.List;
 import java.util.function.Function;
+import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.TableViewerColumn;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Table;
+import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.part.ViewPart;
 
 /**
@@ -45,7 +49,19 @@ public final class ModelRepositoriesView extends ViewPart {
 
         bindSession();
         WorkbenchSession.addSessionListener(sessionListener);
+        createContextMenu();
         getSite().setSelectionProvider(viewer);
+    }
+
+    private void createContextMenu() {
+        MenuManager menuManager = new MenuManager("#PopupMenu");
+        menuManager.setRemoveAllWhenShown(true);
+        menuManager.addMenuListener(manager ->
+                // M4 actions (Checkout / Checkout Branch / Delete on server) target the additions group.
+                manager.add(new Separator(IWorkbenchActionConstants.MB_ADDITIONS)));
+        Menu menu = menuManager.createContextMenu(viewer.getControl());
+        viewer.getControl().setMenu(menu);
+        getSite().registerContextMenu(menuManager, viewer);
     }
 
     private void column(String title, int width, Function<RemoteProjectEntry, String> text) {

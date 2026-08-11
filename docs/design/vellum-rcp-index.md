@@ -180,6 +180,12 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   OSGi link to `repository-server`), polls `/readyz` to ready, and auto-connects as `admin/admin` — so a first-run
   user gets a working server with no terminal or Connect dialog; `preShutdown` stops the child. (The child-launch
   contract — env-driven port + `admin:admin` + `/readyz`=200 — is verified against the real `ServerLauncher`.)
+  **Checkout / Checkout Branch** (M4: `CheckoutHandler`/`CheckoutBranchHandler` on the Model Repositories context menu
+  and the Vellum menu) fetch the selected server project (`client.checkout`/`branches`) and materialize it into the
+  workspace through the kit's **`WorkspaceModel.checkout`** — a durable, checked-out `ProjectNode` that the Model
+  Explorer shows and that survives a restart (the recipe the SDK's own `WorkspaceSdk.checkout` uses; **unit-tested
+  here**, `WorkspaceModelCheckoutTest`). This is the path that populates the workspace so the commit/update/attach/edit
+  flows have something to act on.
   **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
   set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
   (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling
