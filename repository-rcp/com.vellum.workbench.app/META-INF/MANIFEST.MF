@@ -15,4 +15,5 @@ Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.ui,
  com.vellum.workbench.ui,
  com.humanfactor.emf.repository-clientkit
-Import-Package: com.humanfactor.emf.repository.client.workspace
+Import-Package: com.humanfactor.emf.repository.client.workspace,
+ org.osgi.framework

@@ -9,12 +9,17 @@ import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.handlers.HandlerUtil;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
 
 /**
  * The Start Local Vellum action (M3; drill-down {@code vellum-rcp-local-server-and-acl.md}, Part A): spins up the
@@ -41,13 +46,18 @@ public final class StartLocalServerHandler extends AbstractHandler {
                 ready = controller.start(LocalServerConfig.defaults("local"));
             } catch (RuntimeException failed) {
                 controller.stop();
+                String detail = describe(failed); // include the cause chain — the actionable message is the cause
+                logError("Could not start Local Vellum: " + detail, failed); // also to the workspace .log
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
-                        "Could not start Local Vellum.\n\n" + failed.getMessage()));
+                        "Could not start Local Vellum.\n\n" + detail));
                 return;
             }
             if (!ready) {
+                String logPath = ChildProcessServerLauncher.serverLogPath().toString();
+                logError("Local Vellum did not become ready in time. See " + logPath, null);
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
-                        "Local Vellum did not become ready in time."));
+                        "Local Vellum started but did not become ready in time.\n\n"
+                                + "Check the server log for the cause:\n" + logPath));
                 return;
             }
             LocalServer.set(controller);
@@ -70,6 +80,36 @@ public final class StartLocalServerHandler extends AbstractHandler {
         } catch (RuntimeException failed) {
             MessageDialog.openError(activeShell(), "Local Vellum",
                     "Local Vellum started but the workbench could not connect.\n\n" + failed.getMessage());
+        }
+    }
+
+    /**
+     * The failure and its cause chain as readable text. The launch wraps the actionable message (e.g. "No Vellum
+     * server dist found…") as the <em>cause</em> of a generic "failed to launch" exception, so showing only the top
+     * message hides the useful part — this unrolls the whole chain.
+     */
+    private static String describe(Throwable failed) {
+        StringBuilder text = new StringBuilder();
+        Throwable current = failed;
+        for (int depth = 0; current != null && depth < 8; depth++) {
+            if (text.length() > 0) {
+                text.append("\n  caused by: ");
+            }
+            String message = current.getMessage();
+            text.append(message != null ? message : current.getClass().getSimpleName());
+            if (current.getCause() == current) {
+                break; // guard against a self-referential cause
+            }
+            current = current.getCause();
+        }
+        return text.toString();
+    }
+
+    /** Record a start-up failure in the workbench's {@code .log} so it is diagnosable after the dialog is dismissed. */
+    private static void logError(String message, Throwable error) {
+        Bundle bundle = FrameworkUtil.getBundle(StartLocalServerHandler.class);
+        if (bundle != null) {
+            Platform.getLog(bundle).log(new Status(IStatus.ERROR, bundle.getSymbolicName(), message, error));
         }
     }
 

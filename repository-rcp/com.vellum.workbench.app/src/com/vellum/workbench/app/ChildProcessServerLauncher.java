@@ -42,8 +42,17 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         // Force the JDK (com.sun) HTTP provider so the bundled dist stays minimal — the repository-server +
         // repository-core + slf4j-api jars only, no embedded Jetty. (Verified: this trio boots to /readyz=200.)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
-        builder.redirectErrorStream(true);
-        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        // Capture the child's combined output to a log file so a boot failure (bad classpath, missing dependency,
+        // port bind) is diagnosable — the handler points the user at this path when the server never gets ready.
+        Path log = serverLogPath();
+        try {
+            Files.createDirectories(log.getParent());
+            builder.redirectErrorStream(true);
+            builder.redirectOutput(ProcessBuilder.Redirect.to(log.toFile()));
+        } catch (IOException | RuntimeException logUnavailable) {
+            builder.redirectErrorStream(true);
+            builder.redirectOutput(ProcessBuilder.Redirect.DISCARD); // best effort — never fail the launch over logging
+        }
 
         Process process;
         try {
@@ -53,6 +62,31 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
                     failed);
         }
         return new ProcessServerHandle(process, URI.create("http://localhost:" + repositoryPort));
+    }
+
+    /**
+     * Where the launched child's combined stdout/stderr is written, so a server that starts but never reaches
+     * {@code /readyz} can be diagnosed. Prefers the Eclipse instance area (the workspace); falls back to the system
+     * temp directory when it can't be resolved.
+     */
+    static Path serverLogPath() {
+        Path dir = instanceAreaRoot();
+        if (dir == null) {
+            dir = Path.of(System.getProperty("java.io.tmpdir"));
+        }
+        return dir.resolve("vellum-local-server.log");
+    }
+
+    private static Path instanceAreaRoot() {
+        try {
+            var instance = Platform.getInstanceLocation();
+            if (instance == null || instance.getURL() == null) {
+                return null;
+            }
+            return Path.of(instance.getURL().toURI());
+        } catch (RuntimeException | java.net.URISyntaxException unresolved) {
+            return null;
+        }
     }
 
     /** A free TCP port, chosen by binding an ephemeral socket and releasing it for the child to claim. */
@@ -83,9 +117,14 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         if (bundled != null && Files.isDirectory(bundled)) {
             return bundled.toAbsolutePath() + File.separator + "*";
         }
-        throw new LocalServerException("No Vellum server dist found. Set -Dvellum.server.dist=<dir of server jars> "
-                + "(or the VELLUM_SERVER_DIST environment variable, or a literal classpath), or place the server "
-                + "dist under <install>/server.");
+        String checked = bundled == null
+                ? "the product install location could not be resolved (are you running a dev/PDE launch?)"
+                : "looked under " + bundled.toAbsolutePath();
+        throw new LocalServerException("No Vellum server dist found — " + checked + ". "
+                + "Set -Dvellum.server.dist=<dir of server jars> (or the VELLUM_SERVER_DIST environment variable, or "
+                + "a literal classpath), or place the server dist under <install>/server. A packaged product ships "
+                + "the dist automatically; a development launch needs this pointed at repository-server's build "
+                + "output.");
     }
 
     /** The {@code server/} directory next to the running product install, or {@code null} if it can't be resolved. */

@@ -200,7 +200,14 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
   clears the session; `WorkbenchAdvisor.preShutdown` stops it so the child JVM never outlives the workbench.
 - **Server dist resolution:** `-Dvellum.server.dist=<dir of server jars | literal classpath>` (or
   `VELLUM_SERVER_DIST`), falling back to a `server/` directory beside the product install; a clear, actionable
-  error otherwise.
+  error otherwise — the "not found" message names the path it checked and notes that a **dev/PDE launch** (no
+  packaged `<install>/server`) must point `-Dvellum.server.dist` at `repository-server`'s build output.
+- **Diagnosability.** The launch wraps the actionable cause (e.g. "No Vellum server dist found …") inside a generic
+  "failed to launch" exception, so the handler **unrolls the whole cause chain** into the error dialog instead of
+  showing only the top message, and also records the failure in the workbench **`.log`**. The child JVM's combined
+  stdout/stderr is captured to **`<workspace>/vellum-local-server.log`** (not discarded), and the
+  "did not become ready" dialog points the user at that file — so a server that starts but never reaches `/readyz`
+  (bad classpath, missing dependency, port bind) is diagnosable.
 - **Bundled dist (packaging).** The **product build assembles the dist automatically** so the shipped product needs
   no property: `com.vellum.workbench.feature` copies the minimal runtime — `repository-server` + `repository-core` +
   `slf4j-api` (jetty is `provided`; the child pins `VELLUM_HTTP_PROVIDER=jdk`, so no embedded Jetty is needed) — into
