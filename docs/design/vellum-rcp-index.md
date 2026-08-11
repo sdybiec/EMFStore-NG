@@ -239,7 +239,11 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   plus the bnd-wrapped client-tier SDK — `repository-core`/`-client`/`-clientkit`/`-clientkit-emf` under their
   hyphenated `${mvnGroupId}.${mvnArtifactId}` symbolic names, and `org.slf4j` — with the deleted
   `com.vellum.workbench.core` and the server-side `repository-emf` correctly dropped. Branding (product name/appName,
-  about text, window title, perspective) is wired in the app bundle.
+  about text, window title, perspective) is wired in the app bundle. The feature also **bundles the Local Vellum
+  server dist** (M3): `maven-dependency-plugin` assembles the minimal runtime (`repository-server` + `repository-core`
+  + `slf4j-api`) into `target/dist/server`, declared a **product root file** (`root.folder.server`) so the p2
+  director installs it to `<install>/server/` for `ChildProcessServerLauncher` — no OSGi link to the server
+  (ADR 0001). Verified end-to-end: the assembled dist boots with the child's env to `/readyz`=200.
 - **Tycho materialization + SWTBot (M11, authored; runs under `-Ptycho`)** — the `tycho` profile is wired to the
   Tycho lifecycle: `tycho-maven-plugin` (the build extension enabling the OSGi packagings),
   `target-platform-configuration` (against `com.vellum.workbench.target`, four OS/ws/arch environments, JavaSE-17),

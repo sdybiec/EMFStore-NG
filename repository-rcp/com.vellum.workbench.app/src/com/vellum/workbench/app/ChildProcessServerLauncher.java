@@ -39,6 +39,9 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         builder.environment().put("VELLUM_REPOSITORY_PORT", Integer.toString(repositoryPort));
         builder.environment().put("VELLUM_ADMIN_PORT", Integer.toString(adminPort));
         builder.environment().put("VELLUM_USERS", "admin:admin"); // the trial operator (drill-down Part A)
+        // Force the JDK (com.sun) HTTP provider so the bundled dist stays minimal — the repository-server +
+        // repository-core + slf4j-api jars only, no embedded Jetty. (Verified: this trio boots to /readyz=200.)
+        builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
 

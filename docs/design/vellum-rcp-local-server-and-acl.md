@@ -200,9 +200,14 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
   clears the session; `WorkbenchAdvisor.preShutdown` stops it so the child JVM never outlives the workbench.
 - **Server dist resolution:** `-Dvellum.server.dist=<dir of server jars | literal classpath>` (or
   `VELLUM_SERVER_DIST`), falling back to a `server/` directory beside the product install; a clear, actionable
-  error otherwise. The shipped product bundles the dist there as an ADR-0001 launch resource; a dev launch from
-  Eclipse sets the property (e.g. to a `mvn -pl repository-server dependency:copy-dependencies` output plus the
-  server jar).
+  error otherwise.
+- **Bundled dist (packaging).** The **product build assembles the dist automatically** so the shipped product needs
+  no property: `com.vellum.workbench.feature` copies the minimal runtime — `repository-server` + `repository-core` +
+  `slf4j-api` (jetty is `provided`; the child pins `VELLUM_HTTP_PROVIDER=jdk`, so no embedded Jetty is needed) — into
+  `target/dist/server` via `maven-dependency-plugin`, and declares it a **product root file**
+  (`root.folder.server` in the feature's `build.properties`), which the p2 director installs to `<install>/server/`
+  — exactly where the launcher looks. A dev launch from Eclipse still sets `-Dvellum.server.dist`.
+  *(Verified end-to-end: the assembled three-jar dist, launched with the child's env, boots to `/readyz`=200.)*
 
 ---
 

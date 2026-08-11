@@ -15,4 +15,52 @@
   <packaging>eclipse-feature</packaging>
 
   <name>Vellum Workbench (feature)</name>
+
+  <!--
+    Assemble the bundled Local Vellum "server dist" (ADR 0001: a launch resource, never OSGi-linked) into
+    target/dist/server, which build.properties declares as a product root file (root.folder.server) so it lands at
+    <install>/server/ — exactly where ChildProcessServerLauncher looks. The child runs standalone/in-memory with the
+    JDK HTTP provider, so the minimal runtime is just three jars: repository-server + repository-core + slf4j-api
+    (jetty is `provided`, h2/ldap are optional). Verified: this trio boots the server to /readyz=200.
+  -->
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.6.1</version>
+        <executions>
+          <execution>
+            <id>assemble-server-dist</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>copy</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.basedir}/target/dist/server</outputDirectory>
+              <overWriteReleases>true</overWriteReleases>
+              <overWriteSnapshots>true</overWriteSnapshots>
+              <artifactItems>
+                <artifactItem>
+                  <groupId>com.humanfactor.emf</groupId>
+                  <artifactId>repository-server</artifactId>
+                  <version>${project.version}</version>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>com.humanfactor.emf</groupId>
+                  <artifactId>repository-core</artifactId>
+                  <version>${project.version}</version>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>org.slf4j</groupId>
+                  <artifactId>slf4j-api</artifactId>
+                  <version>2.0.16</version>
+                </artifactItem>
+              </artifactItems>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
