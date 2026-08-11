@@ -163,6 +163,13 @@ public final class HistoryBrowserView extends ViewPart {
         return boundProject;
     }
 
+    /** Re-pulls the bound project's history — e.g. after a realtime auto-update advanced the server head. UI-thread. */
+    public void refresh() {
+        if (history != null) {
+            history.refresh(); // re-pulls and fires the change listener → applyRows()
+        }
+    }
+
     /**
      * Scopes the browser to {@code element} within {@code project} — element-scoped history (drill-down §8): only the
      * versions whose change set touches the element are shown. Binds to the project first, so it applies regardless of

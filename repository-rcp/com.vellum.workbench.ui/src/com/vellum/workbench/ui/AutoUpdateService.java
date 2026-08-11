@@ -1,0 +1,203 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectState;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
+import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.humanfactor.emf.repository.version.Branch;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.eclipse.jface.wizard.WizardDialog;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IViewPart;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
+
+/**
+ * Realtime auto-update wiring for the running workbench (spec: event-based real-time updates; drill-down mirror of
+ * the kit's {@code realtime} package). While a user is connected, this keeps one {@link AutoUpdater} per checked-out
+ * project — each subscribed to the server's version-event SSE stream via {@link SseCommitNotifier} — so a commit made
+ * by another client is pulled automatically. It follows the {@link WorkbenchSession session} and the
+ * {@link WorkspaceModel workspace}: watchers start when a project becomes checked out under a live connection and stop
+ * on disconnect or when the project goes away.
+ *
+ * <p>The update itself runs on the UI thread (an {@link UpdateGuard} marshals it there, serializing it with editing),
+ * and the reaction — refreshing the History Browser and Model Explorer, or opening the Merge Wizard on a conflict —
+ * is marshaled onto the UI thread too. It never merges silently: a {@code CONFLICT} leaves the workspace untouched and
+ * hands off to the same {@link MergeWizard} the manual Update uses. The {@link WorkbenchAdvisor} starts it at
+ * {@code postStartup} and stops it at {@code preShutdown}.
+ */
+public final class AutoUpdateService {
+
+    private static final AutoUpdateService INSTANCE = new AutoUpdateService();
+
+    /** One live watcher per project: the updater plus the gateway/space a conflict hands to the Merge Wizard. */
+    private record Watch(AutoUpdater updater, SyncGateway sync, ProjectSpace space) {
+    }
+
+    private final Map<String, Watch> watches = new ConcurrentHashMap<>();
+    private final Runnable sessionListener = this::resync;
+    private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> resync();
+    private boolean started;
+
+    private AutoUpdateService() {
+    }
+
+    public static AutoUpdateService get() {
+        return INSTANCE;
+    }
+
+    /** Begin following the session and workspace, and watch whatever is already checked out. Idempotent. */
+    public synchronized void start() {
+        if (started) {
+            return;
+        }
+        started = true;
+        WorkbenchSession.addSessionListener(sessionListener);
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        if (workspace != null) {
+            workspace.addListener(workspaceListener);
+        }
+        resync();
+    }
+
+    /** Stop every watcher and detach the listeners. Idempotent. */
+    public synchronized void shutdown() {
+        started = false;
+        WorkbenchSession.removeSessionListener(sessionListener);
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        if (workspace != null) {
+            workspace.removeListener(workspaceListener);
+        }
+        watches.values().forEach(watch -> watch.updater().close());
+        watches.clear();
+    }
+
+    /** Reconcile the live watchers with the currently checked-out projects under the current connection. */
+    private synchronized void resync() {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        if (session == null || workspace == null || !workspace.isLoaded()) {
+            stopAll(); // disconnected or no workspace: nothing to watch
+            return;
+        }
+        Set<String> wanted = new HashSet<>();
+        for (ProjectNode node : workspace.projects()) {
+            if (node.state() == ProjectState.LOCAL) {
+                continue; // a purely local project has no server to watch
+            }
+            wanted.add(node.projectId());
+            watches.computeIfAbsent(node.projectId(), id -> startWatch(session, node));
+        }
+        watches.entrySet().removeIf(entry -> {
+            if (wanted.contains(entry.getKey())) {
+                return false;
+            }
+            entry.getValue().updater().close();
+            return true;
+        });
+    }
+
+    private Watch startWatch(RepositorySession session, ProjectNode node) {
+        try {
+            ProjectSpace space = node.open();
+            SyncGateway sync = new ControllerSyncGateway(session.client(), space);
+            AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
+                    new SseCommitNotifier(session.client()), uiThreadGuard());
+            updater.addListener(this::onAutoUpdate);
+            updater.start();
+            return new Watch(updater, sync, space);
+        } catch (RuntimeException failed) {
+            // A project that cannot be opened or subscribed is simply left unwatched (retried on the next resync).
+            return null;
+        }
+    }
+
+    private void stopAll() {
+        watches.values().forEach(watch -> watch.updater().close());
+        watches.clear();
+    }
+
+    /** Fires on the SSE delivery thread after an update attempt; marshal the UI reaction onto the display thread. */
+    private void onAutoUpdate(AutoUpdateEvent event) {
+        Display display = display();
+        if (display == null || display.isDisposed()) {
+            return;
+        }
+        display.asyncExec(() -> react(event));
+    }
+
+    private void react(AutoUpdateEvent event) {
+        if (event.isConflict()) {
+            openMergeWizard(event.projectId());
+        }
+        // Refresh regardless: an applied update advances History/Explorer; a conflict may have moved the server head.
+        refreshViews();
+    }
+
+    private void openMergeWizard(String projectId) {
+        Watch watch = watches.get(projectId);
+        IWorkbenchWindow window = activeWindow();
+        if (watch == null || window == null) {
+            return;
+        }
+        Shell shell = window.getShell();
+        MergeSession merge = new MergeSession(watch.sync().conflicts(),
+                new FileConflictRenderer(watch.space().project()));
+        new WizardDialog(shell, new MergeWizard(projectId, merge, watch.sync())).open();
+    }
+
+    private void refreshViews() {
+        IWorkbenchWindow window = activeWindow();
+        if (window == null || window.getActivePage() == null) {
+            return;
+        }
+        IWorkbenchPage page = window.getActivePage();
+        IViewPart explorer = page.findView(ModelExplorerView.ID);
+        if (explorer instanceof ModelExplorerView view) {
+            view.refresh();
+        }
+        IViewPart history = page.findView(HistoryBrowserView.ID);
+        if (history instanceof HistoryBrowserView view) {
+            view.refresh();
+        }
+    }
+
+    /** A guard that runs the update on the UI thread, serializing it with editing (drill-down realtime UpdateGuard). */
+    private static UpdateGuard uiThreadGuard() {
+        return update -> {
+            Display display = display();
+            if (display == null || display.isDisposed() || Thread.currentThread() == display.getThread()) {
+                return update.get();
+            }
+            UpdateResult[] box = new UpdateResult[1];
+            display.syncExec(() -> box[0] = update.get());
+            return box[0];
+        };
+    }
+
+    private static Display display() {
+        Display current = Display.getCurrent();
+        return current != null ? current : Display.getDefault();
+    }
+
+    private static IWorkbenchWindow activeWindow() {
+        if (!PlatformUI.isWorkbenchRunning()) {
+            return null;
+        }
+        return PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+    }
+}

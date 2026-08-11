@@ -1,6 +1,7 @@
 package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.vellum.workbench.ui.AutoUpdateService;
 import com.vellum.workbench.ui.WorkbenchSession;
 import java.io.File;
 import java.net.URISyntaxException;
@@ -42,10 +43,12 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         WorkspaceModel model = WorkspaceModel.atRoot(instanceAreaRoot());
         model.restore();
         WorkbenchSession.setWorkspaceModel(model);
+        AutoUpdateService.get().start(); // realtime auto-update: watch checked-out projects for remote commits
     }
 
     @Override
     public boolean preShutdown() {
+        AutoUpdateService.get().shutdown(); // stop the SSE watchers before the workbench and its display go away
         WorkspaceModel model = WorkbenchSession.workspaceModel();
         if (model != null && model.isLoaded()) {
             model.persist();

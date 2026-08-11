@@ -117,6 +117,18 @@ before the stream is held open, so authz failures return cleanly rather than mid
 
 The auto-update logic is identical across both bindings — only the source of the `VersionEvent`s differs — and
 `com.humanfactor.emf.repository.clientkit` still depends only on `repository-client`, never `repository-server` (ADR 0001).
+
+### Workbench wiring
+
+`AutoUpdateService` (`com.vellum.workbench.ui`) is the running workbench's owner of this machinery: the
+`WorkbenchAdvisor` starts it at `postStartup` and stops it at `preShutdown`. It follows the published
+`RepositorySession` and the `WorkspaceModel`, keeping **one `AutoUpdater` per non-`LOCAL` (checked-out/shared)
+project** — each over a `SseCommitNotifier` on the connected client and a per-project `ControllerSyncGateway` — and
+tears watchers down on disconnect or when a project goes away. The update runs on the UI thread (an `UpdateGuard`
+marshals it there, serializing it with editing), and the reaction is marshaled onto the display thread: an applied
+update refreshes the History Browser and Model Explorer; a `CONFLICT` opens the same `MergeWizard` the manual Update
+uses (with choose-side file rendering) — never a silent merge. The kit realtime seams stay headless-tested
+(`AutoUpdateOverSseTest`); the service is the thin SWT lifecycle glue over them.
 Verified end-to-end by `AutoUpdateOverSseTest`: client A commits over HTTP and client B auto-updates over its SSE
 stream, with a second case asserting the frame carries the right `projectId`/`branch`/`version`.
 
