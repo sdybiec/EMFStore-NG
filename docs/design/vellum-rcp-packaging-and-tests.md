@@ -1,6 +1,11 @@
 # Vellum Workbench — Drill-down: Packaging & Tests (M11)
 
-- **Status:** Draft
+- **Status:** SWTBot UI tier landed — `com.vellum.workbench.tests` now carries, over a shared `WorkbenchBotTest`
+  harness: the shell smoke test (M0/M1), Vellum + EMF menu structure (M4/M5/M2), the disconnected-guard dialogs
+  (Commit/Update → "connect first"), the Connect dialog open/cancel (M4), the Model Repositories and History Browser
+  context menus (M4/M7), and the Developer perspective's diagnostics views (M10). Runs under `tycho-surefire`
+  (`eclipse-test-plugin`, `useUIHarness`) against the launched product; needs a display (Xvfb on CI). The end-to-end
+  tier (driving a spawned Local Vellum through the full loop) is the remaining test work.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (M0, M11)
 - **Grounded in:** the reactor `pom.xml` (Java 17, surefire 3.2.5, `ci` profile with the CycloneDX SBOM plugin,
   reproducible-build discipline per [ADR 0001](../adr/0001-repository-module-split.md)),
@@ -79,7 +84,7 @@ Every milestone's tests slot into one of four tiers; the first two already exist
 |---|---|---|
 | **Unit (headless)** | surefire | M2 registry/recorder, M3 controller state, M5 counts/`previewUpdate`, M6 `MergeSession`, M7 graph builder, M8 ACL invariants, M9 blob round-trip, M10 recorder. |
 | **Integration (SDK ↔ server)** | surefire + spawned server (`repository-integration-tests` pattern) | share→checkout→commit→update→merge→history→ACL→blob against a real local server. |
-| **SWTBot (UI)** | `tycho-surefire` (`eclipse-test-plugin`), headless display | dialogs (M5), Merge Wizard (M6), History Browser (M7), Model Repositories/Share/Checkout (M4), navigator + attach (M9), developer views (M10). |
+| **SWTBot (UI)** | `tycho-surefire` (`eclipse-test-plugin`), headless display | ✅ landed: shell smoke (M0/M1), menu structure (M4/M5/M2), disconnected-guard dialogs (M5), Connect dialog (M4), Model Repositories + History Browser context menus (M4/M7), Developer views (M10). Server-driven cases (live commit/Merge Wizard, attach) fold into the end-to-end tier below. |
 | **End-to-end (product)** | `tycho-surefire` UI test driving a spawned Local Vellum | the full loop through the real workbench. |
 
 ## 6. SWTBot UI harness

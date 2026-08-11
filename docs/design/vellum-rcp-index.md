@@ -297,12 +297,18 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   Tycho lifecycle: `tycho-maven-plugin` (the build extension enabling the OSGi packagings),
   `target-platform-configuration` (against `com.vellum.workbench.target`, four OS/ws/arch environments, JavaSE-17),
   a `com.vellum.workbench.product` `eclipse-repository` module whose `tycho-p2-director` materializes and archives
-  the runnable product per platform, and a `com.vellum.workbench.tests` `eclipse-test-plugin` running an SWTBot smoke
-  test (the shell launches with its views + the Vellum menu) under `tycho-surefire`'s UI harness. Built with
+  the runnable product per platform, and a `com.vellum.workbench.tests` `eclipse-test-plugin` running an **SWTBot UI
+  suite** under `tycho-surefire`'s UI harness. Over a shared `WorkbenchBotTest` bot, the suite drives the launched
+  product: the shell smoke test (views + Vellum menu, M0/M1), the Vellum/EMF menu structure (M4/M5/M2), the
+  disconnected-guard dialogs (Commit/Update → "connect first", M5), the Connect dialog open/cancel (M4), the Model
+  Repositories and History Browser context menus (Checkout/Delete, Compare/Open-Version — M4/M7), and the Developer
+  perspective's diagnostics views (M10). Built with
   `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` on a machine with the target platform + a display; this
   headless reactor can't resolve the Eclipse p2 repos or launch a UI, so it is authored, not run here.
-- **Not yet built** — nothing remaining in the milestone plan; the Workbench is complete across M0–M11 (the
-  Tycho/UI tiers run on a developer/CI machine with the target platform, everything else is built and tested here).
+- **Not yet built** — the Workbench is complete across M0–M11; the only remaining test work is the **end-to-end
+  tier** (an SWTBot case driving a spawned Local Vellum through the full connect→checkout→commit→auto-update loop),
+  which sits alongside the landed SWTBot UI suite. The Tycho/UI tiers run on a developer/CI machine with the target
+  platform; everything else is built and tested here.
 
 ## Related ADRs
 
