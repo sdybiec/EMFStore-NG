@@ -39,6 +39,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.10.2</junit.version>
     <surefire.version>3.2.5</surefire.version>
+    <maven-jar-plugin.version>3.4.1</maven-jar-plugin.version>
   </properties>
 
   <dependencyManagement>
@@ -208,6 +209,15 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${surefire.version}</version>
+        </plugin>
+        <!-- Pin the jar plugin so the test-jar published by repository-clientkit-emf (consumed by
+             repository-integration-tests) attaches and resolves identically across Maven versions. An unversioned
+             plugin binds whatever the running Maven's lifecycle defaults to, which varies and can leave the reactor
+             unable to resolve the `tests` artifact. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>${maven-jar-plugin.version}</version>
         </plugin>
       </plugins>
     </pluginManagement>
