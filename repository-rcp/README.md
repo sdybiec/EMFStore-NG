@@ -64,6 +64,10 @@ products land under `com.vellum.workbench.product/target/products/`.
   `.target`, and the Tycho lifecycle: **in place**. The SWTBot smoke test asserts the shell launches with its views
   and the Vellum menu.
 - **M2** — reflective EMF editor + metamodel registry (registry core unit-tested in `repository-clientkit-emf`).
+- **M3** (Local server) — **Start/Stop Local Vellum** on the Vellum menu over the kit's `LocalServerController`;
+  `ChildProcessServerLauncher` spawns the bundled server as a child JVM (ADR 0001, no OSGi link to the server),
+  polls `/readyz`, and auto-connects as `admin/admin`. Needs the server dist via `-Dvellum.server.dist=<dir|classpath>`
+  (or `VELLUM_SERVER_DIST`, or a bundled `server/` dir); the child-launch contract is verified against the real launcher.
 - **M4–M9** — Model Repositories + Connect, Commit/Update dialogs, Merge Wizard, History Browser, Permissions,
   navigator attachment actions — each over the headless-tested kit view-models.
 - **M10** (Developer perspective) — Change-Package Inspector (semantic / raw-wire / canonize), Sync Trace (live ring

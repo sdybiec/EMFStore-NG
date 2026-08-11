@@ -174,7 +174,12 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   view** (M7) over `HistoryModel` (version graph with HEAD/BASE markers and tag lanes), both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
-  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it.
+  M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. A
+  **Start/Stop Local Vellum action** (M3: `StartLocalServerHandler`/`StopLocalServerHandler` over the kit's
+  `LocalServerController`) spawns the bundled server as a **child JVM** (`ChildProcessServerLauncher` — ADR 0001, no
+  OSGi link to `repository-server`), polls `/readyz` to ready, and auto-connects as `admin/admin` — so a first-run
+  user gets a working server with no terminal or Connect dialog; `preShutdown` stops the child. (The child-launch
+  contract — env-driven port + `admin:admin` + `/readyz`=200 — is verified against the real `ServerLauncher`.)
   **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
   set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
   (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling

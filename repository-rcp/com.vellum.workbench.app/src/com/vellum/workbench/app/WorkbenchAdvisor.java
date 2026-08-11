@@ -50,6 +50,7 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         if (model != null && model.isLoaded()) {
             model.persist();
         }
+        LocalServer.stopIfRunning(); // don't leak the bundled Local Vellum child JVM past the workbench
         return true;
     }
 

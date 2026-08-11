@@ -36,6 +36,7 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
     private static MenuManager createVellumMenu() {
         MenuManager vellum = new MenuManager("&Vellum", "com.vellum.workbench.menu");
         // Command contributions (share/checkout/commit/update/permissions/attach) target this menu id.
+        vellum.add(new org.eclipse.jface.action.GroupMarker("local")); // M3 Start/Stop Local Vellum
         vellum.add(new org.eclipse.jface.action.GroupMarker("share"));
         vellum.add(new org.eclipse.jface.action.GroupMarker("sync"));
         vellum.add(new org.eclipse.jface.action.GroupMarker("history"));

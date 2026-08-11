@@ -1,6 +1,6 @@
 # Vellum Workbench — Drill-down: Local Server Controller (M3) & Project ACL Extension (M8)
 
-- **Status:** Draft
+- **Status:** M3 controller kit-tested; the **Start/Stop Local Vellum** RCP action is wired (authored, builds under `-Ptycho`). M8 ACL done.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.7, §8, §9, §13)
 - **Scope:** the two highest-risk milestones — the app-managed local server process, and the one server-side
   change the project-owner ACL UI requires.
@@ -182,6 +182,27 @@ stateDiagram-v2
 - **Integration:** real `start()` against the bundled distribution → poll `/readyz` → `login(admin/admin)` →
   share/commit a tiny project → `stop()`; assert clean exit and (persistent mode) survival across restart.
 - Reuse `repository-integration-tests` patterns (they already spawn/drive a server).
+
+### A.9 Wiring (implemented)
+
+The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group above Connect), with a matching
+**Stop Local Vellum**:
+
+- **`ChildProcessServerLauncher`** (`com.vellum.workbench.app`) is the shipped `LocalServerLauncher` binding: it
+  spawns a **child JVM** running `com.humanfactor.emf.repository.launch.ServerLauncher` — never linking
+  `repository-server` into an OSGi bundle (ADR 0001). It picks a free repository + admin port, seeds
+  `VELLUM_USERS=admin:admin`, and runs standalone/in-memory (plaintext). The controller polls the real
+  `ReadinessProbe.httpReadyz()` (`GET /readyz`) to `RUNNING`. *(Verified against the real launcher: a child booted
+  on the chosen port with `admin/admin` and `/readyz` returned `200`.)*
+- **`StartLocalServerHandler`** runs the blocking `start()` in a background `Job`, then — on `RUNNING` — connects to
+  the child (`RepositoryConnector.connect(host, port, tls=false, "admin", "admin")`) and publishes the
+  `RepositorySession`, lighting up the views without the Connect dialog. **`StopLocalServerHandler`** stops it and
+  clears the session; `WorkbenchAdvisor.preShutdown` stops it so the child JVM never outlives the workbench.
+- **Server dist resolution:** `-Dvellum.server.dist=<dir of server jars | literal classpath>` (or
+  `VELLUM_SERVER_DIST`), falling back to a `server/` directory beside the product install; a clear, actionable
+  error otherwise. The shipped product bundles the dist there as an ADR-0001 launch resource; a dev launch from
+  Eclipse sets the property (e.g. to a `mvn -pl repository-server dependency:copy-dependencies` output plus the
+  server jar).
 
 ---
 

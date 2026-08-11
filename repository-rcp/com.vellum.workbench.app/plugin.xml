@@ -30,4 +30,42 @@
             class="com.vellum.workbench.app.ModelingPerspectiveFactory"/>
    </extension>
 
+   <extension
+         point="org.eclipse.ui.commands">
+      <command
+            id="com.vellum.workbench.app.startLocalServer"
+            name="Start Local Vellum"/>
+      <command
+            id="com.vellum.workbench.app.stopLocalServer"
+            name="Stop Local Vellum"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.handlers">
+      <handler
+            commandId="com.vellum.workbench.app.startLocalServer"
+            class="com.vellum.workbench.app.StartLocalServerHandler"/>
+      <handler
+            commandId="com.vellum.workbench.app.stopLocalServer"
+            class="com.vellum.workbench.app.StopLocalServerHandler"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.menus">
+      <menuContribution
+            locationURI="menu:com.vellum.workbench.menu?after=local">
+         <command
+               commandId="com.vellum.workbench.app.startLocalServer"
+               label="Start Local Vellum"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.app.stopLocalServer"
+               label="Stop Local Vellum"
+               style="push"/>
+         <separator
+               name="local.end"
+               visible="true"/>
+      </menuContribution>
+   </extension>
+
 </plugin>
