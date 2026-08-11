@@ -162,6 +162,10 @@ class AutoUpdaterTest {
             return updateResult;
         }
 
+        @Override public com.humanfactor.emf.repository.client.SyncResults.SyncResult sync(LogMessage log) {
+            throw new UnsupportedOperationException("not used");
+        }
+
         @Override public com.humanfactor.emf.repository.client.workspace.ConflictInbox conflicts() {
             return new com.humanfactor.emf.repository.client.workspace.ConflictInbox(List.of(), List.of());
         }

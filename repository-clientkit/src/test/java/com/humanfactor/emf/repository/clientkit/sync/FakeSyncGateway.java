@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.merge.Decision;
@@ -20,6 +21,8 @@ final class FakeSyncGateway implements SyncGateway {
     LogMessage committedLog;
     UpdatePreview preview;
     UpdateResult updateResult;
+    SyncResult syncResult;
+    LogMessage syncedLog;
     ConflictInbox conflictInbox = new ConflictInbox(List.of(), List.of());
     UpdateResult resolveResult;
     final Map<Decision, MergeChoice> resolvedChoices = new LinkedHashMap<>();
@@ -43,6 +46,12 @@ final class FakeSyncGateway implements SyncGateway {
     @Override
     public UpdateResult update() {
         return updateResult;
+    }
+
+    @Override
+    public SyncResult sync(LogMessage log) {
+        this.syncedLog = log;
+        return syncResult;
     }
 
     @Override

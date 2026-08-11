@@ -158,6 +158,31 @@ sequenceDiagram
 > **Preview vs apply race:** `update()` re-fetches `head`, so if HEAD advanced between preview and OK it applies
 > the current span (or reports `CONFLICT`). The preview is advisory; the apply is authoritative — no stale write.
 
+## 4a. Sync — locked update + commit (spec §7.3)
+
+Commit rejects when the branch moved on, forcing the user to Update-then-Commit as two round-trips — between which
+another client can commit again and re-reject. **Sync** collapses that into one **server-locked unit of work**: the
+server acquires the project lock, updates, commits, and releases — so no other client's sync can interleave.
+
+The action reuses the Commit dialog's operation preview + message form (titled *Sync Changes*), uploads pending
+attachment blobs exactly like Commit, then routes through the seam's `sync(LogMessage)` instead of `commit`:
+
+```text
+SyncGateway.sync(log)  →  SynchronizationController.sync(log):
+    token = server.acquireLock(projectId, clientId)
+    try {
+        update = update()
+        if (update.isConflict()) return SyncResult.conflict(update.version())   // workspace untouched
+        doCommit(log, clientId)
+        return SyncResult.synced(projectSpace.baseVersion())
+    } finally { server.releaseLock(projectId, token) }
+```
+
+`CommitViewModel.sync(author, message)` composes the `LogMessage` and records the message to the MRU on a non-conflict
+result (mirroring `commit`). A `CONFLICT` leaves the workspace unchanged — the UI directs the user to **Update** (which
+opens the Merge Wizard, M6) and **Sync again**. The RCP `SyncHandler` wraps the call in `tracedVersioned("sync", …)`
+so the trace row carries the base→new-version range (M10 §5), just as Commit does.
+
 ## 5. Result handling
 
 | Result | UX |
@@ -168,6 +193,8 @@ sequenceDiagram
 | `UpdateResult.UP_TO_DATE` | info "Already up to date". |
 | `UpdateResult.UPDATED` | apply; refresh editors/History. |
 | `UpdateResult.CONFLICT` | open the **Merge Wizard** (M6); on merge, re-enable commit. |
+| `SyncResult.SYNCED` | close; clear pending; refresh navigator (new version) — update + commit landed as one unit. |
+| `SyncResult.CONFLICT` | info: workspace untouched; **Update** (Merge Wizard) then **Sync again**. |
 
 ## 6. Previous messages
 

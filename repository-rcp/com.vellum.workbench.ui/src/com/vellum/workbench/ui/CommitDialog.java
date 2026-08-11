@@ -24,25 +24,32 @@ import org.eclipse.swt.widgets.Text;
 public final class CommitDialog extends TitleAreaDialog {
 
     private final CommitViewModel viewModel;
+    private final String title;
     private final OperationRenderer renderer = OperationRenderer.basic();
     private Text messageText;
     private String message = "";
 
     public CommitDialog(Shell parentShell, CommitViewModel viewModel) {
+        this(parentShell, viewModel, "Commit Changes");
+    }
+
+    /** Same preview + message form under a caller-chosen title (Commit vs. the atomic Sync). */
+    public CommitDialog(Shell parentShell, CommitViewModel viewModel, String title) {
         super(parentShell);
         this.viewModel = viewModel;
+        this.title = title;
     }
 
     @Override
     protected void configureShell(Shell shell) {
         super.configureShell(shell);
-        shell.setText("Commit Changes");
+        shell.setText(title);
     }
 
     @Override
     protected Control createDialogArea(Composite parent) {
         CommitPreview preview = viewModel.preview();
-        setTitle("Commit Changes");
+        setTitle(title);
         setMessage(preview.overallCount() + " change(s) in " + preview.compositeCount()
                 + " operation(s) on " + preview.projectId());
 

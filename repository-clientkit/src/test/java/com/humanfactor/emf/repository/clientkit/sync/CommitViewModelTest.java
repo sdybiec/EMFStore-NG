@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.time.Instant;
 import java.util.List;
@@ -67,6 +68,35 @@ class CommitViewModelTest {
         CommitResult result = vm.commit("alice", "will be rejected", WHEN);
 
         assertTrue(result.isRejected());
+        assertEquals(List.of(), vm.previousMessages());
+    }
+
+    @Test
+    void syncedRecordsTheMessage() {
+        FakeSyncGateway gateway = new FakeSyncGateway();
+        gateway.pending = List.of(leaf("a"));
+        gateway.syncResult = new SyncResult(SyncResult.Status.SYNCED, VersionId.of("v3"));
+        CommitViewModel vm = new CommitViewModel("Clients", gateway);
+
+        SyncResult result = vm.sync("alice", "atomic sync", WHEN);
+
+        assertFalse(result.isConflict());
+        assertEquals("alice", gateway.syncedLog.author());
+        assertEquals("atomic sync", gateway.syncedLog.message());
+        assertEquals(WHEN, gateway.syncedLog.timestamp());
+        assertEquals(List.of("atomic sync"), vm.previousMessages());
+    }
+
+    @Test
+    void syncConflictDoesNotRecordTheMessage() {
+        FakeSyncGateway gateway = new FakeSyncGateway();
+        gateway.pending = List.of(leaf("a"));
+        gateway.syncResult = new SyncResult(SyncResult.Status.CONFLICT, VersionId.of("v9"));
+        CommitViewModel vm = new CommitViewModel("Clients", gateway);
+
+        SyncResult result = vm.sync("alice", "loses the race", WHEN);
+
+        assertTrue(result.isConflict());
         assertEquals(List.of(), vm.previousMessages());
     }
 }

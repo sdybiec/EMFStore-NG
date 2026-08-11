@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
@@ -57,6 +58,11 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public UpdateResult update() {
         return controller.update();
+    }
+
+    @Override
+    public SyncResult sync(LogMessage log) {
+        return controller.sync(log);
     }
 
     @Override

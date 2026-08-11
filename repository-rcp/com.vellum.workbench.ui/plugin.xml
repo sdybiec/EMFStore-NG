@@ -76,6 +76,9 @@
             id="com.vellum.workbench.ui.update"
             name="Update (pull incoming changes)"/>
       <command
+            id="com.vellum.workbench.ui.sync"
+            name="Sync (locked update + commit)"/>
+      <command
             id="com.vellum.workbench.ui.attach"
             name="Attach File…"/>
       <command
@@ -185,6 +188,16 @@
          </enabledWhen>
       </handler>
       <handler
+            commandId="com.vellum.workbench.ui.sync"
+            class="com.vellum.workbench.ui.SyncHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
             commandId="com.vellum.workbench.ui.attach"
             class="com.vellum.workbench.ui.AttachHandler"/>
       <handler
@@ -262,6 +275,10 @@
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
                style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.sync"
+               label="Sync…"
+               style="push"/>
          <separator
                name="realtime"
                visible="true"/>
@@ -283,6 +300,10 @@
          <command
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.sync"
+               label="Sync…"
                style="push"/>
          <separator
                name="attachments"
@@ -323,6 +344,7 @@
          <toolbar id="com.vellum.workbench.ui.toolbar.sync">
             <command commandId="com.vellum.workbench.ui.commit" label="Commit" style="push"/>
             <command commandId="com.vellum.workbench.ui.update" label="Update" style="push"/>
+            <command commandId="com.vellum.workbench.ui.sync" label="Sync" style="push"/>
             <command commandId="com.vellum.workbench.ui.compareVersions" label="Compare" style="push"/>
             <command commandId="com.vellum.workbench.ui.toggleRealtime" label="Real-time Updates" style="toggle"/>
          </toolbar>
@@ -339,6 +361,7 @@
       <image commandId="com.vellum.workbench.ui.disconnect" icon="icons/disconnect.png"/>
       <image commandId="com.vellum.workbench.ui.commit" icon="icons/commit.png"/>
       <image commandId="com.vellum.workbench.ui.update" icon="icons/update.png"/>
+      <image commandId="com.vellum.workbench.ui.sync" icon="icons/sync.png"/>
       <image commandId="com.vellum.workbench.ui.share" icon="icons/share.png"/>
       <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.png"/>
       <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.png"/>

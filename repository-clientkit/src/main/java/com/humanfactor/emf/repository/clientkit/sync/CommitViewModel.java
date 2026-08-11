@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -52,6 +53,23 @@ public final class CommitViewModel {
     public CommitResult commit(String author, String message, Instant timestamp) {
         CommitResult result = gateway.commit(new LogMessage(author, timestamp, message));
         if (result.isCommitted()) {
+            history.record(message);
+        }
+        return result;
+    }
+
+    /**
+     * Sync (locked update-then-commit as one unit of work; spec §7.3) with the system clock. The server holds a lock
+     * across the update and commit so they cannot interleave with another client's sync.
+     */
+    public SyncResult sync(String author, String message) {
+        return sync(author, message, Instant.now());
+    }
+
+    /** Sync with an explicit timestamp (test-friendly); records the message unless the sync hit a conflict. */
+    public SyncResult sync(String author, String message, Instant timestamp) {
+        SyncResult result = gateway.sync(new LogMessage(author, timestamp, message));
+        if (!result.isConflict()) {
             history.record(message);
         }
         return result;

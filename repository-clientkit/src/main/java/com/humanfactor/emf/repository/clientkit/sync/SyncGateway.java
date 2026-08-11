@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
@@ -34,6 +35,14 @@ public interface SyncGateway {
 
     /** Apply incoming changes; a CONFLICT hands off to the Merge Wizard (M6). */
     UpdateResult update();
+
+    /**
+     * Locked update-then-commit as a single unit of work (spec §7.3). The server holds a lock across the update and
+     * the commit so the two cannot interleave with another client's sync; a {@code CONFLICT} leaves the workspace
+     * untouched (the caller updates and resolves, then syncs again). Maps to
+     * {@code SynchronizationController.sync(log)}.
+     */
+    SyncResult sync(LogMessage log);
 
     /**
      * The current local-vs-incoming conflicts as a {@code ConflictInbox} a {@code MergeSession} resolves (M6). Built
