@@ -23,5 +23,5 @@
     <booleanAttribute key="useDefaultConfigArea" value="true"/>
     <booleanAttribute key="useProduct" value="true"/>
     <stringAttribute key="org.eclipse.jdt.launching.PROGRAM_ARGUMENTS" value="-consoleLog"/>
-    <stringAttribute key="org.eclipse.jdt.launching.VM_ARGUMENTS" value="-Dvellum.server.dist=${workspace_loc:/com.vellum.workbench.feature}/target/dist/server -Dosgi.instance.area.default=@user.home/.vellum-workbench/workspace -Dosgi.requiredJavaVersion=17 -Xms256m -Xmx1024m"/>
+    <stringAttribute key="org.eclipse.jdt.launching.VM_ARGUMENTS" value="-Dvellum.server.dist=${workspace_loc:/repository-server}/target/server-dist -Dosgi.instance.area.default=@user.home/.vellum-workbench/workspace -Dosgi.requiredJavaVersion=17 -Xms256m -Xmx1024m"/>
 </launchConfiguration>

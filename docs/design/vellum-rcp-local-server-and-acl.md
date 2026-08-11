@@ -211,13 +211,13 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
 - **Dev launch.** A packaged product ships the dist at `<install>/server`, so the property is unnecessary there.
   A **development launch** (Run As → Eclipse Application) has no such directory, so the shared launch config
   `com.vellum.workbench.product/Vellum Workbench.launch` sets
-  `-Dvellum.server.dist=${workspace_loc:/com.vellum.workbench.feature}/target/dist/server` — the same minimal
-  dist the feature assembles. Populate it once with
-  `mvn -o -Ptycho -pl repository-rcp/com.vellum.workbench.feature -am generate-resources` (the
-  `assemble-server-dist` execution copies `repository-server` + `repository-core` + `slf4j-api` there; the reactor
-  jars must be in `.m2` first, e.g. via `mvn -o install -DskipTests` on those three modules). The property is left
-  out of the `.product` on purpose: a non-directory dist path is used verbatim as a classpath, so a stale dev path
-  baked into the shipped product would break its `<install>/server` fallback.
+  `-Dvellum.server.dist=${workspace_loc:/repository-server}/target/server-dist`. That directory is assembled by
+  **plain Maven** during `repository-server`'s `package` phase (a `maven-dependency-plugin:copy-dependencies` for the
+  runtime deps — `repository-core` + `slf4j-api`, since jetty is `provided` and h2/ldap are test-scoped — plus a
+  `maven-resources-plugin` copy of the server's own jar), so an ordinary `mvn install` already produces it — no Tycho
+  build, no separate step. The property is left out of the `.product` on purpose: a non-directory dist path is used
+  verbatim as a classpath, so a stale dev path baked into the shipped product would break its `<install>/server`
+  fallback.
 - **Bundled dist (packaging).** The **product build assembles the dist automatically** so the shipped product needs
   no property: `com.vellum.workbench.feature` copies the minimal runtime — `repository-server` + `repository-core` +
   `slf4j-api` (jetty is `provided`; the child pins `VELLUM_HTTP_PROVIDER=jdk`, so no embedded Jetty is needed) — into

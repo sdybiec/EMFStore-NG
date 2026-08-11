@@ -84,6 +84,59 @@
     </dependency>
   </dependencies>
 
+  <build>
+    <plugins>
+      <!-- Assemble a plain-Maven launchable "server dist" under target/server-dist: this module's own jar plus its
+           runtime dependencies (repository-core + slf4j-api). jetty is provided and h2/ldap/etc. are test-scoped, so
+           the runtime set is exactly the minimal trio the child JVM boots with the JDK HTTP provider. This lets a
+           development launch of the workbench point -Dvellum.server.dist at target/server-dist without the Tycho
+           product build (which is what assembles <install>/server for the shipped product). Plugin versions are
+           inherited from the parent pluginManagement. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-runtime-deps-to-dist</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-dependencies</goal>
+            </goals>
+            <configuration>
+              <includeScope>runtime</includeScope>
+              <outputDirectory>${project.build.directory}/server-dist</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <!-- copy-dependencies only copies dependencies; add this module's own freshly-built jar to the dist. -->
+            <id>copy-server-jar-to-dist</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/server-dist</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.build.directory}</directory>
+                  <includes>
+                    <include>${project.build.finalName}.jar</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
   <profiles>
     <profile>
       <id>postgres-it</id>
