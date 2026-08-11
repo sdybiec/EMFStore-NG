@@ -178,7 +178,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   `compareRange` and the shared `OperationRenderer`; **the ordering is kit-tested**, and an **element-scope filter** —
   the Model Explorer's *Show Element History* (`ShowElementHistoryHandler`) narrows the browser to the versions that
   touched the selected node's element via `HistoryModel.rowsInvolving`, over the new SDK primitive
-  `AbstractOperation.involvedModelElements()` (**kit- and SDK-tested**); *Show All Versions* clears it), both observing a published
+  `AbstractOperation.involvedModelElements()` (**kit- and SDK-tested**); *Show All Versions* clears it, and
+  **Open Version (Read-Only)** (`OpenVersionHandler`, emf bundle) materializes the selected version via
+  `checkoutVersion` into the reflective editor's read-only mode — no change recorder, opened beside the live editor),
+  both observing a published
   `RepositorySession` seam on `WorkbenchSession` and the Model-Explorer selection. A **Connect action** (`ConnectDialog`
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
   M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. A
@@ -223,7 +226,10 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   EMF `XMIResource` (`EmfModelMapper`, ADR-0005 layer) against its metamodel, edits it reflectively through EMF.Edit's
   `ReflectiveItemProviderAdapterFactory` (tree + Properties view, no generated code), and installs a
   `NotificationChangeRecorder` so every EMF edit becomes a recorded operation on the `ProjectSpace` — feeding the same
-  pending change set the M5 Commit dialog sends. The metamodel is resolved through a `MetamodelResolver` seam backed
+  pending change set the M5 Commit dialog sends. The same editor also serves a **read-only historical mode** (M7 §9):
+  when its input carries a `version`, it materializes the `checkoutVersion` snapshot with no editing domain and no
+  recorder — a viewer over history that opens beside the live editor. The metamodel is resolved through a
+  `MetamodelResolver` seam backed
   by the **metamodel registry**: dynamic `.ecore` metamodels are loaded via a **Register Metamodel** action
   (`RegisterMetamodelHandler`) and resolve by nsURI, with generated metamodels resolving through the global
   `EPackage.Registry` fallback. Presentation only — every decision stays in the kit's headless-tested view-models.

@@ -5,8 +5,9 @@
   (the range, ordered older→newer by the kit), over `HistoryModel.compareSingle`/`compareRange` and the shared
   `OperationRenderer`. **Element-scoped history** (§8) wired — the Model Explorer's *Show Element History* filters the
   browser to the versions that touched the selected node's element, over `HistoryModel.rowsInvolving` and the new SDK
-  primitive `AbstractOperation.involvedModelElements()`; *Show All Versions* clears the filter. Read-only open-version
-  (§9) remains.
+  primitive `AbstractOperation.involvedModelElements()`; *Show All Versions* clears the filter. **Read-only
+  open-version** (§9) wired — the History Browser's *Open Version (Read-Only)* materializes the selected version via
+  `checkoutVersion` and shows it in the reflective editor with no change recorder. **M7 complete.**
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.6, M7)
 - **Grounded in:** `version/{Version,VersionId,Branch}.java`, `change/{ChangePackage,LogMessage}.java`,
   `transport/VersionSummary.java`, `client/…/RepositoryHttpClient.{history,branches,getChanges,checkoutVersion,
@@ -188,10 +189,15 @@ The brief wants per-element history too. No first-class API today, so two tiers:
   commit that touched element E" without decoding blobs — the efficient backend behind the same view (flagged as
   the projection's first consumer).
 
-## 9. Open a historical version (read-only)
+## 9. Open a historical version (read-only) — implemented
 
-Double-click a row → `checkoutVersion(project, id)` → a read-only `Project` opened in the reflective editor
-(read-only mode). `hasSnapshot` picks the materialized-snapshot fast path; otherwise the server folds the log.
+The History Browser's *Open Version (Read-Only)* (`OpenVersionHandler`, emf bundle) → `checkoutVersion(project, id)`
+→ a read-only `Project` opened in the reflective editor's **read-only mode** (`ReflectiveModelEditorInput` carrying a
+`version`; `ReflectiveModelEditor.initHistorical` maps the snapshot with **no editing domain and no change recorder**,
+so nothing it shows flows back to the workspace or server). The project id is the browser's bound project; the
+metamodel URI is prompted (prefilled from the M2 registry), and a historical version opens **beside** the live editor
+(the input's `version` makes it value-distinct). `hasSnapshot` picks the materialized-snapshot fast path server-side;
+otherwise the server folds the log. Streaming (`checkoutVersionStream`) stays available for very large versions.
 
 ## 10. Branches & tags
 

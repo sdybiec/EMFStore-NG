@@ -39,6 +39,7 @@ public final class HistoryBrowserView extends ViewPart {
 
     private TableViewer viewer;
     private HistoryModel history;
+    private ProjectNode boundProject; // the project the browser is currently showing history for, or null
     private ModelElementId elementScope;  // when set, only versions that touch this element are shown (§8)
     private String elementScopeLabel;
     private final Runnable changeListener = this::refreshRowsAsync;
@@ -137,6 +138,7 @@ public final class HistoryBrowserView extends ViewPart {
         detachHistory();
         elementScope = null; // a fresh binding drops any element scope; scopeToElement re-applies after binding
         elementScopeLabel = null;
+        boundProject = null;
         RepositorySession session = WorkbenchSession.repositorySession();
         if (project == null || session == null) {
             applyRows();
@@ -147,12 +149,18 @@ public final class HistoryBrowserView extends ViewPart {
             history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, project.open().baseVersion());
             history.addChangeListener(changeListener);
             history.refresh();
+            boundProject = project;
             applyRows();
         } catch (RuntimeException failed) {
             // A project that cannot be opened (never checked out) simply shows no history rather than an error.
             history = null;
             applyRows();
         }
+    }
+
+    /** The project whose history is currently shown, or {@code null} — the id an Open-Version action checks out from. */
+    public ProjectNode boundProject() {
+        return boundProject;
     }
 
     /**

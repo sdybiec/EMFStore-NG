@@ -22,6 +22,9 @@
       <command
             id="com.vellum.workbench.emf.importModel"
             name="Import Model…"/>
+      <command
+            id="com.vellum.workbench.emf.openVersion"
+            name="Open Version (Read-Only)"/>
    </extension>
 
    <extension
@@ -35,6 +38,9 @@
       <handler
             commandId="com.vellum.workbench.emf.importModel"
             class="com.vellum.workbench.emf.ImportModelHandler"/>
+      <handler
+            commandId="com.vellum.workbench.emf.openVersion"
+            class="com.vellum.workbench.emf.OpenVersionHandler"/>
    </extension>
 
    <extension
@@ -55,6 +61,13 @@
          <command
                commandId="com.vellum.workbench.emf.importModel"
                label="Import Model…"
+               style="push"/>
+      </menuContribution>
+      <menuContribution
+            locationURI="popup:com.vellum.workbench.ui.historyBrowser?after=additions">
+         <command
+               commandId="com.vellum.workbench.emf.openVersion"
+               label="Open Version (Read-Only)"
                style="push"/>
       </menuContribution>
    </extension>

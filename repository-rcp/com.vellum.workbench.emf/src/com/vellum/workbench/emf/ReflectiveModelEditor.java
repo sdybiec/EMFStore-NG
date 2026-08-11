@@ -1,10 +1,13 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.model.Project;
+import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.BasicCommandStack;
@@ -36,14 +39,20 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * every EMF edit into a recorded operation on the {@link ProjectSpace}, so edits flow into the same pending change set
  * the M5 Commit dialog sends — "Save" here only clears the editor's dirty marker; committing is the separate,
  * versioned step.
+ *
+ * <p><b>Read-only historical mode</b> (drill-down {@code vellum-rcp-history-browser.md} §9): when the input carries a
+ * {@link ReflectiveModelEditorInput#version() version}, the editor materializes the {@code Project} the server returns
+ * from {@code checkoutVersion} — a point-in-time snapshot — and opens it read-only: no editing domain, no change
+ * recorder, never dirty. It is a viewer over history; nothing it shows flows back to the workspace or the server.
  */
 public final class ReflectiveModelEditor extends EditorPart {
 
     private AdapterFactory adapterFactory;
-    private BasicCommandStack commandStack;
+    private BasicCommandStack commandStack; // null in read-only historical mode
     private XMIResource resource;
     private TreeViewer viewer;
     private boolean dirty;
+    private boolean readOnly;
 
     @Override
     public void init(IEditorSite site, IEditorInput input) throws PartInitException {
@@ -53,7 +62,21 @@ public final class ReflectiveModelEditor extends EditorPart {
         setSite(site);
         setInput(input);
         setPartName(modelInput.getName());
+        readOnly = modelInput.isReadOnly();
 
+        EPackage metamodel = new RegistryMetamodelResolver().resolve(modelInput.metamodelNsUri())
+                .orElseThrow(() -> new PartInitException(
+                        "Metamodel is not registered: " + modelInput.metamodelNsUri()));
+
+        if (readOnly) {
+            initHistorical(modelInput, metamodel);
+        } else {
+            initLive(modelInput, metamodel);
+        }
+    }
+
+    /** The live workspace checkout: materialize the checked-out {@code ProjectSpace} and record edits onto it. */
+    private void initLive(ReflectiveModelEditorInput modelInput, EPackage metamodel) throws PartInitException {
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         ProjectNode project = workspace == null ? null : workspace.projects().stream()
                 .filter(candidate -> candidate.projectId().equals(modelInput.projectId()))
@@ -61,10 +84,6 @@ public final class ReflectiveModelEditor extends EditorPart {
         if (project == null) {
             throw new PartInitException("Project is not checked out: " + modelInput.projectId());
         }
-        EPackage metamodel = new RegistryMetamodelResolver().resolve(modelInput.metamodelNsUri())
-                .orElseThrow(() -> new PartInitException(
-                        "Metamodel is not registered: " + modelInput.metamodelNsUri()));
-
         try {
             ProjectSpace space = project.open();
             EmfModelMapper mapper = new EmfModelMapper();
@@ -78,6 +97,28 @@ public final class ReflectiveModelEditor extends EditorPart {
             new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
             commandStack.addCommandStackListener(event -> refreshDirty());
             new NotificationChangeRecorder(resource).install(space); // EMF edits → recorded operations on the space
+        } catch (RuntimeException failed) {
+            throw new PartInitException("Could not open " + modelInput.getName(), failed);
+        }
+    }
+
+    /**
+     * Read-only historical version (History Browser §9): materialize the {@code checkoutVersion} snapshot the server
+     * returns and present it with no editing domain and no change recorder, so nothing it shows can flow back.
+     */
+    private void initHistorical(ReflectiveModelEditorInput modelInput, EPackage metamodel) throws PartInitException {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            throw new PartInitException("Connect to a server to open a historical version.");
+        }
+        try {
+            CheckoutResult snapshot = session.client().checkoutVersion(modelInput.projectId(), modelInput.version());
+            Project historical = snapshot.project();
+            EmfModelMapper mapper = new EmfModelMapper();
+            ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+            resource = mapper.toResource(historical, metamodel, resourceSet, URI.createURI(modelInput.getName()));
+            adapterFactory = new ReflectiveItemProviderAdapterFactory();
+            // No editing domain, no change recorder: a read-only snapshot of history.
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
         }
@@ -127,6 +168,9 @@ public final class ReflectiveModelEditor extends EditorPart {
 
     @Override
     public void doSave(IProgressMonitor monitor) {
+        if (readOnly || commandStack == null) {
+            return; // a historical snapshot has nothing to save
+        }
         // The edits are already recorded on the ProjectSpace; Save only clears the editor's dirty marker. The
         // durable, versioned step is Commit (M5), which sends the recorded operations.
         commandStack.saveIsDone();
