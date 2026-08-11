@@ -50,7 +50,8 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
                 switch (f[0]) {
                     case "SERVER" -> ws.addServer(new ServerInfo(f[1], f[2], Integer.parseInt(f[3]),
                             Protocol.valueOf(f[4]), f[5]));
-                    case "HANDLE" -> ws.addHandle(new ProjectSpaceHandle(f[1], f[2], new ServerRef(f[3]),
+                    case "HANDLE" -> ws.addHandle(new ProjectSpaceHandle(f[1], f[2],
+                            f[3].isEmpty() ? null : new ServerRef(f[3]), // empty origin ⇒ a LOCAL (never-shared) project
                             f[4].isEmpty() ? null : VersionId.of(f[4]), Path.of(f[5])));
                     case "SESSION" -> ws.addSession(new UserSession(new ServerRef(f[1]), f[2],
                             null, Instant.parse(f[3]))); // token deliberately null — re-login at sync
@@ -71,7 +72,8 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
                     s.protocol().name(), s.repository() == null ? "" : s.repository()));
         }
         for (ProjectSpaceHandle h : workspace.projectSpaces()) {
-            lines.add(String.join(TAB, "HANDLE", h.projectId(), h.localName(), h.origin().serverId(),
+            lines.add(String.join(TAB, "HANDLE", h.projectId(), h.localName(),
+                    h.origin() == null ? "" : h.origin().serverId(), // LOCAL (never-shared) handles have no origin
                     h.baseVersion() == null ? "" : h.baseVersion().value(), h.stateDir().toString()));
         }
         for (UserSession u : workspace.sessions()) {

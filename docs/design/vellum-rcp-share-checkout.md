@@ -1,6 +1,6 @@
 # Vellum Workbench — Drill-down: Share & Checkout (M4)
 
-- **Status:** Server APIs (listProjects/deleteProject/branches) + Model Repositories view done. **Checkout / Checkout Branch** and **Share** wired (RCP, over the kit-tested `WorkspaceModel.checkout`/`.share`). Delete-on-server still to wire. Note: Share needs a **LOCAL** project as its source — creating/importing one (EMF onboarding → local, or New Project) is a distinct companion gap.
+- **Status:** Server APIs (listProjects/deleteProject/branches) + Model Repositories view done. **Checkout / Checkout Branch**, **Share**, and Share's source — **Import Model** (EMF `.xmi` → LOCAL project, M2 onboarding) — wired (RCP, over the kit-tested `WorkspaceModel.checkout`/`.share`/`.createLocal`). Delete-on-server still to wire.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.2, §7.3, M4)
 - **Grounded in:** `server/SecuredRepositoryService.{share,checkout,checkoutVersion}`, `api/CheckoutResult`,
   `client/…/RepositoryHttpClient.{share,checkout,checkoutVersion,branches}`, `emf/StructuredEmfRepository`,

@@ -137,6 +137,28 @@ public final class WorkspaceModel {
     }
 
     /**
+     * Create a durable {@link ProjectState#LOCAL} project in the workspace from an already-materialized {@code base}
+     * project (M4/M2 onboarding; drill-down {@code vellum-rcp-share-checkout.md} §4) — e.g. an EMF model mapped to a
+     * {@code Project}. It has no origin server and no server version (a placeholder base until {@link #share}
+     * promotes it to v0), is checkpointed so it survives a restart, and fires {@link WorkspaceEvent#added} so the
+     * Model Explorer shows it. This is the source a {@link #share} then acts on.
+     */
+    public ProjectNode createLocal(String projectId, String localName, Project base) {
+        requireLoaded();
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(localName, "localName");
+        Objects.requireNonNull(base, "base");
+        Path stateDir = locator.projectDir(projectId);
+        VersionId localBase = VersionId.of("0");     // never shared → no server version yet
+        ProjectSpace space = new ProjectSpace(projectId, base, localBase);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir);
+        locator.checkpoint(handle, space);           // durable state (header + snapshot)
+        ProjectNode node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
+        persist();
+        return node;
+    }
+
+    /**
      * The shared durable-registration recipe behind {@link #checkout} and {@link #share}: checkpoint the base project
      * into the managed store under {@code projectId} (so it survives a restart and reopens on demand), register the
      * handle with {@code state}, flush the registry, and fire {@link WorkspaceEvent#added}.

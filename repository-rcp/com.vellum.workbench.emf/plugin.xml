@@ -19,6 +19,9 @@
       <command
             id="com.vellum.workbench.emf.registerMetamodel"
             name="Register Metamodel…"/>
+      <command
+            id="com.vellum.workbench.emf.importModel"
+            name="Import Model…"/>
    </extension>
 
    <extension
@@ -29,6 +32,9 @@
       <handler
             commandId="com.vellum.workbench.emf.registerMetamodel"
             class="com.vellum.workbench.emf.RegisterMetamodelHandler"/>
+      <handler
+            commandId="com.vellum.workbench.emf.importModel"
+            class="com.vellum.workbench.emf.ImportModelHandler"/>
    </extension>
 
    <extension
@@ -45,6 +51,10 @@
          <command
                commandId="com.vellum.workbench.emf.registerMetamodel"
                label="Register Metamodel…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.emf.importModel"
+               label="Import Model…"
                style="push"/>
       </menuContribution>
    </extension>

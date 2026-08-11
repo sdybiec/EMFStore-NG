@@ -188,8 +188,11 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   flows have something to act on. **Share** (M4: `ShareHandler` + `ShareDialog` on the Model Explorer context menu)
   promotes a `LOCAL` project to the connected server — `client.share` mints v0 and makes the sharer ADMIN — then
   transitions the node to `SHARED` via the kit's **`WorkspaceModel.share`** (same durable-register recipe as checkout;
-  **unit-tested here**). Its source — a LOCAL project (EMF onboarding → local, or a New Project action) — is a distinct
-  companion gap still to wire.
+  **unit-tested here**). Its source is the **Import Model** action (M2 onboarding; `ImportModelHandler` in the emf
+  bundle): it resolves an EMF `.xmi`'s metamodel through the M2 registry, maps it to a `Project` with the same
+  `EmfModelMapper` the reflective editor uses, and adds it to the workspace as a durable LOCAL project via
+  **`WorkspaceModel.createLocal`** (**unit-tested here**, including the local→share transition; enabled by a
+  `FilesystemWorkspaceStore` fix that round-trips a null-origin/LOCAL handle).
   **Commit/Update dialogs** (M5): a **Commit dialog** (`CommitDialog` + `CommitHandler`) previews the pending change
   set over `CommitViewModel` (each operation labelled by the shared `OperationRenderer`), collects the log message
   (with previous-message reuse), uploads pending attachment blobs, then commits — reporting the new version or telling

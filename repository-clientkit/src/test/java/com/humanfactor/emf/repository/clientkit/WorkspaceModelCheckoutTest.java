@@ -40,6 +40,31 @@ class WorkspaceModelCheckoutTest {
     }
 
     @Test
+    void createLocalMaterializesADurableLocalNodeThatCanBeShared(@TempDir Path root) {
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+
+        InMemoryProject imported = new InMemoryProject();
+        imported.addElement(ModelElement.create(WIDGET, "Widget"));
+
+        ProjectNode local = model.createLocal("Draft", "Draft", imported);
+        assertEquals(ProjectState.LOCAL, local.state(), "a never-shared project is LOCAL");
+        assertTrue(local.open().project().contains(WIDGET), "reopens with the onboarded content");
+
+        // survives a restart, still LOCAL (no origin server)
+        model.persist();
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+        ProjectNode restored = reloaded.project("Draft").orElseThrow();
+        assertEquals(ProjectState.LOCAL, restored.state());
+
+        // it is a valid Share source: sharing it transitions the node to SHARED at v0
+        ProjectNode shared = reloaded.share("Draft", "Draft", restored.open().project(),
+                VersionId.of("v0"), new ServerRef("srv"));
+        assertEquals(ProjectState.SHARED, shared.state());
+    }
+
+    @Test
     void shareMaterializesADurableSharedNode(@TempDir Path root) {
         WorkspaceModel model = WorkspaceModel.atRoot(root);
         model.restore();
