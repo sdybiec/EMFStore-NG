@@ -14,8 +14,9 @@ import org.eclipse.swt.widgets.Text;
 /**
  * Collects the server address and credentials for the Connect action (M4; drill-down
  * {@code vellum-rcp-share-checkout.md} §7). Input only — it validates host/port and hands the values to
- * {@link ConnectHandler}, which performs the actual login through {@link RepositoryConnector}. Defaults target the
- * bundled Local Vellum ({@code localhost:8080}, {@code admin}) so the trial connects out of the box.
+ * {@link ConnectHandler}, which performs the actual login through {@link RepositoryConnector}. Fields prefill from
+ * {@link VellumPreferences} (defaulting to the bundled Local Vellum — {@code localhost:8080}, {@code admin}) and a
+ * successful entry writes those values back, so the next Connect remembers the last server.
  */
 public final class ConnectDialog extends TitleAreaDialog {
 
@@ -25,14 +26,19 @@ public final class ConnectDialog extends TitleAreaDialog {
     private Text userText;
     private Text passwordText;
 
-    private String host = "localhost";
-    private int port = 8080;
+    private String host;
+    private int port;
     private boolean tls;
-    private String user = "admin";
+    private String user;
     private String password = "";
 
     public ConnectDialog(Shell parentShell) {
         super(parentShell);
+        var prefs = VellumPreferences.store();
+        host = prefs.getString(VellumPreferences.SERVER_HOST);
+        port = prefs.getInt(VellumPreferences.SERVER_PORT);
+        tls = prefs.getBoolean(VellumPreferences.SERVER_TLS);
+        user = prefs.getString(VellumPreferences.SERVER_USER);
     }
 
     @Override
@@ -95,6 +101,14 @@ public final class ConnectDialog extends TitleAreaDialog {
         tls = tlsCheck.getSelection();
         user = userText.getText().trim();
         password = passwordText.getText();
+
+        // Remember the server (not the password) so the next Connect prefills it.
+        var prefs = VellumPreferences.store();
+        prefs.setValue(VellumPreferences.SERVER_HOST, host);
+        prefs.setValue(VellumPreferences.SERVER_PORT, port);
+        prefs.setValue(VellumPreferences.SERVER_TLS, tls);
+        prefs.setValue(VellumPreferences.SERVER_USER, user);
+
         super.okPressed();
     }
 

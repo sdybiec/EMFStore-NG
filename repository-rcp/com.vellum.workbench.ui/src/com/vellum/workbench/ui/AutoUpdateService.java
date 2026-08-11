@@ -54,12 +54,31 @@ public final class AutoUpdateService {
     private final Runnable sessionListener = this::resync;
     private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> resync();
     private boolean started;
+    private boolean enabled = true; // the realtime toggle; when false no watchers run
 
     private AutoUpdateService() {
     }
 
     public static AutoUpdateService get() {
         return INSTANCE;
+    }
+
+    /** Whether realtime auto-update is currently on (the toggle state). */
+    public synchronized boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * Turn realtime auto-update on or off (the {@code Vellum ▸ Real-time Updates} toggle). Off closes every live
+     * watcher; on re-establishes watchers for the checked-out projects under the current connection. Persisted by the
+     * toggle handler so the choice survives a restart.
+     */
+    public synchronized void setEnabled(boolean enabled) {
+        if (this.enabled == enabled) {
+            return;
+        }
+        this.enabled = enabled;
+        resync();
     }
 
     /** Begin following the session and workspace, and watch whatever is already checked out. Idempotent. */
@@ -92,8 +111,8 @@ public final class AutoUpdateService {
     private synchronized void resync() {
         RepositorySession session = WorkbenchSession.repositorySession();
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
-        if (session == null || workspace == null || !workspace.isLoaded()) {
-            stopAll(); // disconnected or no workspace: nothing to watch
+        if (!enabled || session == null || workspace == null || !workspace.isLoaded()) {
+            stopAll(); // toggled off, disconnected, or no workspace: nothing to watch
             return;
         }
         Set<String> wanted = new HashSet<>();

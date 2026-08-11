@@ -2,7 +2,12 @@ package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.vellum.workbench.ui.AutoUpdateService;
+import com.vellum.workbench.ui.VellumPreferences;
 import com.vellum.workbench.ui.WorkbenchSession;
+import org.eclipse.core.commands.Command;
+import org.eclipse.core.commands.State;
+import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.commands.ICommandService;
 import java.io.File;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -43,7 +48,26 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         WorkspaceModel model = WorkspaceModel.atRoot(instanceAreaRoot());
         model.restore();
         WorkbenchSession.setWorkspaceModel(model);
-        AutoUpdateService.get().start(); // realtime auto-update: watch checked-out projects for remote commits
+
+        // Realtime auto-update: apply the persisted toggle before watchers start, then reconcile the menu/toolbar
+        // toggle's visible state to it.
+        boolean realtime = VellumPreferences.store().getBoolean(VellumPreferences.REALTIME_ENABLED);
+        AutoUpdateService.get().setEnabled(realtime);
+        AutoUpdateService.get().start();
+        syncRealtimeToggleState(realtime);
+    }
+
+    /** Reflect the persisted realtime preference on the toggle command so its checkbox/button matches at launch. */
+    private static void syncRealtimeToggleState(boolean enabled) {
+        ICommandService commands = PlatformUI.getWorkbench().getService(ICommandService.class);
+        if (commands == null) {
+            return;
+        }
+        Command command = commands.getCommand("com.vellum.workbench.ui.toggleRealtime");
+        State state = command.getState("org.eclipse.ui.commands.toggleState");
+        if (state != null) {
+            state.setValue(enabled);
+        }
     }
 
     @Override

@@ -57,6 +57,13 @@
             id="com.vellum.workbench.ui.compareVersions"
             name="Compare"/>
       <command
+            id="com.vellum.workbench.ui.toggleRealtime"
+            name="Real-time Updates">
+         <state
+               id="org.eclipse.ui.commands.toggleState"
+               class="org.eclipse.ui.handlers.RegistryToggleState:true"/>
+      </command>
+      <command
             id="com.vellum.workbench.ui.showElementHistory"
             name="Show Element History"/>
       <command
@@ -105,6 +112,9 @@
       <handler
             commandId="com.vellum.workbench.ui.compareVersions"
             class="com.vellum.workbench.ui.CompareVersionsHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.toggleRealtime"
+            class="com.vellum.workbench.ui.ToggleRealtimeHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.showElementHistory"
             class="com.vellum.workbench.ui.ShowElementHistoryHandler"/>
@@ -195,6 +205,13 @@
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
                style="push"/>
+         <separator
+               name="realtime"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.toggleRealtime"
+               label="Real-time Updates"
+               style="toggle"/>
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelExplorer?after=additions">
@@ -237,6 +254,52 @@
                label="Show Element History"
                style="push"/>
       </menuContribution>
+
+      <!-- Main toolbar: the daily-driver actions, grouped. Buttons stay enabled and guard at runtime (as the menus
+           do); connection/selection-aware enablement is a follow-up. -->
+      <menuContribution
+            locationURI="toolbar:org.eclipse.ui.main.toolbar?after=additions">
+         <toolbar id="com.vellum.workbench.ui.toolbar.connection">
+            <command commandId="com.vellum.workbench.ui.connect" label="Connect" style="push"/>
+            <command commandId="com.vellum.workbench.ui.disconnect" label="Disconnect" style="push"/>
+         </toolbar>
+         <toolbar id="com.vellum.workbench.ui.toolbar.sync">
+            <command commandId="com.vellum.workbench.ui.commit" label="Commit" style="push"/>
+            <command commandId="com.vellum.workbench.ui.update" label="Update" style="push"/>
+            <command commandId="com.vellum.workbench.ui.compareVersions" label="Compare" style="push"/>
+            <command commandId="com.vellum.workbench.ui.toggleRealtime" label="Real-time Updates" style="toggle"/>
+         </toolbar>
+         <toolbar id="com.vellum.workbench.ui.toolbar.project">
+            <command commandId="com.vellum.workbench.ui.share" label="Share" style="push"/>
+            <command commandId="com.vellum.workbench.ui.checkout" label="Checkout" style="push"/>
+         </toolbar>
+      </menuContribution>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.commandImages">
+      <image commandId="com.vellum.workbench.ui.connect" icon="icons/connect.png"/>
+      <image commandId="com.vellum.workbench.ui.disconnect" icon="icons/disconnect.png"/>
+      <image commandId="com.vellum.workbench.ui.commit" icon="icons/commit.png"/>
+      <image commandId="com.vellum.workbench.ui.update" icon="icons/update.png"/>
+      <image commandId="com.vellum.workbench.ui.share" icon="icons/share.png"/>
+      <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.png"/>
+      <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.png"/>
+      <image commandId="com.vellum.workbench.ui.deleteProject" icon="icons/delete.png"/>
+      <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.png"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.ui.preferencePages">
+      <page
+            id="com.vellum.workbench.ui.preferences"
+            name="Vellum"
+            class="com.vellum.workbench.ui.VellumPreferencePage"/>
+   </extension>
+
+   <extension
+         point="org.eclipse.core.runtime.preferences">
+      <initializer class="com.vellum.workbench.ui.VellumPreferenceInitializer"/>
    </extension>
 
 </plugin>

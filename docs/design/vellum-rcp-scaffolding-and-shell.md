@@ -115,6 +115,27 @@ class ActionBarAdvisor extends ActionBarAdvisor:
 - Actions are **declared** here but their handlers are contributed by later milestones (M4/M5/M6…), so the shell
   never needs editing when a sync feature lands.
 
+### 5.1 Familiar menus & toolbar (implemented)
+
+The shell now presents the full set of actions through familiar chrome, all over the commands/handlers model:
+
+- **Standard menus** (`VellumActionBarAdvisor`, `ActionFactory`): **File** (Save, Import Model / Register Metamodel
+  contributed here by the emf bundle, Exit), **Edit** (Undo/Redo), **Window** (Show View, Open Perspective,
+  **Preferences**), **Help** (**About** — the product's `aboutText`). Each standard menu carries an `additions` group
+  so command contributions have an anchor.
+- **Vellum menu** (unchanged id/groups) carries the domain actions: server (Start/Stop, Connect/Disconnect), share
+  (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin.
+- **Main toolbar** (`toolbar:org.eclipse.ui.main.toolbar`, the coolbar already enabled): grouped buttons for the
+  daily drivers — server start/stop, connect/disconnect, commit/update/compare, the realtime toggle, share/checkout
+  — with a generated flat **icon set** (`icons/`, wired via `org.eclipse.ui.commandImages`).
+- **Preferences** (`org.eclipse.ui.preferencePages` → `VellumPreferencePage` over a `ScopedPreferenceStore`): the
+  default server connection (host/port/TLS/user) the **Connect dialog prefills and writes back**, seeded by
+  `VellumPreferenceInitializer` (localhost:8080 / admin, matching the bundled Local Vellum).
+- **Real-time toggle** (`toggleRealtime`, a toggle-state command): flips `AutoUpdateService` on/off and persists the
+  choice (`VellumPreferences.REALTIME_ENABLED`); `postStartup` applies the persisted value and reconciles the
+  toggle's visible state. Toolbar buttons stay enabled and guard at runtime (as the menus do) — connection/selection
+  -aware enablement (a source provider driving `enabledWhen`) is the natural follow-up.
+
 ## 6. M1 — workspace model over the SDK
 
 The RCP model is a **thin projection** over the existing SDK workspace layer — it adds UI state (selection,

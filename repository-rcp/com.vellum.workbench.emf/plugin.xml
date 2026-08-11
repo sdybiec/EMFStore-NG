@@ -53,14 +53,14 @@
                style="push"/>
       </menuContribution>
       <menuContribution
-            locationURI="menu:com.vellum.workbench.menu?after=share">
-         <command
-               commandId="com.vellum.workbench.emf.registerMetamodel"
-               label="Register Metamodel…"
-               style="push"/>
+            locationURI="menu:file?after=additions">
          <command
                commandId="com.vellum.workbench.emf.importModel"
                label="Import Model…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.emf.registerMetamodel"
+               label="Register Metamodel…"
                style="push"/>
       </menuContribution>
       <menuContribution

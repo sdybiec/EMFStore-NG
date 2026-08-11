@@ -1,19 +1,36 @@
 package com.vellum.workbench.app;
 
+import org.eclipse.jface.action.GroupMarker;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.Separator;
+import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.actions.ActionFactory;
+import org.eclipse.ui.actions.ActionFactory.IWorkbenchAction;
+import org.eclipse.ui.actions.ContributionItemFactory;
 import org.eclipse.ui.application.ActionBarAdvisor;
 import org.eclipse.ui.application.IActionBarConfigurer;
 
 /**
- * Reserves the menu structure the workbench presents (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §5,
- * §9). The Vellum actions (Share, Checkout, Commit, Update, …) are contributed by later milestones as
- * commands + handlers into the {@code vellum} menu and the navigator context menu, so the shell never changes
- * when a sync feature lands.
+ * Builds the workbench menu bar (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §5, §9). The standard menus
+ * (File / Edit / Window / Help) carry the familiar workbench actions via {@link ActionFactory} — Exit, Undo/Redo,
+ * Show&nbsp;View, Open&nbsp;Perspective, Preferences, About — so the shell feels complete; the domain actions
+ * (Share, Checkout, Commit, Update, …) are contributed as commands into the {@code Vellum} menu, its toolbar, and the
+ * view context menus by the feature bundles, so the shell never changes when a sync feature lands. Each standard menu
+ * carries an {@code additions} group marker so those command contributions have an anchor.
  */
 public final class VellumActionBarAdvisor extends ActionBarAdvisor {
+
+    private IWorkbenchWindow window;
+
+    // Retargetable/global workbench actions, created once and auto-disposed by the ActionBarAdvisor.
+    private IWorkbenchAction saveAction;
+    private IWorkbenchAction quitAction;
+    private IWorkbenchAction undoAction;
+    private IWorkbenchAction redoAction;
+    private IWorkbenchAction preferencesAction;
+    private IWorkbenchAction aboutAction;
 
     public VellumActionBarAdvisor(IActionBarConfigurer configurer) {
         super(configurer);
@@ -21,38 +38,83 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
 
     @Override
     protected void makeActions(IWorkbenchWindow window) {
-        // Retargetable command actions are declared in plugin.xml by feature milestones; nothing to register here.
+        this.window = window;
+        saveAction = register(ActionFactory.SAVE.create(window));
+        quitAction = register(ActionFactory.QUIT.create(window));
+        undoAction = register(ActionFactory.UNDO.create(window));
+        redoAction = register(ActionFactory.REDO.create(window));
+        preferencesAction = register(ActionFactory.PREFERENCES.create(window));
+        aboutAction = register(ActionFactory.ABOUT.create(window));
     }
 
     @Override
     protected void fillMenuBar(IMenuManager menuBar) {
-        menuBar.add(new MenuManager("&File", IActionBarConstants_FILE));
-        menuBar.add(new MenuManager("&Edit", IActionBarConstants_EDIT));
+        menuBar.add(createFileMenu());
+        menuBar.add(createEditMenu());
         menuBar.add(createVellumMenu());
-        menuBar.add(new MenuManager("&Window", IActionBarConstants_WINDOW));
-        menuBar.add(new MenuManager("&Help", IActionBarConstants_HELP));
+        menuBar.add(createWindowMenu());
+        menuBar.add(createHelpMenu());
     }
 
-    private static MenuManager createVellumMenu() {
+    private MenuManager createFileMenu() {
+        MenuManager file = new MenuManager("&File", IWorkbenchActionConstants.M_FILE);
+        file.add(saveAction);
+        file.add(new Separator());
+        // The EMF onboarding actions (Import Model, Register Metamodel) contribute here via menu:file?after=additions.
+        file.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
+        file.add(new Separator());
+        file.add(quitAction);
+        return file;
+    }
+
+    private MenuManager createEditMenu() {
+        MenuManager edit = new MenuManager("&Edit", IWorkbenchActionConstants.M_EDIT);
+        edit.add(undoAction);
+        edit.add(redoAction);
+        edit.add(new Separator(IWorkbenchActionConstants.MB_ADDITIONS));
+        return edit;
+    }
+
+    private MenuManager createVellumMenu() {
         MenuManager vellum = new MenuManager("&Vellum", "com.vellum.workbench.menu");
-        // Command contributions (share/checkout/commit/update/permissions/attach) target this menu id.
-        vellum.add(new org.eclipse.jface.action.GroupMarker("local")); // M3 Start/Stop Local Vellum
-        vellum.add(new org.eclipse.jface.action.GroupMarker("share"));
-        vellum.add(new org.eclipse.jface.action.GroupMarker("sync"));
-        vellum.add(new org.eclipse.jface.action.GroupMarker("history"));
-        vellum.add(new org.eclipse.jface.action.GroupMarker("admin"));
+        // Command contributions (server/share/checkout/commit/update/compare/realtime) target these groups.
+        vellum.add(new GroupMarker("local"));   // M3 Start/Stop Local Vellum, Connect/Disconnect
+        vellum.add(new GroupMarker("share"));   // M4 Share/Checkout/Delete
+        vellum.add(new GroupMarker("sync"));    // M5 Commit/Update, realtime toggle
+        vellum.add(new GroupMarker("history")); // M7 Compare
+        vellum.add(new GroupMarker("admin"));   // M8 Permissions, M2 metamodels
         return vellum;
     }
 
-    // Standard workbench menu ids (kept as constants to avoid importing IWorkbenchActionConstants everywhere).
-    private static final String IActionBarConstants_FILE = "file";
-    private static final String IActionBarConstants_EDIT = "edit";
-    private static final String IActionBarConstants_WINDOW = "window";
-    private static final String IActionBarConstants_HELP = "help";
+    private MenuManager createWindowMenu() {
+        MenuManager menu = new MenuManager("&Window", IWorkbenchActionConstants.M_WINDOW);
 
-    // Keep a reference to ActionFactory so future milestones can register standard actions without re-importing.
-    @SuppressWarnings("unused")
-    private static final ActionFactory[] STANDARD_ACTIONS = {
-        ActionFactory.SAVE, ActionFactory.QUIT, ActionFactory.ABOUT
-    };
+        MenuManager showView = new MenuManager("Show &View");
+        showView.add(ContributionItemFactory.VIEWS_SHORTLIST.create(window));
+        menu.add(showView);
+
+        MenuManager openPerspective = new MenuManager("Open &Perspective");
+        openPerspective.add(ContributionItemFactory.PERSPECTIVES_SHORTLIST.create(window));
+        menu.add(openPerspective);
+
+        menu.add(new Separator());
+        menu.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
+        menu.add(new Separator());
+        menu.add(preferencesAction);
+        return menu;
+    }
+
+    private MenuManager createHelpMenu() {
+        MenuManager help = new MenuManager("&Help", IWorkbenchActionConstants.M_HELP);
+        help.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
+        help.add(new Separator());
+        help.add(aboutAction);
+        return help;
+    }
+
+    /** Registers an action for automatic disposal and returns it (a small fluent helper over {@code register}). */
+    private IWorkbenchAction register(IWorkbenchAction action) {
+        super.register(action);
+        return action;
+    }
 }
