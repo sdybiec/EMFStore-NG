@@ -405,14 +405,15 @@ token match of A.10.3. Recommended as a follow-up; the workbench-authored v1 abo
   stopping (simulating a crash) so the record persists, then run the reaper with real `ProcessHandle` — assert the
   orphan is killed and the record deleted; and a dead-PID record is deleted with **no** kill.
 
-#### A.10.11 Decisions to confirm before building
+#### A.10.11 Decisions (resolved)
 
-1. **Default policy** — the ephemeral-REAP / persistent-ADOPT split above, or always-REAP (simpler, but a
-   persistent trial would relaunch)?
-2. **Identity strength for v1** — ship with PID + command-line + `/readyz` (no server change), or include the
-   `/readyz` **token echo** now (definitive, small server change)?
-3. **Silent vs prompted** — reconcile silently at startup, or surface *"A Local Vellum from a previous session is
-   still running (pid, port) — Reconnect / Stop it / Leave it?"* for REAP/ADOPT?
+1. **Default policy — ephemeral REAP / persistent ADOPT** (A.10.4 as written). Ephemeral servers are killed and
+   restarted clean; persistent (H2-file) servers are reconnected to preserve their state.
+2. **v1 identity — PID + command-line + `/readyz`, no `repository-server` change.** The `/readyz` **token echo**
+   (A.10.9) is deferred as a follow-up hardening; `VELLUM_INSTANCE_TOKEN` is still written to the record and passed
+   to the child now, so the endpoint can start honouring it later without a record-format change.
+3. **Silent at startup.** Reconcile quietly in `postStartup` and record the outcome in the workbench `.log`; no
+   launch-time dialog. (A prompt can be added later behind a preference.)
 
 ---
 
