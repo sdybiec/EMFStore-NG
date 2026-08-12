@@ -86,6 +86,25 @@ public final class LocalServerController {
         return false;
     }
 
+    /**
+     * Adopt an already-running server (orphan reconciliation, §A.10.5): enter {@link ServerState#RUNNING} around a
+     * live {@code handle} without launching or probing, the counterpart of {@link #start}. Used when a prior
+     * session's server is reclaimed. {@link #stop} then tears it down through {@code handle} exactly as for a
+     * server this controller launched.
+     *
+     * @throws IllegalStateException if the server is already STARTING or RUNNING
+     */
+    public void adopt(ServerHandle handle, ServerInfo info) {
+        Objects.requireNonNull(handle, "handle");
+        Objects.requireNonNull(info, "info");
+        if (state.isActive()) {
+            throw new IllegalStateException("server already " + state);
+        }
+        this.handle = handle;
+        this.serverInfo = info;
+        transition(ServerState.RUNNING);
+    }
+
     /** Stop the server if it is running/starting/failed; a no-op when already stopped. */
     public void stop() {
         if (state == ServerState.STOPPED) {

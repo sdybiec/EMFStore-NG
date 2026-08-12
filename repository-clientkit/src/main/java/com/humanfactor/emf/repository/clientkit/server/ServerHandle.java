@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.server;
 
 import java.net.URI;
+import java.util.OptionalLong;
 
 /**
  * A handle to a launched Local Vellum process (drill-down {@code vellum-rcp-local-server-and-acl.md}, Part A).
@@ -15,6 +16,14 @@ public interface ServerHandle {
 
     /** True while the underlying process is alive. */
     boolean isAlive();
+
+    /**
+     * The OS process id of the launched child, when there is one (orphan reconciliation, §A.10): an out-of-process
+     * child JVM has a pid; an in-process developer handle does not, so the default is empty.
+     */
+    default OptionalLong pid() {
+        return OptionalLong.empty();
+    }
 
     /** Stop the server and release its resources. Idempotent. */
     void stop();

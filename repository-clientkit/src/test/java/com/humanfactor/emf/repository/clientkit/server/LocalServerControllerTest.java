@@ -123,4 +123,39 @@ class LocalServerControllerTest {
         controller.start(config(1));
         assertThrows(IllegalStateException.class, () -> controller.start(config(1)));
     }
+
+    @Test
+    void adoptEntersRunningWithoutLaunchingOrProbingAndStopTearsDown() {
+        int[] probes = {0};
+        LocalServerController controller = new LocalServerController(
+                cfg -> { throw new AssertionError("adopt must not launch"); },
+                uri -> { probes[0]++; return true; },
+                millis -> { });
+        List<ServerState> transitions = new ArrayList<>();
+        controller.addListener((from, to) -> transitions.add(to));
+
+        FakeHandle handle = new FakeHandle();
+        var info = new com.humanfactor.emf.repository.client.workspace.ServerInfo(
+                "local", "localhost", 52731, com.humanfactor.emf.repository.client.workspace.Protocol.HTTPS, null);
+        controller.adopt(handle, info);
+
+        assertEquals(ServerState.RUNNING, controller.state());
+        assertEquals(List.of(ServerState.RUNNING), transitions);
+        assertEquals(0, probes[0], "adopt does not probe readiness");
+        assertEquals(52731, controller.serverInfo().orElseThrow().port());
+
+        controller.stop();
+        assertEquals(1, handle.stops, "stop tears the adopted server down through its handle");
+        assertEquals(ServerState.STOPPED, controller.state());
+    }
+
+    @Test
+    void adoptWhileActiveIsRejected() {
+        LocalServerController controller = new LocalServerController(
+                cfg -> new FakeHandle(), uri -> true, millis -> { });
+        controller.start(config(1));
+        var info = new com.humanfactor.emf.repository.client.workspace.ServerInfo(
+                "local", "localhost", 1, com.humanfactor.emf.repository.client.workspace.Protocol.HTTPS, null);
+        assertThrows(IllegalStateException.class, () -> controller.adopt(new FakeHandle(), info));
+    }
 }

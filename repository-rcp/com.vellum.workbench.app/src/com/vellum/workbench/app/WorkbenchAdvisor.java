@@ -55,6 +55,10 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         AutoUpdateService.get().setEnabled(realtime);
         AutoUpdateService.get().start();
         syncRealtimeToggleState(realtime);
+
+        // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
+        // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
+        new LocalServerReaper().reconcile();
     }
 
     /** Reflect the persisted realtime preference on the toggle command so its checkbox/button matches at launch. */

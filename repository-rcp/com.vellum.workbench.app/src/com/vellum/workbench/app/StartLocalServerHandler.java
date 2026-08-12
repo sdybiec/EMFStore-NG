@@ -38,6 +38,12 @@ public final class StartLocalServerHandler extends AbstractHandler {
             return null;
         }
 
+        // Reclaim any orphan from a previous session first, so Start doesn't spawn a second server alongside it (§A.10).
+        new LocalServerReaper().reconcile();
+        if (LocalServer.isBusy()) {
+            return null; // reconcile adopted a running orphan — it is now the session's server
+        }
+
         LocalServer.markStarting(); // disable Start for the duration of the launch (before /readyz is reached)
         Job job = Job.create("Starting Local Vellum", monitor -> {
             LocalServerController controller =

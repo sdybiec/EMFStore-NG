@@ -3,6 +3,8 @@ package com.vellum.workbench.app;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerConfig;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerException;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerLauncher;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerRecord;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerRegistry;
 import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
 import java.io.File;
 import java.io.IOException;
@@ -10,6 +12,8 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.OptionalLong;
+import java.util.UUID;
 import org.eclipse.core.runtime.Platform;
 
 /**
@@ -28,17 +32,25 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
 
     private static final String SERVER_MAIN = "com.humanfactor.emf.repository.launch.ServerLauncher";
 
+    /** The child's main class — used by the reaper to recognise our server in a process command line (§A.10.3). */
+    static String serverMainClass() {
+        return SERVER_MAIN;
+    }
+
     @Override
     public ServerHandle launch(LocalServerConfig config) {
         String classpath = resolveServerClasspath();
         int repositoryPort = freePort();
         int adminPort = freePort();
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String token = UUID.randomUUID().toString(); // ties the run-record to this child (identity, §A.10.3)
 
         ProcessBuilder builder = new ProcessBuilder(java, "-cp", classpath, SERVER_MAIN);
         builder.environment().put("VELLUM_REPOSITORY_PORT", Integer.toString(repositoryPort));
         builder.environment().put("VELLUM_ADMIN_PORT", Integer.toString(adminPort));
         builder.environment().put("VELLUM_USERS", "admin:admin"); // the trial operator (drill-down Part A)
+        // Passed now so a future /readyz token echo can give a definitive identity match (§A.10.9); harmless if unused.
+        builder.environment().put("VELLUM_INSTANCE_TOKEN", token);
         // Force the JDK (com.sun) HTTP provider so the bundled dist stays minimal — the repository-server +
         // repository-core + slf4j-api jars only, no embedded Jetty. (Verified: this trio boots to /readyz=200.)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
@@ -61,7 +73,26 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
             throw new LocalServerException("could not start the Local Vellum JVM for '" + config.serverId() + "'",
                     failed);
         }
-        return new ProcessServerHandle(process, URI.create("http://localhost:" + repositoryPort));
+        URI baseUri = URI.create("http://localhost:" + repositoryPort);
+        // Durable run-record so a later session can find & reap this child if we exit without stopping it (§A.10).
+        // Best-effort like the log: an unwritable workspace disables reaping for the session rather than failing.
+        try {
+            registry().write(new LocalServerRecord(process.pid(), repositoryPort, adminPort, baseUri, token,
+                    System.currentTimeMillis(), false)); // ephemeral: the trial server keeps no durable state
+        } catch (RuntimeException recordUnavailable) {
+            // ignore — the process still starts; orphan reaping simply won't have a record to work from
+        }
+        return new ProcessServerHandle(process, baseUri);
+    }
+
+    /** The registry over the run-record, written on launch and deleted on teardown — next to the server log. */
+    static LocalServerRegistry registry() {
+        return new LocalServerRegistry(recordPath());
+    }
+
+    /** The run-record path: a sibling of {@link #serverLogPath()} in the workspace (drill-down §A.10.2). */
+    static Path recordPath() {
+        return serverLogPath().resolveSibling("vellum-local-server.pid");
     }
 
     /**
@@ -162,6 +193,11 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         }
 
         @Override
+        public OptionalLong pid() {
+            return OptionalLong.of(process.pid());
+        }
+
+        @Override
         public void stop() {
             process.destroy();
             try {
@@ -171,6 +207,8 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 process.destroyForcibly();
+            } finally {
+                registry().delete(); // the record's process is gone — clear it on every teardown path
             }
         }
     }
