@@ -46,6 +46,12 @@
          <unit id="org.eclipse.emf.ecore.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.edit.ui.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.edit.feature.group" version="0.0.0"/>
+         <!-- EMF codegen: provides org.eclipse.emf.codegen.ecore.genmodel, which the wrapped emodel jar imports.
+              Without it emodel fails to resolve at start-up (harmless — nothing on the client path uses emodel —
+              but it logs a FrameworkEvent ERROR). The .ecore feature brings the genmodel package and pulls in the
+              base org.eclipse.emf.codegen feature it depends on. -->
+         <unit id="org.eclipse.emf.codegen.feature.group" version="0.0.0"/>
+         <unit id="org.eclipse.emf.codegen.ecore.feature.group" version="0.0.0"/>
          <!-- JUnit 4 + Hamcrest for the SWTBot UI-test bundle (com.vellum.workbench.tests). -->
 		   <unit id="org.eclipse.emf.common.feature.group" version="2.36.0.v20250629-1403"/>
 	   </location>
