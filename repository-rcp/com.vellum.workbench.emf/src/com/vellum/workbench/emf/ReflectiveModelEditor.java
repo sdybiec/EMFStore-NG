@@ -109,7 +109,8 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
     private void buildLiveResource(String resourceName) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-        resource = mapper.toResource(space.project(), metamodel, resourceSet, URI.createURI(resourceName));
+        resource = mapper.toResource(
+                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
         adapterFactory = new ReflectiveItemProviderAdapterFactory();
         commandStack = new BasicCommandStack();
         // The editing domain registers itself as an adapter on the resource set, so the reflective
@@ -131,7 +132,7 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
         }
         try {
             CheckoutResult snapshot = session.client().checkoutVersion(modelInput.projectId(), modelInput.version());
-            Project historical = snapshot.project();
+            Project historical = EmfModelMapper.domainOnly(snapshot.project());
             EmfModelMapper mapper = new EmfModelMapper();
             ResourceSet resourceSet = mapper.newResourceSet(metamodel);
             resource = mapper.toResource(historical, metamodel, resourceSet, URI.createURI(modelInput.getName()));

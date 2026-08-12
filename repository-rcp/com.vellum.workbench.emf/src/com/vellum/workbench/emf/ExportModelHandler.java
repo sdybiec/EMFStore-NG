@@ -58,7 +58,8 @@ public final class ExportModelHandler extends AbstractHandler {
             ProjectSpace space = project.open();
             EmfModelMapper mapper = new EmfModelMapper();
             ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-            XMIResource resource = mapper.toResource(space.project(), metamodel, resourceSet, URI.createFileURI(path));
+            XMIResource resource = mapper.toResource(
+                    EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createFileURI(path));
             resource.save(Map.of());
             MessageDialog.openInformation(shell, "Export Model",
                     "Exported " + project.projectId() + " to " + path + ".");

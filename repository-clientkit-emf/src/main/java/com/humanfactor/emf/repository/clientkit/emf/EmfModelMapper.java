@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -333,6 +334,46 @@ public final class EmfModelMapper {
     }
 
     // ---- Project -> EMF Resource ----------------------------------------------
+
+    /**
+     * The domain-only view of {@code project}: the same elements with the reserved project structure (spec §6 —
+     * the {@code ProjectStructure} root and the {@code Folder}/{@code Model} nodes under it) removed, so
+     * {@link #toResource} can map it under a single domain metamodel that does not define those reserved types.
+     * A no-op (returns {@code project} unchanged) when the project carries no reserved structure — so callers that
+     * map plain domain projects pay nothing. The reserved nodes are found by their {@code container} chain to the
+     * well-known structure root, not by type name, so a domain type happening to be called {@code Model} is safe.
+     */
+    public static Project domainOnly(Project project) {
+        if (!project.contains(Structure.STRUCTURE_ROOT)) {
+            return project;
+        }
+        Set<ModelElementId> reserved = reservedStructure(project);
+        InMemoryProject domain = new InMemoryProject();
+        for (ModelElementId id : project.elementIds()) {
+            if (!reserved.contains(id)) {
+                domain.addElement(project.element(id));
+            }
+        }
+        return domain;
+    }
+
+    /** The reserved-structure node ids: the structure root and every element whose container chain reaches it. */
+    private static Set<ModelElementId> reservedStructure(Project project) {
+        Set<ModelElementId> reserved = new HashSet<>();
+        reserved.add(Structure.STRUCTURE_ROOT);
+        for (ModelElementId id : project.elementIds()) {
+            Set<ModelElementId> chain = new HashSet<>();
+            for (ModelElementId cur = id; cur != null && chain.add(cur); ) {
+                if (cur.equals(Structure.STRUCTURE_ROOT)) {
+                    reserved.add(id);
+                    break;
+                }
+                List<ModelElementId> container = project.element(cur).references(Structure.CONTAINER);
+                cur = container.isEmpty() ? null : container.get(0);
+            }
+        }
+        return reserved;
+    }
 
     /** Materializes a {@link Project} state as an EMF resource under the given metamodel. */
     public XMIResource toResource(Project project, EPackage metamodel, ResourceSet resourceSet, URI uri) {

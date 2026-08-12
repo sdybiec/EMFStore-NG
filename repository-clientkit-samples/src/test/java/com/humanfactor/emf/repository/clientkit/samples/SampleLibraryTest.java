@@ -1,11 +1,17 @@
 package com.humanfactor.emf.repository.clientkit.samples;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +46,22 @@ class SampleLibraryTest {
         // The Gutenberg library is a large real model (thousands of writers/books, plus patrons of type Person).
         assertTrue(count(project.elementIds()) > 1000,
                 "the sample maps to a substantial model, not an empty stub");
+    }
+
+    @Test
+    void wrapsTheModelInABrowsableProjectStructure() {
+        SampleLibrary sample = new SampleLibrary();
+        MetamodelRegistry registry = new MetamodelRegistry();
+        sample.register(registry);
+
+        Project project = sample.toProject(registry);
+
+        // A Model node under the structure root — what the Model Explorer lists and the reflective editor opens.
+        DirectoryFacade directory = new DirectoryFacade(new ProjectSpace("gutenberg-library", project));
+        List<DirNode> top = directory.list("");
+        assertEquals(1, top.size(), "one model node under the project root");
+        assertEquals(NodeKind.MODEL, top.get(0).kind());
+        assertEquals(SampleLibrary.MODEL_NAME, top.get(0).name());
     }
 
     @Test
