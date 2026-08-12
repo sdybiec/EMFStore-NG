@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
@@ -21,6 +22,26 @@ class ProjectSpaceTest {
 
     private ProjectSpace newSpace() {
         return new ProjectSpace("p", new InMemoryProject());
+    }
+
+    @Test
+    void revertUnwindsPendingAndRestoresBase() {
+        InMemoryProject project = new InMemoryProject();
+        ModelElement thing = ModelElement.create(e, "Thing");
+        thing.setAttribute("x", "base");
+        project.addElement(thing);
+        ProjectSpace ps = new ProjectSpace("p", project, VersionId.of("v1"));
+
+        AttributeOperation edit = new AttributeOperation(e, "x", "base", "edited");
+        edit.apply(ps.project());
+        ps.record(edit);
+        assertTrue(ps.hasPendingOperations());
+        assertEquals("edited", ps.project().element(e).getAttribute("x"));
+
+        ps.revert();
+
+        assertFalse(ps.hasPendingOperations(), "pending is cleared");
+        assertEquals("base", ps.project().element(e).getAttribute("x"), "the working copy is back at base");
     }
 
     @Test

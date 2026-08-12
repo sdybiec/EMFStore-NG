@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -418,7 +419,11 @@ public final class EmfModelMapper {
         space.record(create);
         DirectoryFacade directory = new DirectoryFacade(space);
         ModelElementId modelNode = directory.createModel(folderPath, name, rootId);
-        space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, metamodel.getNsURI());
+        // Record the metamodel URI as an operation (not a direct mutation) so it commits — and reverts — with the node.
+        AttributeOperation setNsUri =
+                new AttributeOperation(modelNode, Structure.METAMODEL_NS_URI, null, metamodel.getNsURI());
+        setNsUri.apply(space.project());
+        space.record(setNsUri);
         return modelNode;
     }
 

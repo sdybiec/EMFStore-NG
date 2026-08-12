@@ -82,6 +82,32 @@ class DomainOnlyStructureTest {
     }
 
     @Test
+    void revertDiscardsAPendingModelAddition() {
+        EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+        pkg.setName("m");
+        pkg.setNsPrefix("m");
+        pkg.setNsURI("http://example.com/m");
+        EClass rootClass = EcoreFactory.eINSTANCE.createEClass();
+        rootClass.setName("Root");
+        pkg.getEClassifiers().add(rootClass);
+
+        ProjectSpace space = new ProjectSpace("p", new InMemoryProject());
+        EmfModelMapper.addEmptyModel(space, pkg, rootClass, "", "First");
+        space.clearPending(); // simulate a commit — "First" is now the base
+        assertEquals(1, new DirectoryFacade(space).list("").size());
+
+        EmfModelMapper.addEmptyModel(space, pkg, rootClass, "", "Second");
+        assertEquals(2, new DirectoryFacade(space).list("").size());
+        assertTrue(space.hasPendingOperations());
+
+        space.revert();
+
+        assertFalse(space.hasPendingOperations(), "pending is cleared");
+        assertEquals(1, new DirectoryFacade(space).list("").size(),
+                "the uncommitted model is gone; the committed one remains");
+    }
+
+    @Test
     void deletingAModelNodeRemovesItFromTheBrowseTree() {
         // The Delete Model action's core operation: DirectoryFacade.delete on a model node.
         ModelElementId root = ModelElementId.fromString("lib");

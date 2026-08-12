@@ -140,6 +140,19 @@ public final class ProjectSpace implements EditSessionSpace {
         }
     }
 
+    /**
+     * Reverts the working copy to its committed base version (spec §5.3): unwinds every pending operation (applies
+     * their reverses, newest-first) so {@link #project()} returns to the base state, then clears the pending list, the
+     * durable log, and the commit token. A no-op when nothing is pending. Discards uncommitted work — there is no undo.
+     */
+    public void revert() {
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            pending.get(i).reverse().apply(project);
+        }
+        clearPending();
+        clearCommitToken();
+    }
+
     // ---- idempotency token (spec §14.3) ---------------------------------------
 
     /**

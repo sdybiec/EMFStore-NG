@@ -200,6 +200,14 @@ public final class AutoUpdateService {
         }
     }
 
+    /**
+     * Re-materialize open editors live-editing {@code projectId} from the current project space — e.g. after a Revert
+     * discards the pending edits, so the editor rebuilds from the restored base state. UI-thread.
+     */
+    public void reloadProjectEditors(String projectId) {
+        reloadEditors(projectId);
+    }
+
     /** Re-materialize any open editor that is live-editing {@code projectId} (WorkspaceModelEditor). UI-thread. */
     private void reloadEditors(String projectId) {
         IWorkbenchWindow window = activeWindow();

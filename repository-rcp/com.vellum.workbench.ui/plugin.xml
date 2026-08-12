@@ -111,6 +111,9 @@
       <command
             id="com.vellum.workbench.ui.showPermissions"
             name="Permissions…"/>
+      <command
+            id="com.vellum.workbench.ui.revert"
+            name="Revert Local Changes…"/>
    </extension>
 
    <extension
@@ -285,6 +288,13 @@
             </and>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.revert"
+            class="com.vellum.workbench.ui.RevertHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -433,6 +443,10 @@
          <separator
                name="destructive"
                visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.revert"
+               label="Revert Local Changes…"
+               style="push"/>
          <command
                commandId="com.vellum.workbench.ui.deleteModel"
                label="Delete Model"
