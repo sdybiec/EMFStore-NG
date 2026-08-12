@@ -54,6 +54,13 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- The bundled Gutenberg sample + provisioner: verify the shipped SampleLibrary import→share path over a
+           real HTTP server (SampleLibraryShareOverHttpTest). -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-samples</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <!-- The EMF layer's round-trip conformance contract (EmfMappingContract), extended here against the real
            share/checkout path so the over-the-wire round-trip matches the in-process mapper (ADR 0005, Option C). -->
       <groupId>com.humanfactor.emf</groupId>
