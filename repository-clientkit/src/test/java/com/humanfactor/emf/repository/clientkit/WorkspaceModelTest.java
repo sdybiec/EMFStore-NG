@@ -187,6 +187,36 @@ class WorkspaceModelTest {
     }
 
     @Test
+    void renameChangesTheLocalNameKeepsServerIdentityAndFiresRenamed() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        store.workspace.addHandle(local("Clients"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        List<WorkspaceEvent> events = new ArrayList<>();
+        model.addListener(events::add);
+
+        ProjectNode drafts = model.project("Drafts").orElseThrow();
+        ProjectNode renamed = model.rename(drafts, "Sketches");
+
+        assertEquals("Sketches", renamed.localName());
+        assertEquals(drafts.projectId(), renamed.projectId(), "the server identity (projectId) is unchanged");
+        assertTrue(model.project("Drafts").isEmpty(), "the old name no longer resolves");
+        assertTrue(model.project("Sketches").isPresent(), "the new name resolves");
+        assertTrue(store.workspace.handle("Sketches").isPresent(), "the registry handle is renamed");
+        assertTrue(store.workspace.handle("Drafts").isEmpty());
+        assertSame(store.workspace, store.persisted, "the rename is flushed");
+        assertEquals(WorkspaceEvent.Kind.PROJECT_RENAMED, events.get(events.size() - 1).kind());
+
+        assertThrows(IllegalArgumentException.class, () -> model.rename(renamed, "Clients"),
+                "a name already in use is rejected");
+
+        WorkspaceModel reopened = modelOver(store);
+        reopened.restore();
+        assertTrue(reopened.project("Sketches").isPresent(), "the rename persists across a restart");
+    }
+
+    @Test
     void accessorsAreEmptyBeforeRestoreAndPersistRequiresRestore() {
         WorkspaceModel model = modelOver(new FakeStore());
         assertTrue(model.projects().isEmpty());

@@ -197,6 +197,35 @@ public final class WorkspaceModel {
         fire(WorkspaceEvent.removed(node));
     }
 
+    /**
+     * Rename a project's <b>local (workspace) name</b> — the label the Model Explorer shows. Its server identity
+     * ({@code projectId}) and durable state directory are unchanged, so a shared/checked-out project keeps the same
+     * project on its server; this only relabels the local copy. Rejects a name already used by another project.
+     * Swaps the registry handle, flushes the registry, and fires {@link WorkspaceEvent#renamed}. Returns the renamed
+     * node (a fresh {@link ProjectNode} over the new handle).
+     */
+    public ProjectNode rename(ProjectNode node, String newLocalName) {
+        requireLoaded();
+        Objects.requireNonNull(node, "node");
+        Objects.requireNonNull(newLocalName, "newLocalName");
+        if (newLocalName.isBlank()) {
+            throw new IllegalArgumentException("a project name is required");
+        }
+        if (projects.stream().anyMatch(p -> p != node && p.localName().equals(newLocalName))) {
+            throw new IllegalArgumentException("a project named '" + newLocalName + "' already exists");
+        }
+        ProjectSpaceHandle old = node.handle();
+        ProjectSpaceHandle renamed = new ProjectSpaceHandle(
+                old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateDir());
+        workspace.removeHandle(old.localName());
+        workspace.addHandle(renamed);
+        ProjectNode renamedNode = new ProjectNode(renamed, node.state(), locator);
+        projects.replaceAll(p -> p == node ? renamedNode : p);
+        persist();
+        fire(WorkspaceEvent.renamed(renamedNode));
+        return renamedNode;
+    }
+
     /** Transition a project's lifecycle state (e.g. Share promotes LOCAL → SHARED). Fires state-changed. */
     public void setState(ProjectNode node, ProjectState state) {
         Objects.requireNonNull(node, "node");

@@ -114,6 +114,9 @@
       <command
             id="com.vellum.workbench.ui.revert"
             name="Revert Local Changes…"/>
+      <command
+            id="com.vellum.workbench.ui.renameProject"
+            name="Rename Project…"/>
    </extension>
 
    <extension
@@ -295,6 +298,13 @@
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.renameProject"
+            class="com.vellum.workbench.ui.RenameProjectHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -397,6 +407,10 @@
          <command
                commandId="com.vellum.workbench.ui.newFolder"
                label="New Folder…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.renameProject"
+               label="Rename Project…"
                style="push"/>
          <command
                commandId="com.vellum.workbench.ui.rename"

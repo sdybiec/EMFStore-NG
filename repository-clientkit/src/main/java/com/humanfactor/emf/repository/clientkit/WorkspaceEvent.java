@@ -17,7 +17,9 @@ public record WorkspaceEvent(Kind kind, ProjectNode project) {
         /** A project space was materialized (lazily opened). */
         PROJECT_OPENED,
         /** A project was removed from the local workspace (its server copy, if any, is untouched). */
-        PROJECT_REMOVED
+        PROJECT_REMOVED,
+        /** A project's local (workspace) name changed; its server identity is unchanged. */
+        PROJECT_RENAMED
     }
 
     public static WorkspaceEvent loaded() {
@@ -38,5 +40,9 @@ public record WorkspaceEvent(Kind kind, ProjectNode project) {
 
     public static WorkspaceEvent removed(ProjectNode project) {
         return new WorkspaceEvent(Kind.PROJECT_REMOVED, project);
+    }
+
+    public static WorkspaceEvent renamed(ProjectNode project) {
+        return new WorkspaceEvent(Kind.PROJECT_RENAMED, project);
     }
 }
