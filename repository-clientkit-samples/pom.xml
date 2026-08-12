@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-clientkit-samples</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client-kit sample content)</name>
+  <description>Bundled evaluation content for the offline client-kit: the EMF "Gutenberg Library" sample (the
+    library220 + person metamodels and the gutenberg.library instance) plus a headless SampleLibrary provisioner
+    that registers the metamodels and maps the instance to a versioned local project through the ADR 0005 EMF layer.
+    The Vellum Workbench binds a one-click "Load Example" action to this provisioner so an evaluator can populate a
+    workspace (and optionally share it to a server) without hunting for model files. Client tier only — it depends on
+    repository-clientkit-emf and never on the server (ADR 0001).</description>
+
+  <dependencies>
+    <!-- The provisioner drives the ADR 0005 EMF layer (EmfModelMapper, MetamodelRegistry) which brings the
+         offline client-kit (repository-clientkit → repository-client → repository-core) and EMF transitively. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

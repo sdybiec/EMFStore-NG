@@ -183,6 +183,25 @@ newModel(project, folder, eClass, name):
 *New Example Project* = register the sample `.ecore`, create a pre-populated instance, and (optionally) share it to
 Local Vellum — a one-click trial.
 
+**Load Example: Gutenberg Library** implements this. The bundled sample lives in the client-tier module
+`repository-clientkit-samples` (the `library220` + `person` metamodels and the ~4 MB `gutenberg.library` instance),
+fronted by a headless `SampleLibrary` provisioner:
+
+```text
+SampleLibrary.provisionLocal(workspace, registry, projectId):
+    register(registry)                     // materialize library220.ecore + person.ecore together →
+                                           //   registry.load(library220) resolves the relative person href,
+                                           //   registering BOTH nsURIs (Library 2.2.0 + Person 1.1.0)
+    project = toProject(registry)          // newResourceSet(library, person) → loadXmi(gutenberg) → toProject
+    return workspace.createLocal(projectId, projectId, project)
+```
+
+The `LoadSampleLibraryHandler` runs `provisionLocal` under a progress dialog (the instance maps to thousands of
+elements), picks a non-colliding id (`gutenberg-library`, `gutenberg-library-2`, …), and — when a server is
+connected — offers to Share it through the same `ShareActions.shareLocal` seam the Share action uses, landing the
+evaluator directly in the commit / update / sync / compare / permissions workflow. Client tier only (ADR 0001): the
+provisioner never touches the server; Local Vellum is reached over HTTP like any server.
+
 ## 7. Applying incoming changes (checkout / update / merge)
 
 Incoming operations reconstruct EObjects **generically**, so no generated code is required to receive a model:

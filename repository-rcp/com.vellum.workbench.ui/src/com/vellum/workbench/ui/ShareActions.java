@@ -1,0 +1,39 @@
+package com.vellum.workbench.ui;
+
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.workspace.ServerRef;
+import com.humanfactor.emf.repository.client.workspace.UserSession;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.VersionId;
+import java.time.Instant;
+
+/**
+ * The shared Share primitive (M4; drill-down {@code vellum-rcp-share-checkout.md} §4): promotes a {@code LOCAL}
+ * project to the connected server and transitions its workspace node to {@code SHARED} at the minted root version.
+ * Factored out so both the interactive {@link ShareHandler} and the sample-onboarding action drive the exact same
+ * SDK sequence — {@code client.share} (mints v0, makes the sharer project ADMIN) then {@link WorkspaceModel#share}.
+ */
+public final class ShareActions {
+
+    private ShareActions() {
+    }
+
+    /**
+     * Shares {@code node} to {@code session}'s server under {@code projectId} with {@code message} (a default is used
+     * when it is blank), then records the SHARED transition in {@code workspace}. Returns the minted root version.
+     * Runs on the caller's thread; wrap in a progress runnable for large projects.
+     */
+    public static VersionId shareLocal(RepositorySession session, WorkspaceModel workspace, ProjectNode node,
+                                       String projectId, String message) {
+        Project project = node.open().project();
+        String author = session.connection().session().map(UserSession::username).orElse("");
+        LogMessage log = new LogMessage(author, Instant.now(),
+                message == null || message.isBlank() ? "share " + projectId : message);
+        VersionId root = session.client().share(projectId, project, log);
+        ServerRef origin = session.connection().server().ref();
+        workspace.share(projectId, projectId, project, root, origin);
+        return root;
+    }
+}

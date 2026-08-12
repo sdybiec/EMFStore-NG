@@ -25,6 +25,7 @@ Import-Package: com.humanfactor.emf.repository.api,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.client.workspace.directory,
  com.humanfactor.emf.repository.clientkit.emf,
+ com.humanfactor.emf.repository.clientkit.samples,
  com.humanfactor.emf.repository.model,
  com.humanfactor.emf.repository.transport.http.client,
  com.humanfactor.emf.repository.version

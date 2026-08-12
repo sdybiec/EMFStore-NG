@@ -1,14 +1,9 @@
 package com.vellum.workbench.ui;
 
-import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
-import java.time.Instant;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -56,13 +51,7 @@ public final class ShareHandler extends AbstractHandler {
 
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         try {
-            Project project = node.open().project();
-            String author = session.connection().session().map(UserSession::username).orElse("");
-            LogMessage log = new LogMessage(author, Instant.now(),
-                    dialog.message().isEmpty() ? "share " + projectId : dialog.message());
-            VersionId root = session.client().share(projectId, project, log);
-            ServerRef origin = session.connection().server().ref();
-            workspace.share(projectId, projectId, project, root, origin);
+            VersionId root = ShareActions.shareLocal(session, workspace, node, projectId, dialog.message());
             MessageDialog.openInformation(shell, "Share",
                     "Shared " + projectId + " to the server at " + root.value() + ".");
         } catch (RuntimeException failed) {

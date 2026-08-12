@@ -28,6 +28,9 @@
       <command
             id="com.vellum.workbench.emf.openVersion"
             name="Open Version (Read-Only)"/>
+      <command
+            id="com.vellum.workbench.emf.loadSampleLibrary"
+            name="Load Example: Gutenberg Library"/>
    </extension>
 
    <extension
@@ -58,6 +61,9 @@
             </and>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.emf.loadSampleLibrary"
+            class="com.vellum.workbench.emf.LoadSampleLibraryHandler"/>
    </extension>
 
    <extension
@@ -95,6 +101,13 @@
          <command
                commandId="com.vellum.workbench.emf.registerMetamodel"
                label="Register Metamodel…"
+               style="push"/>
+         <separator
+               name="samples"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.emf.loadSampleLibrary"
+               label="Load Example: Gutenberg Library"
                style="push"/>
       </menuContribution>
       <menuContribution
