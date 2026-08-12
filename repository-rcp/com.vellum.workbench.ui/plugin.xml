@@ -636,9 +636,12 @@
 
    <extension
          point="org.eclipse.core.expressions.propertyTesters">
+      <!-- Registered on java.lang.Object, not RemoteProjectEntry: a <test> whose receiver type has no matching
+           tester throws a CoreException, and this property is evaluated against arbitrary workbench selections.
+           Registering on Object means a tester is always found; it returns false for any non-RemoteProjectEntry. -->
       <propertyTester
             id="com.vellum.workbench.ui.remoteProjectRoleTester"
-            type="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"
+            type="java.lang.Object"
             namespace="com.vellum.workbench.ui"
             properties="remoteRole"
             class="com.vellum.workbench.ui.RemoteProjectRoleTester"/>
@@ -674,18 +677,28 @@
             </iterate>
          </with>
       </definition>
-      <!-- Role gates: the selected remote project's cached role satisfies the required role (RemoteProjectRoleTester). -->
+      <!-- Role gates: the selected remote project's cached role satisfies the required role (RemoteProjectRoleTester).
+           The instanceof guard is essential: a <test> on a receiver type with no registered tester throws a
+           CoreException, and handler enablement is evaluated against every workbench selection — including Model
+           Explorer ProjectNode/StructuredEntry rows. The <and> short-circuits, so the tester runs only for a
+           RemoteProjectEntry; every other selection resolves to false without touching the tester. -->
       <definition id="com.vellum.workbench.remoteProjectAdmin">
          <with variable="selection">
             <iterate ifEmpty="false">
-               <test property="com.vellum.workbench.ui.remoteRole" value="ADMIN"/>
+               <and>
+                  <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+                  <test property="com.vellum.workbench.ui.remoteRole" value="ADMIN"/>
+               </and>
             </iterate>
          </with>
       </definition>
       <definition id="com.vellum.workbench.remoteProjectReadable">
          <with variable="selection">
             <iterate ifEmpty="false">
-               <test property="com.vellum.workbench.ui.remoteRole" value="READER"/>
+               <and>
+                  <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+                  <test property="com.vellum.workbench.ui.remoteRole" value="READER"/>
+               </and>
             </iterate>
          </with>
       </definition>
