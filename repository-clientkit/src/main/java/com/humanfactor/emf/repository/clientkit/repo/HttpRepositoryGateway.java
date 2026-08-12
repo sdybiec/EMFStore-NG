@@ -67,6 +67,16 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
         return new RemoteProjectDetails(projectId, head, author, message, client.branches(projectId), grants);
     }
 
+    /** Reads the ACL directly (lighter than {@link #details}); a caller who cannot read it gets {@code null}. */
+    @Override
+    public Role roleOf(SessionId session, String projectId, String principal) {
+        try {
+            return client.listGrants(projectId).get(principal);
+        } catch (RuntimeException notPermitted) {
+            return null; // the ACL is not readable by this caller → role unknown, treated as read-only
+        }
+    }
+
     @Override
     public void deleteProject(SessionId session, String projectId, String confirmation) {
         client.deleteProject(projectId, confirmation);

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.repo;
 
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
@@ -39,6 +40,16 @@ public interface RepositoryGateway {
                 .findFirst()
                 .orElse(null);
         return new RemoteProjectDetails(projectId, head, "", "", branches(session, projectId), Map.of());
+    }
+
+    /**
+     * The caller's role on a project, or {@code null} when it cannot be determined (the ACL is not readable, or no
+     * grant exists) — used to gate role-sensitive actions like Delete-on-server. A lighter fetch than
+     * {@link #details}: the default derives it from {@code details}, a production binding reads the ACL directly.
+     * Callers treat {@code null} as "at most read access", never as elevated.
+     */
+    default Role roleOf(SessionId session, String projectId, String principal) {
+        return details(session, projectId).roleOf(principal);
     }
 
     /**

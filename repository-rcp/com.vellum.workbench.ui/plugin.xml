@@ -189,7 +189,7 @@
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
             </and>
          </enabledWhen>
       </handler>
@@ -199,7 +199,7 @@
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectReadable"/>
             </and>
          </enabledWhen>
       </handler>
@@ -635,6 +635,16 @@
    </extension>
 
    <extension
+         point="org.eclipse.core.expressions.propertyTesters">
+      <propertyTester
+            id="com.vellum.workbench.ui.remoteProjectRoleTester"
+            type="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"
+            namespace="com.vellum.workbench.ui"
+            properties="remoteRole"
+            class="com.vellum.workbench.ui.RemoteProjectRoleTester"/>
+   </extension>
+
+   <extension
          point="org.eclipse.core.expressions.definitions">
       <definition id="com.vellum.workbench.isConnected">
          <with variable="com.vellum.workbench.connected">
@@ -661,6 +671,21 @@
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- Role gates: the selected remote project's cached role satisfies the required role (RemoteProjectRoleTester). -->
+      <definition id="com.vellum.workbench.remoteProjectAdmin">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <test property="com.vellum.workbench.ui.remoteRole" value="ADMIN"/>
+            </iterate>
+         </with>
+      </definition>
+      <definition id="com.vellum.workbench.remoteProjectReadable">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <test property="com.vellum.workbench.ui.remoteRole" value="READER"/>
             </iterate>
          </with>
       </definition>

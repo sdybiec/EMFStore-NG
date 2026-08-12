@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.repo;
 
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
@@ -62,6 +63,15 @@ public final class ModelRepositoriesModel {
     /** The logged-in user's name (for resolving "your role" against a project's ACL), or {@code null} if none. */
     public String currentUser() {
         return connection.session().map(session -> session.username()).orElse(null);
+    }
+
+    /**
+     * The logged-in user's role on a project (for gating role-sensitive actions), or {@code null} when it cannot be
+     * determined. Requires login; a lighter per-project fetch than {@link #details}.
+     */
+    public Role roleOf(String projectId) {
+        String user = currentUser();
+        return user == null ? null : gateway.roleOf(requireSession(), projectId, user);
     }
 
     /**

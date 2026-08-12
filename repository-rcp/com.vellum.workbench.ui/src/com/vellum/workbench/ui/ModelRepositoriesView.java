@@ -17,6 +17,7 @@ import org.eclipse.swt.widgets.Menu;
 import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.eclipse.ui.services.IEvaluationService;
 
 /**
  * The Model Repositories view (M4; drill-down {@code vellum-rcp-model-repositories.md}): the connected server as a
@@ -116,6 +117,7 @@ public final class ModelRepositoriesView extends ViewPart {
     /** (Re)binds the view to the current session; called on startup and whenever the session changes. */
     private void bindSession() {
         detachModel();
+        RemoteRoles.clear(); // roles are per-connection; drop them and re-resolve for whatever we bind to now
         RepositorySession session = WorkbenchSession.repositorySession();
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         if (session == null || workspace == null) {
@@ -127,6 +129,39 @@ public final class ModelRepositoriesView extends ViewPart {
         model.addChangeListener(modelListener);
         model.refresh();
         setInput(rootFor(session));
+        resolveRolesAsync();
+    }
+
+    /**
+     * Resolves the caller's role for each listed project off the UI thread (an ACL read per project), caches it in
+     * {@link RemoteRoles}, and asks the workbench to re-evaluate the role-based command enablement once done. Kept
+     * off the UI thread so listing stays instant; until a role lands, {@link RemoteRoles} reports the READER default.
+     */
+    private void resolveRolesAsync() {
+        ModelRepositoriesModel current = model;
+        if (current == null) {
+            return;
+        }
+        var entries = current.entries();
+        Thread resolver = new Thread(() -> {
+            for (RemoteProjectEntry entry : entries) {
+                try {
+                    RemoteRoles.put(entry.projectId(), current.roleOf(entry.projectId()));
+                } catch (RuntimeException unresolved) {
+                    // leave the READER default for this project — Delete stays disabled, Properties stays enabled
+                }
+            }
+            runOnViewer(this::requestRoleReevaluation);
+        }, "vellum-remote-roles");
+        resolver.setDaemon(true);
+        resolver.start();
+    }
+
+    private void requestRoleReevaluation() {
+        IEvaluationService service = getSite().getService(IEvaluationService.class);
+        if (service != null) {
+            service.requestEvaluation("com.vellum.workbench.ui.remoteRole");
+        }
     }
 
     private void detachModel() {
@@ -200,6 +235,7 @@ public final class ModelRepositoriesView extends ViewPart {
     @Override
     public void dispose() {
         WorkbenchSession.removeSessionListener(sessionListener);
+        RemoteRoles.clear();
         detachModel();
         if (serverImage != null) {
             serverImage.dispose();
