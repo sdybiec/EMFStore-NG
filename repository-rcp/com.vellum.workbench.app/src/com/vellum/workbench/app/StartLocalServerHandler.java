@@ -33,11 +33,12 @@ public final class StartLocalServerHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        if (LocalServer.isRunning()) {
+        if (LocalServer.isBusy()) {
             MessageDialog.openInformation(shell, "Local Vellum", "Local Vellum is already running.");
             return null;
         }
 
+        LocalServer.markStarting(); // disable Start for the duration of the launch (before /readyz is reached)
         Job job = Job.create("Starting Local Vellum", monitor -> {
             LocalServerController controller =
                     new LocalServerController(new ChildProcessServerLauncher(), ReadinessProbe.httpReadyz());
@@ -46,6 +47,7 @@ public final class StartLocalServerHandler extends AbstractHandler {
                 ready = controller.start(LocalServerConfig.defaults("local"));
             } catch (RuntimeException failed) {
                 controller.stop();
+                LocalServer.clearStarting(); // re-enable Start; the launch failed
                 String detail = describe(failed); // include the cause chain — the actionable message is the cause
                 logError("Could not start Local Vellum: " + detail, failed); // also to the workspace .log
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
@@ -53,6 +55,7 @@ public final class StartLocalServerHandler extends AbstractHandler {
                 return;
             }
             if (!ready) {
+                LocalServer.clearStarting(); // re-enable Start; the launch did not become ready
                 String logPath = ChildProcessServerLauncher.serverLogPath().toString();
                 logError("Local Vellum did not become ready in time. See " + logPath, null);
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
