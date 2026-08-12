@@ -1,14 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.samples;
 
-import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
-import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.humanfactor.emf.repository.clientkit.emf.EmfElementIds;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,7 +15,6 @@ import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
@@ -89,16 +83,7 @@ public final class SampleLibrary {
         Path instance = materialize(INSTANCE).resolve(INSTANCE);
         ResourceSet resourceSet = mapper.newResourceSet(library, person);
         XMIResource resource = mapper.loadXmi(resourceSet, URI.createFileURI(instance.toString()), instance);
-        Project domain = mapper.toProject(resource);
-
-        // The domain root is the resource's single root EObject; wrap it in a Model node under the structure root.
-        EObject rootEObject = resource.getContents().get(0);
-        ModelElementId domainRoot = new EmfElementIds(resource).of(rootEObject);
-        ProjectSpace space = new ProjectSpace(DEFAULT_PROJECT_ID, domain);
-        DirectoryFacade directory = new DirectoryFacade(space);
-        ModelElementId modelNode = directory.createModel("", MODEL_NAME, domainRoot);
-        space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, LIBRARY_NS);
-        return space.project();
+        return mapper.toStructuredProject(resource, MODEL_NAME, LIBRARY_NS);
     }
 
     /**

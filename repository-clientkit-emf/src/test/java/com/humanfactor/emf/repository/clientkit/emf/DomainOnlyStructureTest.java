@@ -1,14 +1,28 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import java.util.List;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,5 +55,42 @@ class DomainOnlyStructureTest {
         assertTrue(result.contains(root), "the domain root survives");
         assertFalse(result.contains(Structure.STRUCTURE_ROOT), "the structure root is stripped");
         assertFalse(result.contains(modelNode), "the model node is stripped");
+    }
+
+    @Test
+    void toStructuredProjectWrapsAnImportedResourceInABrowsableModelNode() {
+        // A minimal dynamic metamodel + a one-object instance resource (the Import path shape).
+        EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+        pkg.setName("m");
+        pkg.setNsPrefix("m");
+        pkg.setNsURI("http://example.com/m");
+        EClass thing = EcoreFactory.eINSTANCE.createEClass();
+        thing.setName("Thing");
+        EAttribute name = EcoreFactory.eINSTANCE.createEAttribute();
+        name.setName("name");
+        name.setEType(EcorePackage.Literals.ESTRING);
+        thing.getEStructuralFeatures().add(name);
+        pkg.getEClassifiers().add(thing);
+
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet rs = mapper.newResourceSet(pkg);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("t.xmi"));
+        EObject rootObject = EcoreUtil.create(thing);
+        rootObject.eSet(name, "root");
+        resource.getContents().add(rootObject);
+        resource.setID(rootObject, "root1");
+
+        Project structured = mapper.toStructuredProject(resource, "MyModel", pkg.getNsURI());
+
+        // One browsable Model node under the project root...
+        DirectoryFacade directory = new DirectoryFacade(new ProjectSpace("p", structured));
+        List<DirNode> top = directory.list("");
+        assertEquals(1, top.size());
+        assertEquals(NodeKind.MODEL, top.get(0).kind());
+        assertEquals("MyModel", top.get(0).name());
+        // ...and domainOnly strips it back to just the imported object, so the editor/export map cleanly.
+        Project domain = EmfModelMapper.domainOnly(structured);
+        assertTrue(domain.contains(ModelElementId.fromString("root1")));
+        assertFalse(domain.contains(Structure.STRUCTURE_ROOT));
     }
 }

@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
@@ -373,6 +375,29 @@ public final class EmfModelMapper {
             }
         }
         return reserved;
+    }
+
+    /**
+     * Reads an EMF resource into a {@link Project} that carries the reserved structure (spec §6): the domain graph
+     * from {@link #toProject}, plus a {@code ProjectStructure} root and a single {@code Model} node (named
+     * {@code modelName}, {@code metamodelNsUri = nsUri}) linked to the resource's root object. The result is what the
+     * Model Explorer browses and the reflective editor opens — the counterpart {@link #domainOnly} strips back off for
+     * mapping. Built through the authoritative {@link DirectoryFacade#createModel}. The resource's first content is the
+     * model root (the common single-root case).
+     */
+    public Project toStructuredProject(XMIResource resource, String modelName, String nsUri) {
+        Project domain = toProject(resource);
+        if (resource.getContents().isEmpty()) {
+            return domain; // nothing to anchor a model node to
+        }
+        ModelElementId domainRoot = new EmfElementIds(resource).of(resource.getContents().get(0));
+        ProjectSpace space = new ProjectSpace("structured", domain);
+        DirectoryFacade directory = new DirectoryFacade(space);
+        ModelElementId modelNode = directory.createModel("", modelName, domainRoot);
+        if (nsUri != null && !nsUri.isBlank()) {
+            space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, nsUri);
+        }
+        return space.project();
     }
 
     /** Materializes a {@link Project} state as an EMF resource under the given metamodel. */

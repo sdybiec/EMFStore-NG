@@ -54,12 +54,14 @@ public final class ImportModelHandler extends AbstractHandler {
             return null;
         }
 
+        String modelName = baseName(path);
         Project project;
         try {
             EmfModelMapper mapper = new EmfModelMapper();
             ResourceSet resourceSet = mapper.newResourceSet(metamodel);
             XMIResource resource = mapper.loadXmi(resourceSet, URI.createFileURI(path), Path.of(path));
-            project = mapper.toProject(resource);
+            // Wrap the domain graph in the reserved structure so the model is browsable/openable under the project.
+            project = mapper.toStructuredProject(resource, modelName, metamodel.getNsURI());
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Import Model",
                     "Could not read the model at " + path + " against " + metamodel.getNsURI() + ".\n\n"
@@ -67,9 +69,8 @@ public final class ImportModelHandler extends AbstractHandler {
             return null;
         }
 
-        String defaultId = baseName(path);
         InputDialog idDialog = new InputDialog(shell, "Import Model",
-                "Local project id:", defaultId, id -> id == null || id.isBlank() ? "A project id is required" : null);
+                "Local project id:", modelName, id -> id == null || id.isBlank() ? "A project id is required" : null);
         if (idDialog.open() != Window.OK) {
             return null;
         }
