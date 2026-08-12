@@ -45,9 +45,25 @@
     <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
   </properties>
 
+	<repositories>
+		<repository>
+			<id>emf-p2-mirror</id>
+			<name>Local EMF p2 mirror (Central-shaped)</name>
+			<url>
+				file://S:/repos/emf-maven-repo/repository</url>
+			<releases>
+				<enabled>true</enabled>
+				<updatePolicy>never</updatePolicy>
+			</releases>
+			<snapshots>
+				<enabled>false</enabled>
+			</snapshots>
+		</repository>
+	</repositories>
+
   <dependencyManagement>
     <dependencies>
-      <!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
+			<!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
       <dependency>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>repository-core</artifactId>
@@ -99,14 +115,14 @@
         <version>${project.version}</version>
       </dependency>
 
-      <!-- Logging facade (PROD-03). Only the SLF4J API is compiled in; a deployer supplies a binding. -->
+			<!-- Logging facade (PROD-03). Only the SLF4J API is compiled in; a deployer supplies a binding. -->
       <dependency>
         <groupId>org.slf4j</groupId>
         <artifactId>slf4j-api</artifactId>
         <version>2.0.16</version>
       </dependency>
 
-      <!-- EMF binding (the emf/ package only). 'provided' keeps the Eclipse-free core free of a
+			<!-- EMF binding (the emf/ package only). 'provided' keeps the Eclipse-free core free of a
            transitive EMF dependency; consumers opt in by supplying EMF. -->
       <dependency>
         <groupId>org.eclipse.emf</groupId>
@@ -129,14 +145,14 @@
         <version>2.16.0</version>
       </dependency>
 
-      <!-- Hessian binary transport binding (the transport/hessian classes only). 'provided'. -->
+			<!-- Hessian binary transport binding (the transport/hessian classes only). 'provided'. -->
       <dependency>
         <groupId>com.caucho</groupId>
         <artifactId>hessian</artifactId>
         <version>4.0.66</version>
       </dependency>
 
-      <!-- Jakarta servlet + Jetty 12 (EE10) deployment of the servers. All 'provided'. -->
+			<!-- Jakarta servlet + Jetty 12 (EE10) deployment of the servers. All 'provided'. -->
       <dependency>
         <groupId>jakarta.servlet</groupId>
         <artifactId>jakarta.servlet-api</artifactId>
@@ -163,7 +179,7 @@
         <version>12.0.16</version>
       </dependency>
 
-      <!-- Test-scoped libraries. -->
+			<!-- Test-scoped libraries. -->
       <dependency>
         <groupId>org.junit.jupiter</groupId>
         <artifactId>junit-jupiter</artifactId>
@@ -184,7 +200,7 @@
         <artifactId>org.eclipse.transformer.cli</artifactId>
         <version>0.5.0</version>
         <exclusions>
-          <!-- The transformer CLI drags in a stale slf4j-simple 1.7.x binding; exclude it so tests
+					<!-- The transformer CLI drags in a stale slf4j-simple 1.7.x binding; exclude it so tests
                run against the NOP provider (the intended no-binding behavior). -->
           <exclusion>
             <groupId>org.slf4j</groupId>
@@ -213,7 +229,7 @@
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${surefire.version}</version>
         </plugin>
-        <!-- Pin the jar plugin so the test-jar published by repository-clientkit-emf (consumed by
+				<!-- Pin the jar plugin so the test-jar published by repository-clientkit-emf (consumed by
              repository-integration-tests) attaches and resolves identically across Maven versions. An unversioned
              plugin binds whatever the running Maven's lifecycle defaults to, which varies and can leave the reactor
              unable to resolve the `tests` artifact. -->
@@ -242,7 +258,7 @@
   </build>
 
   <profiles>
-    <!-- Supply-chain assurance (PROD-17), CI-only. Inactive by default so the offline `mvn -o` build never
+		<!-- Supply-chain assurance (PROD-17), CI-only. Inactive by default so the offline `mvn -o` build never
          resolves these plugins; the supply-chain workflow activates it with `-Pci` (where network is
          available) to emit one aggregate CycloneDX SBOM at target/bom.json for the reactor. -->
     <profile>

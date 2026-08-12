@@ -41,8 +41,7 @@
          <unit id="org.eclipse.emf.edit.ui.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.edit.feature.group" version="0.0.0"/>
          <!-- JUnit 4 + Hamcrest for the SWTBot UI-test bundle (com.vellum.workbench.tests). -->
-         <unit id="org.junit" version="0.0.0"/>
-         <unit id="org.hamcrest.core" version="0.0.0"/>
+		   <unit id="org.eclipse.emf.common.feature.group" version="2.36.0.v20250629-1403"/>
 	   </location>
 	   <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
 		   <repository location="https://download.eclipse.org/eclipse/updates/4.37"/>
@@ -50,6 +49,18 @@
 	   </location>
 	   <location includeDependencyDepth="none" includeDependencyScopes="compile" missingManifest="generate" type="Maven">
 		   <dependencies>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>emodel</artifactId>
+				   <version>4.2.0</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>partitioning</artifactId>
+				   <version>1.0.0</version>
+				   <type>jar</type>
+			   </dependency>
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
 				   <artifactId>repository-client</artifactId>
