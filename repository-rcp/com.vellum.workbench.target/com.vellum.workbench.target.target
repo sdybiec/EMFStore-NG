@@ -7,25 +7,31 @@
      Update deliberately, never with a floating "latest".
 
      The Vellum SDK jars are supplied by the Maven location below: Tycho bnd-wraps the plain-Maven
-     repository-core / repository-client / repository-emf artifacts into OSGi bundles (missingManifest=
-     "generate"), so the workbench bundles' Import-Package headers for com.humanfactor.emf.repository.*
-     resolve in both the PDE target editor and the Tycho command-line build — no separate p2-wrap step.
+     client-tier artifacts (repository-core / repository-client / repository-clientkit / repository-clientkit-emf)
+     into OSGi bundles (missingManifest="generate"), so the workbench bundles' Import-Package headers for
+     com.humanfactor.emf.repository.* resolve in both the PDE target editor and the Tycho command-line build — no
+     separate p2-wrap step. The server-coupled repository-emf (cambium/tessera → server migration/partition engines)
+     is deliberately NOT wrapped here: it is not on the RCP client path (the reflective editor uses
+     repository-clientkit-emf), the feature omits it (ADR 0001 — the client never links the server), and wrapping it
+     would surface unsatisfiable Import-Package constraints on the server-only migration/partition packages.
 
      Resolving the Maven location needs those artifacts in the local Maven repository; build them once with
-     `mvn -q -pl repository-emf -am install` from the repository root (repository-emf pulls core + client).
+     `mvn -q -pl repository-clientkit-emf -am install` from the repository root (this pulls core + client + clientkit).
      In the IDE this location requires the PDE "m2e Maven target" support (bundle org.eclipse.m2e.pde.target,
      shipped with the Eclipse IDE for RCP/Committers); reload the target after installing the artifacts.
    -->
    <locations>
       <!--
         Vellum SDK (client side). Explicit artifact set with includeDependencyDepth="none" so the server's
-        Jetty stack is NOT pulled into this client product. Three imports the bnd analyzer infers are made
-        optional rather than dragging extra bundles in, because none is on the RCP client path:
-          - com.humanfactor.emf.repository.server — StructuredEmfRepository's in-process façade (repository-emf);
+        Jetty stack is NOT pulled into this client product. Imports the bnd analyzer infers into server-side or
+        optional-at-runtime packages are made optional rather than dragging extra bundles in, because none is on
+        the RCP client path:
           - com.sun.net.httpserver — JDK-internal, used only by repository-core's server-side transport helpers;
-          - ch.qos.logback.* — LogLevelController reaches it purely by reflection and already no-ops when absent.
+          - ch.qos.logback.* — LogLevelController reaches it purely by reflection and already no-ops when absent;
+          - com.humanfactor.emf.repository.server* — a residual safety net; no client-tier bundle references it now
+            that the server-coupled repository-emf is excluded from this location (see the header note).
         slf4j-api is listed so repository-core's (mandatory) org.slf4j import resolves; it is already an OSGi
-        bundle, so missingManifest="generate" leaves it untouched and only the three plain jars get wrapped.
+        bundle, so missingManifest="generate" leaves it untouched and only the plain client jars get wrapped.
       -->
       <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <!-- SWTBot for the M11 UI test tier. -->
@@ -82,12 +88,6 @@
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
 				   <artifactId>repository-core</artifactId>
-				   <version>0.1.0-SNAPSHOT</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-emf</artifactId>
 				   <version>0.1.0-SNAPSHOT</version>
 				   <type>jar</type>
 			   </dependency>
