@@ -28,8 +28,16 @@ public final class WorkbenchSession {
     private WorkbenchSession() {
     }
 
+    /**
+     * Publishes (or clears, with {@code null}) the local workspace model and notifies observers. The advisor restores
+     * and sets this in {@code postStartup} — after the views are created — so parts that read it must (re)bind when
+     * this fires, not only at part-creation time.
+     */
     public static void setWorkspaceModel(WorkspaceModel model) {
         workspaceModel = model;
+        for (Runnable listener : sessionListeners) {
+            listener.run();
+        }
     }
 
     /** The active model, or {@code null} before {@code postStartup} has restored it. */

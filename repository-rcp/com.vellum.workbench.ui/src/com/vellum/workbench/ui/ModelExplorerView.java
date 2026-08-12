@@ -13,6 +13,7 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Menu;
@@ -44,6 +45,7 @@ public final class ModelExplorerView extends ViewPart {
     private TreeViewer viewer;
     private WorkspaceModel model;
     private WorkspaceListener listener;
+    private Runnable sessionListener;
 
     @Override
     public void createPartControl(Composite parent) {
@@ -59,16 +61,43 @@ public final class ModelExplorerView extends ViewPart {
 
         emptyPane = createEmptyPane(stack);
 
-        model = WorkbenchSession.workspaceModel();
-        viewer.setInput(model);
+        createContextMenu();
+        getSite().setSelectionProvider(viewer);
 
+        // The advisor sets the workspace model in postStartup — after this view is built — so bind to whatever is
+        // current now and re-bind whenever the session publishes it (or a connection appears/goes away).
+        bindModel();
+        sessionListener = this::onSessionChanged;
+        WorkbenchSession.addSessionListener(sessionListener);
+    }
+
+    /** Session changes may arrive off the UI thread; marshal the re-bind onto the display. */
+    private void onSessionChanged() {
+        if (viewer == null || viewer.getControl().isDisposed()) {
+            return;
+        }
+        Display display = viewer.getControl().getDisplay();
+        display.asyncExec(() -> {
+            if (!viewer.getControl().isDisposed()) {
+                bindModel();
+            }
+        });
+    }
+
+    /** (Re)binds the viewer and workspace listener to the current {@link WorkbenchSession#workspaceModel()}. */
+    private void bindModel() {
+        WorkspaceModel current = WorkbenchSession.workspaceModel();
+        if (model != null && listener != null) {
+            model.removeListener(listener);
+            listener = null;
+        }
+        model = current;
+        viewer.setInput(model);
         if (model != null) {
             listener = event -> refreshAsync();
             model.addListener(listener);
         }
-
-        createContextMenu();
-        getSite().setSelectionProvider(viewer);
+        viewer.refresh();
         updateVisiblePane();
     }
 
@@ -163,6 +192,9 @@ public final class ModelExplorerView extends ViewPart {
 
     @Override
     public void dispose() {
+        if (sessionListener != null) {
+            WorkbenchSession.removeSessionListener(sessionListener);
+        }
         if (model != null && listener != null) {
             model.removeListener(listener);
         }
