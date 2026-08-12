@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.clientkit.samples.SampleLibrary;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
@@ -28,6 +29,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.List;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -131,5 +134,42 @@ class SampleLibraryShareOverHttpTest {
         DirectoryFacade freshDirectory = new DirectoryFacade(new ProjectSpace(
                 SampleLibrary.DEFAULT_PROJECT_ID, fresh.project(), fresh.version()));
         assertTrue(freshDirectory.list("").isEmpty(), "the deleted model is gone for a fresh checkout");
+    }
+
+    @Test
+    void addingANewModelAndCommittingShowsItForAFreshCheckout() {
+        // Import + share the sample library (starts with one model node).
+        SampleLibrary sample = new SampleLibrary();
+        MetamodelRegistry registry = new MetamodelRegistry();
+        sample.register(registry);
+        Project local = sample.toProject(registry);
+        RepositoryHttpClient author = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        author.login("alice", "pw");
+        author.share(SampleLibrary.DEFAULT_PROJECT_ID, local, LOG);
+
+        // The author checks out a committable space and adds a NEW empty model of the Library metamodel.
+        CheckoutResult checkout = author.checkout(SampleLibrary.DEFAULT_PROJECT_ID, Branch.DEFAULT);
+        ProjectSpace space = new ProjectSpace(
+                SampleLibrary.DEFAULT_PROJECT_ID, checkout.project(), checkout.version());
+        assertEquals(1, new DirectoryFacade(space).list("").size(), "the sample starts with one model");
+
+        EPackage library = registry.resolve(SampleLibrary.LIBRARY_NS).orElseThrow();
+        EClass libraryClass = (EClass) library.getEClassifier("Library");
+        EmfModelMapper.addEmptyModel(space, library, libraryClass, "", "Second Library"); // NewModelHandler's op
+
+        CommitViewModel commit = new CommitViewModel(
+                SampleLibrary.DEFAULT_PROJECT_ID, new ControllerSyncGateway(author, space));
+        CommitResult result = commit.commit("alice", "add a second model");
+        assertEquals(CommitResult.Status.COMMITTED, result.status(), "the new model commits");
+
+        // A fresh checkout elsewhere sees both models — the addition propagated over the wire.
+        RepositoryHttpClient other = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        other.login("alice", "pw");
+        CheckoutResult fresh = other.checkout(SampleLibrary.DEFAULT_PROJECT_ID, Branch.DEFAULT);
+        List<DirNode> models = new DirectoryFacade(new ProjectSpace(
+                SampleLibrary.DEFAULT_PROJECT_ID, fresh.project(), fresh.version())).list("");
+        assertEquals(2, models.size(), "both models are present for a fresh checkout");
+        assertTrue(models.stream().anyMatch(n -> n.name().equals("Second Library")),
+                "the newly-created model is visible after a fresh checkout");
     }
 }
