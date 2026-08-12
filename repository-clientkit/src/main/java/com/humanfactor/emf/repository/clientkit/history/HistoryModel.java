@@ -46,6 +46,24 @@ public final class HistoryModel {
         return gateway.branches(projectId);
     }
 
+    /** Attach {@code name} as a tag to {@code version}, then reload so the Tags column reflects it. */
+    public void tagVersion(VersionId version, String name) {
+        gateway.tag(projectId, version, name);
+        refresh();
+    }
+
+    /** Remove the named tag, then reload. Returns whether it existed. */
+    public boolean removeTag(String name) {
+        boolean removed = gateway.removeTag(projectId, name);
+        refresh();
+        return removed;
+    }
+
+    /** The project's tags as {@code name → version}. */
+    public Map<String, VersionId> tags() {
+        return gateway.tags(projectId);
+    }
+
     /** Reload the branch history and rebuild rows with markers and lanes. */
     public void refresh() {
         List<HistoryEntry> entries = gateway.history(projectId, branch);

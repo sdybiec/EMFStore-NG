@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.history;
 
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,5 +37,22 @@ final class FakeHistoryGateway implements HistoryGateway {
         lastFrom = from;
         lastTo = to;
         return changesByTo.getOrDefault(to, changes);
+    }
+
+    final Map<String, VersionId> tagStore = new LinkedHashMap<>(); // name → version, records tag/removeTag calls
+
+    @Override
+    public void tag(String projectId, VersionId version, String name) {
+        tagStore.put(name, version);
+    }
+
+    @Override
+    public boolean removeTag(String projectId, String name) {
+        return tagStore.remove(name) != null;
+    }
+
+    @Override
+    public Map<String, VersionId> tags(String projectId) {
+        return tagStore;
     }
 }

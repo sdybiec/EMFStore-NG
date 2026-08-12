@@ -62,6 +62,37 @@ public final class InMemoryHistoryGateway implements HistoryGateway {
     }
 
     @Override
+    public void tag(String projectId, VersionId version, String name) {
+        tag(version.value(), name); // reuse the seeding helper — attaches the tag to the version's entry
+    }
+
+    @Override
+    public boolean removeTag(String projectId, String name) {
+        for (Map.Entry<String, HistoryEntry> e : byId.entrySet()) {
+            HistoryEntry entry = e.getValue();
+            if (entry.tags().contains(name)) {
+                List<String> remaining = new ArrayList<>(entry.tags());
+                remaining.remove(name);
+                byId.put(e.getKey(), new HistoryEntry(entry.id(), entry.branch(), entry.author(), entry.message(),
+                        entry.operations(), entry.hasSnapshot(), entry.previous(), entry.mergedFrom(), remaining));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public Map<String, VersionId> tags(String projectId) {
+        Map<String, VersionId> out = new LinkedHashMap<>();
+        for (HistoryEntry entry : byId.values()) {
+            for (String name : entry.tags()) {
+                out.put(name, entry.id());
+            }
+        }
+        return out;
+    }
+
+    @Override
     public List<AbstractOperation> changesBetween(String projectId, VersionId from, VersionId to) {
         List<AbstractOperation> out = new ArrayList<>();
         String cursor = to == null ? null : to.value();

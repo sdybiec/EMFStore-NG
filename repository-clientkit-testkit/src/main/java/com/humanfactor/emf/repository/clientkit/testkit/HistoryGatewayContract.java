@@ -84,6 +84,18 @@ public abstract class HistoryGatewayContract {
     }
 
     @Test
+    void tagAndRemoveRoundTrip() {
+        VersionId root = history().stream().filter(HistoryEntry::isRoot).findFirst().orElseThrow().id();
+        String name = "contract-roundtrip-tag";
+
+        gateway().tag(projectId(), root, name);
+        assertEquals(root, gateway().tags(projectId()).get(name), "the new tag points at the tagged version");
+
+        assertTrue(gateway().removeTag(projectId(), name), "removing an existing tag reports true");
+        assertFalse(gateway().tags(projectId()).containsKey(name), "the tag is gone after removal");
+    }
+
+    @Test
     void changesBetweenRootAndHeadSpanTheCommittedChange() {
         List<HistoryEntry> history = history();
         HistoryEntry root = history.stream().filter(HistoryEntry::isRoot).findFirst().orElseThrow();

@@ -168,6 +168,18 @@ public final class HistoryBrowserView extends ViewPart {
         showFor(project);
     }
 
+    /** Tag {@code version} with {@code name} on the bound project and reload; no-op when nothing is bound. */
+    public void tagVersion(VersionId version, String name) {
+        if (history != null) {
+            history.tagVersion(version, name); // reloads via the model's change listener → applyRows()
+        }
+    }
+
+    /** Remove the named tag on the bound project and reload; returns whether it existed. */
+    public boolean removeTag(String name) {
+        return history != null && history.removeTag(name);
+    }
+
     /** Re-pulls the bound project's history — e.g. after a realtime auto-update advanced the server head. UI-thread. */
     public void refresh() {
         if (history != null) {

@@ -40,6 +40,27 @@ class HistoryModelTest {
     }
 
     @Test
+    void tagVersionAndRemoveTagGoThroughTheGatewayAndReload() {
+        FakeHistoryGateway gateway = new FakeHistoryGateway();
+        gateway.entries = List.of(entry("v1", "trunk", null), entry("v2", "trunk", "v1"));
+        gateway.head = v("v2");
+        HistoryModel model = new HistoryModel(gateway, "P", "trunk", null);
+        model.refresh();
+
+        int[] fired = {0};
+        model.addChangeListener(() -> fired[0]++);
+
+        model.tagVersion(v("v2"), "release-1.0");
+        assertEquals(v("v2"), model.tags().get("release-1.0"), "the tag is recorded against the version");
+        assertEquals(1, fired[0], "tagging reloads the rows");
+
+        assertTrue(model.removeTag("release-1.0"), "removing an existing tag reports true");
+        assertFalse(model.tags().containsKey("release-1.0"));
+        assertFalse(model.removeTag("nope"), "removing an unknown tag reports false");
+        assertEquals(3, fired[0], "each tag mutation reloads");
+    }
+
+    @Test
     void lanesAreAssignedPerBranch() {
         FakeHistoryGateway gateway = new FakeHistoryGateway();
         gateway.entries = List.of(

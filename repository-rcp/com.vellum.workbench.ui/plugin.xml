@@ -117,6 +117,15 @@
       <command
             id="com.vellum.workbench.ui.renameProject"
             name="Rename Project…"/>
+      <command
+            id="com.vellum.workbench.ui.tagVersion"
+            name="Tag Version…"/>
+      <command
+            id="com.vellum.workbench.ui.removeTag"
+            name="Remove Tag…"/>
+      <command
+            id="com.vellum.workbench.ui.switchBranch"
+            name="Switch Branch…"/>
    </extension>
 
    <extension
@@ -305,6 +314,36 @@
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.tagVersion"
+            class="com.vellum.workbench.ui.TagVersionHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.historyVersionSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.removeTag"
+            class="com.vellum.workbench.ui.RemoveTagHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.historyVersionSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.switchBranch"
+            class="com.vellum.workbench.ui.SwitchBranchHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -360,6 +399,17 @@
                commandId="com.vellum.workbench.ui.clearElementScope"
                label="Show All Versions"
                style="push"/>
+         <separator
+               name="tags"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.tagVersion"
+               label="Tag Version…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.removeTag"
+               label="Remove Tag…"
+               style="push"/>
       </menuContribution>
       <menuContribution
             locationURI="menu:com.vellum.workbench.menu?after=sync">
@@ -400,6 +450,10 @@
          <command
                commandId="com.vellum.workbench.ui.sync"
                label="Sync…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.switchBranch"
+               label="Switch Branch…"
                style="push"/>
          <separator
                name="structure"

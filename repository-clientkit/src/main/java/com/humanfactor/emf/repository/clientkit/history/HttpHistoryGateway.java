@@ -5,13 +5,14 @@ import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * Production {@link HistoryGateway} over a logged-in {@link RepositoryHttpClient} (drill-down
- * {@code vellum-rcp-history-browser.md}). Maps each wire {@link VersionSummary} — now carrying the M7 topology
- * ({@code previous}, {@code mergedFrom}) — into a {@link HistoryEntry}. Tags are empty until the server grows a
- * tag store.
+ * {@code vellum-rcp-history-browser.md}). Maps each wire {@link VersionSummary} — carrying the M7 topology
+ * ({@code previous}, {@code mergedFrom}) and named {@code tags} — into a {@link HistoryEntry}, and delegates
+ * {@link #tag}/{@link #removeTag}/{@link #tags} to the client's tag store.
  */
 public final class HttpHistoryGateway implements HistoryGateway {
 
@@ -39,6 +40,21 @@ public final class HttpHistoryGateway implements HistoryGateway {
     @Override
     public List<AbstractOperation> changesBetween(String projectId, VersionId from, VersionId to) {
         return client.getChanges(projectId, from, to);
+    }
+
+    @Override
+    public void tag(String projectId, VersionId version, String name) {
+        client.tag(projectId, version, name);
+    }
+
+    @Override
+    public boolean removeTag(String projectId, String name) {
+        return client.removeTag(projectId, name);
+    }
+
+    @Override
+    public Map<String, VersionId> tags(String projectId) {
+        return client.tags(projectId);
     }
 
     private static HistoryEntry toEntry(VersionSummary v) {
