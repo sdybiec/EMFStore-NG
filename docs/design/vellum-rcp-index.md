@@ -40,7 +40,7 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 |---|---|---|---|
 | **M0 · M1** | [vellum-rcp-scaffolding-and-shell.md](vellum-rcp-scaffolding-and-shell.md) | bundle skeletons, `.target`, product/branding; advisors, Modeling perspective, workspace model over the SDK, Model Explorer, extension seams | none |
 | **M2** | [vellum-rcp-emf-onboarding.md](vellum-rcp-emf-onboarding.md) | metamodel registry, reflective editing, change recorder install, `StructuredEmfRepository` | none |
-| **M3 · M8** | [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) | Local Vellum spawn/health/stop; **project-scoped ACL** (list/grant/revoke, last-admin invariant) | ACL API + transport (M8) |
+| **M3 · M8** | [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) | Local Vellum spawn/health/stop (+ orphan detection & reaping via pidfile, §A.10 — spec); **project-scoped ACL** (list/grant/revoke, last-admin invariant) | ACL API + transport (M8) |
 | **M4** | [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) | Model Repositories view, Share, Checkout / Checkout Branch, Delete on server | `listProjects` + `deleteProject` |
 | **M5** | [vellum-rcp-commit-update-dialogs.md](vellum-rcp-commit-update-dialogs.md) | commit/update operations tree, composite/overall counts, update preview | `previewUpdate` |
 | **M6** | [vellum-rcp-merge-wizard.md](vellum-rcp-merge-wizard.md) | `MergeSession` over `ConflictSurface`/`Merger`, per-conflict choose-side, Keep-All | none |

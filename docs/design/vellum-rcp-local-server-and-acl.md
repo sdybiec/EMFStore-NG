@@ -226,6 +226,194 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
   — exactly where the launcher looks. A dev launch from Eclipse still sets `-Dvellum.server.dist`.
   *(Verified end-to-end: the assembled three-jar dist, launched with the child's env, boots to `/readyz`=200.)*
 
+### A.10 Orphan detection & reaping (pidfile / port-lock) — *spec, not yet built*
+
+#### A.10.1 Problem
+
+The workbench owns the child JVM through an in-memory `ServerHandle` and tears it down on the orderly path
+(`WorkbenchAdvisor.preShutdown` → `LocalServer.stopIfRunning`) and, as a backstop, from a **JVM shutdown hook**.
+Neither survives an **uncatchable kill** (SIGKILL, OOM-killer, power loss) or a workbench crash: the child keeps
+running, holding its ports and (persistent mode) its H2 file. The **next** workbench session has no handle to it —
+`freePort()` just picks fresh ports and spawns a *second* server, so orphans accumulate silently. We need a durable,
+on-disk record of the launched server so a later session can find the prior one and **reap** it (or **adopt** it)
+instead of leaking it.
+
+This is a per-workspace concern: the record lives in the Eclipse **instance area** (workspace), and Eclipse's
+workspace `.lock` already forbids two workbenches on the same workspace — so exactly one live owner exists per
+record, and "orphan" means precisely *"the previous session for this workspace exited without stopping its server."*
+
+#### A.10.2 The run-record (the "pidfile")
+
+A single JSON file written next to the existing server log, `<workspace>/vellum-local-server.pid`:
+
+```json
+{
+  "schema": 1,
+  "pid": 48213,
+  "repositoryPort": 52731,
+  "adminPort": 52732,
+  "baseUri": "http://localhost:52731",
+  "token": "5f0e…-…-…",            // random per launch; ties the record to *this* child (see A.10.3)
+  "startedAtEpochMillis": 1765400000000,
+  "persistent": false               // mirrors whether VELLUM_DB_URL was set (drives the default policy, A.10.4)
+}
+```
+
+Lifecycle, mirroring the process exactly:
+
+- **Written** by `ChildProcessServerLauncher.launch(...)` immediately after `builder.start()`, when `process.pid()`
+  and both ports are known. **Atomic**: write to `…​.pid.tmp` then `Files.move(…, ATOMIC_MOVE, REPLACE_EXISTING)`,
+  so a reader never sees a half-written file. Best-effort like the log — an unwritable instance area disables
+  reaping for the session (logged once) rather than failing the launch.
+- **Deleted** on every clean teardown: `ProcessServerHandle.stop()`, `LocalServer.stopIfRunning()`, and the shutdown
+  hook. So a record present at startup *is* the orphan signal.
+
+The record is the "port-lock": it names the port this workspace's server owns, so a later session can reconnect to
+or reap it rather than guessing. (Ports stay ephemeral — we don't pin them; the record is what makes them findable.)
+
+#### A.10.3 Identity & liveness — never kill the wrong process
+
+A bare PID is unsafe: the OS recycles PIDs, so a recorded pid may now name an unrelated process. Reaping requires a
+**two-factor** match before any `destroy()`:
+
+1. **Liveness** — `ProcessHandle.of(pid)` present and `isAlive()`.
+2. **Identity** — at least one of, strongest first:
+   - **Token match** *(A.10.10, needs a tiny server change)* — the child was launched with `VELLUM_INSTANCE_TOKEN`
+     = the record's `token` and echoes it from `/readyz` (or `/whoami`); the running server returns *our* token.
+     This is definitive and is the recommended target.
+   - **Command-line match** — `ProcessHandle.info().commandLine()` contains `SERVER_MAIN`
+     (`com.humanfactor.emf.repository.launch.ServerLauncher`). Available without a server change, but the JDK may
+     withhold `commandLine()` for processes the user doesn't own.
+   - **Endpoint identity** — `GET http://localhost:<repositoryPort>/readyz` returns `200`, i.e. *a* Vellum server is
+     answering on the recorded port. Confirms "a Vellum is there," not "it is ours" — hence pair it with (1).
+
+If liveness holds but identity fails on all counts, treat the record as **stale**: delete it, **do not** kill
+anything.
+
+#### A.10.4 Reconciliation policy
+
+Run **once at `WorkbenchAdvisor.postStartup`** (so cleanup happens even if the user never clicks Start), and again
+defensively in `StartLocalServerHandler` before `markStarting()`.
+
+| Record | PID alive | Identity confirmed | Action |
+|---|---|---|---|
+| absent | — | — | nothing — normal Start path when asked |
+| present | no | — | **STALE** → delete record |
+| present | yes | no | **STALE** → delete record (do *not* kill — PID recycled) |
+| present | yes | yes, `persistent=false` | **REAP** (default): `destroy` the child, delete record, start clean |
+| present | yes | yes, `persistent=true` | **ADOPT** (default): reconnect to it instead of relaunching |
+
+Rationale for the split default: an **ephemeral** server holds no durable state, so reaping loses nothing and keeps
+each session deterministic; a **persistent** (H2-file) server *does* hold state, so adopting avoids an unnecessary
+relaunch and keeps serving the same data. Both defaults are overridable by a preference, and either can be gated
+behind a prompt (A.10.12, decision 3).
+
+#### A.10.5 Reap & adopt mechanics
+
+Both need a handle to a process we did **not** spawn — `ProcessHandle`, not `Process`:
+
+```java
+// REAP
+ProcessHandle.of(pid).ifPresent(h -> {
+    h.destroy();
+    try { h.onExit().get(5, SECONDS); }          // graceful window (mirrors ProcessServerHandle.stop)
+    catch (TimeoutException|…): h.destroyForcibly();
+});
+registry.delete(recordPath);
+
+// ADOPT — reconnect without relaunching
+ServerHandle adopted = new AdoptedServerHandle(ProcessHandle.of(pid).orElseThrow(), record.baseUri());
+LocalServer.adopt(controllerAround(adopted, ServerInfo.from(record)));   // now Stop/preShutdown/hook own it again
+```
+
+Two small seam additions make adoption first-class and keep it testable:
+
+- `ServerHandle` gains `OptionalLong pid()` (in-process dev handle → empty; `ProcessServerHandle` → the child pid),
+  so the launcher can record it and `AdoptedServerHandle` can wrap a `ProcessHandle` (`stop()` → `destroy`/
+  `destroyForcibly`, `isAlive()` → `ProcessHandle.isAlive`).
+- `LocalServerController` gains `adopt(ServerHandle, ServerInfo)` that enters `RUNNING` around an already-live
+  process (skipping launch + readiness), the counterpart of `start()`. `LocalServer.set(...)` already installs the
+  shutdown hook, so an adopted server is protected identically.
+
+#### A.10.6 Placement (ADR 0001 preserved)
+
+- **Kit (`repository-clientkit`, headless-tested):** `LocalServerRecord` (the fields above), `LocalServerRegistry`
+  (`write`/`read`→`Optional`/`delete` over a `Path`, atomic), and a pure `OrphanPolicy.reconcile(record, LongPredicate
+  pidAlive, Predicate<URI> vellumIdentity) → Reconciliation{ADOPT|REAP|STALE, record}`. No process, socket, or
+  Eclipse types — just the decision table (A.10.4) over injected oracles, so it is unit-tested with fakes exactly
+  like the other M-tier view-models.
+- **App (`com.vellum.workbench.app`):** `ChildProcessServerLauncher` writes/deletes the record and stamps
+  `VELLUM_INSTANCE_TOKEN`; a new `LocalServerReaper` supplies the real oracles (`ProcessHandle::isAlive`, a `/readyz`
+  probe reusing `ReadinessProbe.httpReadyz`) and performs the chosen `destroy`/adopt. The server is still only ever
+  launched as a child JVM — no `repository-server` OSGi linkage.
+
+#### A.10.7 Startup sequence
+
+```mermaid
+sequenceDiagram
+  participant WB as WorkbenchAdvisor.postStartup
+  participant R as LocalServerReaper (app)
+  participant P as OrphanPolicy (kit)
+  participant OS as ProcessHandle / :port
+  WB->>R: reconcile()
+  R->>R: registry.read(<workspace>/vellum-local-server.pid)
+  alt no record
+    R-->>WB: nothing to do
+  else record present
+    R->>OS: pid alive? + identity (token / cmdline / readyz)
+    R->>P: reconcile(record, aliveOracle, identityOracle)
+    alt STALE
+      P-->>R: delete
+      R->>R: registry.delete()
+    else REAP (ephemeral)
+      P-->>R: reap
+      R->>OS: destroy → (5s) → destroyForcibly
+      R->>R: registry.delete()
+    else ADOPT (persistent)
+      P-->>R: adopt
+      R->>OS: wrap ProcessHandle as AdoptedServerHandle
+      R->>WB: LocalServer.adopt(...) + reconnect session
+    end
+  end
+```
+
+#### A.10.8 Edge cases & failure handling
+
+| Situation | Response |
+|---|---|
+| Instance area unwritable | Skip the record (like the log); reaping disabled this session; log once. |
+| PID recycled to an unrelated process | Identity fails → **STALE**, delete record, never kill. |
+| A *different* Vellum answers on the recorded port (token mismatch) | Not ours → delete our stale record, leave that process alone. |
+| Record present but `pid()` empty (in-process dev handle) | Reaping not applicable; delete record. |
+| Two rapid startups | One workbench per workspace (Eclipse `.lock`) — no contention. |
+| Reap `destroy` ignored | 5 s grace then `destroyForcibly` (same policy as `ProcessServerHandle.stop`). |
+| `freePort()` TOCTOU (child fails to bind the just-freed port) | Existing A.7 handling (FAILED + retry-once); orthogonal to reaping. |
+
+#### A.10.9 Optional hardening — server-authored record + token endpoint
+
+Stronger, at the cost of a small `repository-server` change (still no OSGi linkage): have the **server** write the
+record itself once it is listening (it authoritatively knows it is up and on which port) and expose the
+`VELLUM_INSTANCE_TOKEN` from `/readyz`. The workbench then reads a server-truthful record and gets the definitive
+token match of A.10.3. Recommended as a follow-up; the workbench-authored v1 above needs no server change.
+
+#### A.10.10 Testing
+
+- **Kit unit:** `LocalServerRegistry` round-trip (write→read all fields; a failed write leaves no partial file;
+  `delete` idempotent). `OrphanPolicy.reconcile` across the full A.10.4 table with fake `pidAlive` / `vellumIdentity`
+  oracles (present/absent × alive/dead × identified/not × ephemeral/persistent).
+- **Integration (`repository-integration-tests`):** launch a real child, drop the owning `Process` reference without
+  stopping (simulating a crash) so the record persists, then run the reaper with real `ProcessHandle` — assert the
+  orphan is killed and the record deleted; and a dead-PID record is deleted with **no** kill.
+
+#### A.10.11 Decisions to confirm before building
+
+1. **Default policy** — the ephemeral-REAP / persistent-ADOPT split above, or always-REAP (simpler, but a
+   persistent trial would relaunch)?
+2. **Identity strength for v1** — ship with PID + command-line + `/readyz` (no server change), or include the
+   `/readyz` **token echo** now (definitive, small server change)?
+3. **Silent vs prompted** — reconcile silently at startup, or surface *"A Local Vellum from a previous session is
+   still running (pid, port) — Reconnect / Stop it / Leave it?"* for REAP/ADOPT?
+
 ---
 
 ## Part B — M8: Project-scoped ACL Extension
