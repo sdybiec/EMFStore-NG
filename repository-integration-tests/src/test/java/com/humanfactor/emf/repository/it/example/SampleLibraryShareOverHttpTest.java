@@ -3,11 +3,15 @@ package com.humanfactor.emf.repository.it.example;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.clientkit.samples.SampleLibrary;
+import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -91,5 +95,41 @@ class SampleLibraryShareOverHttpTest {
         assertEquals(NodeKind.MODEL, top.get(0).kind());
         assertEquals(SampleLibrary.MODEL_NAME, top.get(0).name());
         assertTrue(served.contains(ModelElementId.fromString("library")), "the Gutenberg library root round-trips");
+    }
+
+    @Test
+    void deletingTheModelAndCommittingRemovesItForAFreshCheckout() {
+        // Import + share the sample library.
+        SampleLibrary sample = new SampleLibrary();
+        MetamodelRegistry registry = new MetamodelRegistry();
+        sample.register(registry);
+        Project local = sample.toProject(registry);
+        RepositoryHttpClient author = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        author.login("alice", "pw");
+        author.share(SampleLibrary.DEFAULT_PROJECT_ID, local, LOG);
+
+        // The author checks out a committable space; the model node is browsable.
+        CheckoutResult checkout = author.checkout(SampleLibrary.DEFAULT_PROJECT_ID, Branch.DEFAULT);
+        ProjectSpace space = new ProjectSpace(
+                SampleLibrary.DEFAULT_PROJECT_ID, checkout.project(), checkout.version());
+        DirectoryFacade directory = new DirectoryFacade(space);
+        List<DirNode> before = directory.list("");
+        assertEquals(1, before.size(), "the model node is present before deletion");
+        ModelElementId modelNode = before.get(0).id();
+
+        // Delete Model (DeleteModelHandler's op) then Commit (CommitHandler's path over the wire).
+        directory.delete(modelNode, FolderDeletePolicy.REQUIRE_EMPTY);
+        CommitViewModel commit = new CommitViewModel(
+                SampleLibrary.DEFAULT_PROJECT_ID, new ControllerSyncGateway(author, space));
+        CommitResult result = commit.commit("alice", "delete the model");
+        assertEquals(CommitResult.Status.COMMITTED, result.status(), "the deletion commits");
+
+        // A fresh checkout elsewhere no longer sees the model — the deletion propagated over the wire.
+        RepositoryHttpClient other = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        other.login("alice", "pw");
+        CheckoutResult fresh = other.checkout(SampleLibrary.DEFAULT_PROJECT_ID, Branch.DEFAULT);
+        DirectoryFacade freshDirectory = new DirectoryFacade(new ProjectSpace(
+                SampleLibrary.DEFAULT_PROJECT_ID, fresh.project(), fresh.version()));
+        assertTrue(freshDirectory.list("").isEmpty(), "the deleted model is gone for a fresh checkout");
     }
 }
