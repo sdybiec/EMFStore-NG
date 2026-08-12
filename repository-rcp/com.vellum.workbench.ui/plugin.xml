@@ -96,6 +96,21 @@
       <command
             id="com.vellum.workbench.ui.removeFromWorkspace"
             name="Remove from Workspace"/>
+      <command
+            id="com.vellum.workbench.ui.newFolder"
+            name="New Folder…"/>
+      <command
+            id="com.vellum.workbench.ui.rename"
+            name="Rename"/>
+      <command
+            id="com.vellum.workbench.ui.move"
+            name="Move…"/>
+      <command
+            id="com.vellum.workbench.ui.showHistory"
+            name="Show History"/>
+      <command
+            id="com.vellum.workbench.ui.showPermissions"
+            name="Permissions…"/>
    </extension>
 
    <extension
@@ -229,6 +244,47 @@
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.newFolder"
+            class="com.vellum.workbench.ui.NewFolderHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.rename"
+            class="com.vellum.workbench.ui.RenameHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.move"
+            class="com.vellum.workbench.ui.MoveHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.showHistory"
+            class="com.vellum.workbench.ui.ShowHistoryHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.showPermissions"
+            class="com.vellum.workbench.ui.ShowPermissionsHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -326,6 +382,21 @@
                label="Sync…"
                style="push"/>
          <separator
+               name="structure"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.newFolder"
+               label="New Folder…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.rename"
+               label="Rename"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.move"
+               label="Move…"
+               style="push"/>
+         <separator
                name="attachments"
                visible="true"/>
          <command
@@ -350,6 +421,14 @@
          <command
                commandId="com.vellum.workbench.ui.showElementHistory"
                label="Show Element History"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.showHistory"
+               label="Show History"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.showPermissions"
+               label="Permissions…"
                style="push"/>
          <separator
                name="destructive"

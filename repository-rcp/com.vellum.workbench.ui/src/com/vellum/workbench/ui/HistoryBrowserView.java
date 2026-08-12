@@ -163,6 +163,11 @@ public final class HistoryBrowserView extends ViewPart {
         return boundProject;
     }
 
+    /** Bind the browser to {@code project} explicitly — used by the Model Explorer's Show History action. */
+    public void showProject(ProjectNode project) {
+        showFor(project);
+    }
+
     /** Re-pulls the bound project's history — e.g. after a realtime auto-update advanced the server head. UI-thread. */
     public void refresh() {
         if (history != null) {

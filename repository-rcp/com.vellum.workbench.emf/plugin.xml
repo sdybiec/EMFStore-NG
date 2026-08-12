@@ -31,6 +31,9 @@
       <command
             id="com.vellum.workbench.emf.loadSampleLibrary"
             name="Load Example: Gutenberg Library"/>
+      <command
+            id="com.vellum.workbench.emf.newModel"
+            name="New Model…"/>
    </extension>
 
    <extension
@@ -64,6 +67,13 @@
       <handler
             commandId="com.vellum.workbench.emf.loadSampleLibrary"
             class="com.vellum.workbench.emf.LoadSampleLibraryHandler"/>
+      <handler
+            commandId="com.vellum.workbench.emf.newModel"
+            class="com.vellum.workbench.emf.NewModelHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -76,6 +86,10 @@
          point="org.eclipse.ui.menus">
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelExplorer?after=additions">
+         <command
+               commandId="com.vellum.workbench.emf.newModel"
+               label="New Model…"
+               style="push"/>
          <command
                commandId="com.vellum.workbench.emf.openModel"
                label="Open Model"

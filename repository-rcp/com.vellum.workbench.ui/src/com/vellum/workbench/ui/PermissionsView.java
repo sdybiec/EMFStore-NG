@@ -173,6 +173,11 @@ public final class PermissionsView extends ViewPart {
     }
 
     /** (Re)binds the view to {@code project}'s ACL, building the model from the connected session. */
+    /** Bind the permissions table to {@code project} explicitly — used by the Model Explorer's Permissions action. */
+    public void showProject(ProjectNode project) {
+        showFor(project);
+    }
+
     private void showFor(ProjectNode project) {
         detachModel();
         RepositorySession session = WorkbenchSession.repositorySession();

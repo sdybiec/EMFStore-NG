@@ -59,6 +59,29 @@ class DomainOnlyStructureTest {
     }
 
     @Test
+    void addEmptyModelAddsABrowsableModelNodeWithADefaultRoot() {
+        // A dynamic metamodel with a root class.
+        EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+        pkg.setName("m");
+        pkg.setNsPrefix("m");
+        pkg.setNsURI("http://example.com/m");
+        EClass rootClass = EcoreFactory.eINSTANCE.createEClass();
+        rootClass.setName("Root");
+        pkg.getEClassifiers().add(rootClass);
+
+        // A fresh project (no structure yet) — addEmptyModel materializes the structure root on demand.
+        ProjectSpace space = new ProjectSpace("p", new InMemoryProject());
+        ModelElementId modelNode = EmfModelMapper.addEmptyModel(space, pkg, rootClass, "", "Blank");
+
+        DirectoryFacade directory = new DirectoryFacade(space);
+        List<DirNode> top = directory.list("");
+        assertEquals(1, top.size(), "the new model is browsable");
+        assertEquals(NodeKind.MODEL, top.get(0).kind());
+        assertEquals("Blank", top.get(0).name());
+        assertTrue(space.project().contains(modelNode), "the model node exists");
+    }
+
+    @Test
     void deletingAModelNodeRemovesItFromTheBrowseTree() {
         // The Delete Model action's core operation: DirectoryFacade.delete on a model node.
         ModelElementId root = ModelElementId.fromString("lib");

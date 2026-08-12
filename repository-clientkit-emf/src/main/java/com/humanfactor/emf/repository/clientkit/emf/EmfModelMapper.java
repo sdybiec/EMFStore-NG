@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.MapValue;
@@ -398,6 +399,27 @@ public final class EmfModelMapper {
             space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, nsUri);
         }
         return space.project();
+    }
+
+    /**
+     * Adds a new, empty model of {@code rootClass} to {@code space}'s reserved structure (the New-Model action; drill-
+     * down {@code vellum-rcp-emf-onboarding.md} §6). Creates a default root {@link EObject}, records it as a pending
+     * {@code create} operation, then links a {@code Model} node named {@code name} under {@code folderPath} to it
+     * through {@link DirectoryFacade#createModel} (which materializes the structure root on demand). The edits are
+     * ordinary pending operations — a commit publishes the new model. Returns the new {@code Model} node id.
+     */
+    public static ModelElementId addEmptyModel(ProjectSpace space, EPackage metamodel, EClass rootClass,
+                                               String folderPath, String name) {
+        EObject rootObject = EcoreUtil.create(rootClass);
+        ModelElementId rootId = ModelElementId.create();
+        ModelElement rootElement = toModelElement(rootObject, eo -> rootId);
+        CreateDeleteOperation create = new CreateDeleteOperation(rootElement, false);
+        create.apply(space.project());
+        space.record(create);
+        DirectoryFacade directory = new DirectoryFacade(space);
+        ModelElementId modelNode = directory.createModel(folderPath, name, rootId);
+        space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, metamodel.getNsURI());
+        return modelNode;
     }
 
     /** Materializes a {@link Project} state as an EMF resource under the given metamodel. */
