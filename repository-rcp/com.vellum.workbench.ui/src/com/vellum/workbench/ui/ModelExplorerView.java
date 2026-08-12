@@ -10,6 +10,7 @@ import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
@@ -28,6 +29,7 @@ import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.IWorkbenchPartReference;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.part.ViewPart;
+import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 /**
  * The workspace navigator (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §7). A lazy {@link TreeViewer}
@@ -91,6 +93,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         refresh.setToolTipText("Refresh the workspace tree");
+        refresh.setImageDescriptor(icon("icons/refresh.png"));
 
         Action collapseAll = new Action("Collapse All") {
             @Override
@@ -99,6 +102,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         collapseAll.setToolTipText("Collapse all projects");
+        collapseAll.setImageDescriptor(icon("icons/collapse_all.png"));
 
         Action linkAction = new Action("Link with Editor", IAction.AS_CHECK_BOX) {
             @Override
@@ -107,6 +111,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         linkAction.setToolTipText("Select the active editor's project in the tree");
+        linkAction.setImageDescriptor(icon("icons/link_editor.png"));
 
         IToolBarManager toolBar = getViewSite().getActionBars().getToolBarManager();
         toolBar.add(refresh);
@@ -117,6 +122,11 @@ public final class ModelExplorerView extends ViewPart {
         viewMenu.add(refresh);
         viewMenu.add(collapseAll);
         viewMenu.add(linkAction);
+    }
+
+    /** A view-affordance toolbar icon from this bundle's {@code icons/} folder, or {@code null} if it cannot load. */
+    private static ImageDescriptor icon(String path) {
+        return AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", path);
     }
 
     /** Turns Link-with-Editor on/off: installs a part listener that selects the active editor's project when on. */
