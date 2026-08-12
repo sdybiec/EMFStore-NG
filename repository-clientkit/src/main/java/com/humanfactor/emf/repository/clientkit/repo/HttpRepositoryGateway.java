@@ -1,9 +1,13 @@
 package com.humanfactor.emf.repository.clientkit.repo;
 
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -31,6 +35,36 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
     @Override
     public List<String> branches(SessionId session, String projectId) {
         return client.branches(projectId);
+    }
+
+    /**
+     * Enriches the default (head + branches) with the head version's author/message from the trunk history and
+     * the project ACL. Both are best-effort: an empty or unreadable history leaves the author/message blank, and
+     * a caller without permission to read the ACL gets no grants — the dialog shows what it can either way.
+     */
+    @Override
+    public RemoteProjectDetails details(SessionId session, String projectId) {
+        VersionId head = client.headOf(projectId, Branch.DEFAULT);
+        String author = "";
+        String message = "";
+        try {
+            for (VersionSummary version : client.history(projectId, Branch.DEFAULT)) {
+                if (version.id().equals(head)) {
+                    author = version.author();
+                    message = version.message();
+                    break;
+                }
+            }
+        } catch (RuntimeException historyUnavailable) {
+            // leave author/message blank — the head id and branches are still worth showing
+        }
+        Map<String, Role> grants;
+        try {
+            grants = client.listGrants(projectId);
+        } catch (RuntimeException notPermitted) {
+            grants = Map.of(); // a non-administrator may not read the ACL; role simply shows as unknown
+        }
+        return new RemoteProjectDetails(projectId, head, author, message, client.branches(projectId), grants);
     }
 
     @Override

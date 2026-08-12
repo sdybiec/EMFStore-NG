@@ -1,51 +1,55 @@
 package com.vellum.workbench.ui;
 
+import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
-import java.util.List;
-import java.util.function.Function;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
-import org.eclipse.jface.viewers.ArrayContentProvider;
-import org.eclipse.jface.viewers.ColumnLabelProvider;
-import org.eclipse.jface.viewers.TableViewer;
-import org.eclipse.jface.viewers.TableViewerColumn;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.viewers.ITreeContentProvider;
+import org.eclipse.jface.viewers.LabelProvider;
+import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
-import org.eclipse.swt.widgets.Table;
 import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.part.ViewPart;
+import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 /**
- * The Model Repositories view (M4; drill-down {@code vellum-rcp-model-repositories.md}): a table of the connected
- * server's projects — id, head version, and whether the project is checked out locally — over the kit's
- * {@link ModelRepositoriesModel}. It observes {@link WorkbenchSession#addSessionListener the session}: empty until a
- * user connects, then it builds the model from the published {@link RepositorySession} and the local
- * {@link WorkspaceModel} and refreshes when either changes. Presentation only; every decision (what the server holds,
- * which projects are local) is the view-model's.
+ * The Model Repositories view (M4; drill-down {@code vellum-rcp-model-repositories.md}): the connected server as a
+ * tree — a server root node whose children are its projects (id, and whether the project is checked out locally) —
+ * over the kit's {@link ModelRepositoriesModel}. It observes {@link WorkbenchSession#addSessionListener the
+ * session}: empty until a user connects, then it builds the model from the published {@link RepositorySession} and
+ * the local {@link WorkspaceModel} and refreshes when either changes.
+ *
+ * <p>The tree shape mirrors a collaboration server: one root per connection (leaving room for several servers
+ * later), projects beneath. Project rows are {@link RemoteProjectEntry} so the M4 context-menu commands (Checkout,
+ * Checkout Branch, Delete on server, Project properties) enable on them; the New Project / New Local Project
+ * commands sit on the root. Presentation only — what the server holds and which projects are local is the
+ * view-model's.
  */
 public final class ModelRepositoriesView extends ViewPart {
 
     public static final String ID = "com.vellum.workbench.ui.modelRepositories";
 
-    private TableViewer viewer;
+    private TreeViewer viewer;
     private ModelRepositoriesModel model;
+    private Image serverImage;
+    private Image projectImage;
     private final Runnable sessionListener = this::onSessionChangedAsync;
     private final Runnable modelListener = this::refreshRowsAsync;
 
     @Override
     public void createPartControl(Composite parent) {
-        viewer = new TableViewer(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
-        Table table = viewer.getTable();
-        table.setHeaderVisible(true);
-        table.setLinesVisible(true);
-        viewer.setContentProvider(ArrayContentProvider.getInstance());
-
-        column("Project", 240, RemoteProjectEntry::projectId);
-        column("Head", 120, entry -> Hashes.shortHash(entry.remote().head().value()));
-        column("Local", 140, entry -> entry.checkedOutLocally() ? "checked out" : "—");
+        viewer = new TreeViewer(parent, SWT.BORDER | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
+        serverImage = image("icons/server.svg");
+        projectImage = image("icons/project.svg");
+        viewer.setContentProvider(new ServerTreeContent());
+        viewer.setLabelProvider(new ServerTreeLabels());
+        viewer.setAutoExpandLevel(TreeViewer.ALL_LEVELS); // the server's projects show without a manual twistie
 
         bindSession();
         WorkbenchSession.addSessionListener(sessionListener);
@@ -53,27 +57,60 @@ public final class ModelRepositoriesView extends ViewPart {
         getSite().setSelectionProvider(viewer);
     }
 
+    /** Content: the tree's input is a {@link RepositoryServerNode}; its children are the project rows. */
+    private static final class ServerTreeContent implements ITreeContentProvider {
+        @Override
+        public Object[] getElements(Object input) {
+            return input instanceof RepositoryServerNode server ? new Object[] {server} : new Object[0];
+        }
+
+        @Override
+        public Object[] getChildren(Object parent) {
+            return parent instanceof RepositoryServerNode server ? server.projects().toArray() : new Object[0];
+        }
+
+        @Override
+        public Object getParent(Object element) {
+            return null;
+        }
+
+        @Override
+        public boolean hasChildren(Object element) {
+            return element instanceof RepositoryServerNode server && !server.projects().isEmpty();
+        }
+    }
+
+    /** Labels: the server root shows its host/name; each project shows its id, decorated when checked out locally. */
+    private final class ServerTreeLabels extends LabelProvider {
+        @Override
+        public String getText(Object element) {
+            if (element instanceof RepositoryServerNode server) {
+                return server.label();
+            }
+            if (element instanceof RemoteProjectEntry entry) {
+                return entry.checkedOutLocally() ? entry.projectId() + "  (checked out)" : entry.projectId();
+            }
+            return String.valueOf(element);
+        }
+
+        @Override
+        public Image getImage(Object element) {
+            if (element instanceof RepositoryServerNode) {
+                return serverImage;
+            }
+            return element instanceof RemoteProjectEntry ? projectImage : null;
+        }
+    }
+
     private void createContextMenu() {
         MenuManager menuManager = new MenuManager("#PopupMenu");
         menuManager.setRemoveAllWhenShown(true);
         menuManager.addMenuListener(manager ->
-                // M4 actions (Checkout / Checkout Branch / Delete on server) target the additions group.
+                // M4 actions (Checkout / Checkout Branch / Delete / Properties / New Project) target the additions group.
                 manager.add(new Separator(IWorkbenchActionConstants.MB_ADDITIONS)));
         Menu menu = menuManager.createContextMenu(viewer.getControl());
         viewer.getControl().setMenu(menu);
         getSite().registerContextMenu(menuManager, viewer);
-    }
-
-    private void column(String title, int width, Function<RemoteProjectEntry, String> text) {
-        TableViewerColumn col = new TableViewerColumn(viewer, SWT.NONE);
-        col.getColumn().setText(title);
-        col.getColumn().setWidth(width);
-        col.setLabelProvider(new ColumnLabelProvider() {
-            @Override
-            public String getText(Object element) {
-                return element instanceof RemoteProjectEntry entry ? text.apply(entry) : "";
-            }
-        });
     }
 
     /** (Re)binds the view to the current session; called on startup and whenever the session changes. */
@@ -83,13 +120,13 @@ public final class ModelRepositoriesView extends ViewPart {
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         if (session == null || workspace == null) {
             model = null;
-            setInput(List.of());
+            setInput(null);
             return;
         }
         model = new ModelRepositoriesModel(session.connection(), session.repositories(), workspace);
         model.addChangeListener(modelListener);
         model.refresh();
-        setInput(model.entries());
+        setInput(rootFor(session));
     }
 
     private void detachModel() {
@@ -101,10 +138,23 @@ public final class ModelRepositoriesView extends ViewPart {
 
     /** Refreshes the view; safe to call from the {@code refresh} action. */
     public void refresh() {
-        if (model != null) {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (model != null && session != null) {
             model.refresh();
-            setInput(model.entries());
+            setInput(rootFor(session));
         }
+    }
+
+    /** Builds the server root node from the current model rows and the connection's server identity. */
+    private RepositoryServerNode rootFor(RepositorySession session) {
+        return new RepositoryServerNode(serverLabel(session.connection().server()), model.entries());
+    }
+
+    /** The server root label: {@code host} plus, when the configured server name differs, {@code [name]}. */
+    private static String serverLabel(ServerInfo server) {
+        String host = server.host();
+        String id = server.id();
+        return id != null && !id.isBlank() && !id.equals(host) ? host + " [" + id + "]" : host;
     }
 
     private void onSessionChangedAsync() {
@@ -113,15 +163,16 @@ public final class ModelRepositoriesView extends ViewPart {
 
     private void refreshRowsAsync() {
         runOnViewer(() -> {
-            if (model != null) {
-                setInput(model.entries());
+            RepositorySession session = WorkbenchSession.repositorySession();
+            if (model != null && session != null) {
+                setInput(rootFor(session));
             }
         });
     }
 
-    private void setInput(List<RemoteProjectEntry> entries) {
+    private void setInput(RepositoryServerNode root) {
         if (viewer != null && !viewer.getControl().isDisposed()) {
-            viewer.setInput(entries);
+            viewer.setInput(root);
         }
     }
 
@@ -136,6 +187,11 @@ public final class ModelRepositoriesView extends ViewPart {
         });
     }
 
+    private static Image image(String path) {
+        ImageDescriptor descriptor = AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", path);
+        return descriptor == null ? null : descriptor.createImage();
+    }
+
     @Override
     public void setFocus() {
         viewer.getControl().setFocus();
@@ -145,6 +201,12 @@ public final class ModelRepositoriesView extends ViewPart {
     public void dispose() {
         WorkbenchSession.removeSessionListener(sessionListener);
         detachModel();
+        if (serverImage != null) {
+            serverImage.dispose();
+        }
+        if (projectImage != null) {
+            projectImage.dispose();
+        }
         super.dispose();
     }
 }

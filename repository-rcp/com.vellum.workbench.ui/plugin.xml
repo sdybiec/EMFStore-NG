@@ -54,6 +54,15 @@
             id="com.vellum.workbench.ui.deleteProject"
             name="Delete on server…"/>
       <command
+            id="com.vellum.workbench.ui.projectProperties"
+            name="Project Properties…"/>
+      <command
+            id="com.vellum.workbench.ui.newProject"
+            name="New Project…"/>
+      <command
+            id="com.vellum.workbench.ui.newLocalProject"
+            name="New Local Project…"/>
+      <command
             id="com.vellum.workbench.ui.compareVersions"
             name="Compare"/>
       <command
@@ -184,6 +193,26 @@
             </and>
          </enabledWhen>
       </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.projectProperties"
+            class="com.vellum.workbench.ui.ProjectPropertiesHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectSelected"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.newProject"
+            class="com.vellum.workbench.ui.NewProjectHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.isConnected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.newLocalProject"
+            class="com.vellum.workbench.ui.NewLocalProjectHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.compareVersions"
             class="com.vellum.workbench.ui.CompareVersionsHandler">
@@ -375,11 +404,26 @@
             locationURI="popup:com.vellum.workbench.ui.modelRepositories?after=additions">
          <command
                commandId="com.vellum.workbench.ui.checkout"
-               label="Checkout"
+               label="Checkout Project…"
                style="push"/>
          <command
                commandId="com.vellum.workbench.ui.checkoutBranch"
                label="Checkout Branch…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.projectProperties"
+               label="Project Properties…"
+               style="push"/>
+         <separator
+               name="create"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.newProject"
+               label="New Project…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.newLocalProject"
+               label="New Local Project…"
                style="push"/>
          <separator
                name="destructive"
@@ -558,6 +602,9 @@
       <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.svg"/>
       <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.svg"/>
       <image commandId="com.vellum.workbench.ui.deleteProject" icon="icons/delete.svg"/>
+      <image commandId="com.vellum.workbench.ui.projectProperties" icon="icons/properties.svg"/>
+      <image commandId="com.vellum.workbench.ui.newProject" icon="icons/new_project.svg"/>
+      <image commandId="com.vellum.workbench.ui.newLocalProject" icon="icons/new_local_project.svg"/>
       <image commandId="com.vellum.workbench.ui.deleteModel" icon="icons/delete.svg"/>
       <image commandId="com.vellum.workbench.ui.removeFromWorkspace" icon="icons/delete.svg"/>
       <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.svg"/>

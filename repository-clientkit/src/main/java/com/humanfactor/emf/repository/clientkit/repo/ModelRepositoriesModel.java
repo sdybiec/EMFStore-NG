@@ -54,6 +54,16 @@ public final class ModelRepositoriesModel {
         return gateway.branches(requireSession(), projectId);
     }
 
+    /** Full properties of one project (for the Project properties dialog) — a lazy per-project fetch. Requires login. */
+    public RemoteProjectDetails details(String projectId) {
+        return gateway.details(requireSession(), projectId);
+    }
+
+    /** The logged-in user's name (for resolving "your role" against a project's ACL), or {@code null} if none. */
+    public String currentUser() {
+        return connection.session().map(session -> session.username()).orElse(null);
+    }
+
     /**
      * Delete a project on the server (owner action). Requires login, ADMINISTER on the server, and a typed
      * confirmation equal to {@code projectId}. Re-lists afterwards; any local checked-out copy is left in place

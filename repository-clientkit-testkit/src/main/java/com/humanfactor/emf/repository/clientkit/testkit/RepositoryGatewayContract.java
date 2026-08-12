@@ -1,13 +1,16 @@
 package com.humanfactor.emf.repository.clientkit.testkit;
 
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProject;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.Branch;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +44,14 @@ public abstract class RepositoryGatewayContract {
     @Test
     void branchesIncludesTheDefaultBranch() {
         assertTrue(gateway().branches(session(), PROJECT_A).contains(Branch.DEFAULT));
+    }
+
+    @Test
+    void detailsReportsTheHeadAndBranchesOfAProject() {
+        RemoteProjectDetails details = gateway().details(session(), PROJECT_A);
+        assertEquals(PROJECT_A, details.projectId());
+        assertNotNull(details.head(), "a shared project has a head version");
+        assertTrue(details.branches().contains(Branch.DEFAULT), "branches: " + details.branches());
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.repo;
 
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The workbench's view of a server's project catalog (drill-down {@code vellum-rcp-share-checkout.md} §3, §7). A
@@ -24,6 +26,20 @@ public interface RepositoryGateway {
 
     /** Branch names for a project (existing {@code client.branches}). */
     List<String> branches(SessionId session, String projectId);
+
+    /**
+     * The properties of one project (for the view's <em>Project properties</em> dialog) — a lazy, per-project
+     * fetch richer than {@link #listProjects}. The default composes the catalog head with {@link #branches}; a
+     * production binding overrides it to add the head author/message and the ACL. Never part of the flat listing.
+     */
+    default RemoteProjectDetails details(SessionId session, String projectId) {
+        VersionId head = listProjects(session).stream()
+                .filter(project -> project.projectId().equals(projectId))
+                .map(RemoteProject::head)
+                .findFirst()
+                .orElse(null);
+        return new RemoteProjectDetails(projectId, head, "", "", branches(session, projectId), Map.of());
+    }
 
     /**
      * Delete a project on the server (the flagged {@code deleteProject} extension). Requires ADMINISTER and a
