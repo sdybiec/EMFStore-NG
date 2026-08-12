@@ -153,6 +153,9 @@ class DomainOnlyStructureTest {
         assertEquals(1, top.size());
         assertEquals(NodeKind.MODEL, top.get(0).kind());
         assertEquals("MyModel", top.get(0).name());
+        // ...whose node records its metamodel URI — this is what Open Model reads to skip the metamodel prompt.
+        ModelElement modelNode = structured.element(top.get(0).id());
+        assertEquals(pkg.getNsURI(), modelNode.getAttribute(Structure.METAMODEL_NS_URI));
         // ...and domainOnly strips it back to just the imported object, so the editor/export map cleanly.
         Project domain = EmfModelMapper.domainOnly(structured);
         assertTrue(domain.contains(ModelElementId.fromString("root1")));
