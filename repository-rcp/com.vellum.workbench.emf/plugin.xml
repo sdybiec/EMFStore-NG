@@ -78,8 +78,8 @@
 
    <extension
          point="org.eclipse.ui.commandImages">
-      <image commandId="com.vellum.workbench.emf.importModel" icon="icons/import.png"/>
-      <image commandId="com.vellum.workbench.emf.exportModel" icon="icons/export.png"/>
+      <image commandId="com.vellum.workbench.emf.importModel" icon="icons/import.svg"/>
+      <image commandId="com.vellum.workbench.emf.exportModel" icon="icons/export.svg"/>
    </extension>
 
    <extension

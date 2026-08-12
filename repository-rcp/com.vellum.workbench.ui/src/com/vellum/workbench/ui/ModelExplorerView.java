@@ -93,7 +93,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         refresh.setToolTipText("Refresh the workspace tree");
-        refresh.setImageDescriptor(icon("icons/refresh.png"));
+        refresh.setImageDescriptor(icon("icons/refresh.svg"));
 
         Action collapseAll = new Action("Collapse All") {
             @Override
@@ -102,7 +102,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         collapseAll.setToolTipText("Collapse all projects");
-        collapseAll.setImageDescriptor(icon("icons/collapse_all.png"));
+        collapseAll.setImageDescriptor(icon("icons/collapse_all.svg"));
 
         Action linkAction = new Action("Link with Editor", IAction.AS_CHECK_BOX) {
             @Override
@@ -111,7 +111,7 @@ public final class ModelExplorerView extends ViewPart {
             }
         };
         linkAction.setToolTipText("Select the active editor's project in the tree");
-        linkAction.setImageDescriptor(icon("icons/link_editor.png"));
+        linkAction.setImageDescriptor(icon("icons/link_editor.svg"));
 
         IToolBarManager toolBar = getViewSite().getActionBars().getToolBarManager();
         toolBar.add(refresh);

@@ -549,18 +549,18 @@
 
    <extension
          point="org.eclipse.ui.commandImages">
-      <image commandId="com.vellum.workbench.ui.connect" icon="icons/connect.png"/>
-      <image commandId="com.vellum.workbench.ui.disconnect" icon="icons/disconnect.png"/>
-      <image commandId="com.vellum.workbench.ui.commit" icon="icons/commit.png"/>
-      <image commandId="com.vellum.workbench.ui.update" icon="icons/update.png"/>
-      <image commandId="com.vellum.workbench.ui.sync" icon="icons/sync.png"/>
-      <image commandId="com.vellum.workbench.ui.share" icon="icons/share.png"/>
-      <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.png"/>
-      <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.png"/>
-      <image commandId="com.vellum.workbench.ui.deleteProject" icon="icons/delete.png"/>
-      <image commandId="com.vellum.workbench.ui.deleteModel" icon="icons/delete.png"/>
-      <image commandId="com.vellum.workbench.ui.removeFromWorkspace" icon="icons/delete.png"/>
-      <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.png"/>
+      <image commandId="com.vellum.workbench.ui.connect" icon="icons/connect.svg"/>
+      <image commandId="com.vellum.workbench.ui.disconnect" icon="icons/disconnect.svg"/>
+      <image commandId="com.vellum.workbench.ui.commit" icon="icons/commit.svg"/>
+      <image commandId="com.vellum.workbench.ui.update" icon="icons/update.svg"/>
+      <image commandId="com.vellum.workbench.ui.sync" icon="icons/sync.svg"/>
+      <image commandId="com.vellum.workbench.ui.share" icon="icons/share.svg"/>
+      <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.svg"/>
+      <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.svg"/>
+      <image commandId="com.vellum.workbench.ui.deleteProject" icon="icons/delete.svg"/>
+      <image commandId="com.vellum.workbench.ui.deleteModel" icon="icons/delete.svg"/>
+      <image commandId="com.vellum.workbench.ui.removeFromWorkspace" icon="icons/delete.svg"/>
+      <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.svg"/>
    </extension>
 
    <extension

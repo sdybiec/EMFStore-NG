@@ -78,8 +78,8 @@
 
    <extension
          point="org.eclipse.ui.commandImages">
-      <image commandId="com.vellum.workbench.app.startLocalServer" icon="icons/start.png"/>
-      <image commandId="com.vellum.workbench.app.stopLocalServer" icon="icons/stop.png"/>
+      <image commandId="com.vellum.workbench.app.startLocalServer" icon="icons/start.svg"/>
+      <image commandId="com.vellum.workbench.app.stopLocalServer" icon="icons/stop.svg"/>
    </extension>
 
 </plugin>
