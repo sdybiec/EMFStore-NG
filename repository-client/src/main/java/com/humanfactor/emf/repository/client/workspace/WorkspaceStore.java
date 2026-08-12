@@ -29,4 +29,12 @@ public interface WorkspaceStore {
 
     /** The per-project state directory under the managed store (spec §5.1). */
     Path projectDir(String projectId);
+
+    /**
+     * Delete a project's durable state from the managed store — its snapshot, pending log, and state directory (spec
+     * §4.5 workspace removal). Local-only: the server copy, if any, is untouched. Best-effort; a store with no durable
+     * per-project state leaves this a no-op.
+     */
+    default void deleteProject(String projectId) {
+    }
 }

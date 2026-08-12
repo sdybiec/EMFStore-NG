@@ -159,6 +159,34 @@ class WorkspaceModelTest {
     }
 
     @Test
+    void removeDropsTheNodeRegistryHandleAndDurableStateAndFiresRemoved() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        store.workspace.addHandle(local("Clients"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        List<WorkspaceEvent> events = new ArrayList<>();
+        model.addListener(events::add);
+
+        ProjectNode drafts = model.project("Drafts").orElseThrow();
+        model.remove(drafts);
+
+        assertTrue(model.project("Drafts").isEmpty(), "the node is gone from the model");
+        assertEquals(1, model.projects().size());
+        assertTrue(store.workspace.handle("Drafts").isEmpty(), "the registry handle is dropped");
+        assertEquals("id-Drafts", store.deletedProject, "the project's durable state is deleted by id");
+        assertSame(store.workspace, store.persisted, "the registry drop is flushed");
+        assertEquals(WorkspaceEvent.Kind.PROJECT_REMOVED, events.get(events.size() - 1).kind());
+        assertEquals(drafts, events.get(events.size() - 1).project());
+
+        // Survives a reload: a fresh model over the same store no longer lists it.
+        WorkspaceModel reopened = modelOver(store);
+        reopened.restore();
+        assertTrue(reopened.project("Drafts").isEmpty(), "removal persists across a restart");
+        assertTrue(reopened.project("Clients").isPresent(), "siblings are untouched");
+    }
+
+    @Test
     void accessorsAreEmptyBeforeRestoreAndPersistRequiresRestore() {
         WorkspaceModel model = modelOver(new FakeStore());
         assertTrue(model.projects().isEmpty());
@@ -174,6 +202,7 @@ class WorkspaceModelTest {
         final Map<String, ProjectSpace> spaces = new HashMap<>();
         Workspace persisted;
         int openCount;
+        String deletedProject;
 
         FakeStore() {
             this.workspace = new Workspace("test-ws", this);
@@ -209,6 +238,11 @@ class WorkspaceModelTest {
         @Override
         public Path projectDir(String projectId) {
             return Path.of("/state", projectId);
+        }
+
+        @Override
+        public void deleteProject(String projectId) {
+            this.deletedProject = projectId;
         }
     }
 }

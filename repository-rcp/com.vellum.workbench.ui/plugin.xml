@@ -90,6 +90,12 @@
       <command
             id="com.vellum.workbench.ui.removeAttachment"
             name="Remove Attachment"/>
+      <command
+            id="com.vellum.workbench.ui.deleteModel"
+            name="Delete Model"/>
+      <command
+            id="com.vellum.workbench.ui.removeFromWorkspace"
+            name="Remove from Workspace"/>
    </extension>
 
    <extension
@@ -209,6 +215,20 @@
       <handler
             commandId="com.vellum.workbench.ui.removeAttachment"
             class="com.vellum.workbench.ui.RemoveAttachmentHandler"/>
+      <handler
+            commandId="com.vellum.workbench.ui.deleteModel"
+            class="com.vellum.workbench.ui.DeleteModelHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.removeFromWorkspace"
+            class="com.vellum.workbench.ui.RemoveFromWorkspaceHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension
@@ -331,6 +351,17 @@
                commandId="com.vellum.workbench.ui.showElementHistory"
                label="Show Element History"
                style="push"/>
+         <separator
+               name="destructive"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.deleteModel"
+               label="Delete Model"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.removeFromWorkspace"
+               label="Remove from Workspace"
+               style="push"/>
       </menuContribution>
 
       <!-- Main toolbar: the daily-driver actions, grouped. Buttons stay enabled and guard at runtime (as the menus
@@ -366,6 +397,8 @@
       <image commandId="com.vellum.workbench.ui.checkout" icon="icons/checkout.png"/>
       <image commandId="com.vellum.workbench.ui.compareVersions" icon="icons/compare.png"/>
       <image commandId="com.vellum.workbench.ui.deleteProject" icon="icons/delete.png"/>
+      <image commandId="com.vellum.workbench.ui.deleteModel" icon="icons/delete.png"/>
+      <image commandId="com.vellum.workbench.ui.removeFromWorkspace" icon="icons/delete.png"/>
       <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.png"/>
    </extension>
 
@@ -427,6 +460,22 @@
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.humanfactor.emf.repository.clientkit.history.HistoryRow"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A workspace project row (top-level Model Explorer node) — for Remove from Workspace. -->
+      <definition id="com.vellum.workbench.projectNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectNode"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A structure node inside a project (model/folder/file) — for Delete Model (the handler gates to models). -->
+      <definition id="com.vellum.workbench.structureNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <instanceof value="com.vellum.workbench.ui.StructuredEntry"/>
             </iterate>
          </with>
       </definition>

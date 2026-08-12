@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.clientkit.emf;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -55,6 +56,21 @@ class DomainOnlyStructureTest {
         assertTrue(result.contains(root), "the domain root survives");
         assertFalse(result.contains(Structure.STRUCTURE_ROOT), "the structure root is stripped");
         assertFalse(result.contains(modelNode), "the model node is stripped");
+    }
+
+    @Test
+    void deletingAModelNodeRemovesItFromTheBrowseTree() {
+        // The Delete Model action's core operation: DirectoryFacade.delete on a model node.
+        ModelElementId root = ModelElementId.fromString("lib");
+        InMemoryProject domain = new InMemoryProject();
+        domain.addElement(ModelElement.create(root, "Library"));
+        DirectoryFacade directory = new DirectoryFacade(new ProjectSpace("p", domain));
+        ModelElementId modelNode = directory.createModel("", "Lib", root);
+        assertEquals(1, directory.list("").size(), "the model is browsable before deletion");
+
+        directory.delete(modelNode, FolderDeletePolicy.REQUIRE_EMPTY);
+
+        assertTrue(directory.list("").isEmpty(), "the model node is gone from the browse tree after Delete Model");
     }
 
     @Test

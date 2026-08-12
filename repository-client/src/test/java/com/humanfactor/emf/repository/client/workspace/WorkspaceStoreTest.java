@@ -71,4 +71,17 @@ class WorkspaceStoreTest {
         assertTrue(ws.projectSpaces().isEmpty());
         assertTrue(ws.sessions().isEmpty());
     }
+
+    @Test void deleteProjectRemovesTheStateDirAndIsANoOpWhenAbsent(@TempDir Path root) throws Exception {
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
+        Path dir = store.projectDir("p1");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("state.snap"), "x");
+        assertTrue(Files.exists(dir));
+
+        store.deleteProject("p1");
+        assertFalse(Files.exists(dir), "the project's state directory is deleted");
+
+        store.deleteProject("never-existed"); // best-effort: absent project is a safe no-op
+    }
 }

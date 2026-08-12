@@ -37,6 +37,11 @@ public final class Workspace {
         handles.add(handle);
     }
 
+    /** Drop the handle with the given local name from the registry, if present (spec §4.5 workspace removal). */
+    public void removeHandle(String localName) {
+        handles.removeIf(h -> h.localName().equals(localName));
+    }
+
     // --- registry accessors (immutable views) ---
     public List<ProjectSpaceHandle> projectSpaces() { return List.copyOf(handles); }
     public List<ServerInfo> servers() { return List.copyOf(servers); }

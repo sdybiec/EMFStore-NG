@@ -35,6 +35,9 @@ public final class WorkspaceLocator {
     /** The per-project state directory under the managed store (spec §5.1). */
     public Path projectDir(String projectId) { return store.projectDir(projectId); }
 
+    /** Delete a project's durable state from the managed store (spec §4.5 workspace removal). Best-effort. */
+    public void deleteProject(String projectId) { store.deleteProject(projectId); }
+
     /** First-time checkpoint at checkout: enable durability (header + pending.log), then snapshot the base. */
     public void checkpoint(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
         projectSpace.enableDurability(handle.stateDir());

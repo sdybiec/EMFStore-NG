@@ -15,7 +15,9 @@ public record WorkspaceEvent(Kind kind, ProjectNode project) {
         /** A project's lifecycle {@link ProjectState} changed (e.g. LOCAL → SHARED). */
         PROJECT_STATE_CHANGED,
         /** A project space was materialized (lazily opened). */
-        PROJECT_OPENED
+        PROJECT_OPENED,
+        /** A project was removed from the local workspace (its server copy, if any, is untouched). */
+        PROJECT_REMOVED
     }
 
     public static WorkspaceEvent loaded() {
@@ -32,5 +34,9 @@ public record WorkspaceEvent(Kind kind, ProjectNode project) {
 
     public static WorkspaceEvent opened(ProjectNode project) {
         return new WorkspaceEvent(Kind.PROJECT_OPENED, project);
+    }
+
+    public static WorkspaceEvent removed(ProjectNode project) {
+        return new WorkspaceEvent(Kind.PROJECT_REMOVED, project);
     }
 }

@@ -180,6 +180,23 @@ public final class WorkspaceModel {
         return node;
     }
 
+    /**
+     * Remove a project from the <b>local workspace</b>: drop its registry handle, delete its durable state from the
+     * managed store, and forget the node. This is local-only — a {@link ProjectState#SHARED}/{@link
+     * ProjectState#CHECKED_OUT} project's copy on its server is untouched (re-check-out to get it back). The registry
+     * drop is flushed durably before the (best-effort) state deletion, so the removal survives a restart even if a
+     * locked file leaves orphan bytes behind. Fires {@link WorkspaceEvent#removed}.
+     */
+    public void remove(ProjectNode node) {
+        requireLoaded();
+        Objects.requireNonNull(node, "node");
+        workspace.removeHandle(node.localName());
+        projects.removeIf(p -> p.localName().equals(node.localName()));
+        persist();                              // registry no longer references it — authoritative
+        locator.deleteProject(node.projectId()); // best-effort durable cleanup
+        fire(WorkspaceEvent.removed(node));
+    }
+
     /** Transition a project's lifecycle state (e.g. Share promotes LOCAL → SHARED). Fires state-changed. */
     public void setState(ProjectNode node, ProjectState state) {
         Objects.requireNonNull(node, "node");

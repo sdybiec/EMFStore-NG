@@ -14,8 +14,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -119,6 +121,25 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
 
     @Override public Path projectDir(String projectId) {
         return root.resolve("projects").resolve(projectId);
+    }
+
+    /** Recursively delete the project's state directory (snapshot + pending log). Best-effort: ignores I/O errors. */
+    @Override public void deleteProject(String projectId) {
+        Path dir = projectDir(projectId);
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> tree = Files.walk(dir)) {
+            tree.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // best-effort: a locked file leaves harmless orphan state; the registry drop is authoritative
+                }
+            });
+        } catch (IOException ignored) {
+            // best-effort walk
+        }
     }
 
     @Override public ProjectSpace open(ProjectSpaceHandle handle) {
