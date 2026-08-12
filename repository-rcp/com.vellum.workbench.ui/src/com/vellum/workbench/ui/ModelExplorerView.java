@@ -5,11 +5,19 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.StackLayout;
+import org.eclipse.swt.layout.FillLayout;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.ui.IWorkbenchActionConstants;
+import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.part.ViewPart;
 
 /**
@@ -17,21 +25,39 @@ import org.eclipse.ui.part.ViewPart;
  * over the {@link WorkspaceModel}; it refreshes on workspace events and exposes a context menu whose
  * {@code additions} group later milestones contribute Share/Checkout/Commit/Update/Permissions/Attach into,
  * without editing this view.
+ *
+ * <p>When the workspace holds no projects the view shows a discoverable empty-state hint (a {@link StackLayout}
+ * swaps the tree for a panel) whose links run the onboarding commands by id — <em>Load Example: Gutenberg
+ * Library</em> and <em>Connect</em> — so an evaluator never has to find the menu bar. Running the commands by id
+ * keeps this bundle independent of the EMF integration bundle that defines the sample action.
  */
 public final class ModelExplorerView extends ViewPart {
 
     public static final String ID = "com.vellum.workbench.ui.modelExplorer";
 
+    private static final String LOAD_SAMPLE_COMMAND = "com.vellum.workbench.emf.loadSampleLibrary";
+    private static final String CONNECT_COMMAND = "com.vellum.workbench.ui.connect";
+
+    private Composite stack;
+    private StackLayout stackLayout;
+    private Composite emptyPane;
     private TreeViewer viewer;
     private WorkspaceModel model;
     private WorkspaceListener listener;
 
     @Override
     public void createPartControl(Composite parent) {
-        viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
+        parent.setLayout(new FillLayout());
+        stack = new Composite(parent, SWT.NONE);
+        stackLayout = new StackLayout();
+        stack.setLayout(stackLayout);
+
+        viewer = new TreeViewer(stack, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
         viewer.setContentProvider(new WorkspaceContentProvider());
         viewer.setLabelProvider(new WorkspaceLabelProvider());
         viewer.setUseHashlookup(true);
+
+        emptyPane = createEmptyPane(stack);
 
         model = WorkbenchSession.workspaceModel();
         viewer.setInput(model);
@@ -43,6 +69,33 @@ public final class ModelExplorerView extends ViewPart {
 
         createContextMenu();
         getSite().setSelectionProvider(viewer);
+        updateVisiblePane();
+    }
+
+    /** The "get started" panel shown when the workspace has no projects; its links drive the onboarding commands. */
+    private Composite createEmptyPane(Composite parent) {
+        Composite pane = new Composite(parent, SWT.NONE);
+        GridLayout layout = new GridLayout(1, false);
+        layout.marginWidth = 20;
+        layout.marginHeight = 20;
+        layout.verticalSpacing = 8;
+        pane.setLayout(layout);
+
+        Label heading = new Label(pane, SWT.WRAP);
+        heading.setText("No models in your workspace yet.");
+        heading.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+        Link loadSample = new Link(pane, SWT.NONE);
+        loadSample.setText("<a>Load a sample to get started</a> — the Gutenberg Library example.");
+        loadSample.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+        loadSample.addListener(SWT.Selection, e -> runCommand(LOAD_SAMPLE_COMMAND));
+
+        Link connect = new Link(pane, SWT.NONE);
+        connect.setText("Or <a>connect to a server</a> to check out an existing model.");
+        connect.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+        connect.addListener(SWT.Selection, e -> runCommand(CONNECT_COMMAND));
+
+        return pane;
     }
 
     private void createContextMenu() {
@@ -59,6 +112,20 @@ public final class ModelExplorerView extends ViewPart {
         manager.add(new Separator(IWorkbenchActionConstants.MB_ADDITIONS));
     }
 
+    /** Executes a workbench command by id (the empty-state links); reports a clear message if it can't run. */
+    private void runCommand(String commandId) {
+        IHandlerService handlers = getSite().getService(IHandlerService.class);
+        if (handlers == null) {
+            return;
+        }
+        try {
+            handlers.executeCommand(commandId, null);
+        } catch (Exception failed) { // ExecutionException / Not{Defined,Enabled,Handled}Exception
+            MessageDialog.openError(getSite().getShell(), "Vellum",
+                    "Could not run the action.\n\n" + failed.getMessage());
+        }
+    }
+
     private void refreshAsync() {
         if (viewer == null || viewer.getControl().isDisposed()) {
             return;
@@ -66,6 +133,7 @@ public final class ModelExplorerView extends ViewPart {
         viewer.getControl().getDisplay().asyncExec(() -> {
             if (!viewer.getControl().isDisposed()) {
                 viewer.refresh();
+                updateVisiblePane();
             }
         });
     }
@@ -74,7 +142,18 @@ public final class ModelExplorerView extends ViewPart {
     public void refresh() {
         if (viewer != null && !viewer.getControl().isDisposed()) {
             viewer.refresh();
+            updateVisiblePane();
         }
+    }
+
+    /** Shows the tree once the workspace has projects, the get-started hint while it is empty. */
+    private void updateVisiblePane() {
+        if (stack == null || stack.isDisposed()) {
+            return;
+        }
+        boolean empty = model == null || model.projects().isEmpty();
+        stackLayout.topControl = empty ? emptyPane : viewer.getControl();
+        stack.layout();
     }
 
     @Override
