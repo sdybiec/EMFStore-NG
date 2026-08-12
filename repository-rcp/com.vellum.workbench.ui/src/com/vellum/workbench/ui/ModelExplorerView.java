@@ -1,11 +1,16 @@
 package com.vellum.workbench.ui;
 
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.IMenuManager;
+import org.eclipse.jface.action.IToolBarManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StackLayout;
@@ -17,7 +22,10 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.eclipse.swt.widgets.Menu;
+import org.eclipse.ui.IPartListener2;
 import org.eclipse.ui.IWorkbenchActionConstants;
+import org.eclipse.ui.IWorkbenchPart;
+import org.eclipse.ui.IWorkbenchPartReference;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.part.ViewPart;
 
@@ -46,6 +54,8 @@ public final class ModelExplorerView extends ViewPart {
     private WorkspaceModel model;
     private WorkspaceListener listener;
     private Runnable sessionListener;
+    private boolean linkWithEditor;
+    private IPartListener2 partListener;
 
     @Override
     public void createPartControl(Composite parent) {
@@ -62,6 +72,7 @@ public final class ModelExplorerView extends ViewPart {
         emptyPane = createEmptyPane(stack);
 
         createContextMenu();
+        contributeToActionBars();
         getSite().setSelectionProvider(viewer);
 
         // The advisor sets the workspace model in postStartup — after this view is built — so bind to whatever is
@@ -69,6 +80,85 @@ public final class ModelExplorerView extends ViewPart {
         bindModel();
         sessionListener = this::onSessionChanged;
         WorkbenchSession.addSessionListener(sessionListener);
+    }
+
+    /** The view's local affordances (toolbar + view menu): Refresh, Collapse All, and a Link-with-Editor toggle. */
+    private void contributeToActionBars() {
+        Action refresh = new Action("Refresh") {
+            @Override
+            public void run() {
+                bindModel(); // re-fetch the model, re-pull directory listings, re-evaluate the empty-state pane
+            }
+        };
+        refresh.setToolTipText("Refresh the workspace tree");
+
+        Action collapseAll = new Action("Collapse All") {
+            @Override
+            public void run() {
+                viewer.collapseAll();
+            }
+        };
+        collapseAll.setToolTipText("Collapse all projects");
+
+        Action linkAction = new Action("Link with Editor", IAction.AS_CHECK_BOX) {
+            @Override
+            public void run() {
+                setLinkWithEditor(isChecked());
+            }
+        };
+        linkAction.setToolTipText("Select the active editor's project in the tree");
+
+        IToolBarManager toolBar = getViewSite().getActionBars().getToolBarManager();
+        toolBar.add(refresh);
+        toolBar.add(collapseAll);
+        toolBar.add(linkAction);
+
+        IMenuManager viewMenu = getViewSite().getActionBars().getMenuManager();
+        viewMenu.add(refresh);
+        viewMenu.add(collapseAll);
+        viewMenu.add(linkAction);
+    }
+
+    /** Turns Link-with-Editor on/off: installs a part listener that selects the active editor's project when on. */
+    private void setLinkWithEditor(boolean enabled) {
+        linkWithEditor = enabled;
+        if (enabled) {
+            if (partListener == null) {
+                partListener = new IPartListener2() {
+                    @Override
+                    public void partActivated(IWorkbenchPartReference ref) {
+                        linkToEditor(ref.getPart(false));
+                    }
+
+                    @Override
+                    public void partBroughtToTop(IWorkbenchPartReference ref) {
+                        linkToEditor(ref.getPart(false));
+                    }
+                };
+                getSite().getPage().addPartListener(partListener);
+            }
+            linkToEditor(getSite().getPage().getActiveEditor()); // sync to whatever is active now
+        } else if (partListener != null) {
+            getSite().getPage().removePartListener(partListener);
+            partListener = null;
+        }
+    }
+
+    /** Selects (and reveals) the project the given editor is showing, when Link-with-Editor is on. */
+    private void linkToEditor(IWorkbenchPart part) {
+        if (!linkWithEditor || model == null || !(part instanceof WorkspaceModelEditor editor)) {
+            return;
+        }
+        String projectId = editor.editingProjectId();
+        if (projectId == null) {
+            return;
+        }
+        for (ProjectNode node : model.projects()) {
+            if (node.projectId().equals(projectId)) {
+                viewer.setSelection(new StructuredSelection(node), true);
+                return;
+            }
+        }
     }
 
     /** Session changes may arrive off the UI thread; marshal the re-bind onto the display. */
@@ -194,6 +284,9 @@ public final class ModelExplorerView extends ViewPart {
     public void dispose() {
         if (sessionListener != null) {
             WorkbenchSession.removeSessionListener(sessionListener);
+        }
+        if (partListener != null && getSite() != null && getSite().getPage() != null) {
+            getSite().getPage().removePartListener(partListener);
         }
         if (model != null && listener != null) {
             model.removeListener(listener);

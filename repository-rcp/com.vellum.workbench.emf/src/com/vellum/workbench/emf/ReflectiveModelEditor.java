@@ -144,6 +144,11 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
     }
 
     @Override
+    public String editingProjectId() {
+        return getEditorInput() instanceof ReflectiveModelEditorInput input ? input.projectId() : null;
+    }
+
+    @Override
     public void reloadIfShowing(String projectId) {
         if (!readOnly
                 && getEditorInput() instanceof ReflectiveModelEditorInput input

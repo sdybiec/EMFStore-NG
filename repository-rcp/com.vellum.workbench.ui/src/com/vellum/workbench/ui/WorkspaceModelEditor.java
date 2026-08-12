@@ -10,4 +10,13 @@ public interface WorkspaceModelEditor {
 
     /** If this editor is live-editing {@code projectId}, re-materialize it from the current workspace state. */
     void reloadIfShowing(String projectId);
+
+    /**
+     * The id of the project this editor is showing, or {@code null} if it is not tied to a workspace project. Lets the
+     * Model Explorer's Link-with-Editor affordance select the project of the active editor without depending on the
+     * concrete editor input type. Defaults to {@code null}; concrete editors override.
+     */
+    default String editingProjectId() {
+        return null;
+    }
 }
