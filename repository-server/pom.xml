@@ -85,6 +85,39 @@
   </dependencies>
 
   <build>
+    <pluginManagement>
+      <plugins>
+        <!-- m2e (Eclipse) only, ignored by command-line Maven: don't run copy-dependencies during Eclipse
+             workspace builds. It copies runtime deps — including the reactor sibling repository-core — into
+             server-dist, but an incremental IDE build has not packaged the reactor jars yet (MDEP-187), so the
+             goal fails there. The server-dist is a packaging/launch concern handled by `mvn package`; skipping it
+             in the IDE removes the spurious build error without changing the command-line build. -->
+        <plugin>
+          <groupId>org.eclipse.m2e</groupId>
+          <artifactId>lifecycle-mapping</artifactId>
+          <version>1.0.0</version>
+          <configuration>
+            <lifecycleMappingMetadata>
+              <pluginExecutions>
+                <pluginExecution>
+                  <pluginExecutionFilter>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <versionRange>[0,)</versionRange>
+                    <goals>
+                      <goal>copy-dependencies</goal>
+                    </goals>
+                  </pluginExecutionFilter>
+                  <action>
+                    <ignore/>
+                  </action>
+                </pluginExecution>
+              </pluginExecutions>
+            </lifecycleMappingMetadata>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <!-- Assemble a plain-Maven launchable "server dist" under target/server-dist: this module's own jar plus its
            runtime dependencies (repository-core + slf4j-api). jetty is provided and h2/ldap/etc. are test-scoped, so

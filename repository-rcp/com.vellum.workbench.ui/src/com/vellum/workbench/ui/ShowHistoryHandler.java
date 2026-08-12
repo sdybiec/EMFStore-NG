@@ -3,6 +3,7 @@ package com.vellum.workbench.ui;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.commands.ExecutionException;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.ui.IViewPart;
 import org.eclipse.ui.IWorkbenchPage;
@@ -24,7 +25,7 @@ public final class ShowHistoryHandler extends AbstractHandler {
             if (view instanceof HistoryBrowserView history && project != null) {
                 history.showProject(project);
             }
-        } catch (PartInitException failed) {
+        } catch (PartInitException | ExecutionException failed) {
             MessageDialog.openError(HandlerUtil.getActiveShell(event), "Show History",
                     "Could not open the History Browser.\n\n" + failed.getMessage());
         }

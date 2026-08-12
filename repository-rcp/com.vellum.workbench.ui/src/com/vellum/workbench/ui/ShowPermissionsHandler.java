@@ -3,6 +3,7 @@ package com.vellum.workbench.ui;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.commands.ExecutionException;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.ui.IViewPart;
 import org.eclipse.ui.IWorkbenchPage;
@@ -24,7 +25,7 @@ public final class ShowPermissionsHandler extends AbstractHandler {
             if (view instanceof PermissionsView permissions && project != null) {
                 permissions.showProject(project);
             }
-        } catch (PartInitException failed) {
+        } catch (PartInitException | ExecutionException failed) {
             MessageDialog.openError(HandlerUtil.getActiveShell(event), "Permissions",
                     "Could not open the Permissions view.\n\n" + failed.getMessage());
         }

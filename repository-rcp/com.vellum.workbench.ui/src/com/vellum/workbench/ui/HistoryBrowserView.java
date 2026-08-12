@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
 import java.util.function.Function;
 import org.eclipse.jface.action.MenuManager;
