@@ -17,7 +17,9 @@ import org.eclipse.emf.ecore.EPackage;
  * both resolve. {@link #resolve} checks the loaded metamodels first, then falls back to the global registry.
  *
  * <p>Lives in the client-kit EMF layer (ADR 0005), server-free, so it is headless-testable and reusable by any client
- * — the RCP workbench binds its {@code MetamodelResolver} to an instance of this registry.
+ * — the RCP workbench binds its {@code MetamodelResolver} to an instance of this registry. The map-touching methods
+ * are {@code synchronized} so the workbench singleton is safe to register into from a background thread (e.g. the
+ * startup registrar that pre-loads the bundled sample metamodels) while the UI thread resolves.
  */
 public final class MetamodelRegistry {
 
@@ -25,7 +27,7 @@ public final class MetamodelRegistry {
     private final Map<String, EPackage> byNsUri = new LinkedHashMap<>();
 
     /** Registers {@code metamodel} and every package it reaches, keyed by namespace URI. Fluent. */
-    public MetamodelRegistry register(EPackage metamodel) {
+    public synchronized MetamodelRegistry register(EPackage metamodel) {
         for (EPackage reachable : EmfTypes.reachable(metamodel)) {
             if (reachable.getNsURI() != null) {
                 byNsUri.put(reachable.getNsURI(), reachable);
@@ -35,7 +37,7 @@ public final class MetamodelRegistry {
     }
 
     /** Loads every {@code EPackage} in the {@code .ecore} at {@code ecoreUri} and registers it. Fluent. */
-    public MetamodelRegistry load(URI ecoreUri) {
+    public synchronized MetamodelRegistry load(URI ecoreUri) {
         for (EPackage metamodel : mapper.loadMetamodel(mapper.newResourceSet(), ecoreUri)) {
             register(metamodel);
         }
@@ -43,7 +45,7 @@ public final class MetamodelRegistry {
     }
 
     /** The metamodel for {@code nsUri}: a loaded one first, else EMF's global registry, else empty. */
-    public Optional<EPackage> resolve(String nsUri) {
+    public synchronized Optional<EPackage> resolve(String nsUri) {
         if (nsUri == null || nsUri.isBlank()) {
             return Optional.empty();
         }
@@ -55,12 +57,12 @@ public final class MetamodelRegistry {
     }
 
     /** The namespace URIs registered in this registry (not counting the global-registry fallback). */
-    public Set<String> registeredNsUris() {
+    public synchronized Set<String> registeredNsUris() {
         return new LinkedHashSet<>(byNsUri.keySet());
     }
 
     /** Whether a metamodel is available for {@code nsUri} (loaded here or globally registered). */
-    public boolean isRegistered(String nsUri) {
+    public synchronized boolean isRegistered(String nsUri) {
         return resolve(nsUri).isPresent();
     }
 }
