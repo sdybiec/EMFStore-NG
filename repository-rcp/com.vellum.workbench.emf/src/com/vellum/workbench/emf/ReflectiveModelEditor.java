@@ -26,7 +26,6 @@ import org.eclipse.emf.edit.provider.IDisposable;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
-import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 import org.eclipse.emf.edit.ui.provider.UnwrappingSelectionProvider;
 import org.eclipse.jface.action.IMenuListener;
 import org.eclipse.jface.action.IMenuManager;
@@ -211,7 +210,7 @@ public final class ReflectiveModelEditor extends EditorPart
         }
         buildLiveResource(((ReflectiveModelEditorInput) getEditorInput()).getName());
         viewer.setContentProvider(new LazyEmfTreeContentProvider());
-        viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
+        viewer.setLabelProvider(new ReflectiveNodeLabelProvider());
         viewer.setInput(resource);
         revealInitialContent();
         if (previous instanceof IDisposable disposable) {
@@ -224,10 +223,10 @@ public final class ReflectiveModelEditor extends EditorPart
     @Override
     public void createPartControl(Composite parent) {
         // SWT.VIRTUAL + a lazy content provider so a huge branch renders only the rows on screen, not a widget per
-        // descendant. Labels still come from the item providers via the AdapterFactoryLabelProvider.
+        // descendant. Labels come from the lightweight ReflectiveNodeLabelProvider — no per-row item-provider work.
         viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL | SWT.VIRTUAL);
         viewer.setContentProvider(new LazyEmfTreeContentProvider());
-        viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
+        viewer.setLabelProvider(new ReflectiveNodeLabelProvider());
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
         revealInitialContent();
