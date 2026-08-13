@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.client.workspace.directory;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.InMemoryModelElement;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import org.junit.jupiter.api.Test;
@@ -95,6 +96,44 @@ class DirectoryFacadeTest {
         ModelElementId a = dir.createFolder("", "A");
         dir.createFolder("A", "B");
         assertThrows(IllegalArgumentException.class, () -> dir.move(a, "A/B"));  // cycle
+    }
+
+    @Test void structureIndexReflectsMutationsAfterBrowsing() {
+        // The structure-node index is cached across browse calls (so a large project's domain graph is not rescanned
+        // every time). A create after a browse must still show up — i.e. the cache is invalidated on mutation.
+        DirectoryFacade dir = facade();
+        dir.createFolder("", "Fiction");
+        assertEquals(1, dir.list("").size());                 // browse — populates the index cache
+
+        dir.createModel("", "Atlas", null);                   // mutate after the cache is warm
+        List<DirNode> root = dir.list("");
+        assertEquals(2, root.size(), "the node created after browsing is reflected");
+        assertTrue(root.stream().anyMatch(n -> n.name().equals("Atlas")));
+
+        dir.delete(dir.resolve("Fiction"), FolderDeletePolicy.REQUIRE_EMPTY);
+        assertEquals(1, dir.list("").size(), "a delete after browsing is reflected too");
+    }
+
+    @Test void structureIndexReflectsOutOfBandMutations() {
+        // A server update/merge applies operations straight to the project (not through the facade). Because the
+        // index is keyed on the project's structuralVersion — which every add/remove bumps regardless of path — a
+        // structure node that appears out-of-band after a browse is still picked up on the next browse.
+        InMemoryProject project = new InMemoryProject();
+        ProjectSpace space = new ProjectSpace("proj", project);
+        DirectoryFacade dir = new DirectoryFacade(space);
+        dir.createFolder("", "Fiction");
+        assertEquals(1, dir.list("").size());                 // warm the cache
+
+        // Simulate an incoming update: add a Model node under the root directly on the project, bypassing the facade.
+        ModelElementId rootId = dir.resolve("");
+        InMemoryModelElement incoming = new InMemoryModelElement(ModelElementId.create(), "Model");
+        incoming.setAttribute(Structure.NAME, "Pulled");
+        incoming.references(Structure.CONTAINER).add(rootId);
+        project.addElement(incoming);
+
+        List<DirNode> root = dir.list("");
+        assertEquals(2, root.size(), "the out-of-band node is reflected after the cache was warm");
+        assertTrue(root.stream().anyMatch(n -> n.name().equals("Pulled")));
     }
 
     @Test void searchIsScopedAndKindFiltered() {

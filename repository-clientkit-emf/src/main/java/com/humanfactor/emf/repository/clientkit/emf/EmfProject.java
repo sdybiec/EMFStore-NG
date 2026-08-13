@@ -35,6 +35,9 @@ public final class EmfProject implements Project {
     private final EPackage metamodel;
     private final EmfElementIds ids;
     private final Map<ModelElementId, EObject> byId = new LinkedHashMap<>();
+    // Bumped only when byId's key set changes (see Project.structuralVersion). elementIds() derives from byId,
+    // so this tracks exactly the mutations that would change a consumer's index of the id set.
+    private long structuralVersion;
 
     public EmfProject(XMIResource resource, EPackage metamodel) {
         this.resource = resource;
@@ -66,6 +69,7 @@ public final class EmfProject implements Project {
             eo = EcoreUtil.create(eClass);
             resource.setID(eo, element.id().value());
             byId.put(element.id(), eo);
+            structuralVersion++; // a new id joined the project
             resource.getContents().add(eo); // a root until a containment reference re-parents it
         }
         for (Map.Entry<String, Object> attr : element.attributes().entrySet()) {
@@ -88,6 +92,7 @@ public final class EmfProject implements Project {
     public void removeElement(ModelElementId id) {
         EObject eo = byId.remove(id);
         if (eo != null) {
+            structuralVersion++;
             EcoreUtil.remove(eo);
         }
     }
@@ -95,6 +100,11 @@ public final class EmfProject implements Project {
     @Override
     public Iterable<ModelElementId> elementIds() {
         return new ArrayList<>(byId.keySet());
+    }
+
+    @Override
+    public long structuralVersion() {
+        return structuralVersion;
     }
 
     @Override

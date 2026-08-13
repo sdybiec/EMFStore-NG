@@ -23,6 +23,9 @@ public final class WorkspaceLabelProvider extends LabelProvider {
         if (element instanceof StructuredEntry entry) {
             return entry.node().name();
         }
+        if (element instanceof LoadingNode) {
+            return "Loading…"; // shown while the project space is materialized on a background thread
+        }
         return String.valueOf(element);
     }
 

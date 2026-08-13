@@ -32,6 +32,15 @@ public final class DirectoryFacade {
 
     private final ProjectSpace projectSpace;
 
+    // The reserved-structure node ids, cached so browse operations don't rescan the whole project on every call —
+    // the project also holds the domain graph (tens of thousands of elements). The cache is keyed on the project's
+    // structuralVersion (which changes exactly when an element is added or removed), so it stays valid across pure
+    // attribute/reference edits (rename, move) — whose live values every read re-fetches anyway — and is rebuilt on
+    // the next browse after any add/remove, no matter the path: a local structure edit, a replayed server update, or
+    // a merge. Rebuilt lazily.
+    private List<ModelElementId> structureNodesCache;
+    private long structureNodesVersion;
+
     public DirectoryFacade(ProjectSpace projectSpace) { this.projectSpace = projectSpace; }
 
     // ---------------- addressing (spec §6.2) ----------------
@@ -258,6 +267,8 @@ public final class DirectoryFacade {
     private void applyRecord(AbstractOperation op) {
         op.apply(project());
         projectSpace.record(op);
+        // No explicit cache invalidation: a create/delete bumps the project's structuralVersion (which
+        // structureNodes() checks); a rename/move changes no id, so the cached id set stays valid.
     }
 
     private ModelElement el(ModelElementId id) { return project().element(id); }
@@ -287,9 +298,15 @@ public final class DirectoryFacade {
     }
 
     private List<ModelElementId> structureNodes() {
+        long version = project().structuralVersion();
+        List<ModelElementId> cached = structureNodesCache;
+        if (cached != null && version == structureNodesVersion) return cached;
         List<ModelElementId> nodes = new ArrayList<>();
         for (ModelElementId id : project().elementIds()) if (isStructureNode(id)) nodes.add(id);
-        return nodes;
+        // Kept unmodifiable so the shared cached list can never be corrupted by a caller (browse paths only read it).
+        structureNodesCache = List.copyOf(nodes);
+        structureNodesVersion = version;
+        return structureNodesCache;
     }
 
     private List<ModelElementId> childrenOf(ModelElementId folderId) {

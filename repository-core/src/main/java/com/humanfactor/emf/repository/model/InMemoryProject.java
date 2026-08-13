@@ -16,6 +16,10 @@ public final class InMemoryProject implements Project, Serializable {
 
     private final Map<ModelElementId, ModelElement> elements = new LinkedHashMap<>();
 
+    // Bumped only when the key set actually changes (add of a new id, remove of a present id). transient: a
+    // deserialized project starts a fresh counter, which is correct — any index built over it starts fresh too.
+    private transient long structuralVersion;
+
     @Override
     public boolean contains(ModelElementId id) {
         return elements.containsKey(id);
@@ -28,17 +32,26 @@ public final class InMemoryProject implements Project, Serializable {
 
     @Override
     public void addElement(ModelElement element) {
-        elements.put(element.id(), element);
+        if (elements.put(element.id(), element) == null) {
+            structuralVersion++; // a new id (replacing an existing element leaves the id set unchanged)
+        }
     }
 
     @Override
     public void removeElement(ModelElementId id) {
-        elements.remove(id);
+        if (elements.remove(id) != null) {
+            structuralVersion++;
+        }
     }
 
     @Override
     public Iterable<ModelElementId> elementIds() {
         return new ArrayList<>(elements.keySet());
+    }
+
+    @Override
+    public long structuralVersion() {
+        return structuralVersion;
     }
 
     /** A deep, independent copy of the whole project state. */

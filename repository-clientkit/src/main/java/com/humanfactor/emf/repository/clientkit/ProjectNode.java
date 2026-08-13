@@ -24,8 +24,10 @@ public final class ProjectNode {
     private final WorkspaceLocator locator;
     private ProjectState state;
 
-    private ProjectSpace projectSpace; // null until opened
-    private DirectoryFacade directory; // null until opened
+    // volatile: the Model Explorer opens a project on a background thread (so a large snapshot does not stall the UI)
+    // and then reads it back on the UI thread once notified — the write must be visible across that hand-off.
+    private volatile ProjectSpace projectSpace; // null until opened
+    private volatile DirectoryFacade directory; // null until opened
 
     ProjectNode(ProjectSpaceHandle handle, ProjectState state, WorkspaceLocator locator) {
         this.handle = Objects.requireNonNull(handle, "handle");
@@ -63,10 +65,11 @@ public final class ProjectNode {
      * Materialize the project space lazily and cache it (drill-down §6, §8). Idempotent: repeated calls
      * return the same instance and open the store only once.
      */
-    public ProjectSpace open() {
+    public synchronized ProjectSpace open() {
         if (projectSpace == null) {
-            projectSpace = locator.open(handle);
-            directory = new DirectoryFacade(projectSpace);
+            ProjectSpace opened = locator.open(handle); // the costly step (snapshot read + pending-log replay)
+            directory = new DirectoryFacade(opened);
+            projectSpace = opened; // publish last: isOpen() must not observe a project space before its directory
         }
         return projectSpace;
     }
