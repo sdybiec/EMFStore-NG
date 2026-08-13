@@ -1,7 +1,6 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.LazyTreeModel;
-import com.humanfactor.emf.repository.clientkit.emf.MoreNode;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -85,18 +84,6 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
             TreeProfiler.record("updateElement.replace", t2 - t1);
             TreeProfiler.record("updateElement.hasChildren", t3 - t2);
             TreeProfiler.record("updateElement.total", t3 - t0);
-        }
-    }
-
-    /** Reveal the next window of a paged node's children (a {@link MoreNode} was activated), then refresh it. */
-    void showMore(MoreNode node) {
-        if (model == null || viewer == null || viewer.getControl().isDisposed()) {
-            return;
-        }
-        Object parent = node.parent();
-        if (model.showMore(parent)) {
-            viewer.setChildCount(parent, model.childCount(parent));
-            viewer.refresh(parent);
         }
     }
 

@@ -70,33 +70,72 @@ class LazyTreeModelTest {
     }
 
     @Test
-    void largeChildListIsWindowedWithAMoreNode() {
+    void largeChildListIsWindowedWithAMoreNodeChunk() {
         build(10);
         LazyTreeModel model = new LazyTreeModel(resource, 4); // reveal 4 at a time
 
-        assertEquals(5, model.childCount(library), "4 shown + 1 'more' node");
+        assertEquals(5, model.childCount(library), "4 real children + 1 'more' chunk");
         for (int i = 0; i < 4; i++) {
             assertTrue(model.child(library, i) instanceof EObject, "first window is real children");
         }
         Object more = model.child(library, 4);
-        assertTrue(more instanceof MoreNode, "the 5th slot is the 'show more' node");
+        assertTrue(more instanceof MoreNode, "the 5th slot is a 'more' chunk");
         assertEquals(6, ((MoreNode) more).remaining(), "6 of 10 still hidden");
-        assertFalse(model.hasChildren(more), "the 'more' node is a leaf");
-        assertSame(library, model.parent(more), "its parent is the windowed node");
+        assertTrue(model.hasChildren(more), "the 'more' chunk is an expandable branch, not a leaf");
+        assertSame(library, model.parent(more), "the first chunk hangs directly off the windowed node");
+        assertNull(model.child(library, 5), "nothing past the 'more' slot");
     }
 
     @Test
-    void showMoreRevealsTheNextWindow() {
+    void moreChunksChainAndKeepEveryNodeBoundedToOneWindow() {
         build(10);
         LazyTreeModel model = new LazyTreeModel(resource, 4);
-        assertEquals(5, model.childCount(library));
+        List<?> ws = (List<?>) library.eGet(writers);
 
-        assertTrue(model.showMore(library));
-        assertEquals(9, model.childCount(library), "8 shown + 1 'more' node");
+        // The first chunk reveals the next window of real children, then a deeper chunk for the rest —
+        // so no node (owner or chunk) ever holds more than one window plus a trailing 'more'.
+        MoreNode first = (MoreNode) model.child(library, 4);
+        assertEquals(5, model.childCount(first), "a chunk holds at most one window + its own 'more'");
+        for (int i = 0; i < 4; i++) {
+            assertSame(ws.get(4 + i), model.child(first, i), "the chunk reveals writers 4..7");
+        }
+        MoreNode second = (MoreNode) model.child(first, 4);
+        assertEquals(2, second.remaining(), "2 of 10 still hidden behind the second chunk");
+        assertEquals(first, model.parent(second), "a deeper chunk's parent is the preceding chunk");
 
-        assertTrue(model.showMore(library));
-        assertEquals(10, model.childCount(library), "all 10 shown, no 'more' node");
-        assertFalse(model.showMore(library), "nothing left to reveal");
+        // The tail chunk shows the remaining two writers with no further 'more' node.
+        assertEquals(2, model.childCount(second), "the tail chunk shows the remainder, no 'more'");
+        assertSame(ws.get(8), model.child(second, 0));
+        assertSame(ws.get(9), model.child(second, 1));
+        assertNull(model.child(second, 2), "nothing past the last real child");
+        assertTrue(model.hasChildren(second), "a chunk with real children is a branch");
+    }
+
+    @Test
+    void everyNodeStaysBoundedWhilePagingAHugeListToTheEnd() {
+        // The regression guard: paging a large list must keep EVERY node bounded to one window, so the native tree's
+        // per-node cost stays flat. (The prior design grew one node's window without bound, making paging quadratic.)
+        int total = 25_000;
+        int window = 1_000;
+        build(total);
+        LazyTreeModel model = new LazyTreeModel(resource, window);
+
+        int seenRealChildren = 0;
+        int previousRemaining = Integer.MAX_VALUE;
+        Object node = library;
+        while (true) {
+            int count = model.childCount(node);
+            assertTrue(count <= window + 1, "no node holds more than one window (+ its 'more'): " + count);
+            Object last = model.child(node, count - 1);
+            seenRealChildren += (last instanceof MoreNode) ? count - 1 : count;
+            if (!(last instanceof MoreNode more)) {
+                break; // reached the tail chunk — no further 'more'
+            }
+            assertTrue(more.remaining() < previousRemaining, "the hidden count shrinks down the chain");
+            previousRemaining = more.remaining();
+            node = more;
+        }
+        assertEquals(total, seenRealChildren, "descending the chunk chain reaches every real child exactly once");
     }
 
     @Test

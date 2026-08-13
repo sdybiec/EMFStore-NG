@@ -36,7 +36,8 @@ final class ReflectiveNodeLabelProvider extends LabelProvider {
 
     private static String label(Object element) {
         if (element instanceof MoreNode more) {
-            return "Show " + more.remaining() + " more…"; // reveal the next page of a large child list
+            // An expandable chunk node — expand it to reveal the next page of a large child list.
+            return String.format("%,d more…", more.remaining());
         }
         return element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
     }
