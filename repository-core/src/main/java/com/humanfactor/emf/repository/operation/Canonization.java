@@ -1,8 +1,12 @@
 package com.humanfactor.emf.repository.operation;
 
+import com.humanfactor.emf.repository.model.ModelElementId;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Sequence-level canonization of operation lists (spec §5.3). Where {@link AbstractOperation#canonize()}
@@ -43,7 +47,34 @@ public final class Canonization {
         for (AbstractOperation op : operations) {
             canonized.add(op.canonize());
         }
-        return reduce(canonized);
+        return dropRedundantDeletes(reduce(canonized));
+    }
+
+    /**
+     * Drop a delete of an element an earlier operation in the sequence already deleted, with no re-create in
+     * between — a redundant second delete. Well-formed history never produces one (you cannot delete an element
+     * twice), so this is inert on the sequences the change recorders emit; it defends the commit path against a
+     * duplicate delete that slipped into the pending log (e.g. an element deleted, then — after a stale editor
+     * re-materialization showed it again — deleted a second time). The server would otherwise reject the whole
+     * commit with "delete of unknown element", stranding every other edit in the batch. Runs at top level only; a
+     * delete captured inside a composite keeps its subtree, which the composite needs to stay reversible.
+     */
+    private static List<AbstractOperation> dropRedundantDeletes(List<AbstractOperation> operations) {
+        Set<ModelElementId> deleted = new HashSet<>();
+        List<AbstractOperation> out = new ArrayList<>(operations.size());
+        for (AbstractOperation op : operations) {
+            if (op instanceof CreateDeleteOperation cd) {
+                if (cd.isDelete()) {
+                    if (!deleted.add(cd.modelElementId())) {
+                        continue; // already deleted earlier in this sequence — a no-op, drop it
+                    }
+                } else {
+                    deleted.remove(cd.modelElementId()); // re-created, so a later delete of it is valid again
+                }
+            }
+            out.add(op);
+        }
+        return out;
     }
 
     /**
