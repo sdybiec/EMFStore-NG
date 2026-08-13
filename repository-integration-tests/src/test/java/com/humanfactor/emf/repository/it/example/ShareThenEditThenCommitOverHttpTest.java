@@ -23,11 +23,24 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
+import java.net.Authenticator;
+import java.net.CookieHandler;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
+import java.net.http.HttpResponse.PushPromiseHandler;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
@@ -222,9 +235,55 @@ class ShareThenEditThenCommitOverHttpTest {
     }
 
     private RepositoryHttpClient login(String user) {
-        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, new WireLoggingHttpClient(HttpClient.newHttpClient()));
         client.login(user, "pw");
         return client;
+    }
+
+    /**
+     * A transparent {@link HttpClient} that prints each request's method + path (+ request body size) and the response
+     * status as it crosses the wire, then delegates to a real client. It exists only to make the HTTP round-trips of
+     * share / commit / checkout visible in the test log — the traffic is genuinely going over TCP to the embedded
+     * {@link RepositoryHttpServer}, not stubbed.
+     */
+    private static final class WireLoggingHttpClient extends HttpClient {
+        private final HttpClient delegate;
+
+        WireLoggingHttpClient(HttpClient delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public <T> HttpResponse<T> send(HttpRequest request, BodyHandler<T> responseBodyHandler)
+                throws java.io.IOException, InterruptedException {
+            long bytes = request.bodyPublisher().map(HttpRequest.BodyPublisher::contentLength).orElse(0L);
+            System.out.printf("[wire]  >> %-4s %s%s%n", request.method(), request.uri().getPath(),
+                    bytes > 0 ? " (" + bytes + " bytes)" : "");
+            HttpResponse<T> response = delegate.send(request, responseBodyHandler);
+            System.out.printf("[wire]  << %d  %s %s%n", response.statusCode(), request.method(), request.uri().getPath());
+            return response;
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, BodyHandler<T> handler) {
+            return delegate.sendAsync(request, handler);
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, BodyHandler<T> handler,
+                PushPromiseHandler<T> pushPromiseHandler) {
+            return delegate.sendAsync(request, handler, pushPromiseHandler);
+        }
+
+        @Override public Optional<CookieHandler> cookieHandler() { return delegate.cookieHandler(); }
+        @Override public Optional<Duration> connectTimeout() { return delegate.connectTimeout(); }
+        @Override public Redirect followRedirects() { return delegate.followRedirects(); }
+        @Override public Optional<ProxySelector> proxy() { return delegate.proxy(); }
+        @Override public SSLContext sslContext() { return delegate.sslContext(); }
+        @Override public SSLParameters sslParameters() { return delegate.sslParameters(); }
+        @Override public Optional<Authenticator> authenticator() { return delegate.authenticator(); }
+        @Override public Version version() { return delegate.version(); }
+        @Override public Optional<Executor> executor() { return delegate.executor(); }
     }
 
     private static void say(String line) {
