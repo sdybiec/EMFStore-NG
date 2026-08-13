@@ -541,23 +541,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Streams a blob download straight into {@code sink} without buffering it whole (spec §3.2). */
     public void getBlob(BlobRef ref, OutputStream sink) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/blobs/" + seg(ref.hash()))).GET();
-        if (sessionId != null) {
-            builder.header(SESSION_HEADER, sessionId);
-        }
-        applyRequestTimeout(builder);
-        HttpResponse<InputStream> resp;
-        try {
-            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-            lastResponseVersion = resp.version();
-        } catch (HttpTimeoutException e) {
-            throw new TransportException("request to " + base + " timed out", e);
-        } catch (IOException e) {
-            throw new TransportException("transport failure calling " + base, e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new TransportException("interrupted calling " + base, e);
-        }
+        HttpResponse<InputStream> resp = exchangeStream(
+                HttpRequest.newBuilder(base.resolve("/blobs/" + seg(ref.hash()))).GET());
         try (InputStream in = resp.body()) {
             if (resp.statusCode() / 100 != 2) {
                 String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -582,23 +567,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Reads a streamed (NDJSON) checkout: header line, then one element per line. */
     private CheckoutResult receiveCheckoutStream(String pathAndQuery) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET();
-        if (sessionId != null) {
-            builder.header(SESSION_HEADER, sessionId);
-        }
-        applyRequestTimeout(builder);
-        HttpResponse<InputStream> resp;
-        try {
-            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-            lastResponseVersion = resp.version();
-        } catch (HttpTimeoutException e) {
-            throw new TransportException("request to " + base + " timed out", e);
-        } catch (IOException e) {
-            throw new TransportException("transport failure calling " + base, e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new TransportException("interrupted calling " + base, e);
-        }
+        HttpResponse<InputStream> resp = exchangeStream(HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET());
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
                 throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null);
@@ -689,6 +658,51 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException("interrupted calling " + base, e);
+        }
+    }
+
+    /**
+     * Sends a streaming GET with the same transparent session recovery as {@link #send}: on a 401 for a request that
+     * carried a session, re-login and retry once. Reads are idempotent, so the retry is always safe. Returns the final
+     * response — 2xx for the caller to stream, or a non-2xx (a non-auth error, or a 401 that re-login could not clear)
+     * for the caller to map with its own error handling.
+     */
+    private HttpResponse<InputStream> exchangeStream(HttpRequest.Builder builder) {
+        applyRequestTimeout(builder);
+        String carried = sessionId;
+        if (carried != null) {
+            builder.setHeader(SESSION_HEADER, carried);
+        }
+        HttpResponse<InputStream> resp = sendStream(builder);
+        if (resp.statusCode() == 401 && carried != null && reauthenticate(carried)) {
+            drain(resp); // discard the rejected response's body before reusing the connection
+            builder.setHeader(SESSION_HEADER, sessionId);
+            resp = sendStream(builder);
+        }
+        return resp;
+    }
+
+    private HttpResponse<InputStream> sendStream(HttpRequest.Builder builder) {
+        try {
+            HttpResponse<InputStream> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            lastResponseVersion = resp.version();
+            return resp;
+        } catch (HttpTimeoutException e) {
+            throw new TransportException("request to " + base + " timed out", e);
+        } catch (IOException e) {
+            throw new TransportException("transport failure calling " + base, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TransportException("interrupted calling " + base, e);
+        }
+    }
+
+    /** Discards a response body we are not going to read (a 401 we are about to retry), best-effort. */
+    private static void drain(HttpResponse<InputStream> resp) {
+        try (InputStream body = resp.body()) {
+            body.readAllBytes();
+        } catch (IOException ignored) {
+            // best-effort: we are discarding an error body before retrying
         }
     }
 

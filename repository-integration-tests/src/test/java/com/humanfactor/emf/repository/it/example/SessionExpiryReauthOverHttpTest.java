@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.it.example;
 
+import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,7 +64,7 @@ class SessionExpiryReauthOverHttpTest {
         SessionManager sessions = new SessionManager(users, TTL_MILLIS, clockMillis::get); // injected clock
         SecuredRepositoryService secured = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
-        server = new RepositoryHttpServer(secured, sessions, 0).start();
+        server = new RepositoryHttpServer(secured, sessions, 0).withBlobStore(new InMemoryBlobStore()).start();
         baseUri = URI.create("http://localhost:" + server.port());
     }
 
@@ -94,6 +97,39 @@ class SessionExpiryReauthOverHttpTest {
 
         assertTrue(committed.isCommitted(), "the commit recovered from the expired session and landed");
         assertNotEquals(v0, committed.newVersion(), "it advanced the version past the shared root");
+    }
+
+    @Test
+    void aStreamingCheckoutAfterTheSessionExpiresRecoversWithAutoReauth() {
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient())
+                .withAutoReauthentication("alice", "pw");
+        client.login("alice", "pw");
+
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(X, "Thing"));
+        VersionId v0 = client.share("P", initial, LOG);
+
+        clockMillis.addAndGet(TTL_MILLIS + 1); // session expires before the read
+
+        // The streamed (NDJSON) checkout goes through the streaming read path — it must recover too.
+        CheckoutResult streamed = client.checkoutStream("P", Branch.DEFAULT);
+        assertEquals(v0, streamed.version(), "the streaming checkout recovered from the expired session");
+        assertEquals("Thing", streamed.project().element(X).type(), "and returned the project contents");
+    }
+
+    @Test
+    void aBlobDownloadAfterTheSessionExpiresRecoversWithAutoReauth() {
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient())
+                .withAutoReauthentication("alice", "pw");
+        client.login("alice", "pw");
+
+        byte[] payload = "an attachment's bytes".getBytes();
+        BlobRef ref = client.putBlob(payload); // uploaded while the session is fresh
+
+        clockMillis.addAndGet(TTL_MILLIS + 1); // session expires before the download
+
+        // The streaming blob download goes through the same read path — it must recover too.
+        assertArrayEquals(payload, client.getBlob(ref), "the blob download recovered from the expired session");
     }
 
     @Test
