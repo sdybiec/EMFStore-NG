@@ -55,10 +55,8 @@ public final class ModelRepositoriesView extends ViewPart {
         projectImage = image("icons/project.svg");
         viewer.setContentProvider(new ServerTreeContent());
         viewer.setLabelProvider(new ServerTreeLabels());
-        // Expand the server root so its projects show without a manual twistie. A fixed depth (server → projects),
-        // NOT ALL_LEVELS: the tree is only two levels, and unbounded auto-expand was the recursion amplifier behind a
-        // native COMCTL32 stack overflow during setInput (Windows SEH, exception 0xc00000fd) — bounding it removes that
-        // lever while keeping the same visible shape.
+        // Expand the server root so its projects show without a manual twistie. Two levels (server → projects) is the
+        // whole tree; a fixed depth also keeps auto-expand bounded regardless of the content.
         viewer.setAutoExpandLevel(2);
 
         bindSession();
@@ -67,35 +65,27 @@ public final class ModelRepositoriesView extends ViewPart {
         getSite().setSelectionProvider(viewer);
     }
 
-    /** Content: the tree's input is a {@link RepositoryServerNode}; its children are the project rows. */
+    /**
+     * Content: the viewer's <em>input</em> is a {@link RepositoryRoot} holder; the server node is its single root
+     * element, and that node's children are the project rows.
+     *
+     * <p>The holder matters. {@code AbstractTreeViewer.getRawChildren} resolves the children of any node that equals
+     * the viewer's <em>input</em> through {@link #getElements}, and the children of every other node through
+     * {@link #getChildren}. If the input WERE the {@link RepositoryServerNode} itself (and {@code getElements}
+     * returned that node), then expanding the server node — which equals the input — would go back through
+     * {@code getElements} and yield the server node again: the node becomes its own child, an infinitely deep
+     * {@code localhost → localhost → …} tree. Under {@code ALL_LEVELS} auto-expand that unbounded recursion is exactly
+     * what overflowed the native Windows tree control (COMCTL32, {@code STATUS_STACK_OVERFLOW}). Keeping the input a
+     * distinct holder means the server node is only ever reached as a child, through {@code getChildren}.
+     */
     private static final class ServerTreeContent implements ITreeContentProvider {
-        // A tripwire for a runaway/reentrant expansion: a two-level tree of a handful of projects should invoke these
-        // a handful of times. If a call count runs away, dump the driving call stack (once), and hard-cap to break the
-        // loop before it exhausts the native tree control's stack (the COMCTL32 crash). Reset when the input changes.
-        private static final java.util.concurrent.atomic.AtomicLong CALLS = new java.util.concurrent.atomic.AtomicLong();
-        private static final long TRIPWIRE = 2_000;
-        private static final long HARD_CAP = 50_000;
-
-        @Override
-        public void inputChanged(org.eclipse.jface.viewers.Viewer v, Object oldInput, Object newInput) {
-            CALLS.set(0);
-        }
-
         @Override
         public Object[] getElements(Object input) {
-            return input instanceof RepositoryServerNode server ? new Object[] {server} : new Object[0];
+            return input instanceof RepositoryRoot root ? new Object[] {root.server()} : new Object[0];
         }
 
         @Override
         public Object[] getChildren(Object parent) {
-            long n = CALLS.incrementAndGet();
-            if (n == TRIPWIRE) {
-                Diag.traceStack("ModelRepositories: getChildren called " + n + " times for one input — likely a "
-                        + "runaway tree expansion; dumping the driving stack");
-            }
-            if (n > HARD_CAP) {
-                return new Object[0]; // break the loop rather than let the native tree control stack-overflow
-            }
             return parent instanceof RepositoryServerNode server ? server.projects().toArray() : new Object[0];
         }
 
@@ -263,8 +253,18 @@ public final class ModelRepositoriesView extends ViewPart {
 
     private void setInput(RepositoryServerNode root) {
         if (viewer != null && !viewer.getControl().isDisposed()) {
-            viewer.setInput(root);
+            // Wrap in a holder so the server node is a tree element, never the viewer input itself — see
+            // ServerTreeContent for why the input must differ from any node in the tree.
+            viewer.setInput(root == null ? null : new RepositoryRoot(root));
         }
+    }
+
+    /**
+     * The viewer's input: a holder around the server root node. It exists only to be a distinct object from every node
+     * shown in the tree, so {@code AbstractTreeViewer} resolves the server node's children through {@code getChildren}
+     * (the projects) rather than, because the node equalled the input, back through {@code getElements} (itself).
+     */
+    private record RepositoryRoot(RepositoryServerNode server) {
     }
 
     private void runOnViewer(Runnable action) {
