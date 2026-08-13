@@ -1,6 +1,5 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.emf.MoreNode;
 import com.humanfactor.emf.repository.clientkit.emf.ReflectiveLabels;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.viewers.LabelProvider;
@@ -35,10 +34,6 @@ final class ReflectiveNodeLabelProvider extends LabelProvider {
     }
 
     private static String label(Object element) {
-        if (element instanceof MoreNode more) {
-            // An expandable chunk node — expand it to reveal the next page of a large child list.
-            return String.format("%,d more…", more.remaining());
-        }
         return element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
     }
 

@@ -266,8 +266,9 @@ public final class ReflectiveModelEditor extends EditorPart
         viewer.setLabelProvider(new ReflectiveNodeLabelProvider());
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
-        // A "N more…" node is an ordinary expandable branch: the native twisty (or double-click) reveals its next
-        // window lazily, so paging a huge child list needs no special handler and stays bounded per node.
+        // The tree mirrors the model's containment exactly — a container's children are its real children, at their
+        // natural indices, with no synthetic paging nodes. SWT.VIRTUAL renders only the rows on screen, so even a
+        // branch with tens of thousands of children stays cheap to scroll.
         revealInitialContent();
         getSite().setSelectionProvider(viewer);
         if (editingDomain != null) {

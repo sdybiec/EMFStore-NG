@@ -4,7 +4,6 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.LazyTreeModel;
-import com.humanfactor.emf.repository.clientkit.emf.MoreNode;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -34,20 +33,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
- * The reflective editor's chunked paging, shown over a real HTTP server. A Gutenberg library with thousands of
+ * The reflective editor's tree structure, shown over a real HTTP server. A Gutenberg library with thousands of
  * writers is shared and checked out <em>over the wire</em>, reconstituted into an EMF {@link XMIResource} exactly as
- * Open Model does ({@link EmfModelMapper#toResource}), and then paged with the same {@link LazyTreeModel} the editor's
- * virtualized tree uses. The point of the fix: the "N more…" tail is a <b>chain of chunks</b>, each bounded to one
- * window — so descending to the end of a huge child list keeps every node small (flat native cost, no quadratic
- * blow-up) while still reaching every writer.
+ * Open Model does ({@link EmfModelMapper#toResource}), and then walked with the same {@link LazyTreeModel} the
+ * editor's virtualized tree uses. The rendered tree mirrors the model: the library's children are its real writers,
+ * all direct children at their natural indices — no synthetic "N more…" paging nodes, no nesting. The SWT.VIRTUAL
+ * viewer materializes only the on-screen rows, so a huge flat branch stays cheap without distorting the structure.
  */
-class ChunkedPagingOverHttpTest {
+class FlatModelTreeOverHttpTest {
 
     private static final String PROJECT = "gutenberg-library";
-    private static final int WRITERS = 6_000; // spans several default windows → a visible chunk chain
+    private static final int WRITERS = 6_000;
     private static final LogMessage LOG = new LogMessage("alice", Instant.ofEpochSecond(1_700), "share");
 
     private RepositoryHttpServer server;
@@ -71,72 +71,52 @@ class ChunkedPagingOverHttpTest {
     }
 
     @Test
-    void pagingAHugeCheckedOutBranchDescendsBoundedChunks() {
+    void aHugeCheckedOutBranchRendersFlatMatchingTheModel() {
         EmfModelMapper mapper = new EmfModelMapper();
         EPackage library = libraryMetamodel();
 
-        // Build a big instance: one Library containing WRITERS writers, then map it to a structured project.
+        // Build a big instance, share it and check it out over the wire.
         XMIResource authored = (XMIResource) mapper.newResourceSet(library)
                 .createResource(org.eclipse.emf.common.util.URI.createURI("gutenberg.library"));
         newLibraryWithWriters(library, authored);
         Project structured = mapper.toStructuredProject(authored, "Gutenberg Library", library.getNsURI());
-
-        // Share + check out over the wire.
         RepositoryHttpClient alice = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
         alice.login("alice", "pw");
         alice.share(PROJECT, structured, LOG);
         CheckoutResult checkout = alice.checkout(PROJECT, Branch.DEFAULT);
         say("checked out " + PROJECT + " over HTTP");
 
-        // Reconstitute the checked-out project into an EMF resource — the Open Model path — and page it.
+        // Reconstitute the checked-out project into an EMF resource — the Open Model path.
         ResourceSet clientSide = mapper.newResourceSet(library);
         XMIResource served = mapper.toResource(EmfModelMapper.domainOnly(checkout.project()), library, clientSide,
                 org.eclipse.emf.common.util.URI.createURI("Gutenberg Library"));
         EObject servedLibrary = served.getContents().get(0);
         assertEquals(WRITERS, servedLibrary.eContents().size(), "all writers round-tripped over the wire");
 
-        // Drive the editor's lazy tree model over the checked-out resource (default 1000-per-window).
+        // The editor's lazy tree model renders the structure the model has: one root library, and its writers as
+        // direct children at their real indices — no paging nodes.
         LazyTreeModel tree = new LazyTreeModel(served);
-        int window = LazyTreeModel.DEFAULT_WINDOW;
         assertEquals(1, tree.childCount(served), "the resource roots at the one library");
-        assertEquals(servedLibrary, tree.child(served, 0));
+        assertSame(servedLibrary, tree.child(served, 0));
 
-        // The first page: a window of real writers, then a "N more…" chunk.
-        int firstPageCount = tree.childCount(servedLibrary);
-        assertEquals(window + 1, firstPageCount, "first page = one window of writers + a 'more' chunk");
-        assertTrue(tree.child(servedLibrary, 0) instanceof EObject, "the first slot is a real writer");
-
-        // Descend the chunk chain to the end, the way expanding each "N more…" node does — asserting the fix's
-        // invariant: every node stays bounded to one window, the hidden count shrinks, and every writer is reached.
-        int seen = 0;
-        int previousRemaining = Integer.MAX_VALUE;
-        int chunks = 0;
-        Object node = servedLibrary;
-        while (true) {
-            int count = tree.childCount(node);
-            assertTrue(count <= window + 1, "no node ever holds more than one window (+ its 'more'): " + count);
-            Object last = tree.child(node, count - 1);
-            if (last instanceof MoreNode more) {
-                seen += count - 1; // the real writers on this page (the last slot is the chunk)
-                assertTrue(more.remaining() < previousRemaining, "the hidden count shrinks down the chain");
-                say(String.format("page %2d: %,d writers shown, %,d more… (node holds %d rows)",
-                        chunks, seen, more.remaining(), count));
-                previousRemaining = more.remaining();
-                chunks++;
-                node = more; // "expand" the chunk — its children are the next window + a deeper chunk
-            } else {
-                seen += count; // the tail chunk: the remaining writers, no further 'more'
-                say(String.format("tail   : %,d writers total, no more (node holds %d rows)", seen, count));
-                break;
-            }
+        List<?> writers = (List<?>) servedLibrary.eGet(booksLikeRef(servedLibrary));
+        assertEquals(WRITERS, tree.childCount(servedLibrary), "the library shows all its writers as direct children");
+        assertSame(writers.get(0), tree.child(servedLibrary, 0), "first writer at index 0");
+        assertSame(writers.get(WRITERS / 2), tree.child(servedLibrary, WRITERS / 2), "a middle writer at its index");
+        assertSame(writers.get(WRITERS - 1), tree.child(servedLibrary, WRITERS - 1), "last writer at the final index");
+        assertNull(tree.child(servedLibrary, WRITERS), "nothing past the last real writer — no 'more' node");
+        for (Object writer : writers) {
+            assertSame(servedLibrary, tree.parent(writer), "every writer's tree parent is the library itself");
         }
-        assertEquals(WRITERS, seen, "descending the chunk chain reached every writer exactly once");
-        say(chunks + " chunk pages, each node ≤ " + (window + 1) + " rows — flat native cost, no quadratic blow-up");
+        say(String.format("library renders %,d writers as flat direct children, matching the model", WRITERS));
     }
 
     // ---- fixtures ----
 
-    /** A Library → Writer containment metamodel (writers unbounded), like the Gutenberg sample's shape. */
+    private static EReference booksLikeRef(EObject library) {
+        return (EReference) library.eClass().getEStructuralFeature("writers");
+    }
+
     private static EPackage libraryMetamodel() {
         EcoreFactory f = EcoreFactory.eINSTANCE;
         EClass writer = f.createEClass();
@@ -162,12 +142,11 @@ class ChunkedPagingOverHttpTest {
         return pkg;
     }
 
-    private static EObject newLibraryWithWriters(EPackage library, XMIResource resource) {
+    private static void newLibraryWithWriters(EPackage library, XMIResource resource) {
         EClass libraryClass = (EClass) library.getEClassifier("Library");
         EClass writerClass = (EClass) library.getEClassifier("Writer");
         EAttribute writerName = (EAttribute) writerClass.getEStructuralFeature("name");
         EReference writers = (EReference) libraryClass.getEStructuralFeature("writers");
-
         EObject libraryRoot = EcoreUtil.create(libraryClass);
         resource.getContents().add(libraryRoot);
         resource.setID(libraryRoot, "library");
@@ -179,10 +158,9 @@ class ChunkedPagingOverHttpTest {
             writerList.add(w);
             resource.setID(w, "w" + i);
         }
-        return libraryRoot;
     }
 
     private static void say(String line) {
-        System.out.println("[chunked-paging] " + line);
+        System.out.println("[flat-tree] " + line);
     }
 }
