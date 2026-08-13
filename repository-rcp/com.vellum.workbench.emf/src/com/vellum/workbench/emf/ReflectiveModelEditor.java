@@ -18,15 +18,23 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
+import org.eclipse.emf.edit.ui.provider.UnwrappingSelectionProvider;
+import org.eclipse.jface.action.IMenuListener;
+import org.eclipse.jface.action.IMenuManager;
+import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Menu;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.PartInitException;
@@ -53,9 +61,11 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * editor and the auto-updater share the same cached space, so {@link #reload()} rebuilds the EMF resource from the
  * merged state. Read-only historical editors do not track the workspace and ignore the call.
  */
-public final class ReflectiveModelEditor extends EditorPart implements WorkspaceModelEditor {
+public final class ReflectiveModelEditor extends EditorPart
+        implements WorkspaceModelEditor, IEditingDomainProvider, IMenuListener {
 
     private AdapterFactory adapterFactory;
+    private AdapterFactoryEditingDomain editingDomain; // null in read-only historical mode
     private BasicCommandStack commandStack; // null in read-only historical mode
     private XMIResource resource;
     private TreeViewer viewer;
@@ -115,9 +125,9 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
                 EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
         adapterFactory = newAdapterFactory();
         commandStack = new BasicCommandStack();
-        // The editing domain registers itself as an adapter on the resource set, so the reflective
-        // item providers reach it through the model; it needs no field of its own here.
-        new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
+        // Held so the action-bar contributor (via IEditingDomainProvider) can retarget the workbench edit actions and
+        // build the New Child / New Sibling menus against this domain's command stack.
+        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
         commandStack.addCommandStackListener(event -> refreshDirty());
         recorder = new NotificationChangeRecorder(resource);
         recorder.install(space); // EMF edits → recorded operations on the space
@@ -214,6 +224,42 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
         viewer.setInput(resource);
         viewer.expandToLevel(2);
         getSite().setSelectionProvider(viewer);
+        if (editingDomain != null) {
+            createContextMenu(); // editable: offer New Child / New Sibling / Delete etc. on the tree
+        }
+    }
+
+    /**
+     * The editing domain the workbench edit actions (Undo/Redo/Cut/Copy/Paste/Delete) and the New Child / New Sibling
+     * menus target — supplied to {@link ReflectiveModelEditorActionBarContributor} through {@link IEditingDomainProvider}.
+     * {@code null} for a read-only historical snapshot, which has nothing to edit.
+     */
+    @Override
+    public EditingDomain getEditingDomain() {
+        return editingDomain;
+    }
+
+    /**
+     * A dynamic tree context menu populated on each show: the action-bar contributor adds the New Child / New Sibling
+     * submenus for the current selection plus the standard edit actions. {@code UnwrappingSelectionProvider} hands the
+     * actions the underlying {@code EObject}s rather than any item-provider wrappers.
+     */
+    private void createContextMenu() {
+        MenuManager contextMenu = new MenuManager("#PopUp");
+        contextMenu.add(new Separator("edit"));
+        contextMenu.add(new Separator("additions"));
+        contextMenu.setRemoveAllWhenShown(true);
+        contextMenu.addMenuListener(this);
+        Menu menu = contextMenu.createContextMenu(viewer.getControl());
+        viewer.getControl().setMenu(menu);
+        getSite().registerContextMenu(contextMenu, new UnwrappingSelectionProvider(viewer));
+    }
+
+    @Override
+    public void menuAboutToShow(IMenuManager menuManager) {
+        if (getEditorSite().getActionBarContributor() instanceof IMenuListener contributor) {
+            contributor.menuAboutToShow(menuManager); // the contributor adds New Child/Sibling + edit actions
+        }
     }
 
     @Override

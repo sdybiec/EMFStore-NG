@@ -14,6 +14,7 @@
             id="com.vellum.workbench.emf.reflectiveEditor"
             name="Reflective Model Editor"
             class="com.vellum.workbench.emf.ReflectiveModelEditor"
+            contributorClass="com.vellum.workbench.emf.ReflectiveModelEditorActionBarContributor"
             default="false"/>
    </extension>
 
