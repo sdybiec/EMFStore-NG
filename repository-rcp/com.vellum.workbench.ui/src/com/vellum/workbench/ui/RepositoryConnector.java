@@ -28,6 +28,9 @@ public final class RepositoryConnector {
         URI baseUri = URI.create((tls ? "https" : "http") + "://" + host + ":" + port);
         RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
         String sessionId = client.login(user, password); // throws on bad credentials / unreachable host
+        // Keep the workbench usable across idle periods: the server session expires after inactivity, so a Commit
+        // long after a Share would otherwise fail with "no such session". Re-login + retry once, transparently.
+        client.withAutoReauthentication(user, password);
 
         ServerConnection connection = new ServerConnection(new ServerInfo(host, host, port, Protocol.HTTPS, null));
         SessionAuthenticator authenticator = credentials -> new SessionId(sessionId);

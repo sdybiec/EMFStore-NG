@@ -1,0 +1,121 @@
+package com.humanfactor.emf.repository.it.example;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Reproduces — and pins the fix for — the "no such session" commit failure over real HTTP. The scenario: a user
+ * shares a project, then <em>time passes</em> before committing; the bounded server session expires in the meantime,
+ * so the commit carries a stale token and the server rejects it (401 {@code no such session} / {@code session
+ * expired}). The workbench's client now opts into transparent re-authentication
+ * ({@link RepositoryHttpClient#withAutoReauthentication}), so it re-logs-in and retries the commit once — the expiry
+ * is invisible to the user.
+ *
+ * <p>Session lifetime is driven by an injected clock so expiry is deterministic: the client logs in and shares at
+ * {@code t0}, the clock jumps past the TTL, and the commit that follows must still succeed (with auto-reauth) — while
+ * an otherwise identical client <em>without</em> auto-reauth fails with an {@link AuthenticationException}.
+ */
+class SessionExpiryReauthOverHttpTest {
+
+    private static final ModelElementId X = ModelElementId.fromString("x");
+    private static final long TTL_MILLIS = 60_000; // 1-minute session lifetime
+    private static final LogMessage LOG = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit");
+
+    private final AtomicLong clockMillis = new AtomicLong(0);
+    private RepositoryHttpServer server;
+    private URI baseUri;
+
+    @BeforeEach
+    void start() {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users, TTL_MILLIS, clockMillis::get); // injected clock
+        SecuredRepositoryService secured = new SecuredRepositoryService(
+                new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
+        server = new RepositoryHttpServer(secured, sessions, 0).start();
+        baseUri = URI.create("http://localhost:" + server.port());
+    }
+
+    @AfterEach
+    void stop() {
+        if (server != null) {
+            server.stop();
+        }
+    }
+
+    @Test
+    void aCommitAfterTheSessionExpiresRecoversTransparentlyWithAutoReauth() {
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient())
+                .withAutoReauthentication("alice", "pw"); // what RepositoryConnector wires for the workbench
+        client.login("alice", "pw");
+
+        // Share, then check out — all while the session is fresh (t0).
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(X, "Thing"));
+        VersionId v0 = client.share("P", initial, LOG);
+        ProjectSpace space = space(client);
+
+        // Time passes: the session's TTL elapses, so the token the client holds is now dead on the server.
+        clockMillis.addAndGet(TTL_MILLIS + 1);
+
+        // Commit anyway. Without recovery this throws "no such session" / "session expired"; with auto-reauth the
+        // client re-logs-in and retries the commit once, so it succeeds and advances the version.
+        space.record(new AttributeOperation(X, "name", null, "renamed"));
+        CommitResult committed = new ControllerSyncGateway(client, space).commit(LOG);
+
+        assertTrue(committed.isCommitted(), "the commit recovered from the expired session and landed");
+        assertNotEquals(v0, committed.newVersion(), "it advanced the version past the shared root");
+    }
+
+    @Test
+    void withoutAutoReauthTheExpiredSessionSurfacesAsAnAuthenticationError() {
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        client.login("alice", "pw"); // no withAutoReauthentication
+
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(X, "Thing"));
+        client.share("P", initial, LOG);
+        ProjectSpace space = space(client);
+
+        clockMillis.addAndGet(TTL_MILLIS + 1); // session expires
+
+        space.record(new AttributeOperation(X, "name", null, "renamed"));
+        assertThrows(AuthenticationException.class,
+                () -> new ControllerSyncGateway(client, space).commit(LOG),
+                "with no recovery the stale session surfaces as an authentication failure");
+    }
+
+    private static ProjectSpace space(RepositoryHttpClient client) {
+        CheckoutResult checkout = client.checkout("P", Branch.DEFAULT);
+        return new ProjectSpace("P", checkout.project(), checkout.version());
+    }
+}

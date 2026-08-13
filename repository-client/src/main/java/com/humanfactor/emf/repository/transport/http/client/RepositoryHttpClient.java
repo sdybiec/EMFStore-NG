@@ -78,6 +78,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private final URI base;
     private final HttpClient http;
     private volatile String sessionId;
+    private volatile String reauthUsername; // non-null ⇒ transparently re-login + retry once on a session-invalid 401
+    private volatile String reauthPassword;
     private volatile int streamThreshold = DEFAULT_STREAM_THRESHOLD;
     private volatile Duration requestTimeout; // null ⇒ no per-request deadline
     private volatile HttpClient.Version lastResponseVersion; // the protocol the last call negotiated (HTTP/2 or 1.1)
@@ -151,6 +153,23 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     /** Reuses an existing session token (e.g. one obtained out of band). */
     public RepositoryHttpClient useSession(String sessionId) {
         this.sessionId = sessionId;
+        return this;
+    }
+
+    /**
+     * Enables transparent session recovery. A server session has a bounded lifetime, so after an idle period (the
+     * user shares, then time passes before committing) the session expires and the next request that carries the now
+     * stale token comes back {@code 401} — {@code no such session} / {@code session expired}. With re-authentication
+     * enabled, the client re-logs-in with these credentials and <em>retries the request once</em> with the fresh
+     * token, so the expiry is invisible to the caller. The retry is safe even for a commit: a {@code 401} is rejected
+     * <em>before</em> the operation executes, so the first attempt had no effect (and a streaming commit re-encodes
+     * its idempotency-token-bearing body on the retry). Only a {@code 401} on a request that actually carried a
+     * session triggers it, and only once per call, so a genuine bad-credentials failure surfaces rather than looping.
+     * Opt-in — supply the same credentials {@link #login} used. Pass {@code null}, {@code null} to disable.
+     */
+    public RepositoryHttpClient withAutoReauthentication(String username, String password) {
+        this.reauthUsername = username;
+        this.reauthPassword = password;
         return this;
     }
 
@@ -637,18 +656,32 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     private Map<String, Object> send(HttpRequest.Builder builder) {
-        if (sessionId != null) {
-            builder.header(SESSION_HEADER, sessionId);
-        }
         builder.header(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
                 com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
         builder.header(com.humanfactor.emf.repository.tracing.TraceContext.HEADER,
                 com.humanfactor.emf.repository.tracing.TraceContext.currentTraceparent());
         applyRequestTimeout(builder);
-        HttpResponse<String> resp;
+        String carried = sessionId;
+        if (carried != null) {
+            builder.setHeader(SESSION_HEADER, carried);
+        }
+        HttpResponse<String> resp = exchange(builder);
+        // Transparent session recovery: an idle period can expire the server session, so a request that carried a
+        // now-stale token comes back 401 (no such session / session expired). If auto-reauth is enabled, re-login and
+        // retry the request once with the fresh token — the rejected first attempt had no effect, so this is safe.
+        if (resp.statusCode() == 401 && carried != null && reauthenticate(carried)) {
+            builder.setHeader(SESSION_HEADER, sessionId);
+            resp = exchange(builder);
+        }
+        return parse(resp);
+    }
+
+    /** Sends a built request, translating transport failures — no session/retry policy (that is {@link #send}'s job). */
+    private HttpResponse<String> exchange(HttpRequest.Builder builder) {
         try {
-            resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             lastResponseVersion = resp.version();
+            return resp;
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
@@ -657,6 +690,10 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             Thread.currentThread().interrupt();
             throw new TransportException("interrupted calling " + base, e);
         }
+    }
+
+    /** Parses a 2xx JSON body, or maps a non-2xx status to the corresponding domain exception. */
+    private Map<String, Object> parse(HttpResponse<String> resp) {
         Map<String, Object> json = resp.body() == null || resp.body().isEmpty()
                 ? Map.of() : Json.parseObject(resp.body());
         int status = resp.statusCode();
@@ -665,6 +702,40 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
         throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope);
+    }
+
+    /**
+     * Re-establishes an expired session by re-logging-in with the stored credentials, returning whether a live token
+     * is now available. Serialized so concurrent callers re-login once: a caller whose {@code staleSessionId} is no
+     * longer current reuses the session a peer just refreshed. Goes straight through {@link #exchange} (no session
+     * header, no retry) so a failed re-login cannot recurse — it simply returns false and the original 401 surfaces.
+     */
+    private synchronized boolean reauthenticate(String staleSessionId) {
+        if (reauthUsername == null) {
+            return false; // auto-reauth not enabled
+        }
+        if (sessionId != null && !sessionId.equals(staleSessionId)) {
+            return true; // a concurrent call already refreshed the session — reuse it
+        }
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            Json.write(Json.obj("username", reauthUsername, "password", reauthPassword)),
+                            StandardCharsets.UTF_8));
+            applyRequestTimeout(builder);
+            HttpResponse<String> resp = exchange(builder);
+            if (resp.statusCode() / 100 == 2 && resp.body() != null && !resp.body().isEmpty()) {
+                String fresh = (String) Json.parseObject(resp.body()).get("sessionId");
+                if (fresh != null) {
+                    this.sessionId = fresh;
+                    return true;
+                }
+            }
+        } catch (RuntimeException reloginFailed) {
+            // fall through: surface the caller's original 401 rather than a re-login error
+        }
+        return false;
     }
 
     /**
