@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MetamodelStoreTest {
@@ -71,6 +73,16 @@ class MetamodelStoreTest {
     @Test
     void absentStoreReadsAsEmpty() {
         assertTrue(new MetamodelStore(dir.resolve("empty")).paths().isEmpty());
+    }
+
+    @Test
+    void registerThrowsUncheckedIOWhenTheStoreCannotBeWritten() throws Exception {
+        Path source = writeEcore(dir, "m.ecore", "m", "http://example.com/m");
+        Path notADirectory = Files.createFile(dir.resolve("store-is-a-file")); // the store "directory" is a file
+        MetamodelStore store = new MetamodelStore(notADirectory);
+
+        assertThrows(UncheckedIOException.class, () -> store.register(source));
+        assertTrue(store.paths().isEmpty(), "a failed copy persists nothing");
     }
 
     // ---- helpers ----------------------------------------------------------------
