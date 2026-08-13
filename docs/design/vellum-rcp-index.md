@@ -51,6 +51,9 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 
 > M8 shares a document with M3; its ACL extension row is folded into the M3 · M8 entry above.
 
+**Notes:** [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) — the SVG-icon startup freeze
+(JSVG font enumeration on the UI thread) and the AWT font pre-warm that fixes it, with the verification matrix.
+
 ## Server / wire extensions (implemented)
 
 The sample app is mostly RCP over the existing SDK. These small **additive** server/wire changes are the only
