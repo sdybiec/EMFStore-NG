@@ -117,14 +117,12 @@ public final class ChangePackageInspectorView extends ViewPart {
     private void bind(ProjectNode project) {
         versionOps = null; // leave any correlated-version view for the live pending set
         versionLabel = null;
-        ProjectSpace space = null;
-        if (project != null) {
-            try {
-                space = project.open();
-            } catch (RuntimeException notCheckedOut) {
-                space = null; // a project that was never checked out simply has nothing to inspect
-            }
-        }
+        // Bind only to an already-open project — never force project.open() here. bind() runs on the UI thread for
+        // every selection, and open() materializes the whole model's snapshot; forcing it on selection freezes the UI
+        // for a large model (the same hazard the History Browser had). The live pending set this inspects exists only
+        // while the project is open anyway, so an unopened project has nothing to show; it binds once the project is
+        // opened elsewhere (editor / Model Explorer, which materialize off the UI thread) and re-selected.
+        ProjectSpace space = project != null && project.isOpen() ? project.open() : null;
         if (space != null && space != boundSpace) {
             // ProjectSpace exposes a single UI change listener; the inspector is its sole observer (nothing else in
             // the workbench claims it), so binding installs a live refresh that fires as the model is edited.

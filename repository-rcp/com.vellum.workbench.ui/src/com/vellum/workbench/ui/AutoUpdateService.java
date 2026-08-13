@@ -18,6 +18,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
@@ -51,6 +53,17 @@ public final class AutoUpdateService {
     }
 
     private final Map<String, Watch> watches = new ConcurrentHashMap<>();
+    // Project ids whose watch is being set up on the background opener — so resync does not schedule a second start
+    // for the same project while its (potentially slow) open() is in flight.
+    private final Set<String> starting = ConcurrentHashMap.newKeySet();
+    // Opening a project materializes its whole model snapshot; resync runs on the UI thread (postStartup, Connect,
+    // workspace events), so the open must not happen there. A single daemon thread serializes the opens (they are
+    // I/O-bound) and never keeps the workbench alive.
+    private final ExecutorService opener = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "vellum-autoupdate-open");
+        t.setDaemon(true);
+        return t;
+    });
     private final Runnable sessionListener = this::resync;
     private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> resync();
     private boolean started;
@@ -103,6 +116,8 @@ public final class AutoUpdateService {
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
         }
+        opener.shutdownNow(); // stop the background watch-opener; in-flight opens are abandoned (process is going down)
+        starting.clear();
         watches.values().forEach(watch -> watch.updater().close());
         watches.clear();
     }
@@ -121,7 +136,12 @@ public final class AutoUpdateService {
                 continue; // a purely local project has no server to watch
             }
             wanted.add(node.projectId());
-            watches.computeIfAbsent(node.projectId(), id -> startWatch(session, node));
+            // Set up the watch off the UI thread — its open() may materialize a large model. Gate on `starting` so a
+            // repeated resync does not schedule the same project twice while its open is in flight.
+            if (!watches.containsKey(node.projectId()) && starting.add(node.projectId())) {
+                RepositorySession forThisStart = session;
+                opener.execute(() -> finishWatch(node.projectId(), forThisStart, startWatch(forThisStart, node)));
+            }
         }
         watches.entrySet().removeIf(entry -> {
             if (wanted.contains(entry.getKey())) {
@@ -132,9 +152,10 @@ public final class AutoUpdateService {
         });
     }
 
+    /** Opens the project and subscribes — off the UI thread. Returns {@code null} if either step fails. */
     private Watch startWatch(RepositorySession session, ProjectNode node) {
         try {
-            ProjectSpace space = node.open();
+            ProjectSpace space = node.open(); // the costly step; safe off the UI thread (ProjectNode.open is synchronized)
             SyncGateway sync = new ControllerSyncGateway(session.client(), space);
             AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
                     new SseCommitNotifier(session.client()), uiThreadGuard());
@@ -147,7 +168,33 @@ public final class AutoUpdateService {
         }
     }
 
+    /**
+     * Back on the service lock after a background {@link #startWatch}: publish the watch, unless the world moved on
+     * while it was opening (toggled off, disconnected, reconnected to a different session, or the project is no longer
+     * checked out) — in which case the freshly-built watch is closed rather than leaked.
+     */
+    private synchronized void finishWatch(String projectId, RepositorySession session, Watch watch) {
+        starting.remove(projectId);
+        if (watch == null) {
+            return; // open/subscribe failed — the next resync retries
+        }
+        if (enabled && WorkbenchSession.repositorySession() == session && isCheckedOut(projectId)
+                && !watches.containsKey(projectId)) {
+            watches.put(projectId, watch);
+        } else {
+            watch.updater().close();
+        }
+    }
+
+    /** True when {@code projectId} is still a server-backed (non-LOCAL) project in the current workspace. */
+    private static boolean isCheckedOut(String projectId) {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        return workspace != null && workspace.projects().stream()
+                .anyMatch(n -> n.projectId().equals(projectId) && n.state() != ProjectState.LOCAL);
+    }
+
     private void stopAll() {
+        starting.clear(); // any in-flight starts self-discard in finishWatch (session is now null/changed)
         watches.values().forEach(watch -> watch.updater().close());
         watches.clear();
     }
