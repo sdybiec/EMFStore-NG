@@ -25,12 +25,22 @@ final class ReflectiveNodeLabelProvider extends LabelProvider {
 
     @Override
     public String getText(Object element) {
-        return element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
+        long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
+        String text = element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
+        if (TreeProfiler.enabled()) {
+            TreeProfiler.record("getText", System.nanoTime() - t0);
+        }
+        return text;
     }
 
     @Override
     public Image getImage(Object element) {
-        return element instanceof EObject ? image : null; // one shared, workbench-managed image — no per-row alloc
+        long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
+        Image result = element instanceof EObject ? image : null; // one shared, workbench-managed image — no alloc
+        if (TreeProfiler.enabled()) {
+            TreeProfiler.record("getImage", System.nanoTime() - t0);
+        }
+        return result;
     }
 
     @Override

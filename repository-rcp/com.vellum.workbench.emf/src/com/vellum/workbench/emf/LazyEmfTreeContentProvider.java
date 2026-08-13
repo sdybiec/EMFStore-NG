@@ -51,9 +51,13 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
         if (model == null || viewer == null) {
             return;
         }
+        long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
         int count = model.childCount(element);
         if (count != currentChildCount) {
             viewer.setChildCount(element, count);
+        }
+        if (TreeProfiler.enabled()) {
+            TreeProfiler.record("updateChildCount", System.nanoTime() - t0);
         }
     }
 
@@ -62,20 +66,38 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
         if (model == null || viewer == null) {
             return;
         }
+        long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
         Object child = model.child(parent, index);
+        long t1 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
         if (child == null) {
             return; // a stale probe past the current child count — ignore
         }
         viewer.replace(parent, index, child);
+        long t2 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
         // setHasChildren, not setChildCount: the tree only needs to know whether this row has a twisty. Computing the
         // exact count here would snapshot the child's whole content list for every row scrolled past — thousands of
         // throwaway allocations that made fast scrolling janky. The real count is fetched (once) if the user expands.
         viewer.setHasChildren(child, model.hasChildren(child));
+        if (TreeProfiler.enabled()) {
+            long t3 = System.nanoTime();
+            TreeProfiler.record("updateElement.child", t1 - t0);
+            TreeProfiler.record("updateElement.replace", t2 - t1);
+            TreeProfiler.record("updateElement.hasChildren", t3 - t2);
+            TreeProfiler.record("updateElement.total", t3 - t0);
+        }
     }
 
     @Override
     public Object getParent(Object element) {
-        return model == null ? null : model.parent(element);
+        if (model == null) {
+            return null;
+        }
+        long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
+        Object parent = model.parent(element);
+        if (TreeProfiler.enabled()) {
+            TreeProfiler.record("getParent", System.nanoTime() - t0);
+        }
+        return parent;
     }
 
     @Override
