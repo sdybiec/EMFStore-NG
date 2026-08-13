@@ -20,6 +20,11 @@ public final class WorkbenchApplication implements IApplication {
     public Object start(IApplicationContext context) {
         installUncaughtExceptionLogger();
         installExitMarker();
+        // First thing: warm the AWT font manager off the UI thread. SWT rasterizes SVG icons through JSVG, whose first
+        // text layout enumerates every installed font — a multi-second Windows cold-start that would otherwise run on
+        // the UI thread during startup and freeze the workbench (see AwtFontPrewarm). Started here so the scan overlaps
+        // the rest of the launch and is done before the first SVG icon paints.
+        AwtFontPrewarm.start();
         Display display = PlatformUI.createDisplay();
         // Watch the UI thread for the "froze with no trace, process still alive" failure a hang produces (an
         // uncaught-exception handler cannot catch a hang — nothing is thrown). When the UI thread stops dispatching,
