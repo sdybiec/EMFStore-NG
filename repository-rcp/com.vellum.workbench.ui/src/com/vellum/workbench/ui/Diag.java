@@ -27,4 +27,15 @@ public final class Diag {
             // a breadcrumb must never throw
         }
     }
+
+    /**
+     * Like {@link #trace} but also captures the current Java call stack — used to catch a runaway/reentrant loop: if a
+     * provider method is invoked pathologically often, the stack names who is driving the repetition (JFace expansion,
+     * a refresh cycle, a re-entrant event). Cheap enough to fire only at high call-count thresholds.
+     */
+    public static void traceStack(String message) {
+        java.io.StringWriter buffer = new java.io.StringWriter();
+        new Throwable("stack at: " + message).printStackTrace(new java.io.PrintWriter(buffer));
+        trace(message + "\n" + buffer);
+    }
 }

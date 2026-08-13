@@ -55,7 +55,11 @@ public final class ModelRepositoriesView extends ViewPart {
         projectImage = image("icons/project.svg");
         viewer.setContentProvider(new ServerTreeContent());
         viewer.setLabelProvider(new ServerTreeLabels());
-        viewer.setAutoExpandLevel(TreeViewer.ALL_LEVELS); // the server's projects show without a manual twistie
+        // Expand the server root so its projects show without a manual twistie. A fixed depth (server → projects),
+        // NOT ALL_LEVELS: the tree is only two levels, and unbounded auto-expand was the recursion amplifier behind a
+        // native COMCTL32 stack overflow during setInput (Windows SEH, exception 0xc00000fd) — bounding it removes that
+        // lever while keeping the same visible shape.
+        viewer.setAutoExpandLevel(2);
 
         bindSession();
         WorkbenchSession.addSessionListener(sessionListener);
@@ -65,6 +69,18 @@ public final class ModelRepositoriesView extends ViewPart {
 
     /** Content: the tree's input is a {@link RepositoryServerNode}; its children are the project rows. */
     private static final class ServerTreeContent implements ITreeContentProvider {
+        // A tripwire for a runaway/reentrant expansion: a two-level tree of a handful of projects should invoke these
+        // a handful of times. If a call count runs away, dump the driving call stack (once), and hard-cap to break the
+        // loop before it exhausts the native tree control's stack (the COMCTL32 crash). Reset when the input changes.
+        private static final java.util.concurrent.atomic.AtomicLong CALLS = new java.util.concurrent.atomic.AtomicLong();
+        private static final long TRIPWIRE = 2_000;
+        private static final long HARD_CAP = 50_000;
+
+        @Override
+        public void inputChanged(org.eclipse.jface.viewers.Viewer v, Object oldInput, Object newInput) {
+            CALLS.set(0);
+        }
+
         @Override
         public Object[] getElements(Object input) {
             return input instanceof RepositoryServerNode server ? new Object[] {server} : new Object[0];
@@ -72,6 +88,14 @@ public final class ModelRepositoriesView extends ViewPart {
 
         @Override
         public Object[] getChildren(Object parent) {
+            long n = CALLS.incrementAndGet();
+            if (n == TRIPWIRE) {
+                Diag.traceStack("ModelRepositories: getChildren called " + n + " times for one input — likely a "
+                        + "runaway tree expansion; dumping the driving stack");
+            }
+            if (n > HARD_CAP) {
+                return new Object[0]; // break the loop rather than let the native tree control stack-overflow
+            }
             return parent instanceof RepositoryServerNode server ? server.projects().toArray() : new Object[0];
         }
 
