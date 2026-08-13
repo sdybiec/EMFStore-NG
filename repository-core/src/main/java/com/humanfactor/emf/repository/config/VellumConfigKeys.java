@@ -94,7 +94,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(WORKER_THREADS, "16", "Repository-port request worker threads"),
             ConfigKey.optional(HTTP_PROVIDER, "jdk", "HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12)"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
-            ConfigKey.optional(EVENTS_ENABLED, "true", "Publish version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). false leaves the stream heartbeat-only."),
+            ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
             ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),

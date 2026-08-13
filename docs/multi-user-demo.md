@@ -23,15 +23,17 @@ each with its **own workspace**:
 ## What "live" needs (SSE)
 
 For a second client to update the instant the first commits, the server must publish version events over the
-`GET /projects/{id}/events` SSE stream. This is now **on by default** (`vellum.events.enabled=true` /
-`VELLUM_EVENTS_ENABLED`); the standalone launcher and the workbench's Local Vellum both enable it. The client side is
-the **Real-time Updates** toggle on the Vellum menu (persisted per workspace). Turn it on in the *observing* client.
+`GET /projects/{id}/events` SSE stream. This is **opt-in, off by default** (`vellum.events.enabled` /
+`VELLUM_EVENTS_ENABLED`): the standalone launcher command below sets `VELLUM_EVENTS_ENABLED=true`, and the workbench's
+**Local Vellum** child turns it on for you. The client side is the **Real-time Updates** toggle on the Vellum menu
+(persisted per workspace). Turn it on in the *observing* client.
 
-- Notifications are **best-effort hints**; a manual **Update** always works regardless.
+- Notifications are **best-effort hints**; a manual **Update** always works regardless — so the conflict-and-merge
+  script below works even with events off.
 - In a **fleet** (shared-DB, multi-node) the in-memory bus is **node-local**: a subscriber on node A is not pushed a
   commit taken on node B — its next Update still catches up. For a single-node demo this doesn't apply.
-- Set `VELLUM_EVENTS_ENABLED=false` to force the heartbeat-only behavior (useful to contrast "manual Update" with
-  "live push" in the same demo).
+- Leave `VELLUM_EVENTS_ENABLED` unset (or `=false`) for the default heartbeat-only behavior — useful to contrast
+  "manual Update" with "live push" in the same demo.
 
 ---
 

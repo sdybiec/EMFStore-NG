@@ -154,10 +154,10 @@ public final class ServerLauncher {
                              boolean eventsEnabled) {
             /**
              * No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout;
-             * version-event SSE on (clients auto-update on commit — best-effort, node-local in a fleet).
+             * version-event SSE off (opt in with {@code vellum.events.enabled=true} so clients auto-update on commit).
              */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, true);
+                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false);
             }
         }
 
@@ -346,7 +346,7 @@ public final class ServerLauncher {
             String httpProvider = cfg.get(VellumConfigKeys.HTTP_PROVIDER, "jdk");
             long requestTimeoutMillis =
                     cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
-            boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, true);
+            boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled);
             return new Config(

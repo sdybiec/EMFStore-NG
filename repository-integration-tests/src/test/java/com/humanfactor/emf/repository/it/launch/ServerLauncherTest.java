@@ -92,6 +92,17 @@ class ServerLauncherTest {
     }
 
     @Test
+    void versionEventSseIsOptInAndOffByDefault() {
+        // Live version-event notifications (GET /projects/{id}/events) are opt-in: the stream is heartbeat-only
+        // unless vellum.events.enabled=true. The workbench's Local Vellum and the demo command set it explicitly.
+        assertFalse(ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw")).tuning().eventsEnabled(),
+                "version-event SSE defaults off");
+        assertTrue(ServerLauncher.Config.fromEnvironment(
+                        Map.of("VELLUM_USERS", "admin:pw", "VELLUM_EVENTS_ENABLED", "true")).tuning().eventsEnabled(),
+                "VELLUM_EVENTS_ENABLED=true opts in");
+    }
+
+    @Test
     void configIsBuiltFromTheValidatedSchemaKeys() {
         // The launch config now flows through the documented, typed vellum.* keys (VellumConfigKeys) — the
         // single source of truth — rather than ad-hoc env reads.

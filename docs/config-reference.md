@@ -73,7 +73,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.worker.threads` | no | `16` | no | no | Repository-port request worker threads |
 | `vellum.http.provider` | no | `jdk` | no | no | HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12) |
 | `vellum.request.timeout` | no | `30s` | no | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
-| `vellum.events.enabled` | no | `true` | no | no | Publish version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). false leaves the stream heartbeat-only. |
+| `vellum.events.enabled` | no | `false` | no | no | Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled. |
 | `vellum.repository.tls.keystore` | no | — | no | no | Repository-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.repository.tls.password` | no | — | yes | no | Repository-port TLS keystore password |
 | `vellum.admin.tls.keystore` | no | — | no | no | Admin-port TLS keystore (PKCS#12); omit for plaintext |
