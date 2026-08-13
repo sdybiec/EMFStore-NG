@@ -422,56 +422,137 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         post("/projects/" + seg(projectId) + "/delete", Json.obj("confirm", confirmation));
     }
 
+    /** Reconnect pacing for a dropped version-event stream: immediate first retry, then capped exponential backoff. */
+    private static final int MAX_SSE_RECONNECT_ATTEMPTS = 10;
+    private static final long SSE_RECONNECT_BASE_MILLIS = 500;
+    private static final long SSE_RECONNECT_MAX_MILLIS = 30_000;
+
     /**
      * Subscribes to a project's {@code VersionEvent}s over SSE ({@code GET /projects/&#123;id&#125;/events},
      * spec §14.5) — real-time commit notifications for a remote server. Delivers each event to {@code listener}
      * on a daemon reader thread; the returned handle's {@code close()} ends the stream. Blocks until the server's
      * connected handshake, so no event is missed between subscribing and reading. Requires READ on the project.
+     *
+     * <p><b>Resilient across session expiry and stream drops.</b> The connect applies the same transparent
+     * re-authentication as every other call: if the session has expired (an idle period before Real-time Updates is
+     * switched on), the client re-logs-in and reconnects. And because an SSE stream is long-lived — a server restart,
+     * a session invalidated mid-stream, or a network blip can sever it — the reader <em>reconnects</em> when the
+     * stream ends unexpectedly (re-authenticating as needed), with a capped exponential backoff, until the caller
+     * {@code close()}s it. A single event after a reconnect drives a full {@code update}, so any commits missed during
+     * the gap are still caught up. It stops retrying only when the caller closes it, when the session can no longer be
+     * re-established, or after a prolonged run of failures. The stream carries no per-request deadline (that would
+     * sever a healthy long-lived connection); the connect timeout still bounds establishing it.
      */
     public AutoCloseable subscribeVersionEvents(String projectId,
                                                 java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/projects/" + seg(projectId) + "/events")).GET();
-        if (sessionId != null) {
-            builder.header(SESSION_HEADER, sessionId);
+        VersionEventSubscription subscription = new VersionEventSubscription(projectId, listener);
+        subscription.connectInitial(); // blocks until connected; throws if the very first connect cannot be made
+        subscription.start();
+        return subscription;
+    }
+
+    /**
+     * Opens the version-event stream and reads past the {@code ": connected"} handshake, so the returned reader is
+     * positioned on real event frames. Applies auto-reauth (re-login + retry once) on a 401, but deliberately no
+     * per-request timeout — the stream is long-lived. Throws on a connect that cannot be established.
+     */
+    private BufferedReader openEventStream(String projectId) {
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder(base.resolve("/projects/" + seg(projectId) + "/events")).GET();
+        String carried = sessionId;
+        if (carried != null) {
+            builder.setHeader(SESSION_HEADER, carried);
         }
-        HttpResponse<java.io.InputStream> response;
+        HttpResponse<InputStream> resp = sendStream(builder);
+        if (resp.statusCode() == 401 && carried != null && reauthenticate(carried)) {
+            drain(resp);
+            builder.setHeader(SESSION_HEADER, sessionId);
+            resp = sendStream(builder);
+        }
+        if (resp.statusCode() / 100 != 2) {
+            drain(resp);
+            throw mapError(resp.statusCode(), "version-event stream unavailable", null);
+        }
+        BufferedReader in = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8));
+        String first;
         try {
-            response = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-        } catch (java.io.IOException e) {
-            throw new TransportException("version-event stream failed", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new TransportException("version-event stream interrupted", e);
-        }
-        if (response.statusCode() / 100 != 2) {
-            throw mapError(response.statusCode(), "version-event stream unavailable", null);
-        }
-        java.io.InputStream stream = response.body();
-        java.io.BufferedReader in = new java.io.BufferedReader(
-                new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
-        try {
-            String first;
             while ((first = in.readLine()) != null && first.isEmpty()) {
                 // skip blank frame terminators until the ": connected" handshake
             }
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new TransportException("version-event stream failed to connect", e);
         }
-        Thread reader = new Thread(() -> readVersionEvents(in, listener), "vellum-version-sse");
-        reader.setDaemon(true);
-        reader.start();
-        return () -> {
-            try {
-                stream.close(); // unblocks the reader thread
-            } catch (Exception ignored) {
-                // best-effort
-            }
-        };
+        if (first == null) { // EOF before the handshake — the stream closed immediately
+            throw new TransportException("version-event stream closed before connecting", new java.io.EOFException());
+        }
+        return in;
     }
 
-    private void readVersionEvents(java.io.BufferedReader in,
-                                   java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener) {
-        try {
+    /** A resilient version-event subscription: one daemon reader that reconnects (re-authenticating) on a drop. */
+    private final class VersionEventSubscription implements AutoCloseable {
+
+        private final String projectId;
+        private final java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener;
+        private final Thread reader;
+        private volatile boolean closed;
+        private volatile BufferedReader current;
+
+        VersionEventSubscription(String projectId,
+                                 java.util.function.Consumer<com.humanfactor.emf.repository.event.VersionEvent> listener) {
+            this.projectId = projectId;
+            this.listener = listener;
+            this.reader = new Thread(this::run, "vellum-version-sse");
+            this.reader.setDaemon(true);
+        }
+
+        void connectInitial() {
+            current = openEventStream(projectId);
+        }
+
+        void start() {
+            reader.start();
+        }
+
+        private void run() {
+            BufferedReader in = current;
+            int failures = 0;
+            while (!closed) {
+                try {
+                    readEvents(in);
+                } catch (Exception streamEnded) {
+                    // fall through to reconnect
+                }
+                if (closed) {
+                    break;
+                }
+                // The stream ended unexpectedly (server restart, session invalidated, network blip). Reconnect —
+                // immediately on the first try, then backing off — re-authenticating inside openEventStream as needed.
+                BufferedReader next = null;
+                while (!closed && next == null) {
+                    try {
+                        next = openEventStream(projectId);
+                    } catch (AuthenticationException sessionUnrecoverable) {
+                        return; // credentials can no longer establish a session — stop retrying
+                    } catch (RuntimeException reconnectFailed) {
+                        if (++failures >= MAX_SSE_RECONNECT_ATTEMPTS || !sleep(backoffMillis(failures))) {
+                            return; // gave up after a prolonged outage, or the caller interrupted us
+                        }
+                    }
+                }
+                if (next == null) {
+                    break;
+                }
+                if (closed) { // closed while we were reconnecting — drop the fresh stream and stop
+                    closeQuietly(next);
+                    break;
+                }
+                in = next;
+                current = next;
+                failures = 0;
+            }
+        }
+
+        private void readEvents(BufferedReader in) throws IOException {
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.startsWith("data:")) {
@@ -481,8 +562,47 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                             VersionId.of((String) m.get("version"))));
                 }
             }
-        } catch (Exception closed) {
-            // stream closed by unsubscribe or server stop — end the reader quietly
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            reader.interrupt(); // interrupts a backoff sleep between reconnects
+            // Close the stream on a throwaway daemon thread: closing a still-open streamed response can block the
+            // caller while the client drains the connection, and close() is called from the UI thread (toggling
+            // Real-time Updates off, or shutting the workbench down) — it must return immediately. Closing from
+            // another thread still unblocks the reader's in-progress readLine.
+            BufferedReader stream = current;
+            if (stream != null) {
+                Thread closer = new Thread(() -> closeQuietly(stream), "vellum-version-sse-closer");
+                closer.setDaemon(true);
+                closer.start();
+            }
+        }
+    }
+
+    private static long backoffMillis(int failures) {
+        long millis = SSE_RECONNECT_BASE_MILLIS << Math.min(failures, 6); // 500ms → 32s, then capped
+        return Math.min(millis, SSE_RECONNECT_MAX_MILLIS);
+    }
+
+    private static boolean sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static void closeQuietly(java.io.Closeable resource) {
+        if (resource != null) {
+            try {
+                resource.close();
+            } catch (Exception ignored) {
+                // best-effort
+            }
         }
     }
 
