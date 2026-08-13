@@ -13,8 +13,10 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The lazy tree model backing the reflective editor's virtualized tree: containment children, addressable by index,
@@ -56,6 +58,15 @@ class LazyTreeModelTest {
         LazyTreeModel model = new LazyTreeModel(resource);
         Object writer = model.child(library, 0);
         assertEquals(0, model.childCount(writer));
+    }
+
+    @Test
+    void hasChildrenIsAnswerableWithoutCountingOrCaching() {
+        build(3);
+        LazyTreeModel model = new LazyTreeModel(resource);
+        assertTrue(model.hasChildren(resource), "the resource has a root");
+        assertTrue(model.hasChildren(library), "the library has writers");
+        assertFalse(model.hasChildren(model.child(library, 0)), "a writer is a leaf");
     }
 
     @Test

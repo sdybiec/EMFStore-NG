@@ -67,7 +67,10 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
             return; // a stale probe past the current child count — ignore
         }
         viewer.replace(parent, index, child);
-        viewer.setChildCount(child, model.childCount(child));
+        // setHasChildren, not setChildCount: the tree only needs to know whether this row has a twisty. Computing the
+        // exact count here would snapshot the child's whole content list for every row scrolled past — thousands of
+        // throwaway allocations that made fast scrolling janky. The real count is fetched (once) if the user expands.
+        viewer.setHasChildren(child, model.hasChildren(child));
     }
 
     @Override
@@ -105,11 +108,14 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
                 return;
             }
             model.invalidate(container);
-            if (container instanceof EObject) {
-                viewer.refresh(container);
-            } else {
-                viewer.refresh();
-            }
+            Object node = container instanceof EObject ? container : viewer.getInput();
+            // Resize the node's virtual child array first: under SWT.VIRTUAL, refresh() alone does not add or drop a
+            // child slot, so an appended row would never appear (and a removed one never disappears). setChildCount
+            // adjusts the slot count — the new trailing row then materializes via updateElement when it scrolls into
+            // view — and the follow-up refresh re-fetches the rows that shifted on a middle insert/remove. Both touch
+            // only the visible window, so this stays cheap on a huge branch.
+            viewer.setChildCount(node, model.childCount(node));
+            viewer.refresh(node);
         });
     }
 }

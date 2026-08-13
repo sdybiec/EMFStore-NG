@@ -39,6 +39,19 @@ public final class LazyTreeModel {
         return index >= 0 && index < children.size() ? children.get(index) : null;
     }
 
+    /**
+     * Whether {@code element} has any children, without building or caching its child list. Bounded by the number of
+     * containment <em>features</em> (a metamodel constant), not the child count, so it is cheap to call for every row
+     * scrolled into view — unlike {@link #childCount}, which snapshots the whole list and is meant for a node the
+     * viewer is actually expanding.
+     */
+    public boolean hasChildren(Object element) {
+        if (element == input) {
+            return input instanceof Resource resource && !resource.getContents().isEmpty();
+        }
+        return element instanceof EObject eo && !eo.eContents().isEmpty();
+    }
+
     /** The tree parent: an {@link EObject}'s container, or {@code null} for a resource root or the input itself. */
     public Object parent(Object element) {
         return element instanceof EObject eo ? eo.eContainer() : null;
