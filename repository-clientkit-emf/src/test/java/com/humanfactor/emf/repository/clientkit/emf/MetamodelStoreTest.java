@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,6 +84,27 @@ class MetamodelStoreTest {
 
         assertThrows(UncheckedIOException.class, () -> store.register(source));
         assertTrue(store.paths().isEmpty(), "a failed copy persists nothing");
+    }
+
+    @Test
+    void copyFailureFallsBackToASessionOnlyRegistration() throws Exception {
+        String nsUri = "http://example.com/session-only";
+        Path source = writeEcore(dir, "m.ecore", "m", nsUri);
+        MetamodelStore store = new MetamodelStore(Files.createFile(dir.resolve("store-is-a-file"))); // unwritable
+        MetamodelRegistry registry = new MetamodelRegistry();
+
+        // This session: RegisterMetamodelHandler tries to copy; the copy fails, so it registers the ORIGINAL instead.
+        assertThrows(UncheckedIOException.class, () -> store.register(source));
+        registry.load(URI.createFileURI(source.toString())); // the handler's session-only fallback
+
+        // The metamodel is usable this session, but nothing was persisted...
+        assertTrue(registry.isRegistered(nsUri), "registered for this session");
+        assertTrue(store.paths().isEmpty(), "nothing persisted — the copy failed");
+
+        // ...so a later session (a fresh registry + reload) does not get it back.
+        MetamodelRegistry nextSession = new MetamodelRegistry();
+        assertTrue(store.reload(nextSession).isEmpty(), "nothing to restore");
+        assertFalse(nextSession.isRegistered(nsUri), "not restored next session");
     }
 
     // ---- helpers ----------------------------------------------------------------
