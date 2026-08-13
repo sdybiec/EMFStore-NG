@@ -19,6 +19,7 @@ public final class WorkbenchApplication implements IApplication {
     @Override
     public Object start(IApplicationContext context) {
         installUncaughtExceptionLogger();
+        installExitMarker();
         Display display = PlatformUI.createDisplay();
         // Watch the UI thread for the "froze with no trace, process still alive" failure a hang produces (an
         // uncaught-exception handler cannot catch a hang — nothing is thrown). When the UI thread stops dispatching,
@@ -61,6 +62,19 @@ public final class WorkbenchApplication implements IApplication {
                 }
             }
         });
+    }
+
+    /**
+     * A JVM shutdown-hook breadcrumb, to tell an <em>abrupt</em> workbench exit apart from a hard crash. If the
+     * workbench "crashes" with an empty {@code .log}, this line on stderr (the Eclipse console) settles which it was:
+     * present ⇒ the JVM ran its shutdown hooks, so it exited via {@code System.exit}/normal teardown, not a native
+     * SIGSEGV (look for a {@code System.exit} caller or an {@code Error} out of the event loop); absent ⇒ the JVM was
+     * killed or crashed natively without running hooks (look for an {@code hs_err_pid} file). Cheap and side-effect-free.
+     */
+    private static void installExitMarker() {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            System.err.println("[vellum] workbench JVM is exiting — shutdown hooks are running (not a hard native crash)");
+        }, "vellum-workbench-exit-marker"));
     }
 
     @Override
