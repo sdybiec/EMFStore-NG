@@ -50,8 +50,9 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * metamodel, and edits it reflectively — an EMF.Edit {@link ReflectiveItemProviderAdapterFactory} drives the tree and
  * the Properties view with no generated code. A {@link NotificationChangeRecorder} installed on the resource turns
  * every EMF edit into a recorded operation on the {@link ProjectSpace}, so edits flow into the same pending change set
- * the M5 Commit dialog sends — "Save" here only clears the editor's dirty marker; committing is the separate,
- * versioned step.
+ * the M5 Commit dialog sends. Because those edits auto-persist as they are made (and are mirrored to the workspace's
+ * durable pending log), the editor is never "dirty" ({@link #isDirty()} is always {@code false}) — there is no
+ * unsaved buffer, so no "Save changes?" prompt on close. Commit is the versioned step; Revert discards.
  *
  * <p><b>Read-only historical mode</b> (drill-down {@code vellum-rcp-history-browser.md} §9): when the input carries a
  * {@link ReflectiveModelEditorInput#version() version}, the editor materializes the {@code Project} the server returns
@@ -73,10 +74,8 @@ public final class ReflectiveModelEditor extends EditorPart
 
     private AdapterFactory adapterFactory;
     private AdapterFactoryEditingDomain editingDomain; // null in read-only historical mode
-    private BasicCommandStack commandStack; // null in read-only historical mode
     private XMIResource resource;
     private TreeViewer viewer;
-    private boolean dirty;
     private boolean readOnly;
     private EPackage metamodel;                 // resolved once in init(); reused by reload()
     private ProjectSpace space;                 // the live checked-out space (null in read-only mode)
@@ -131,11 +130,10 @@ public final class ReflectiveModelEditor extends EditorPart
         resource = mapper.toResource(
                 EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
         adapterFactory = newAdapterFactory();
-        commandStack = new BasicCommandStack();
-        // Held so the action-bar contributor (via IEditingDomainProvider) can retarget the workbench edit actions and
-        // build the New Child / New Sibling menus against this domain's command stack.
-        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resourceSet);
-        commandStack.addCommandStackListener(event -> refreshDirty());
+        // The command stack backs undo/redo, which the action-bar contributor (via IEditingDomainProvider) retargets
+        // to the workbench edit actions. Edits are recorded on the ProjectSpace independently, so the editor keeps no
+        // save state of its own — hence no command-stack listener and no dirty tracking.
+        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resourceSet);
         recorder = new NotificationChangeRecorder(resource);
         recorder.install(space); // EMF edits → recorded operations on the space
     }
@@ -218,8 +216,6 @@ public final class ReflectiveModelEditor extends EditorPart
         if (previous instanceof IDisposable disposable) {
             disposable.dispose();
         }
-        dirty = false;
-        firePropertyChange(PROP_DIRTY);
     }
 
     @Override
@@ -299,19 +295,16 @@ public final class ReflectiveModelEditor extends EditorPart
         return super.getAdapter(adapter);
     }
 
-    private void refreshDirty() {
-        boolean nowDirty = commandStack.isSaveNeeded();
-        if (nowDirty != dirty) {
-            dirty = nowDirty;
-            if (viewer != null && !viewer.getControl().isDisposed()) {
-                viewer.getControl().getDisplay().asyncExec(() -> firePropertyChange(PROP_DIRTY));
-            }
-        }
-    }
-
+    /**
+     * Always {@code false}: this editor is never "dirty". Every edit is recorded onto the {@link ProjectSpace} as it
+     * is made and mirrored to the workspace's durable pending log, so there is no unsaved editor buffer to prompt
+     * about on close — the standard "Save changes?" dialog would be misleading (its "Don't Save" would not discard
+     * anything). The real, versioned step is Commit (M5); discarding uncommitted work is Revert. The "you have
+     * uncommitted changes" cue lives on the project in the Model Explorer, driven by the pending change set.
+     */
     @Override
     public boolean isDirty() {
-        return dirty;
+        return false;
     }
 
     @Override
@@ -321,14 +314,8 @@ public final class ReflectiveModelEditor extends EditorPart
 
     @Override
     public void doSave(IProgressMonitor monitor) {
-        if (readOnly || commandStack == null) {
-            return; // a historical snapshot has nothing to save
-        }
-        // The edits are already recorded on the ProjectSpace; Save only clears the editor's dirty marker. The
-        // durable, versioned step is Commit (M5), which sends the recorded operations.
-        commandStack.saveIsDone();
-        dirty = false;
-        firePropertyChange(PROP_DIRTY);
+        // Nothing to do: edits auto-persist to the project's pending change set (see isDirty). The editor never
+        // reports dirty, so the framework never calls this on close; it is a no-op if a manual Save is invoked.
     }
 
     @Override
