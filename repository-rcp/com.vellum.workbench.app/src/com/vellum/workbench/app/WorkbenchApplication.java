@@ -12,8 +12,13 @@ import org.eclipse.ui.PlatformUI;
  */
 public final class WorkbenchApplication implements IApplication {
 
+    // Routes through Equinox to the platform .log. A JDK type (no OSGi import), so it dodges the
+    // org.eclipse.core.runtime split-package that rejects Eclipse's ILog/Status on the JPMS module path.
+    private static final System.Logger LOG = System.getLogger(WorkbenchApplication.class.getName());
+
     @Override
     public Object start(IApplicationContext context) {
+        installUncaughtExceptionLogger();
         Display display = PlatformUI.createDisplay();
         try {
             int code = PlatformUI.createAndRunWorkbench(display, new WorkbenchAdvisor());
@@ -21,6 +26,36 @@ public final class WorkbenchApplication implements IApplication {
         } finally {
             display.dispose();
         }
+    }
+
+    /**
+     * Give every thread a last-resort logger for exceptions it does not catch. Eclipse already routes UI-thread
+     * dispatch errors to the log, but a failure on a background thread — the Model Repositories role resolver, the
+     * Model Explorer project opener, an SSE auto-update delivery — otherwise kills that thread with nothing written
+     * anywhere, which is exactly the "crashes with no trace in the .log" symptom. This makes such a failure land a
+     * stack trace in the platform log (and on stderr, so it survives even when the log cannot be written — e.g. an
+     * {@link OutOfMemoryError}). It never rethrows or swallows: it only records, then defers to any handler that was
+     * already installed, leaving the thread's fate unchanged.
+     */
+    private static void installUncaughtExceptionLogger() {
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                // stderr first and allocation-light: under OutOfMemoryError there may be no room to build a rich
+                // message or reach the logger, but a bare println of an already-lit stack trace usually still works.
+                System.err.println("[vellum] Uncaught " + error.getClass().getName()
+                        + " on thread \"" + thread.getName() + "\"");
+                error.printStackTrace(System.err);
+                LOG.log(System.Logger.Level.ERROR,
+                        () -> "Uncaught exception on thread \"" + thread.getName() + "\"", error);
+            } catch (Throwable loggingFailed) {
+                // A handler that throws would replace the real crash with a useless one — never let that happen.
+            } finally {
+                if (previous != null) {
+                    previous.uncaughtException(thread, error); // preserve whatever was there before us
+                }
+            }
+        });
     }
 
     @Override
