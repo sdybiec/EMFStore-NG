@@ -68,8 +68,9 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         } catch (IOException | RuntimeException durableStorageUnavailable) {
             // leave VELLUM_DB_URL unset — the child runs in-memory; the run-record below stays ephemeral to match
         }
-        // Force the JDK (com.sun) HTTP provider so the bundled dist stays minimal — the repository-server +
-        // repository-core + slf4j-api jars only, no embedded Jetty. (Verified: this trio boots to /readyz=200.)
+        // Force the JDK (com.sun) HTTP provider so the bundled dist stays lean — repository-server + repository-core
+        // + slf4j-api + the h2 driver, no embedded Jetty. (h2 is the runtime dep that lets VELLUM_DB_URL's
+        // jdbc:h2:file: database open; without it the child fails at boot with "No suitable driver found".)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
         // Capture the child's combined output to a log file so a boot failure (bad classpath, missing dependency,
         // port bind) is diagnosable — the handler points the user at this path when the server never gets ready.
