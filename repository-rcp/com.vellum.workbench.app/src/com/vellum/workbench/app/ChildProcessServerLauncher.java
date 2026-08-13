@@ -54,6 +54,9 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         builder.environment().put("VELLUM_USERS", "admin:admin"); // the trial operator (drill-down Part A)
         // Passed now so a future /readyz token echo can give a definitive identity match (§A.10.9); harmless if unused.
         builder.environment().put("VELLUM_INSTANCE_TOKEN", token);
+        // Our PID so the child self-reaps if the workbench dies abruptly (a hard kill or an error that skips the
+        // orderly Stop/preShutdown teardown) — otherwise a persistent child keeps the workspace H2 files locked.
+        builder.environment().put("VELLUM_PARENT_PID", Long.toString(ProcessHandle.current().pid()));
         // Persist to a per-workspace H2 file (drill-down §A.6, persistence modes) so the server's projects AND their
         // ACL grants survive a restart — otherwise a checked-out project's owner grant is lost when the trial server
         // stops, and the next session's commit is denied ("may not WRITE") against a fresh, empty server. Best-effort:

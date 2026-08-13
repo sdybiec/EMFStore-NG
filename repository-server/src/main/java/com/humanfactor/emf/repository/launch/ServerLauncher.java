@@ -79,6 +79,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -941,6 +942,10 @@ public final class ServerLauncher {
         Config config = Config.from(cfg);
         Node node = launch(config);
         Runtime.getRuntime().addShutdownHook(new Thread(node::stop, "vellum-shutdown"));
+        // Self-reap if the process that launched us (the workbench) dies abruptly without stopping us — otherwise a
+        // persistent (H2-file) child orphan keeps the workspace database locked, blocking the next build or start.
+        // VELLUM_PARENT_PID is set by the workbench's child launcher; absent (a manually run server) ⇒ no watchdog.
+        watchParent(System.getenv("VELLUM_PARENT_PID"));
         String backend = config.isFleet()
                 ? "fleet, shared database" + (config.jdbcPoolSize() > 0
                         ? " (pool " + config.jdbcPoolSize() + ")" : " (unpooled)")
@@ -955,5 +960,31 @@ public final class ServerLauncher {
                 hessian, backend);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
+    }
+
+    /**
+     * Start the parent-death watchdog from a {@code VELLUM_PARENT_PID} string. When the parent PID is set but its
+     * process is already gone (a hard-killed launcher whose child somehow outlived it), exit at once; otherwise poll
+     * and exit when the parent later dies. {@code System.exit(0)} runs the registered shutdown hook, which stops the
+     * node and releases its files/ports. A blank or unparseable value disables the watchdog (e.g. a hand-run server).
+     */
+    private static void watchParent(String parentPidValue) {
+        if (parentPidValue == null || parentPidValue.isBlank()) {
+            return;
+        }
+        long parentPid;
+        try {
+            parentPid = Long.parseLong(parentPidValue.trim());
+        } catch (NumberFormatException notAPid) {
+            return;
+        }
+        Runnable exit = () -> {
+            System.err.println("Vellum node: launching process " + parentPid
+                    + " has exited — shutting down to release the workspace database and ports.");
+            System.exit(0);
+        };
+        Optional<ParentProcessWatchdog> watchdog =
+                ParentProcessWatchdog.forParentPid(parentPid, Duration.ofSeconds(2), exit);
+        watchdog.ifPresentOrElse(ParentProcessWatchdog::start, exit); // absent ⇒ parent already gone ⇒ exit now
     }
 }
