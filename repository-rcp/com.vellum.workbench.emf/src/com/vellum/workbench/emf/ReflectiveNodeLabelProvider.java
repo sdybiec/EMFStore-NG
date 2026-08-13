@@ -1,6 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.ReflectiveLabels;
+import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
@@ -34,6 +35,9 @@ final class ReflectiveNodeLabelProvider extends LabelProvider {
     }
 
     private static String label(Object element) {
+        if (element instanceof ShowMore more) {
+            return String.format("%,d more…", more.remaining());
+        }
         return element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
     }
 

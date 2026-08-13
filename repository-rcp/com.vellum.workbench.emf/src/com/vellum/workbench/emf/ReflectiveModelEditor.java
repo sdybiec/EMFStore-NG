@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.RepositorySession;
 import com.vellum.workbench.ui.WorkbenchSession;
@@ -31,6 +32,7 @@ import org.eclipse.jface.action.IMenuListener;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
@@ -267,8 +269,16 @@ public final class ReflectiveModelEditor extends EditorPart
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
         // The tree mirrors the model's containment exactly — a container's children are its real children, at their
-        // natural indices, with no synthetic paging nodes. SWT.VIRTUAL renders only the rows on screen, so even a
-        // branch with tens of thousands of children stays cheap to scroll.
+        // natural indices. A container with tens of thousands of children reveals them a window at a time behind a
+        // single flat "N more…" leaf sibling; double-clicking it widens that container's window in place (no nesting),
+        // so the structure never changes and only the on-screen rows ever materialize.
+        viewer.addDoubleClickListener(event -> {
+            if (event.getSelection() instanceof IStructuredSelection selection
+                    && selection.getFirstElement() instanceof ShowMore more
+                    && viewer.getContentProvider() instanceof LazyEmfTreeContentProvider lazy) {
+                lazy.revealMore(more);
+            }
+        });
         revealInitialContent();
         getSite().setSelectionProvider(viewer);
         if (editingDomain != null) {

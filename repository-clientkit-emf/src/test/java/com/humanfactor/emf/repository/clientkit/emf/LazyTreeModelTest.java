@@ -71,19 +71,54 @@ class LazyTreeModelTest {
     }
 
     @Test
-    void aHugeChildListIsRenderedFlat_everyChildAtItsNaturalIndex() {
-        // The structure the tree renders must match the model: a container with tens of thousands of children shows
-        // them all as direct children, at their real indices — no synthetic "N more…" paging nodes, no nesting.
-        int total = 25_000;
+    void aHugeChildListRevealsAWindowThenAFlatShowMoreLeaf() {
+        // A container with far more children than the window shows the first window as real, direct children — at
+        // their natural indices — and caps the branch with a single flat ShowMore leaf sibling in the last slot. The
+        // ShowMore is not a nested branch: it has no children, and its tree parent is the container itself.
+        int total = 50;
+        int window = 10;
         build(total);
-        LazyTreeModel model = new LazyTreeModel(resource);
+        LazyTreeModel model = new LazyTreeModel(resource, window);
         List<?> ws = (List<?>) library.eGet(writers);
 
-        assertEquals(total, model.childCount(library), "the full child count, matching the model");
-        assertSame(ws.get(0), model.child(library, 0));
-        assertSame(ws.get(total / 2), model.child(library, total / 2));
-        assertSame(ws.get(total - 1), model.child(library, total - 1));
-        assertNull(model.child(library, total), "nothing past the last real child");
+        assertEquals(window + 1, model.childCount(library), "one window of real children plus the ShowMore slot");
+        for (int i = 0; i < window; i++) {
+            assertSame(ws.get(i), model.child(library, i), "revealed child " + i + " is the real element");
+            assertSame(library, model.parent(model.child(library, i)), "a revealed child is a direct child");
+        }
+        Object more = model.child(library, window);
+        assertEquals(ShowMore.class, more.getClass(), "the trailing slot is a ShowMore");
+        assertEquals(total - window, ((ShowMore) more).remaining(), "it counts the still-hidden children");
+        assertNull(model.child(library, window + 1), "nothing past the ShowMore");
+        assertFalse(model.hasChildren(more), "the ShowMore is a leaf — activating it reveals more, it does not expand");
+        assertEquals(0, model.childCount(more), "a leaf has no children");
+        assertSame(library, model.parent(more), "the ShowMore's tree parent is the container it continues");
+    }
+
+    @Test
+    void revealMoreExtendsTheSameContainerInPlaceUntilEverythingIsAFlatChild() {
+        int total = 25;
+        int window = 10;
+        build(total);
+        LazyTreeModel model = new LazyTreeModel(resource, window);
+        List<?> ws = (List<?>) library.eGet(writers);
+
+        // First reveal: window real children + ShowMore(15).
+        assertEquals(window + 1, model.childCount(library));
+        assertEquals(total - window, ((ShowMore) model.child(library, window)).remaining());
+
+        // Reveal another window: now 20 real children + ShowMore(5) — the newly shown ones are direct children.
+        assertEquals(2 * window + 1, model.revealMore(library), "the container's new child count after revealing more");
+        for (int i = 0; i < 2 * window; i++) {
+            assertSame(ws.get(i), model.child(library, i), "child " + i + " is still a real, direct child (flat)");
+            assertSame(library, model.parent(ws.get(i)), "no nesting — every revealed child's parent is the container");
+        }
+        assertEquals(total - 2 * window, ((ShowMore) model.child(library, 2 * window)).remaining());
+
+        // Reveal the rest: the window would overshoot, so it clamps to total and the ShowMore disappears.
+        assertEquals(total, model.revealMore(library), "fully revealed: exactly the real child count, no ShowMore");
+        assertSame(ws.get(total - 1), model.child(library, total - 1), "last real child at the final index");
+        assertNull(model.child(library, total), "nothing past the last real child once fully revealed");
         for (Object child : ws) {
             assertSame(library, model.parent(child), "every child is a direct child of the container");
         }

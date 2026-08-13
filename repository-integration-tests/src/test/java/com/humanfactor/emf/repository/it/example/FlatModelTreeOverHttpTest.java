@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.LazyTreeModel;
+import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -33,6 +34,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -41,13 +44,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
  * writers is shared and checked out <em>over the wire</em>, reconstituted into an EMF {@link XMIResource} exactly as
  * Open Model does ({@link EmfModelMapper#toResource}), and then walked with the same {@link LazyTreeModel} the
  * editor's virtualized tree uses. The rendered tree mirrors the model: the library's children are its real writers,
- * all direct children at their natural indices — no synthetic "N more…" paging nodes, no nesting. The SWT.VIRTUAL
- * viewer materializes only the on-screen rows, so a huge flat branch stays cheap without distorting the structure.
+ * all direct children at their natural indices — no nesting. A branch far larger than the reveal window shows one
+ * window of real children capped by a single flat {@code ShowMore} leaf sibling; revealing more widens that same
+ * container's window in place until every writer is a direct child. The SWT.VIRTUAL viewer materializes only the
+ * on-screen rows, so a huge flat branch stays cheap without distorting the structure.
  */
 class FlatModelTreeOverHttpTest {
 
     private static final String PROJECT = "gutenberg-library";
     private static final int WRITERS = 6_000;
+    private static final int WINDOW = 1_000;
     private static final LogMessage LOG = new LogMessage("alice", Instant.ofEpochSecond(1_700), "share");
 
     private RepositoryHttpServer server;
@@ -71,7 +77,7 @@ class FlatModelTreeOverHttpTest {
     }
 
     @Test
-    void aHugeCheckedOutBranchRendersFlatMatchingTheModel() {
+    void aHugeCheckedOutBranchRendersFlatWithAWindowedShowMore() {
         EmfModelMapper mapper = new EmfModelMapper();
         EPackage library = libraryMetamodel();
 
@@ -94,21 +100,37 @@ class FlatModelTreeOverHttpTest {
         assertEquals(WRITERS, servedLibrary.eContents().size(), "all writers round-tripped over the wire");
 
         // The editor's lazy tree model renders the structure the model has: one root library, and its writers as
-        // direct children at their real indices — no paging nodes.
-        LazyTreeModel tree = new LazyTreeModel(served);
+        // direct children at their real indices. The huge writer branch reveals one window at a time behind a single
+        // flat ShowMore leaf — never nested — until every writer is a direct child.
+        LazyTreeModel tree = new LazyTreeModel(served, WINDOW);
         assertEquals(1, tree.childCount(served), "the resource roots at the one library");
         assertSame(servedLibrary, tree.child(served, 0));
 
         List<?> writers = (List<?>) servedLibrary.eGet(booksLikeRef(servedLibrary));
-        assertEquals(WRITERS, tree.childCount(servedLibrary), "the library shows all its writers as direct children");
+
+        // First page: one window of real writers as direct children, then a single flat ShowMore leaf sibling.
+        assertEquals(WINDOW + 1, tree.childCount(servedLibrary), "one window of writers plus the ShowMore slot");
         assertSame(writers.get(0), tree.child(servedLibrary, 0), "first writer at index 0");
+        assertSame(writers.get(WINDOW - 1), tree.child(servedLibrary, WINDOW - 1), "last writer of the window");
+        assertSame(servedLibrary, tree.parent(writers.get(WINDOW - 1)), "a revealed writer is a direct child");
+        ShowMore more = assertInstanceOf(ShowMore.class, tree.child(servedLibrary, WINDOW), "trailing slot is ShowMore");
+        assertEquals(WRITERS - WINDOW, more.remaining(), "the ShowMore counts the still-hidden writers");
+        assertFalse(tree.hasChildren(more), "the ShowMore is a flat leaf, not a nested branch");
+        assertSame(servedLibrary, tree.parent(more), "and its tree parent is the library it continues");
+
+        // Reveal the whole branch a window at a time — every newly revealed writer is a direct child of the library.
+        while (tree.childCount(servedLibrary) > 0 && tree.child(servedLibrary, tree.childCount(servedLibrary) - 1)
+                instanceof ShowMore) {
+            tree.revealMore(servedLibrary);
+        }
+        assertEquals(WRITERS, tree.childCount(servedLibrary), "fully revealed: exactly the writers, no ShowMore");
         assertSame(writers.get(WRITERS / 2), tree.child(servedLibrary, WRITERS / 2), "a middle writer at its index");
         assertSame(writers.get(WRITERS - 1), tree.child(servedLibrary, WRITERS - 1), "last writer at the final index");
-        assertNull(tree.child(servedLibrary, WRITERS), "nothing past the last real writer — no 'more' node");
+        assertNull(tree.child(servedLibrary, WRITERS), "nothing past the last real writer once fully revealed");
         for (Object writer : writers) {
             assertSame(servedLibrary, tree.parent(writer), "every writer's tree parent is the library itself");
         }
-        say(String.format("library renders %,d writers as flat direct children, matching the model", WRITERS));
+        say(String.format("library reveals %,d writers as flat direct children behind a windowed ShowMore", WRITERS));
     }
 
     // ---- fixtures ----

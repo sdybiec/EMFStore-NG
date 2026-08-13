@@ -1,6 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.LazyTreeModel;
+import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -98,6 +99,23 @@ final class LazyEmfTreeContentProvider implements ILazyTreeContentProvider {
             TreeProfiler.record("getParent", System.nanoTime() - t0);
         }
         return parent;
+    }
+
+    /**
+     * Extend the reveal window of a {@link ShowMore}'s container in place, so the next batch of the container's real
+     * children materialize as direct children (flat — no nesting) and the {@code ShowMore} moves to the new end (or
+     * disappears once everything is revealed). Resizing the container's virtual child array with the model's new count
+     * before refreshing lets the newly revealed rows fill in via {@code updateElement} as they scroll into view. Both
+     * touch only the visible window, so revealing more stays cheap even on a branch of tens of thousands.
+     */
+    void revealMore(ShowMore more) {
+        if (model == null || viewer == null || viewer.getControl().isDisposed()) {
+            return;
+        }
+        Object container = more.container();
+        int newCount = model.revealMore(container);
+        viewer.setChildCount(container, newCount);
+        viewer.refresh(container);
     }
 
     @Override
