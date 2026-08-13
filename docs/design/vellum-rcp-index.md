@@ -54,6 +54,10 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 **Notes:** [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) — the SVG-icon startup freeze
 (JSVG font enumeration on the UI thread) and the AWT font pre-warm that fixes it, with the verification matrix.
 
+**Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
+divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated
+workspaces, and the traps).
+
 ## Server / wire extensions (implemented)
 
 The sample app is mostly RCP over the existing SDK. These small **additive** server/wire changes are the only

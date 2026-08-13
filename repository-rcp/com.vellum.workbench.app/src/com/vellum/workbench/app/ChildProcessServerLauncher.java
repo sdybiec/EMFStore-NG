@@ -75,6 +75,10 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         // + slf4j-api + the h2 driver, no embedded Jetty. (h2 is the runtime dep that lets VELLUM_DB_URL's
         // jdbc:h2:file: database open; without it the child fails at boot with "No suitable driver found".)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
+        // Publish version events over the GET /projects/{id}/events SSE stream so a second client connected to this
+        // Local Vellum auto-updates the moment another commits — the multi-user "watch it update live" demo path.
+        // This is the launcher default too; set explicitly so the behavior is unmistakable and survives a default flip.
+        builder.environment().put("VELLUM_EVENTS_ENABLED", "true");
         // Capture the child's combined output to a log file so a boot failure (bad classpath, missing dependency,
         // port bind) is diagnosable — the handler points the user at this path when the server never gets ready.
         Path log = serverLogPath();

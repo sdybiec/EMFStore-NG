@@ -58,6 +58,8 @@ import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider
 import com.humanfactor.emf.repository.server.snapshot.JdbcSnapshotPolicy;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
+import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
+import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
@@ -148,10 +150,14 @@ public final class ServerLauncher {
          * {@code vellum.ratelimit.*} / {@code vellum.admission.*} and retunable live via the admin surface.
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
-                             String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis) {
-            /** No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout. */
+                             String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
+                             boolean eventsEnabled) {
+            /**
+             * No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout;
+             * version-event SSE on (clients auto-update on commit — best-effort, node-local in a fleet).
+             */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000);
+                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, true);
             }
         }
 
@@ -340,8 +346,9 @@ public final class ServerLauncher {
             String httpProvider = cfg.get(VellumConfigKeys.HTTP_PROVIDER, "jdk");
             long requestTimeoutMillis =
                     cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
+            boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, true);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
-                    tracingSampleRate, httpProvider, requestTimeoutMillis);
+                    tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -560,6 +567,18 @@ public final class ServerLauncher {
             repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
         }
 
+        // Version-event notifications (spec §14.5): when enabled, one shared transport carries each commit's
+        // VersionEvent from the service (publisher) to the repository port's GET /projects/{id}/events SSE stream
+        // (subscriber), so a connected client auto-updates the moment another client commits — the multi-user demo's
+        // "watch B update live" path. Best-effort hints only: clients still pull via update, which stays
+        // authoritative. In-memory and therefore node-local in a fleet (a subscriber on node A is not notified of a
+        // commit taken on node B; its periodic/manual update still catches up). Off ⇒ the stream only heartbeats.
+        NotificationTransport versionEvents =
+                config.tuning().eventsEnabled() ? new InMemoryNotificationTransport() : null;
+        if (versionEvents != null) {
+            repositoryService.withNotifications(versionEvents);
+        }
+
         // Tracing: operation spans feed the /metrics latency histograms, gated by a runtime-mutable sampler
         // (off by default — raise vellum.tracing.sample-rate live to capture a problem).
         MetricsTracer metricsTracer = new MetricsTracer();
@@ -641,6 +660,10 @@ public final class ServerLauncher {
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         if (!jetty) {
             repository.withWorkerThreads(config.workerThreads()); // the JDK server's worker pool; Jetty has its own
+        }
+        if (versionEvents != null) {
+            // same transport the service publishes to → the repository port's SSE stream carries each commit
+            repository.withNotifications(versionEvents);
         }
         if (rateLimiter != null) {
             repository.withRateLimiter(rateLimiter);
@@ -954,10 +977,11 @@ public final class ServerLauncher {
                 ? String.format(", hessian :%d %s", node.hessianPort(),
                         config.isHessianTls() ? "[TLS]" : "[plaintext]")
                 : "";
-        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%n",
+        String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
+        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                hessian, backend);
+                hessian, backend, events);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
     }
