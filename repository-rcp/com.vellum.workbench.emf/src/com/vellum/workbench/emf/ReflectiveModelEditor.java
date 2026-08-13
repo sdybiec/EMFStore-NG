@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.RepositorySession;
@@ -63,6 +64,11 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  */
 public final class ReflectiveModelEditor extends EditorPart
         implements WorkspaceModelEditor, IEditingDomainProvider, IMenuListener {
+
+    // Above this many elements, opening the editor reveals only the roots (collapsed) instead of expanding to show
+    // every child, so a large model does not render tens of thousands of tree rows at open. Small models still
+    // expand for convenience; a large branch renders lazily when the user chooses to expand it.
+    private static final int AUTO_EXPAND_MAX_ELEMENTS = 2_000;
 
     private AdapterFactory adapterFactory;
     private AdapterFactoryEditingDomain editingDomain; // null in read-only historical mode
@@ -207,7 +213,7 @@ public final class ReflectiveModelEditor extends EditorPart
         viewer.setContentProvider(new IncrementalTreeContentProvider(adapterFactory));
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setInput(resource);
-        viewer.expandToLevel(2);
+        revealInitialContent();
         if (previous instanceof IDisposable disposable) {
             disposable.dispose();
         }
@@ -222,11 +228,20 @@ public final class ReflectiveModelEditor extends EditorPart
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
-        viewer.expandToLevel(2);
+        revealInitialContent();
         getSite().setSelectionProvider(viewer);
         if (editingDomain != null) {
             createContextMenu(); // editable: offer New Child / New Sibling / Delete etc. on the tree
         }
+    }
+
+    /**
+     * Expand the tree to show contents for a small model, but only reveal the roots (collapsed) for a large one, so
+     * opening the editor does not render every descendant of a huge container up front. The size check is bounded —
+     * it stops counting once the threshold is passed — so it stays cheap even for a very large model.
+     */
+    private void revealInitialContent() {
+        viewer.expandToLevel(ModelExtent.exceeds(resource, AUTO_EXPAND_MAX_ELEMENTS) ? 1 : 2);
     }
 
     /**
