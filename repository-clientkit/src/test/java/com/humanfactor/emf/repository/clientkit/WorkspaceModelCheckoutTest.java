@@ -83,6 +83,47 @@ class WorkspaceModelCheckoutTest {
     }
 
     @Test
+    void makeLocalDemotesAServerProjectSoItCanBeReSharedAfterAReset(@TempDir Path root) {
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+
+        // A checked-out project whose server copy is later wiped (Reset Local Vellum) — commit/update no longer apply.
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(WIDGET, "Widget"));
+        ProjectNode checkedOut = model.checkout("Widgets", "Widgets",
+                new CheckoutResult(project, VersionId.of("v7"), "trunk"), new ServerRef("srv"));
+        assertEquals(ProjectState.CHECKED_OUT, checkedOut.state());
+
+        ProjectNode local = model.makeLocal(checkedOut);
+
+        assertEquals(ProjectState.LOCAL, local.state(), "demoted to a never-shared LOCAL project");
+        assertEquals(VersionId.of("0"), local.handle().baseVersion(), "server version reset to the local placeholder");
+        assertTrue(local.handle().origin() == null, "the server lineage (origin) is cleared");
+        assertTrue(local.open().project().contains(WIDGET), "the local content is preserved through the demotion");
+
+        // The demotion is durable and the project is a valid Share source again (re-share to a fresh server).
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+        ProjectNode restored = reloaded.project("Widgets").orElseThrow();
+        assertEquals(ProjectState.LOCAL, restored.state(), "the demotion survived a restart");
+        assertTrue(restored.open().project().contains(WIDGET), "and reopened with its content");
+        ProjectNode reshared = reloaded.share("Widgets", "Widgets", restored.open().project(),
+                VersionId.of("v0"), new ServerRef("srv2"));
+        assertEquals(ProjectState.SHARED, reshared.state(), "re-shareable onto a fresh server");
+    }
+
+    @Test
+    void makeLocalOnAnAlreadyLocalProjectIsANoOp(@TempDir Path root) {
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+        InMemoryProject imported = new InMemoryProject();
+        imported.addElement(ModelElement.create(WIDGET, "Widget"));
+        ProjectNode local = model.createLocal("Draft", "Draft", imported);
+
+        assertEquals(local, model.makeLocal(local), "an already-LOCAL project is returned unchanged");
+    }
+
+    @Test
     void aCheckoutSurvivesAWorkbenchRestart(@TempDir Path root) {
         WorkspaceModel first = WorkspaceModel.atRoot(root);
         first.restore();

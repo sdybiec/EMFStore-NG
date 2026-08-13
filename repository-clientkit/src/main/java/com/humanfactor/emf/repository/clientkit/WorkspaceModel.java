@@ -159,6 +159,41 @@ public final class WorkspaceModel {
     }
 
     /**
+     * Demote a shared or checked-out project back to {@link ProjectState#LOCAL} — the recovery path for when the
+     * project's server copy is gone (a Reset Local Vellum wiped the server, or the origin server was decommissioned),
+     * so the workbench can no longer commit or update against it. It keeps the local content — the materialized
+     * snapshot and any uncommitted pending operations are untouched — but clears the server lineage: the handle loses
+     * its {@code origin} and its server {@code baseVersion} resets to the local placeholder, so the project is once
+     * again a never-shared LOCAL project that {@link #share} can promote to a fresh server.
+     *
+     * <p>Durable: the base-version reset is written through to the project's on-disk header and the demoted,
+     * origin-less handle is flushed to the registry, so the demotion survives a restart. A project already
+     * {@link ProjectState#LOCAL} is returned unchanged. Fires {@link WorkspaceEvent#stateChanged}. Returns the demoted
+     * node (a fresh {@link ProjectNode} over the local handle).
+     */
+    public ProjectNode makeLocal(ProjectNode node) {
+        requireLoaded();
+        Objects.requireNonNull(node, "node");
+        if (node.state() == ProjectState.LOCAL) {
+            return node; // already workspace-only — no server lineage to clear
+        }
+        ProjectSpaceHandle old = node.handle();
+        VersionId localBase = VersionId.of("0"); // the never-shared placeholder (mirrors createLocal)
+        // Reset the durable server version on the live space (writes the header through), so a re-open recovers a
+        // LOCAL base version while the snapshot and any uncommitted pending operations are preserved on disk.
+        node.open().setBaseVersion(localBase);
+        ProjectSpaceHandle demoted = new ProjectSpaceHandle(
+                old.projectId(), old.localName(), null, localBase, old.stateDir()); // origin == null ⇒ LOCAL
+        workspace.removeHandle(old.localName());
+        workspace.addHandle(demoted);
+        ProjectNode localNode = new ProjectNode(demoted, ProjectState.LOCAL, locator);
+        projects.replaceAll(p -> p == node ? localNode : p);
+        persist();                                    // flush the origin-less handle to the registry
+        fire(WorkspaceEvent.stateChanged(localNode));
+        return localNode;
+    }
+
+    /**
      * The shared durable-registration recipe behind {@link #checkout} and {@link #share}: checkpoint the base project
      * into the managed store under {@code projectId} (so it survives a restart and reopens on demand), register the
      * handle with {@code state}, flush the registry, and fire {@link WorkspaceEvent#added}.

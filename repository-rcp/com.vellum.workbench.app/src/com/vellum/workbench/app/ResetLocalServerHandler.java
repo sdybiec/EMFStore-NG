@@ -27,7 +27,8 @@ public final class ResetLocalServerHandler extends AbstractHandler {
         }
         boolean confirmed = MessageDialog.openConfirm(shell, "Reset Local Vellum",
                 "This permanently deletes all data on your local Vellum server — every project, its history, and its "
-                        + "permissions. Projects you have checked out stay in your workspace but must be shared again."
+                        + "permissions. Projects you have checked out stay in your workspace with their content; to "
+                        + "put one back on the server, right-click it in the Model Explorer → Make Local, then Share."
                         + "\n\nThis cannot be undone. Continue?");
         if (!confirmed) {
             return null;

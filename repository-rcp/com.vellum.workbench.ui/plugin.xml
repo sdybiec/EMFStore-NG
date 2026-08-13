@@ -51,6 +51,9 @@
             id="com.vellum.workbench.ui.share"
             name="Share…"/>
       <command
+            id="com.vellum.workbench.ui.makeLocal"
+            name="Make Local (Detach from Server)…"/>
+      <command
             id="com.vellum.workbench.ui.deleteProject"
             name="Delete on server…"/>
       <command
@@ -288,6 +291,16 @@
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
+      <!-- Enabled for any workspace project row; the handler no-ops (with a note) on an already-local project,
+           mirroring Share's own already-on-a-server guard. No server connection is required — this is a local,
+           recovery-time demotion. -->
+      <handler
+            commandId="com.vellum.workbench.ui.makeLocal"
+            class="com.vellum.workbench.ui.MakeLocalHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+         </enabledWhen>
+      </handler>
       <handler
             commandId="com.vellum.workbench.ui.newFolder"
             class="com.vellum.workbench.ui.NewFolderHandler">
@@ -498,6 +511,10 @@
          <command
                commandId="com.vellum.workbench.ui.switchBranch"
                label="Switch Branch…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.makeLocal"
+               label="Make Local (Detach from Server)…"
                style="push"/>
          <separator
                name="structure"
