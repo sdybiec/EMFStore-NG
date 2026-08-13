@@ -12,8 +12,10 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.eclipse.core.runtime.Platform;
 
 /**
@@ -103,6 +105,32 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     /** The registry over the run-record, written on launch and deleted on teardown — next to the server log. */
     static LocalServerRegistry registry() {
         return new LocalServerRegistry(recordPath());
+    }
+
+    /**
+     * Deletes the local server's durable state — the run-record and the H2 database directory
+     * ({@link #serverDataDir()}) — so the next launch starts from an empty server (the Reset action). Best-effort and
+     * recursive; returns {@code true} when nothing is left behind. Only safe when no local server is running: the
+     * database file must not be held open, so the caller gates this on the server being stopped.
+     */
+    static boolean deleteDurableState() {
+        registry().delete();
+        Path dataDir = serverDataDir();
+        if (!Files.exists(dataDir)) {
+            return true;
+        }
+        try (Stream<Path> tree = Files.walk(dataDir)) {
+            tree.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException stillInUse) {
+                    // best-effort: a locked file leaves partial state; the final existence check reports the outcome
+                }
+            });
+        } catch (IOException walkFailed) {
+            return false;
+        }
+        return !Files.exists(dataDir);
     }
 
     /** The run-record path: a sibling of {@link #serverLogPath()} in the workspace (drill-down §A.10.2). */

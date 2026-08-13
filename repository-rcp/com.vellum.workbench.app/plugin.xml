@@ -38,6 +38,9 @@
       <command
             id="com.vellum.workbench.app.stopLocalServer"
             name="Stop Local Vellum"/>
+      <command
+            id="com.vellum.workbench.app.resetLocalServer"
+            name="Reset Local Vellum"/>
    </extension>
 
    <extension
@@ -57,6 +60,15 @@
          <enabledWhen>
             <with variable="com.vellum.workbench.app.serverRunning">
                <equals value="true"/>
+            </with>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.app.resetLocalServer"
+            class="com.vellum.workbench.app.ResetLocalServerHandler">
+         <enabledWhen>
+            <with variable="com.vellum.workbench.app.serverBusy">
+               <equals value="false"/>
             </with>
          </enabledWhen>
       </handler>
@@ -87,6 +99,10 @@
          <command
                commandId="com.vellum.workbench.app.stopLocalServer"
                label="Stop Local Vellum"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.app.resetLocalServer"
+               label="Reset Local Vellum…"
                style="push"/>
          <separator
                name="local.end"
