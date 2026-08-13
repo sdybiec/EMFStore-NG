@@ -17,6 +17,7 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** P2 (spec §5.1, §13.2): the workspace registry round-trips and never persists a session token. */
@@ -91,19 +92,20 @@ class WorkspaceStoreTest {
         assertEquals(project, store.readSnapshot(dir).orElseThrow(), "the streaming snapshot round-trips");
     }
 
-    @Test void aLegacyJavaSerializedSnapshotIsStillReadable(@TempDir Path root) throws Exception {
+    @Test void aLegacyJavaSerializedSnapshotIsRejectedWithAnActionableMessage(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
         Path dir = store.projectDir("p1");
         Files.createDirectories(dir);
-        InMemoryProject project = sampleProject();
 
-        // The pre-streaming format a prior version left on disk: a Java-serialized Snapshot.
+        // The pre-streaming format a prior version left on disk: a Java-serialized Snapshot. It is no longer read —
+        // deserializing an arbitrary object graph is fragile and unsafe, and a workspace has nothing worth migrating.
         try (ObjectOutputStream out = new ObjectOutputStream(Files.newOutputStream(dir.resolve("state.snap")))) {
-            out.writeObject(Snapshot.of(project));
+            out.writeObject(Snapshot.of(sampleProject()));
         }
 
-        assertEquals(project, store.readSnapshot(dir).orElseThrow(),
-                "an old Java-serialized snapshot still opens (it is rewritten to the streaming form on the next checkpoint)");
+        IllegalStateException rejected = assertThrows(IllegalStateException.class, () -> store.readSnapshot(dir));
+        assertTrue(rejected.getMessage().contains("check it out again"),
+                "a legacy snapshot is rejected with an actionable message rather than deserialized");
     }
 
     @Test void absentSnapshotReadsEmpty(@TempDir Path root) {

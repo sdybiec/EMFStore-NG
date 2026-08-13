@@ -3,12 +3,10 @@ package com.humanfactor.emf.repository.client.workspace;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.WireCodec;
-import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -118,22 +116,23 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         Path file = stateDir.resolve(SNAP);
         if (!Files.exists(file)) return Optional.empty();
         try (BufferedInputStream in = new BufferedInputStream(Files.newInputStream(file))) {
-            // Detect the format from the first two bytes. A legacy snapshot is Java-serialized (stream magic 0xACED);
-            // everything newer is the streaming project form. A legacy snapshot is rewritten to the streaming form on
-            // the next checkpoint/commit, so this fallback only matters until a workspace has re-snapshotted once.
+            // A snapshot written before the streaming format was Java-serialized (stream magic 0xACED). That format
+            // is no longer read: deserializing an arbitrary object graph with ObjectInputStream had unbounded memory
+            // and stack cost and is a standing security risk, and it can fail in ways that leave no clean trace. A
+            // workspace holds no data worth migrating through it, so reject it with an actionable message instead —
+            // the project is re-checked-out to get a fresh (streaming) snapshot.
             in.mark(16);
             int b0 = in.read();
             int b1 = in.read();
             in.reset();
             if ((b0 & 0xFF) == 0xAC && (b1 & 0xFF) == 0xED) {
-                try (ObjectInputStream legacy = new ObjectInputStream(in)) {
-                    return Optional.of(((Snapshot) legacy.readObject()).stateOwned());
-                }
+                throw new IllegalStateException("The saved state for this project is in an old, unsupported format "
+                        + "(serialized objects). Remove the project from the workspace and check it out again. ["
+                        + stateDir + "]");
             }
             return Optional.of(WireCodec.readProjectStream(in));
-        } catch (IOException | ClassNotFoundException e) {
-            throw new UncheckedIOException("cannot read state snapshot at " + stateDir,
-                    e instanceof IOException io ? io : new IOException(e));
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read state snapshot at " + stateDir, e);
         }
     }
 
