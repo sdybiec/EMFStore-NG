@@ -45,7 +45,6 @@ public final class StartLocalServerHandler extends AbstractHandler {
         }
 
         LocalServer.markStarting(); // disable Start for the duration of the launch (before /readyz is reached)
-        breadcrumb("Start Local Vellum: launching the child JVM");
         Job job = Job.create("Starting Local Vellum", monitor -> {
             LocalServerController controller =
                     new LocalServerController(new ChildProcessServerLauncher(), ReadinessProbe.httpReadyz());
@@ -72,7 +71,6 @@ public final class StartLocalServerHandler extends AbstractHandler {
             }
             LocalServer.set(controller);
             ServerInfo info = controller.serverInfo().orElseThrow();
-            breadcrumb("Start Local Vellum: child ready on port " + info.port() + "; publishing session on the UI thread");
             report(() -> connect(info));
         });
         job.setUser(true);
@@ -83,12 +81,9 @@ public final class StartLocalServerHandler extends AbstractHandler {
     /** On the UI thread: connect (plaintext) to the freshly started local server as admin and publish the session. */
     private static void connect(ServerInfo info) {
         try {
-            breadcrumb("Start Local Vellum: connecting (login) to localhost:" + info.port());
             RepositorySession session =
                     RepositoryConnector.connect(info.host(), info.port(), false, "admin", "admin");
-            breadcrumb("Start Local Vellum: logged in; publishing session to the views");
             WorkbenchSession.setRepositorySession(session);
-            breadcrumb("Start Local Vellum: session published; connect complete");
             MessageDialog.openInformation(activeShell(), "Local Vellum",
                     "Local Vellum is running on port " + info.port() + " — connected as admin.");
         } catch (RuntimeException failed) {
@@ -117,19 +112,6 @@ public final class StartLocalServerHandler extends AbstractHandler {
             current = current.getCause();
         }
         return text.toString();
-    }
-
-    /**
-     * Record a step of the start→connect sequence in the workbench {@code .log} (INFO) and on stderr, so an abrupt
-     * workbench exit during Start leaves a trail: the last breadcrumb before termination names where it died. Each
-     * Equinox log entry is flushed, so even a hard exit right after keeps the line. Purely diagnostic.
-     */
-    private static void breadcrumb(String message) {
-        System.err.println("[vellum] " + message);
-        Bundle bundle = FrameworkUtil.getBundle(StartLocalServerHandler.class);
-        if (bundle != null) {
-            Platform.getLog(bundle).log(new Status(IStatus.INFO, bundle.getSymbolicName(), message));
-        }
     }
 
     /** Record a start-up failure in the workbench's {@code .log} so it is diagnosable after the dialog is dismissed. */

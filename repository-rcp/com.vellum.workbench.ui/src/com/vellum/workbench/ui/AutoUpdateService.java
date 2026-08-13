@@ -155,15 +155,12 @@ public final class AutoUpdateService {
     /** Opens the project and subscribes — off the UI thread. Returns {@code null} if either step fails. */
     private Watch startWatch(RepositorySession session, ProjectNode node) {
         try {
-            Diag.trace("AutoUpdate: opening watched project " + node.projectId() + " (off UI thread)");
             ProjectSpace space = node.open(); // the costly step; safe off the UI thread (ProjectNode.open is synchronized)
-            Diag.trace("AutoUpdate: opened " + node.projectId() + "; subscribing to version events");
             SyncGateway sync = new ControllerSyncGateway(session.client(), space);
             AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
                     new SseCommitNotifier(session.client()), uiThreadGuard());
             updater.addListener(this::onAutoUpdate);
             updater.start();
-            Diag.trace("AutoUpdate: subscribed to " + node.projectId());
             return new Watch(updater, sync, space);
         } catch (RuntimeException failed) {
             // A project that cannot be opened or subscribed is simply left unwatched (retried on the next resync).

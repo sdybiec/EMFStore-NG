@@ -197,10 +197,8 @@ public final class ModelExplorerView extends ViewPart {
             listener = event -> refreshAsync();
             model.addListener(listener);
         }
-        Diag.trace("ModelExplorer: binding model; refreshing tree");
         viewer.refresh();
         updateVisiblePane();
-        Diag.trace("ModelExplorer: tree refreshed");
     }
 
     /** The "get started" panel shown when the workspace has no projects; its links drive the onboarding commands. */
