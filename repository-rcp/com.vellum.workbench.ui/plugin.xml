@@ -241,7 +241,7 @@
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+               <reference definitionId="com.vellum.workbench.onServerProjectSelected"/>
             </and>
          </enabledWhen>
       </handler>
@@ -251,7 +251,7 @@
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+               <reference definitionId="com.vellum.workbench.onServerProjectSelected"/>
             </and>
          </enabledWhen>
       </handler>
@@ -261,7 +261,7 @@
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
+               <reference definitionId="com.vellum.workbench.onServerProjectSelected"/>
             </and>
          </enabledWhen>
       </handler>
@@ -662,6 +662,15 @@
             namespace="com.vellum.workbench.ui"
             properties="remoteRole"
             class="com.vellum.workbench.ui.RemoteProjectRoleTester"/>
+      <!-- Registered on java.lang.Object for the same reason as remoteRole above: the 'onServer' property is
+           evaluated against arbitrary workbench selections, so a tester must always be found. It returns false for
+           any receiver that is not a project row / structure node. -->
+      <propertyTester
+            id="com.vellum.workbench.ui.projectStateTester"
+            type="java.lang.Object"
+            namespace="com.vellum.workbench.ui"
+            properties="onServer"
+            class="com.vellum.workbench.ui.ProjectStateTester"/>
    </extension>
 
    <extension
@@ -691,6 +700,18 @@
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A workspace project that exists on a server (SHARED or CHECKED_OUT), selected either as the project row or
+           as a model/folder/file inside it (ProjectStateTester resolves both to the owning project). Gates the
+           server-sync actions (Commit/Update/Sync): a LOCAL, never-shared project is not on any server, so committing
+           it would hit the connected server where it does not exist and fail with a raw "access denied … may not
+           WRITE" error. Share it first. The <test> is safe on any selection — the tester is registered on Object. -->
+      <definition id="com.vellum.workbench.onServerProjectSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <test property="com.vellum.workbench.ui.onServer"/>
             </iterate>
          </with>
       </definition>

@@ -39,6 +39,13 @@ public final class UpdateHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Update", "Select a checked-out project in the Model Explorer.");
             return null;
         }
+        // A local project is on no server, so there is nothing to update from. The command enablement already gates
+        // this (onServerProjectSelected); this guards the direct-invocation path too, with a clear message.
+        if (!project.state().isOnServer()) {
+            MessageDialog.openInformation(shell, "Update",
+                    project.projectId() + " is a local project. Share it to a server before you can update.");
+            return null;
+        }
 
         ProjectSpace space;
         SyncGateway sync;

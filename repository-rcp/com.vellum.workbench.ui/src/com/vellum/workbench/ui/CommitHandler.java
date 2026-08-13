@@ -38,6 +38,14 @@ public final class CommitHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Commit", "Select a checked-out project.");
             return null;
         }
+        // A local project has never been shared, so it exists on no server: committing it would send the change set
+        // to the connected server (where it does not exist) and fail with a raw "access denied … may not WRITE". The
+        // command enablement already gates this (onServerProjectSelected); this guards the direct-invocation path too.
+        if (!project.state().isOnServer()) {
+            MessageDialog.openInformation(shell, "Commit",
+                    project.projectId() + " is a local project. Share it to a server before you can commit.");
+            return null;
+        }
         String author = session.connection().session().map(UserSession::username).orElse("");
 
         try {

@@ -41,6 +41,13 @@ public final class SyncHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Sync", "Select a checked-out project.");
             return null;
         }
+        // A local project is on no server, so there is nothing to sync with. The command enablement already gates this
+        // (onServerProjectSelected); this guards the direct-invocation path too, with a clear message.
+        if (!project.state().isOnServer()) {
+            MessageDialog.openInformation(shell, "Sync",
+                    project.projectId() + " is a local project. Share it to a server before you can sync.");
+            return null;
+        }
         String author = session.connection().session().map(UserSession::username).orElse("");
 
         try {
