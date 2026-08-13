@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -111,8 +112,11 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
     @Override public Optional<Project> readSnapshot(Path stateDir) {
         Path file = stateDir.resolve(SNAP);
         if (!Files.exists(file)) return Optional.empty();
-        try (ObjectInputStream in = new ObjectInputStream(Files.newInputStream(file))) {
-            return Optional.of(((Snapshot) in.readObject()).state());
+        // Buffer the stream (ObjectInputStream over a raw file stream reads in small chunks — costly for a large
+        // snapshot), and take the deserialized state without a second deep copy: we own this fresh Snapshot and
+        // discard it here, so state() 's defensive copy would just re-allocate the whole graph for nothing.
+        try (ObjectInputStream in = new ObjectInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+            return Optional.of(((Snapshot) in.readObject()).stateOwned());
         } catch (IOException | ClassNotFoundException e) {
             throw new UncheckedIOException("cannot read state snapshot at " + stateDir,
                     e instanceof IOException io ? io : new IOException(e));

@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.eclipse.emf.common.util.URI;
@@ -42,7 +43,10 @@ public final class SampleLibrary {
     /** The name of the model node created in the project's reserved structure (what the Model Explorer shows). */
     public static final String MODEL_NAME = "Gutenberg Library";
 
-    private static final String RESOURCE_PREFIX = "/models/";
+    // Package-relative (no leading slash) so the .ecore/instance resources live under this exported package
+    // (com.humanfactor.emf.repository.clientkit.samples.models) and are therefore included when this jar is
+    // OSGi-wrapped into the workbench target — a leading-slash "/models/" lookup at the bundle root is not.
+    private static final String RESOURCE_PREFIX = "models/";
     private static final String LIBRARY_ECORE = "library220.ecore";
     private static final String PERSON_ECORE = "person.ecore";
     private static final String INSTANCE = "gutenberg.library";
@@ -58,9 +62,18 @@ public final class SampleLibrary {
         Objects.requireNonNull(registry, "registry");
         Path dir = materialize(LIBRARY_ECORE, PERSON_ECORE);
         registry.load(URI.createFileURI(dir.resolve(LIBRARY_ECORE).toString()));
+        // Report what actually registered, and fail loudly if the load did not land both packages — so a silent
+        // partial failure (e.g. the person.ecore href not resolving) cannot masquerade as success.
         Set<String> registered = new LinkedHashSet<>();
-        registered.add(LIBRARY_NS);
-        registered.add(PERSON_NS);
+        for (String nsUri : List.of(LIBRARY_NS, PERSON_NS)) {
+            if (registry.isRegistered(nsUri)) {
+                registered.add(nsUri);
+            }
+        }
+        if (!registered.contains(LIBRARY_NS) || !registered.contains(PERSON_NS)) {
+            throw new IllegalStateException("sample metamodels did not fully register — expected ["
+                    + LIBRARY_NS + ", " + PERSON_NS + "] but got " + registered);
+        }
         return registered;
     }
 

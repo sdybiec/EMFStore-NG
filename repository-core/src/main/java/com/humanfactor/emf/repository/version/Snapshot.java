@@ -27,4 +27,14 @@ public final class Snapshot implements Serializable {
     public Project state() {
         return state.copy();
     }
+
+    /**
+     * The captured state <em>without</em> copying — valid only when the caller owns this snapshot exclusively, e.g. a
+     * just-deserialized snapshot that is discarded immediately afterwards. Skips the deep copy {@link #state()} makes,
+     * which for a large project (tens of thousands of elements) is a second full graph allocation. Prefer
+     * {@link #state()} anywhere the snapshot may be shared or reused.
+     */
+    public Project stateOwned() {
+        return state;
+    }
 }
