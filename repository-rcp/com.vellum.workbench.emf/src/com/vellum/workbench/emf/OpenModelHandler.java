@@ -1,19 +1,23 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.ModelElement;
-import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.StructuredEntry;
+import java.lang.reflect.InvocationTargetException;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PartInitException;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.ui.handlers.HandlerUtil;
 
@@ -39,20 +43,36 @@ public final class OpenModelHandler extends AbstractHandler {
         }
         String projectId = entry.project().projectId();
         String modelName = entry.node().name();
-
-        // The model already knows its metamodel — open without asking when it is registered here. Only fall back to
-        // the prompt when the model records no metamodel, or names one this workbench has not registered.
         Set<String> registered = WorkbenchMetamodels.registry().registeredNsUris();
-        String recorded = recordedMetamodelNsUri(entry);
-        String nsUri = recorded != null && registered.contains(recorded) ? recorded
-                : promptForNsUri(shell, modelName, registered, recorded);
-        if (nsUri == null) {
+
+        // Open the project's snapshot and, when the model already names a registered metamodel, build its EMF resource
+        // — all under a progress dialog off the UI thread, so a large model shows progress instead of freezing. Only a
+        // model that records no registered metamodel falls back to the prompt (then the editor materializes on open).
+        OpenPrep prep;
+        try {
+            prep = prepareUnderProgress(entry, projectId, modelName, registered);
+        } catch (InvocationTargetException failed) {
+            Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
+            MessageDialog.openError(shell, "Open Model", "Could not open " + modelName + ".\n\n" + cause.getMessage());
             return null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+
+        String nsUri = prep.nsUri();
+        PreparedLiveModel prepared = prep.prepared();
+        if (nsUri == null) {
+            // The project is already open, so the prompt (and the editor's own materialize on open) is cheap.
+            nsUri = promptForNsUri(shell, modelName, registered, prep.recorded());
+            if (nsUri == null) {
+                return null;
+            }
         }
 
         try {
             IWorkbenchPage page = HandlerUtil.getActiveWorkbenchWindowChecked(event).getActivePage();
-            opener.open(page, new ReflectiveModelEditorInput(projectId, modelName, nsUri), modelName);
+            opener.open(page, new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), modelName);
         } catch (PartInitException | org.eclipse.core.commands.ExecutionException failed) {
             MessageDialog.openError(shell, "Open Model",
                     "Could not open " + modelName + ".\n\n" + failed.getMessage());
@@ -60,16 +80,42 @@ public final class OpenModelHandler extends AbstractHandler {
         return null;
     }
 
-    /** The metamodel URI the reserved structure records for this model node, or {@code null} if it records none. */
-    private static String recordedMetamodelNsUri(StructuredEntry entry) {
-        try {
-            Project project = entry.project().open().project();
-            ModelElement element = project.element(entry.node().id());
-            return element != null && element.getAttribute(Structure.METAMODEL_NS_URI) instanceof String uri
-                    && !uri.isBlank() ? uri : null;
-        } catch (RuntimeException unavailable) {
-            return null; // the project can't be opened here — fall back to the prompt
-        }
+    /**
+     * Opens the project's snapshot and, when its recorded metamodel is registered, builds the model — under a progress
+     * dialog, off the UI thread. Returns the resolved metamodel URI and the built model when known, else just what the
+     * node recorded (so the caller can prompt). Rethrows the runnable's failure as {@link InvocationTargetException}.
+     */
+    private static OpenPrep prepareUnderProgress(StructuredEntry entry, String projectId, String modelName,
+            Set<String> registered) throws InvocationTargetException, InterruptedException {
+        OpenPrep[] box = {new OpenPrep(null, null, null)};
+        // busyCursorWhile runs off the UI thread with a busy cursor, escalating to a modal progress dialog only when
+        // the open runs long — so a small model opens with no flash, a large one shows progress instead of freezing.
+        PlatformUI.getWorkbench().getProgressService().busyCursorWhile(monitor -> {
+            monitor.beginTask("Opening " + modelName + "…", IProgressMonitor.UNKNOWN);
+            try {
+                ProjectSpace space = entry.project().open(); // the snapshot read — off the UI thread
+                String recorded = recordedMetamodelNsUri(space, entry);
+                EPackage metamodel = recorded != null && registered.contains(recorded)
+                        ? new RegistryMetamodelResolver().resolve(recorded).orElse(null) : null;
+                box[0] = metamodel != null
+                        ? new OpenPrep(recorded, recorded, ReflectiveModelEditor.materialize(projectId, modelName, metamodel))
+                        : new OpenPrep(null, recorded, null); // metamodel unknown/unregistered — the caller prompts
+            } finally {
+                monitor.done();
+            }
+        });
+        return box[0];
+    }
+
+    /** The metamodel URI the model node records, read from an already-open space; {@code null} if it records none. */
+    private static String recordedMetamodelNsUri(ProjectSpace space, StructuredEntry entry) {
+        ModelElement element = space.project().element(entry.node().id());
+        return element != null && element.getAttribute(Structure.METAMODEL_NS_URI) instanceof String uri
+                && !uri.isBlank() ? uri : null;
+    }
+
+    /** The open/prepare result: the resolved metamodel URI + built model when known, else what the node recorded. */
+    private record OpenPrep(String nsUri, String recorded, PreparedLiveModel prepared) {
     }
 
     /** Fallback prompt, prefilled with the model's recorded metamodel (if any) else a registered one; null if cancelled. */

@@ -23,16 +23,37 @@ public final class ReflectiveModelEditorInput implements IEditorInput {
     private final String modelName;
     private final String metamodelNsUri;
     private final VersionId version; // null ⇒ live workspace checkout; non-null ⇒ read-only historical version (§9)
+    // A live model pre-materialized off the UI thread by Open Model's progress dialog, adopted by the editor's init.
+    // Transient and NOT part of identity: it is a one-shot handoff, so re-opening the same model still matches the
+    // existing editor rather than spawning a duplicate.
+    private final transient PreparedLiveModel prepared;
 
     public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri) {
-        this(projectId, modelName, metamodelNsUri, null);
+        this(projectId, modelName, metamodelNsUri, null, null);
     }
 
     public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri, VersionId version) {
+        this(projectId, modelName, metamodelNsUri, version, null);
+    }
+
+    /** A live (non-historical) input carrying a resource pre-built off the UI thread (Open Model's progress dialog). */
+    public ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri,
+                                      PreparedLiveModel prepared) {
+        this(projectId, modelName, metamodelNsUri, null, prepared);
+    }
+
+    private ReflectiveModelEditorInput(String projectId, String modelName, String metamodelNsUri, VersionId version,
+                                       PreparedLiveModel prepared) {
         this.projectId = projectId;
         this.modelName = modelName;
         this.metamodelNsUri = metamodelNsUri;
         this.version = version;
+        this.prepared = prepared;
+    }
+
+    /** The off-UI-thread-materialized live model to adopt, or {@code null} to build in the editor. */
+    PreparedLiveModel prepared() {
+        return prepared;
     }
 
     public String projectId() {

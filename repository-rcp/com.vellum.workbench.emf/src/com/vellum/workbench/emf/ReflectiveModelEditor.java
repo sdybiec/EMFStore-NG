@@ -100,38 +100,79 @@ public final class ReflectiveModelEditor extends EditorPart
         }
     }
 
-    /** The live workspace checkout: locate the checked-out {@code ProjectSpace} and materialize it with a recorder. */
+    /** The live workspace checkout: adopt a resource pre-built off the UI thread, or materialize one here. */
     private void initLive(ReflectiveModelEditorInput modelInput) throws PartInitException {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
-        ProjectNode project = workspace == null ? null : workspace.projects().stream()
-                .filter(candidate -> candidate.projectId().equals(modelInput.projectId()))
-                .findFirst().orElse(null);
-        if (project == null) {
-            throw new PartInitException("Project is not checked out: " + modelInput.projectId());
-        }
         try {
+            PreparedLiveModel prepared = modelInput.prepared();
+            if (prepared != null && prepared.projectId().equals(modelInput.projectId())) {
+                // Open Model materialized this off the UI thread under a progress dialog — adopt it, no rebuild here.
+                space = prepared.space();
+                wireLiveResource(prepared.resource());
+                return;
+            }
+            // Fallback (reload, or an open that did not pre-materialize): build on the current thread.
+            ProjectNode project = liveProjectNode(modelInput.projectId());
+            if (project == null) {
+                throw new PartInitException("Project is not checked out: " + modelInput.projectId());
+            }
             space = project.open();
             buildLiveResource(modelInput.getName());
+        } catch (PartInitException alreadyReported) {
+            throw alreadyReported;
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
         }
     }
 
+    /** The checked-out node for {@code projectId} in the current workspace, or {@code null} if it is not checked out. */
+    static ProjectNode liveProjectNode(String projectId) {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        return workspace == null ? null : workspace.projects().stream()
+                .filter(candidate -> candidate.projectId().equals(projectId))
+                .findFirst().orElse(null);
+    }
+
     /**
-     * (Re)materialize the live {@link #space} into an editable resource: a fresh reflective adapter factory, editing
-     * domain, command stack, and a {@link NotificationChangeRecorder} installed so EMF edits become recorded
-     * operations on the space. Reused by {@link #reload()} after a realtime auto-update advances the space.
+     * Materialize the live checkout of {@code projectId} into an editable resource — the expensive part of Open Model
+     * (read the project's snapshot, build the EMF graph). Deliberately free of SWT so it can run <b>off the UI
+     * thread</b>: the Open Model handler runs it under a progress dialog and hands the result to the editor via
+     * {@link ReflectiveModelEditorInput}, so a large model shows progress instead of freezing the UI in {@code init}.
+     */
+    static PreparedLiveModel materialize(String projectId, String resourceName, EPackage metamodel) {
+        ProjectNode project = liveProjectNode(projectId);
+        if (project == null) {
+            throw new IllegalStateException("Project is not checked out: " + projectId);
+        }
+        ProjectSpace space = project.open();
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+        XMIResource resource = mapper.toResource(
+                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
+        return new PreparedLiveModel(projectId, space, resource);
+    }
+
+    /**
+     * (Re)materialize the live {@link #space} into an editable resource on the current thread, then wire it up. Reused
+     * by {@link #reload()} after a realtime auto-update advances the space, and by the {@link #initLive} fallback.
      */
     private void buildLiveResource(String resourceName) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
-        resource = mapper.toResource(
-                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
+        wireLiveResource(mapper.toResource(
+                EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName)));
+    }
+
+    /**
+     * Wire an already-built resource into the editor: a fresh reflective adapter factory, editing domain, command
+     * stack, and a {@link NotificationChangeRecorder} installed so EMF edits become recorded operations on the space.
+     */
+    private void wireLiveResource(XMIResource built) {
+        resource = built;
         adapterFactory = newAdapterFactory();
         // The command stack backs undo/redo, which the action-bar contributor (via IEditingDomainProvider) retargets
         // to the workbench edit actions. Edits are recorded on the ProjectSpace independently, so the editor keeps no
         // save state of its own — hence no command-stack listener and no dirty tracking.
-        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resourceSet);
+        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resource.getResourceSet());
         recorder = new NotificationChangeRecorder(resource);
         recorder.install(space); // EMF edits → recorded operations on the space
     }
