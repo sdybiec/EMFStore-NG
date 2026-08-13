@@ -46,6 +46,14 @@
       <artifactId>org.eclipse.emf.common</artifactId>
     </dependency>
 
+    <!-- EMF.Edit item-provider factories, test-scoped: the reflective editor's tree is driven by these, and this is
+         where the adapter-factory wiring (Resource-aware ComposedAdapterFactory) is regression-tested headlessly. -->
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.edit</artifactId>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

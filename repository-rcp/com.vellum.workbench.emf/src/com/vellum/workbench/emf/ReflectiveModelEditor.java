@@ -18,8 +18,10 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
+import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 import org.eclipse.jface.viewers.TreeViewer;
@@ -111,7 +113,7 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         resource = mapper.toResource(
                 EmfModelMapper.domainOnly(space.project()), metamodel, resourceSet, URI.createURI(resourceName));
-        adapterFactory = new ReflectiveItemProviderAdapterFactory();
+        adapterFactory = newAdapterFactory();
         commandStack = new BasicCommandStack();
         // The editing domain registers itself as an adapter on the resource set, so the reflective
         // item providers reach it through the model; it needs no field of its own here.
@@ -136,11 +138,27 @@ public final class ReflectiveModelEditor extends EditorPart implements Workspace
             EmfModelMapper mapper = new EmfModelMapper();
             ResourceSet resourceSet = mapper.newResourceSet(metamodel);
             resource = mapper.toResource(historical, metamodel, resourceSet, URI.createURI(modelInput.getName()));
-            adapterFactory = new ReflectiveItemProviderAdapterFactory();
+            adapterFactory = newAdapterFactory();
             // No editing domain, no change recorder: a read-only snapshot of history.
         } catch (RuntimeException failed) {
             throw new PartInitException("Could not open " + modelInput.getName(), failed);
         }
+    }
+
+    /**
+     * The adapter factory driving the tree and Properties view. The viewer's input is the {@link XMIResource}, so the
+     * factory must be able to adapt a {@code Resource} (whose children are its root {@code EObject}s) and not only the
+     * domain {@code EObject}s themselves — a bare {@link ReflectiveItemProviderAdapterFactory} would reflectively adapt
+     * the {@code Resource} as if it were an {@code EObject} and throw a {@code ClassCastException}. A
+     * {@link ComposedAdapterFactory} routes {@code Resource}/{@code ResourceSet} to the
+     * {@link ResourceItemProviderAdapterFactory} and every domain element to the reflective factory (the ultimate
+     * fallback) — the standard generated-editor stack, minus any generated item providers we deliberately don't have.
+     */
+    private static ComposedAdapterFactory newAdapterFactory() {
+        ComposedAdapterFactory composed = new ComposedAdapterFactory();
+        composed.addAdapterFactory(new ResourceItemProviderAdapterFactory());
+        composed.addAdapterFactory(new ReflectiveItemProviderAdapterFactory());
+        return composed;
     }
 
     @Override
