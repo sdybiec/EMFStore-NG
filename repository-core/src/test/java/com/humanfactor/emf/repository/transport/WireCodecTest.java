@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -101,6 +102,36 @@ class WireCodecTest {
         p.addElement(ModelElement.create(author, "Author"));
         Project decoded = WireCodec.decodeProject(Json.parse(Json.write(WireCodec.encodeProject(p))));
         assertEquals(p, decoded);
+    }
+
+    @Test
+    void projectSurvivesTheStreamingSnapshotRoundTrip() throws Exception {
+        // The durable state.snap format: one element streamed after another (no whole-graph handle table, no
+        // depth-N recursion), reusing the same element encoding as the wire. It must round-trip a project exactly.
+        InMemoryProject p = new InMemoryProject();
+        ModelElement b = ModelElement.create(book, "Book");
+        b.setAttribute("title", "EMF");
+        b.setAttribute("copies", 7);         // Integer — its exact type must survive
+        b.setAttribute("price", 39.95d);
+        b.references("authors").add(author);
+        b.attributeValues("tags").add("classic"); // a multi-valued attribute
+        p.addElement(b);
+        p.addElement(ModelElement.create(author, "Author"));
+
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        WireCodec.writeProjectStream(p, bytes);
+        Project decoded = WireCodec.readProjectStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+
+        assertEquals(p, decoded);
+        assertEquals(Integer.class, decoded.element(book).attributes().get("copies").getClass(),
+                "the streaming form preserves attribute types, like the wire form");
+    }
+
+    @Test
+    void readingANonSnapshotStreamIsRejected() {
+        assertThrows(java.io.IOException.class,
+                () -> WireCodec.readProjectStream(new java.io.ByteArrayInputStream(new byte[] {1, 2, 3, 4, 5, 6, 7, 8})),
+                "a stream without the snapshot magic is not silently accepted");
     }
 
     @Test

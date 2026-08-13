@@ -21,11 +21,15 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.api.LockToken;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -65,6 +69,54 @@ public final class WireCodec {
         InMemoryProject project = new InMemoryProject();
         for (Object element : asList(asMap(json).get("elements"))) {
             project.addElement(decodeElement(element));
+        }
+        return project;
+    }
+
+    // ---- Project snapshot stream (bounded-memory durable state) -----------------
+
+    private static final int SNAPSHOT_MAGIC = 0x564C4D53; // 'V''L''M''S' — never 0xAC 0xED, so a Java-serialized snapshot is distinguishable
+    private static final int SNAPSHOT_VERSION = 1;
+
+    /**
+     * Streams {@code project} as a flat run of elements: a 12-byte header (magic, version, count) then each element's
+     * tag-encoded neutral form, one after another. Only a single element's encoding is ever in memory, so — unlike
+     * Java serialization — there is no handle table pinning the whole graph and no recursion proportional to the
+     * element count; a very large model serializes in roughly its own footprint with bounded stack. The caller owns
+     * {@code project} for the duration (durable writers pass a fresh base copy, so nothing mutates it concurrently).
+     */
+    public static void writeProjectStream(Project project, OutputStream rawOut) throws IOException {
+        List<ModelElementId> ids = new ArrayList<>();
+        project.elementIds().forEach(ids::add); // ids only — cheap; gives a stable count and iteration order
+        DataOutputStream out = new DataOutputStream(new BufferedOutputStream(rawOut));
+        out.writeInt(SNAPSHOT_MAGIC);
+        out.writeInt(SNAPSHOT_VERSION);
+        out.writeInt(ids.size());
+        for (ModelElementId id : ids) {
+            writeNeutral(encodeElement(project.element(id)), out); // one element's map at a time — never the whole graph
+        }
+        out.flush();
+    }
+
+    /**
+     * Reads a project written by {@link #writeProjectStream}, adding one element at a time. Peak memory is the
+     * project being built plus a single element's neutral form; the per-element decode recurses only within that
+     * element (bounded depth), so neither memory nor stack scales with the element count.
+     */
+    public static Project readProjectStream(InputStream rawIn) throws IOException {
+        DataInputStream in = new DataInputStream(new BufferedInputStream(rawIn));
+        int magic = in.readInt();
+        if (magic != SNAPSHOT_MAGIC) {
+            throw new IOException("not a Vellum project snapshot stream (magic 0x" + Integer.toHexString(magic) + ")");
+        }
+        int version = in.readInt();
+        if (version != SNAPSHOT_VERSION) {
+            throw new IOException("unsupported project snapshot version " + version);
+        }
+        int count = in.readInt();
+        InMemoryProject project = new InMemoryProject();
+        for (int i = 0; i < count; i++) {
+            project.addElement(decodeElement(readNeutral(in)));
         }
         return project;
     }

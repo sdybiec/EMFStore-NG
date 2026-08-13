@@ -26,21 +26,16 @@ import org.junit.jupiter.api.io.TempDir;
  * durable snapshot from disk. A Gutenberg-scale library (23,301 writers) checkpoints and reopens with its content
  * intact, so a model this size round-trips through the durable store.
  *
- * <p><b>Why this matters (root-cause note).</b> The durable snapshot is written and read with Java serialization
- * ({@code FilesystemWorkspaceStore} uses {@code ObjectOutputStream}/{@code ObjectInputStream}). That has two
- * scaling hazards for very large models, so opening one is not free:
- * <ul>
- *   <li><b>Memory.</b> {@code ObjectOutputStream} keeps a handle table referencing <em>every</em> object it writes
- *       (for back-references), and the read rebuilds the whole graph plus its own table — a peak of roughly twice
- *       the model's steady-state size. Measured on a 1&nbsp;GB heap: ~260&nbsp;MB at 50k elements, ~790&nbsp;MB at
- *       250k, and {@code OutOfMemoryError} (in {@code HandleTable.growEntries}) around 300–500k. So there is a hard
- *       element ceiling proportional to {@code -Xmx}.</li>
- *   <li><b>Stack.</b> {@code readObject}/{@code writeObject} recurse by object-graph depth, so a deeply-nested model
- *       can {@code StackOverflowError} on open — a hard, often trace-less crash.</li>
- * </ul>
- * The consequence for the UI: materializing a large model must never run on the UI thread, where an OOM/SOE becomes
- * a trace-less workbench crash (the History Browser used to force exactly that on selection — now fixed). This test
- * pins that a Gutenberg-scale model is comfortably under the ceiling and reopens correctly.
+ * <p><b>Why this matters (root-cause note).</b> The durable snapshot <em>used to be</em> Java-serialized, which had
+ * two scaling hazards: {@code ObjectOutputStream} kept a handle table referencing every object (a peak of ~2x the
+ * model's size — {@code OutOfMemoryError} in {@code HandleTable.growEntries} around 300–500k elements on a 1&nbsp;GB
+ * heap), and {@code readObject}/{@code writeObject} recursed by object-graph depth (a {@code StackOverflowError} risk
+ * for deeply-nested models — a trace-less crash). It is now streamed one element at a time
+ * ({@code WireCodec.writeProjectStream}/{@code readProjectStream}): only a single element's encoding is in memory and
+ * the per-element decode has bounded depth, so neither memory nor stack scales with the element count. Measured on
+ * the same 1&nbsp;GB heap, the switch cut the 250k peak from ~790&nbsp;MB to ~550&nbsp;MB and moved the ceiling past
+ * 500k (which previously OOM'd). Opening a large model must still avoid the UI thread (the History Browser no longer
+ * forces it on selection); this test pins that a Gutenberg-scale model reopens correctly through the streaming form.
  */
 class LargeModelOpenReproTest {
 

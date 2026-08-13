@@ -2,13 +2,14 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -96,12 +97,16 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
     // ---------------- materialized snapshots ----------------
 
     @Override public void writeSnapshot(Path stateDir, Project baseState) {
-        Snapshot snapshot = Snapshot.of(baseState);
+        // Stream the project element-by-element (WireCodec), not Java serialization. The old ObjectOutputStream form
+        // kept a handle table referencing the whole graph and recursed by graph depth, so a large model's snapshot
+        // took a ~2x-plus memory peak and risked a StackOverflowError — a materialize that could crash the workbench.
+        // The streaming form holds one element at a time and has bounded stack. baseState is already a fresh base
+        // copy (WorkspaceLocator.baseStateOf), so no defensive copy is needed and none is made.
         try {
             Files.createDirectories(stateDir);
             Path tmp = stateDir.resolve(SNAP + ".tmp");
-            try (ObjectOutputStream out = new ObjectOutputStream(Files.newOutputStream(tmp))) {
-                out.writeObject(snapshot);
+            try (OutputStream out = Files.newOutputStream(tmp)) {
+                WireCodec.writeProjectStream(baseState, out);
             }
             Files.move(tmp, stateDir.resolve(SNAP), ATOMIC_MOVE, REPLACE_EXISTING);
         } catch (IOException e) {
@@ -112,11 +117,20 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
     @Override public Optional<Project> readSnapshot(Path stateDir) {
         Path file = stateDir.resolve(SNAP);
         if (!Files.exists(file)) return Optional.empty();
-        // Buffer the stream (ObjectInputStream over a raw file stream reads in small chunks — costly for a large
-        // snapshot), and take the deserialized state without a second deep copy: we own this fresh Snapshot and
-        // discard it here, so state() 's defensive copy would just re-allocate the whole graph for nothing.
-        try (ObjectInputStream in = new ObjectInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-            return Optional.of(((Snapshot) in.readObject()).stateOwned());
+        try (BufferedInputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+            // Detect the format from the first two bytes. A legacy snapshot is Java-serialized (stream magic 0xACED);
+            // everything newer is the streaming project form. A legacy snapshot is rewritten to the streaming form on
+            // the next checkpoint/commit, so this fallback only matters until a workspace has re-snapshotted once.
+            in.mark(16);
+            int b0 = in.read();
+            int b1 = in.read();
+            in.reset();
+            if ((b0 & 0xFF) == 0xAC && (b1 & 0xFF) == 0xED) {
+                try (ObjectInputStream legacy = new ObjectInputStream(in)) {
+                    return Optional.of(((Snapshot) legacy.readObject()).stateOwned());
+                }
+            }
+            return Optional.of(WireCodec.readProjectStream(in));
         } catch (IOException | ClassNotFoundException e) {
             throw new UncheckedIOException("cannot read state snapshot at " + stateDir,
                     e instanceof IOException io ? io : new IOException(e));

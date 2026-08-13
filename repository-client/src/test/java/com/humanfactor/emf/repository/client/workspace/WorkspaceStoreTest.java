@@ -1,10 +1,15 @@
 package com.humanfactor.emf.repository.client.workspace;
 
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ObjectOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -70,6 +75,50 @@ class WorkspaceStoreTest {
         assertTrue(ws.servers().isEmpty());
         assertTrue(ws.projectSpaces().isEmpty());
         assertTrue(ws.sessions().isEmpty());
+    }
+
+    @Test void snapshotRoundTripsThroughTheStreamingFormat(@TempDir Path root) throws Exception {
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
+        Path dir = store.projectDir("p1");
+        InMemoryProject project = sampleProject();
+
+        store.writeSnapshot(dir, project);
+
+        // The snapshot is the streaming project form, not Java serialization (no 0xACED handle-table stream).
+        byte[] head = Files.readAllBytes(dir.resolve("state.snap"));
+        assertFalse((head[0] & 0xFF) == 0xAC && (head[1] & 0xFF) == 0xED,
+                "state.snap is the bounded-memory streaming form, not a Java-serialized graph");
+        assertEquals(project, store.readSnapshot(dir).orElseThrow(), "the streaming snapshot round-trips");
+    }
+
+    @Test void aLegacyJavaSerializedSnapshotIsStillReadable(@TempDir Path root) throws Exception {
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
+        Path dir = store.projectDir("p1");
+        Files.createDirectories(dir);
+        InMemoryProject project = sampleProject();
+
+        // The pre-streaming format a prior version left on disk: a Java-serialized Snapshot.
+        try (ObjectOutputStream out = new ObjectOutputStream(Files.newOutputStream(dir.resolve("state.snap")))) {
+            out.writeObject(Snapshot.of(project));
+        }
+
+        assertEquals(project, store.readSnapshot(dir).orElseThrow(),
+                "an old Java-serialized snapshot still opens (it is rewritten to the streaming form on the next checkpoint)");
+    }
+
+    @Test void absentSnapshotReadsEmpty(@TempDir Path root) {
+        assertTrue(new FilesystemWorkspaceStore(root).readSnapshot(root.resolve("projects/none")).isEmpty());
+    }
+
+    private static InMemoryProject sampleProject() {
+        InMemoryProject project = new InMemoryProject();
+        ModelElement book = ModelElement.create(ModelElementId.fromString("book"), "Book");
+        book.setAttribute("title", "EMF");
+        book.setAttribute("copies", 7);
+        book.references("authors").add(ModelElementId.fromString("author"));
+        project.addElement(book);
+        project.addElement(ModelElement.create(ModelElementId.fromString("author"), "Author"));
+        return project;
     }
 
     @Test void deleteProjectRemovesTheStateDirAndIsANoOpWhenAbsent(@TempDir Path root) throws Exception {
