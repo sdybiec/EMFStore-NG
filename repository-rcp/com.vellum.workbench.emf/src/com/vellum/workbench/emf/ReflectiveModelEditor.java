@@ -210,7 +210,7 @@ public final class ReflectiveModelEditor extends EditorPart
             recorder.uninstall();
         }
         buildLiveResource(((ReflectiveModelEditorInput) getEditorInput()).getName());
-        viewer.setContentProvider(new IncrementalTreeContentProvider(adapterFactory));
+        viewer.setContentProvider(new LazyEmfTreeContentProvider());
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setInput(resource);
         revealInitialContent();
@@ -223,8 +223,10 @@ public final class ReflectiveModelEditor extends EditorPart
 
     @Override
     public void createPartControl(Composite parent) {
-        viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
-        viewer.setContentProvider(new IncrementalTreeContentProvider(adapterFactory));
+        // SWT.VIRTUAL + a lazy content provider so a huge branch renders only the rows on screen, not a widget per
+        // descendant. Labels still come from the item providers via the AdapterFactoryLabelProvider.
+        viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL | SWT.VIRTUAL);
+        viewer.setContentProvider(new LazyEmfTreeContentProvider());
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
