@@ -6,6 +6,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 
@@ -21,6 +22,12 @@ import java.util.UUID;
  * <em>delete</em> of, and the delete would name an id the server never saw. Remembering the id (and
  * restoring it onto the object if the resource has since cleared it) keeps create/delete of the same
  * element on one identity through an undo/redo cycle.
+ *
+ * <p>The memo is <b>seeded from the resource's existing content at construction</b>, so this protection
+ * also covers an element that is deleted <em>without ever having been edited first</em>: when the recorder
+ * is installed on a materialized model, every element already carries its checked-out xmi:id, and capturing
+ * those ids now means a later delete of a never-touched element still resolves to the id the server knows —
+ * rather than minting a fresh one (which the server rejects as a "delete of unknown element").
  */
 public final class EmfElementIds {
 
@@ -29,6 +36,13 @@ public final class EmfElementIds {
 
     public EmfElementIds(XMIResource resource) {
         this.resource = resource;
+        for (Iterator<EObject> all = resource.getAllContents(); all.hasNext(); ) {
+            EObject eo = all.next();
+            String id = resource.getID(eo);
+            if (id != null) {
+                remembered.put(eo, ModelElementId.fromString(id)); // capture ids before any detach clears them
+            }
+        }
     }
 
     public ModelElementId of(EObject eo) {
