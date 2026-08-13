@@ -2,10 +2,10 @@
 <?eclipse version="3.4"?>
 <plugin>
 
-   <!-- Register the bundled sample metamodels at start-up so a checked-out sample opens without hand-registration. -->
+   <!-- Restore user-registered metamodels and register the bundled samples at start-up (MetamodelStartup). -->
    <extension
          point="org.eclipse.ui.startup">
-      <startup class="com.vellum.workbench.emf.SampleMetamodelStartup"/>
+      <startup class="com.vellum.workbench.emf.MetamodelStartup"/>
    </extension>
 
    <extension

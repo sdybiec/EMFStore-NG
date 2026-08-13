@@ -29,6 +29,7 @@ public final class RegisterMetamodelHandler extends AbstractHandler {
         }
         try {
             WorkbenchMetamodels.registry().load(URI.createFileURI(picked));
+            WorkbenchMetamodels.store().add(picked); // remember it so it is re-registered next session
             MessageDialog.openInformation(shell, "Register Metamodel",
                     "Registered metamodels:\n\n" + String.join("\n", WorkbenchMetamodels.registry().registeredNsUris()));
         } catch (RuntimeException failed) {
