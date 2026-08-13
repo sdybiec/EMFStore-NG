@@ -147,13 +147,19 @@ public final class HistoryBrowserView extends ViewPart {
         }
         HistoryGateway gateway = session.history();
         try {
-            history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, project.open().baseVersion());
+            // The base version comes from the durable handle, NOT project.open(): showFor runs on the UI thread for
+            // every selection that lands on a project, and opening the project space here would materialize the whole
+            // model's snapshot (replaying its pending log) on the UI thread — seconds of freeze for a large model,
+            // just to read one VersionId. The handle carries the checked-out base version already; use the live space
+            // only when it happens to be open (then it is free and exact).
+            VersionId base = project.isOpen() ? project.open().baseVersion() : project.handle().baseVersion();
+            history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base);
             history.addChangeListener(changeListener);
             history.refresh();
             boundProject = project;
             applyRows();
         } catch (RuntimeException failed) {
-            // A project that cannot be opened (never checked out) simply shows no history rather than an error.
+            // A project with no server history (e.g. never shared) simply shows no history rather than an error.
             history = null;
             applyRows();
         }

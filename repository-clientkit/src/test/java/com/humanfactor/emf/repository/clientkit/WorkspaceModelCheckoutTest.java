@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -80,6 +81,31 @@ class WorkspaceModelCheckoutTest {
         WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
         reloaded.restore();
         assertTrue(reloaded.project("Widgets").isPresent(), "the share is durable across a restart");
+    }
+
+    @Test
+    void baseVersionIsReadableFromTheHandleWithoutMaterializingTheProject(@TempDir Path root) {
+        // The History Browser reads a checked-out project's base version on every selection (on the UI thread). It
+        // must get it from the durable handle, NOT by opening the project space — opening replays the whole model's
+        // snapshot, which for a large model freezes the UI. This pins that the handle carries the base version and
+        // reading it does not materialize the project.
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(WIDGET, "Widget"));
+        ProjectNode node = model.checkout("Widgets", "Widgets",
+                new CheckoutResult(project, VersionId.of("v7"), "trunk"), new ServerRef("srv"));
+
+        // Reload as a fresh workspace so the node starts unopened, exactly like a project restored at launch.
+        model.persist();
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+        ProjectNode restored = reloaded.project("Widgets").orElseThrow();
+
+        assertFalse(restored.isOpen(), "a restored node is not materialized up front");
+        assertEquals(VersionId.of("v7"), restored.handle().baseVersion(),
+                "the checked-out base version is on the handle — no open() needed to read it");
+        assertFalse(restored.isOpen(), "reading the base version did not materialize the project space");
     }
 
     @Test
