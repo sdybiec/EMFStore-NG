@@ -70,6 +70,43 @@ class LazyTreeModelTest {
     }
 
     @Test
+    void largeChildListIsWindowedWithAMoreNode() {
+        build(10);
+        LazyTreeModel model = new LazyTreeModel(resource, 4); // reveal 4 at a time
+
+        assertEquals(5, model.childCount(library), "4 shown + 1 'more' node");
+        for (int i = 0; i < 4; i++) {
+            assertTrue(model.child(library, i) instanceof EObject, "first window is real children");
+        }
+        Object more = model.child(library, 4);
+        assertTrue(more instanceof MoreNode, "the 5th slot is the 'show more' node");
+        assertEquals(6, ((MoreNode) more).remaining(), "6 of 10 still hidden");
+        assertFalse(model.hasChildren(more), "the 'more' node is a leaf");
+        assertSame(library, model.parent(more), "its parent is the windowed node");
+    }
+
+    @Test
+    void showMoreRevealsTheNextWindow() {
+        build(10);
+        LazyTreeModel model = new LazyTreeModel(resource, 4);
+        assertEquals(5, model.childCount(library));
+
+        assertTrue(model.showMore(library));
+        assertEquals(9, model.childCount(library), "8 shown + 1 'more' node");
+
+        assertTrue(model.showMore(library));
+        assertEquals(10, model.childCount(library), "all 10 shown, no 'more' node");
+        assertFalse(model.showMore(library), "nothing left to reveal");
+    }
+
+    @Test
+    void aChildListWithinTheWindowHasNoMoreNode() {
+        build(3);
+        LazyTreeModel model = new LazyTreeModel(resource, 4);
+        assertEquals(3, model.childCount(library), "no 'more' node when everything fits");
+    }
+
+    @Test
     void invalidateReflectsAModelMutation() {
         build(2);
         LazyTreeModel model = new LazyTreeModel(resource);

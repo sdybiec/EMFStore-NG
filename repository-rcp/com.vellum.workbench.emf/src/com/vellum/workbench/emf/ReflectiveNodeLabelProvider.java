@@ -26,11 +26,18 @@ final class ReflectiveNodeLabelProvider extends LabelProvider {
     @Override
     public String getText(Object element) {
         long t0 = TreeProfiler.enabled() ? System.nanoTime() : 0L;
-        String text = element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
+        String text = label(element);
         if (TreeProfiler.enabled()) {
             TreeProfiler.record("getText", System.nanoTime() - t0);
         }
         return text;
+    }
+
+    private static String label(Object element) {
+        if (element instanceof MoreNode more) {
+            return "Show " + more.remaining() + " more…"; // reveal the next page of a large child list
+        }
+        return element instanceof EObject eo ? ReflectiveLabels.textOf(eo) : String.valueOf(element);
     }
 
     @Override
