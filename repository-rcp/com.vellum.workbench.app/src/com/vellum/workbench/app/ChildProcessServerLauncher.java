@@ -21,8 +21,9 @@ import org.eclipse.core.runtime.Platform;
  * {@code vellum-rcp-local-server-and-acl.md}, Part A): it launches the bundled Local Vellum as a <b>child JVM</b>
  * running {@code com.humanfactor.emf.repository.launch.ServerLauncher}, never linking {@code repository-server} into
  * an OSGi bundle (ADR 0001 — the server dist is a launch resource, not an OSGi dependency). The child runs
- * standalone/in-memory on a free port, plaintext, seeded with an {@code admin/admin} operator for the trial; the
- * controller polls its {@code /readyz} to readiness and the workbench then connects to it like any other server.
+ * standalone on a free port, plaintext, seeded with an {@code admin/admin} operator for the trial, and persists to a
+ * per-workspace H2 file so its projects and ACL grants survive a restart (§A.6); the controller polls its
+ * {@code /readyz} to readiness and the workbench then connects to it like any other server.
  *
  * <p>The server dist (a directory of the server jars) is located from {@code -Dvellum.server.dist} /
  * {@code VELLUM_SERVER_DIST} (a directory, or a literal classpath), falling back to a {@code server/} directory next
@@ -51,6 +52,20 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         builder.environment().put("VELLUM_USERS", "admin:admin"); // the trial operator (drill-down Part A)
         // Passed now so a future /readyz token echo can give a definitive identity match (§A.10.9); harmless if unused.
         builder.environment().put("VELLUM_INSTANCE_TOKEN", token);
+        // Persist to a per-workspace H2 file (drill-down §A.6, persistence modes) so the server's projects AND their
+        // ACL grants survive a restart — otherwise a checked-out project's owner grant is lost when the trial server
+        // stops, and the next session's commit is denied ("may not WRITE") against a fresh, empty server. Best-effort:
+        // if durable storage can't be provisioned, fall back to the in-memory (ephemeral) server rather than fail.
+        boolean persistent = false;
+        try {
+            Path dataDir = serverDataDir();
+            Files.createDirectories(dataDir);
+            String dbBase = dataDir.resolve("db").toAbsolutePath().toString().replace('\\', '/');
+            builder.environment().put("VELLUM_DB_URL", "jdbc:h2:file:" + dbBase);
+            persistent = true;
+        } catch (IOException | RuntimeException durableStorageUnavailable) {
+            // leave VELLUM_DB_URL unset — the child runs in-memory; the run-record below stays ephemeral to match
+        }
         // Force the JDK (com.sun) HTTP provider so the bundled dist stays minimal — the repository-server +
         // repository-core + slf4j-api jars only, no embedded Jetty. (Verified: this trio boots to /readyz=200.)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
@@ -78,7 +93,7 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         // Best-effort like the log: an unwritable workspace disables reaping for the session rather than failing.
         try {
             registry().write(new LocalServerRecord(process.pid(), repositoryPort, adminPort, baseUri, token,
-                    System.currentTimeMillis(), false)); // ephemeral: the trial server keeps no durable state
+                    System.currentTimeMillis(), persistent)); // persistent ⇒ a later session adopts it (§A.10.4)
         } catch (RuntimeException recordUnavailable) {
             // ignore — the process still starts; orphan reaping simply won't have a record to work from
         }
@@ -106,6 +121,19 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
             dir = Path.of(System.getProperty("java.io.tmpdir"));
         }
         return dir.resolve("vellum-local-server.log");
+    }
+
+    /**
+     * The directory holding the local server's durable H2 database — a stable per-workspace location (the Eclipse
+     * instance area, or the system temp directory as a fallback) so its projects and ACLs survive restarts. Shared
+     * shape with {@link #serverLogPath()}: both live in the workspace so a "reset local server" could clear them.
+     */
+    static Path serverDataDir() {
+        Path dir = instanceAreaRoot();
+        if (dir == null) {
+            dir = Path.of(System.getProperty("java.io.tmpdir"));
+        }
+        return dir.resolve("vellum-local-server-data");
     }
 
     private static Path instanceAreaRoot() {

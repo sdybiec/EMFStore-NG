@@ -158,12 +158,15 @@ stateDiagram-v2
 | admin port | `VELLUM_ADMIN_PORT` | free ephemeral |
 | auth provider | `VELLUM_AUTH_PROVIDER` | `memory` |
 | seed users | `VELLUM_USERS` | `admin:admin` |
-| persistence | `VELLUM_DB_URL` (H2 file) | *unset* → in-memory |
+| persistence | `VELLUM_DB_URL` (H2 file) | H2 file under the workspace (durable) |
 | bind scope | — (server binds all; controller uses `localhost`) | loopback only |
 
-> **Persistence modes.** *Ephemeral* (no `VELLUM_DB_URL`) is standalone in-memory — perfect for a throwaway
-> demo; state is lost on stop. *Persistent* points `VELLUM_DB_URL` at an H2 file under the workspace so a trial
-> survives restarts (fleet-mode code path, single node).
+> **Persistence modes.** *Persistent* (the trial default) points `VELLUM_DB_URL` at an H2 file under the workspace
+> (`serverDataDir()`), so the trial server's projects **and** their ACL grants survive a restart — a project
+> checked out in one session stays committable in the next (fleet-mode code path, single node). *Ephemeral* (no
+> `VELLUM_DB_URL`) is standalone in-memory and loses all state on stop; the launcher falls back to it only when a
+> durable database can't be provisioned. Earlier builds defaulted to ephemeral, which surfaced as a commit denied
+> with "may not WRITE" after a restart (the fresh server had forgotten the owner grant).
 
 ### A.7 Failure handling
 
