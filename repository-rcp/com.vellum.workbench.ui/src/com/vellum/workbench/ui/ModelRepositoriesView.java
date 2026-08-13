@@ -132,8 +132,11 @@ public final class ModelRepositoriesView extends ViewPart {
         }
         model = new ModelRepositoriesModel(session.connection(), session.repositories(), workspace);
         model.addChangeListener(modelListener);
+        Diag.trace("ModelRepositories: binding session; listing server projects");
         model.refresh();
+        Diag.trace("ModelRepositories: listed " + model.entries().size() + " project(s); setting tree input");
         setInput(rootFor(session));
+        Diag.trace("ModelRepositories: tree input set; resolving roles off-thread");
         resolveRolesAsync();
     }
 
