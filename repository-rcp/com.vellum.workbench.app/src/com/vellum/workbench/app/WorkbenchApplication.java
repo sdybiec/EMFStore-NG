@@ -20,10 +20,15 @@ public final class WorkbenchApplication implements IApplication {
     public Object start(IApplicationContext context) {
         installUncaughtExceptionLogger();
         Display display = PlatformUI.createDisplay();
+        // Watch the UI thread for the "froze with no trace, process still alive" failure a hang produces (an
+        // uncaught-exception handler cannot catch a hang — nothing is thrown). When the UI thread stops dispatching,
+        // this dumps every thread's stack, so the blocking call is named instead of leaving an empty .log.
+        UiFreezeWatchdog watchdog = UiFreezeWatchdog.start(display);
         try {
             int code = PlatformUI.createAndRunWorkbench(display, new WorkbenchAdvisor());
             return code == PlatformUI.RETURN_RESTART ? IApplication.EXIT_RESTART : IApplication.EXIT_OK;
         } finally {
+            watchdog.stop();
             display.dispose();
         }
     }
