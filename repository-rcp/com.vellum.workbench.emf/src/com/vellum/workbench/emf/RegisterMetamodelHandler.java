@@ -28,8 +28,10 @@ public final class RegisterMetamodelHandler extends AbstractHandler {
             return null;
         }
         try {
-            WorkbenchMetamodels.registry().load(URI.createFileURI(picked));
-            WorkbenchMetamodels.store().add(picked); // remember it so it is re-registered next session
+            // Copy the .ecore (and any sibling it references) into the state location, then register from that durable
+            // copy — so the metamodel survives the original file moving and is restored on the next launch.
+            java.nio.file.Path copied = WorkbenchMetamodels.store().register(java.nio.file.Path.of(picked));
+            WorkbenchMetamodels.registry().load(URI.createFileURI(copied.toString()));
             MessageDialog.openInformation(shell, "Register Metamodel",
                     "Registered metamodels:\n\n" + String.join("\n", WorkbenchMetamodels.registry().registeredNsUris()));
         } catch (RuntimeException failed) {

@@ -19,7 +19,7 @@ import org.osgi.framework.FrameworkUtil;
 public final class WorkbenchMetamodels {
 
     private static final MetamodelRegistry REGISTRY = new MetamodelRegistry();
-    private static final String STORE_FILE = "registered-metamodels.list";
+    private static final String STORE_DIR = "metamodels";
 
     private static MetamodelStore store;
 
@@ -30,12 +30,16 @@ public final class WorkbenchMetamodels {
         return REGISTRY;
     }
 
-    /** The cross-session store of user-registered {@code .ecore} metamodels, backed by the plugin state location. */
+    /**
+     * The cross-session store of user-registered {@code .ecore} metamodels: a directory under the plugin state
+     * location into which {@link MetamodelStore#register} copies each registered metamodel, so it survives the
+     * original file moving or being deleted.
+     */
     public static synchronized MetamodelStore store() {
         if (store == null) {
             Path stateDir = Platform.getStateLocation(FrameworkUtil.getBundle(WorkbenchMetamodels.class))
                     .toFile().toPath();
-            store = new MetamodelStore(stateDir.resolve(STORE_FILE));
+            store = new MetamodelStore(stateDir.resolve(STORE_DIR));
         }
         return store;
     }

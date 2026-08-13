@@ -1,12 +1,15 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.Comparator;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -14,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MetamodelStoreTest {
@@ -23,51 +25,114 @@ class MetamodelStoreTest {
     Path dir;
 
     @Test
-    void addPersistsAcrossStoreInstances() {
-        Path list = dir.resolve("registered.list");
-        new MetamodelStore(list).add("/a/x.ecore");
-        new MetamodelStore(list).add("/b/y.ecore");
-        new MetamodelStore(list).add("/a/x.ecore"); // idempotent
+    void registeredMetamodelSurvivesDeletingTheSource() throws Exception {
+        Path srcDir = Files.createDirectory(dir.resolve("src"));
+        Path source = writeEcore(srcDir, "single.ecore", "person", "http://example.com/single");
 
-        assertEquals(new LinkedHashSet<>(List.of("/a/x.ecore", "/b/y.ecore")), new MetamodelStore(list).paths());
-    }
+        MetamodelStore store = new MetamodelStore(dir.resolve("store"));
+        Path copied = store.register(source);
+        assertTrue(Files.isRegularFile(copied), "the .ecore was copied into the store");
 
-    @Test
-    void reloadRegistersStoredMetamodelsAndPrunesMissing() throws Exception {
-        Path ecore = writeEcore("http://example.com/persisted");
-        String missing = dir.resolve("gone.ecore").toString();
+        deleteRecursively(srcDir); // the original file is gone
 
-        MetamodelStore store = new MetamodelStore(dir.resolve("registered.list"));
-        store.add(ecore.toString());
-        store.add(missing); // its file was never created
-
+        // A later session reloads from the copy — the registration survives.
         MetamodelRegistry registry = new MetamodelRegistry();
         Set<String> loaded = store.reload(registry);
-
-        assertTrue(registry.isRegistered("http://example.com/persisted"), "the stored metamodel is re-registered");
-        assertEquals(Set.of(ecore.toString()), loaded, "the missing metamodel is dropped");
-        assertFalse(store.paths().contains(missing), "and pruned from the persisted list");
+        assertEquals(Set.of(copied.toString()), loaded);
+        assertTrue(registry.isRegistered("http://example.com/single"));
     }
 
     @Test
-    void absentListReadsAsEmpty() {
-        assertTrue(new MetamodelStore(dir.resolve("none.list")).paths().isEmpty());
+    void registerCopiesReferencedSiblingsSoAMultiFileMetamodelSurvives() throws Exception {
+        Path srcDir = Files.createDirectory(dir.resolve("src"));
+        writeCrossReferencedEcores(srcDir); // library.ecore -> person.ecore (same dir)
+
+        MetamodelStore store = new MetamodelStore(dir.resolve("store"));
+        store.register(srcDir.resolve("library.ecore"));
+
+        deleteRecursively(srcDir); // both originals gone
+
+        MetamodelRegistry registry = new MetamodelRegistry();
+        store.reload(registry);
+        assertTrue(registry.isRegistered("http://example.com/library"));
+        assertTrue(registry.isRegistered("http://example.com/person"),
+                "the referenced sibling metamodel was copied too");
     }
 
-    /** Writes a minimal one-package {@code .ecore} to the temp dir and returns its path. */
-    private Path writeEcore(String nsUri) throws Exception {
-        EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
-        pkg.setName("m");
-        pkg.setNsPrefix("m");
-        pkg.setNsURI(nsUri);
-        pkg.getEClassifiers().add(EcoreFactory.eINSTANCE.createEClass());
-        pkg.getEClassifiers().get(0).setName("Thing");
+    @Test
+    void reRegisteringTheSameSourceIsIdempotent() throws Exception {
+        Path source = writeEcore(dir, "m.ecore", "m", "http://example.com/m");
+        MetamodelStore store = new MetamodelStore(dir.resolve("store"));
+        store.register(source);
+        store.register(source);
+        assertEquals(1, store.paths().size());
+    }
 
-        ResourceSet rs = new EmfModelMapper().newResourceSet(); // configures the .ecore resource factory
-        Path file = dir.resolve("m.ecore");
+    @Test
+    void absentStoreReadsAsEmpty() {
+        assertTrue(new MetamodelStore(dir.resolve("empty")).paths().isEmpty());
+    }
+
+    // ---- helpers ----------------------------------------------------------------
+
+    private Path writeEcore(Path into, String fileName, String pkgName, String nsUri) throws IOException {
+        EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+        pkg.setName(pkgName);
+        pkg.setNsPrefix(pkgName);
+        pkg.setNsURI(nsUri);
+        EClass thing = EcoreFactory.eINSTANCE.createEClass();
+        thing.setName("Thing");
+        pkg.getEClassifiers().add(thing);
+
+        ResourceSet rs = new EmfModelMapper().newResourceSet();
+        Path file = into.resolve(fileName);
         Resource resource = rs.createResource(URI.createFileURI(file.toString()));
         resource.getContents().add(pkg);
         resource.save(null);
         return file;
+    }
+
+    private void writeCrossReferencedEcores(Path into) throws IOException {
+        ResourceSet rs = new EmfModelMapper().newResourceSet();
+
+        EPackage person = EcoreFactory.eINSTANCE.createEPackage();
+        person.setName("person");
+        person.setNsPrefix("person");
+        person.setNsURI("http://example.com/person");
+        EClass personClass = EcoreFactory.eINSTANCE.createEClass();
+        personClass.setName("Person");
+        person.getEClassifiers().add(personClass);
+
+        EPackage library = EcoreFactory.eINSTANCE.createEPackage();
+        library.setName("library");
+        library.setNsPrefix("library");
+        library.setNsURI("http://example.com/library");
+        EClass libraryClass = EcoreFactory.eINSTANCE.createEClass();
+        libraryClass.setName("Library");
+        EReference patrons = EcoreFactory.eINSTANCE.createEReference();
+        patrons.setName("patrons");
+        patrons.setEType(personClass); // cross-resource reference → written as a relative href
+        patrons.setUpperBound(-1);
+        libraryClass.getEStructuralFeatures().add(patrons);
+        library.getEClassifiers().add(libraryClass);
+
+        Resource personResource = rs.createResource(URI.createFileURI(into.resolve("person.ecore").toString()));
+        personResource.getContents().add(person);
+        Resource libraryResource = rs.createResource(URI.createFileURI(into.resolve("library.ecore").toString()));
+        libraryResource.getContents().add(library);
+        personResource.save(null);
+        libraryResource.save(null);
+    }
+
+    private static void deleteRecursively(Path root) throws IOException {
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException failed) {
+                    throw new RuntimeException(failed);
+                }
+            });
+        }
     }
 }
