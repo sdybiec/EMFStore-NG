@@ -146,9 +146,20 @@ public final class ModelRepositoriesView extends ViewPart {
         }
         model = new ModelRepositoriesModel(session.connection(), session.repositories(), workspace);
         model.addChangeListener(modelListener);
-        model.refresh();
-        setInput(rootFor(session));
-        resolveRolesAsync();
+        // Never let a listing failure escape view creation. If the server is unreachable or rejects us (e.g. it went
+        // away during a long idle period), render the server row with no projects rather than throwing an unhandled
+        // exception out of createPartControl — which surfaces as a raw stack in the view. The user can retry with a
+        // reconnect once it is reachable; a successful refresh replaces the empty rows.
+        try {
+            model.refresh();
+            setInput(rootFor(session));
+            resolveRolesAsync();
+        } catch (RuntimeException listingUnavailable) {
+            System.getLogger(ModelRepositoriesView.class.getName()).log(System.Logger.Level.WARNING,
+                    () -> "Model Repositories listing unavailable for " + session.connection().server().id(),
+                    listingUnavailable);
+            setInput(rootFor(session)); // the server node with whatever the model last held (empty on first bind)
+        }
     }
 
     /**

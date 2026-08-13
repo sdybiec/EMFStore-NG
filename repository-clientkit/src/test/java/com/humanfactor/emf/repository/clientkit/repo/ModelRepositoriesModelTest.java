@@ -16,6 +16,8 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -59,6 +61,25 @@ class ModelRepositoriesModelTest {
         ModelRepositoriesModel model = new ModelRepositoriesModel(
                 new ServerConnection(SERVER), new FakeGateway(), new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
         assertThrows(IllegalStateException.class, model::refresh);
+    }
+
+    @Test
+    void refreshProceedsWhenTheLocalSessionLeaseHasElapsed() {
+        // After a period of inactivity the client-side UserSession lease elapses, but the connection is still present
+        // (not logged out) and the transport re-authenticates the server session on demand. The model must list
+        // rather than throw "not logged in" — the bug seen when reopening the Model Repositories view after idling.
+        ServerConnection idled = new ServerConnection(SERVER);
+        idled.login(CREDS, OK, Duration.ofMinutes(30), Instant.EPOCH); // lease expired long ago (present, inactive)
+        assertFalse(idled.isLoggedIn(), "the local session lease has elapsed");
+
+        FakeGateway gateway = new FakeGateway();
+        gateway.projects.add(new RemoteProject("shared-1", VersionId.of("v5")));
+        ModelRepositoriesModel model = new ModelRepositoriesModel(idled, gateway, workspaceWithLocal("shared-1"));
+
+        model.refresh(); // must not throw
+
+        assertEquals(1, model.entries().size(), "the listing proceeded despite the elapsed local lease");
+        assertTrue(entry(model, "shared-1").checkedOutLocally());
     }
 
     @Test

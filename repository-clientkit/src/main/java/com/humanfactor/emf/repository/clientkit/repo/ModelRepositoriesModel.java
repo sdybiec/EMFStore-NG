@@ -100,10 +100,16 @@ public final class ModelRepositoriesModel {
     }
 
     private SessionId requireSession() {
-        if (!connection.isLoggedIn()) {
-            throw new IllegalStateException("not logged in to server '" + connection.server().id() + "'");
-        }
-        return connection.session().orElseThrow().session();
+        // Require only that a session is present — that we connected and have not logged out — NOT that its local
+        // lease is still active. The wrapped RepositoryHttpClient authorizes every call with its own session and now
+        // transparently re-authenticates when the server session has expired after an idle period (and the gateway
+        // ignores this SessionId anyway). Gating on the locally-elapsed UserSession TTL would preemptively fail a
+        // call that would otherwise succeed — surfacing "not logged in" the first time the view refreshes after a
+        // period of inactivity. A truly absent session (never logged in / logged out) is the real error.
+        return connection.session()
+                .orElseThrow(() ->
+                        new IllegalStateException("not logged in to server '" + connection.server().id() + "'"))
+                .session();
     }
 
     private void fire() {
