@@ -14,7 +14,12 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
+import org.eclipse.ui.IViewReference;
+import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchActionConstants;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.eclipse.ui.services.IEvaluationService;
@@ -178,6 +183,30 @@ public final class ModelRepositoriesView extends ViewPart {
             model.refresh();
             setInput(rootFor(session));
         }
+    }
+
+    /**
+     * Re-lists the server catalog in every open Model Repositories view — the hook a Share calls so the freshly
+     * promoted project appears without waiting for a reconnect. The view does not observe the workspace (the server's
+     * project list is authoritative and only a server round-trip reveals a new one), so a Share, which adds a project
+     * on the server, has to nudge it. Runs on the UI thread against whatever views are currently open; a no-op when
+     * none are (nothing to update) or the workbench is not running (headless).
+     */
+    public static void refreshAllAsync() {
+        if (!PlatformUI.isWorkbenchRunning()) {
+            return;
+        }
+        IWorkbench workbench = PlatformUI.getWorkbench();
+        workbench.getDisplay().asyncExec(() -> {
+            for (IWorkbenchWindow window : workbench.getWorkbenchWindows()) {
+                for (IWorkbenchPage page : window.getPages()) {
+                    IViewReference ref = page.findViewReference(ID);
+                    if (ref != null && ref.getView(false) instanceof ModelRepositoriesView view) {
+                        view.refresh();
+                    }
+                }
+            }
+        });
     }
 
     /** Builds the server root node from the current model rows and the connection's server identity. */

@@ -2,13 +2,16 @@ package com.humanfactor.emf.repository.clientkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -81,6 +84,50 @@ class WorkspaceModelCheckoutTest {
         WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
         reloaded.restore();
         assertTrue(reloaded.project("Widgets").isPresent(), "the share is durable across a restart");
+    }
+
+    @Test
+    void sharingKeepsAnOpenEditorsSpaceLiveSoLaterEditsAreCommittable(@TempDir Path root) {
+        // Reproduces the "Nothing to commit" report: a model is opened in the editor, the project is shared, then the
+        // user edits and commits. Share must NOT swap the project's live space out from under the open editor — if it
+        // did, the editor's recorder would keep writing to a discarded space while Commit resolved a fresh, empty one,
+        // so the just-made edits would be invisible ("Nothing to commit"). The promotion is in place: same node
+        // identity, same ProjectSpace, only the server lineage (origin + base version) changes.
+        WorkspaceModel model = WorkspaceModel.atRoot(root);
+        model.restore();
+        InMemoryProject imported = new InMemoryProject();
+        imported.addElement(ModelElement.create(WIDGET, "Widget"));
+        model.createLocal("gutenberg", "gutenberg", imported);
+
+        // The editor opens the LOCAL project and holds its live space — the recorder installs on THIS instance.
+        ProjectSpace editorSpace = model.project("gutenberg").orElseThrow().open();
+        assertFalse(editorSpace.hasPendingOperations(), "a freshly created local project starts with nothing pending");
+
+        // Share it while the editor is open (the order that strands edits under a replace-the-space implementation).
+        ProjectNode shared = model.share("gutenberg", "gutenberg", editorSpace.project(),
+                VersionId.of("v0"), new ServerRef("srv"));
+        assertEquals(ProjectState.SHARED, shared.state(), "the project is now SHARED at the minted root");
+        assertEquals(VersionId.of("v0"), shared.handle().baseVersion(), "its base advanced to the shared root");
+        assertSame(editorSpace, model.project("gutenberg").orElseThrow().open(),
+                "share preserved the live project space — the open editor was not orphaned onto a new one");
+
+        // The editor records an edit AFTER the share (as the user did: add/delete writers)...
+        editorSpace.record(new AttributeOperation(WIDGET, "name", "Widget", "Gizmo"));
+
+        // ...and Commit, resolving the node the same way the handler does, sees the pending edit.
+        assertTrue(model.project("gutenberg").orElseThrow().open().hasPendingOperations(),
+                "edits made in the open editor after sharing are visible to Commit, not stranded on a dead space");
+
+        // The promotion is durable: a restart reopens the project on its server at v0 with the shared content. (A
+        // restored server-origin handle reloads as CHECKED_OUT — the handle does not record the shared-vs-checked-out
+        // distinction; the point here is that it is on the server, not workspace-only, and carries the shared base.)
+        model.persist();
+        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        reloaded.restore();
+        ProjectNode restored = reloaded.project("gutenberg").orElseThrow();
+        assertTrue(restored.state().isOnServer(), "the share survived a restart — the project is on the server");
+        assertEquals(VersionId.of("v0"), restored.handle().baseVersion(), "with its base at the shared root");
+        assertTrue(restored.open().project().contains(WIDGET), "and reopened with the shared content");
     }
 
     @Test

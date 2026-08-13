@@ -34,6 +34,9 @@ public final class ShareActions {
         VersionId root = session.client().share(projectId, project, log);
         ServerRef origin = session.connection().server().ref();
         workspace.share(projectId, projectId, project, root, origin);
+        // The server now holds a new project; re-list the Model Repositories view so it appears there too. Safe from
+        // any thread (it hops to the UI thread itself) and a no-op when the view is closed or running headless.
+        ModelRepositoriesView.refreshAllAsync();
         return root;
     }
 }

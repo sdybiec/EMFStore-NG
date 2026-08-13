@@ -56,6 +56,23 @@ public final class ProjectNode {
         this.state = Objects.requireNonNull(state, "state");
     }
 
+    /**
+     * A sibling node over {@code newHandle} in {@code newState} that <b>adopts this node's already-open project
+     * space</b> (and directory) instead of reopening the handle. Used by in-place lifecycle transitions — Share
+     * (LOCAL&nbsp;→&nbsp;SHARED) and {@link WorkspaceModel#makeLocal} (demotion) — where the project's identity
+     * changes (a new handle: origin gained or cleared, base version reset) but its <em>content</em> does not. An
+     * editor or handler holding this project's live {@link ProjectSpace} keeps recording into the very same space
+     * across the transition, so edits are never stranded on a discarded space (which would make Commit report
+     * "nothing to commit"). If this node was never opened the space carries over as {@code null} and the sibling
+     * opens the (shared {@code stateDir}) handle lazily on first use, exactly as a fresh node would.
+     */
+    ProjectNode rehandle(ProjectSpaceHandle newHandle, ProjectState newState) {
+        ProjectNode sibling = new ProjectNode(newHandle, newState, locator);
+        sibling.projectSpace = this.projectSpace; // adopt the live space (may be null if never opened)
+        sibling.directory = this.directory;
+        return sibling;
+    }
+
     /** True once the project space has been materialized. */
     public boolean isOpen() {
         return projectSpace != null;

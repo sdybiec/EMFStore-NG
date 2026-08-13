@@ -128,12 +128,56 @@ public final class WorkspaceModel {
      * Promote a project to a server as a durable, shared {@link ProjectNode} (M4 Share; drill-down
      * {@code vellum-rcp-share-checkout.md} §4) — the recipe the SDK's own {@code WorkspaceSdk.share} uses. The caller
      * performs the transport {@code share} (which mints {@code root} = v0 and makes the sharer the project ADMIN) and
-     * passes the shared {@code base} project and {@code root} version; this checkpoints it against {@code origin} as
-     * {@link ProjectState#SHARED} and fires {@link WorkspaceEvent#added}, replacing any prior node of the same
-     * {@code localName}. Stays free of the transport client.
+     * passes the shared {@code base} project and {@code root} version.
+     *
+     * <p>When the project is already in the workspace as a {@link ProjectState#LOCAL} node — the common path
+     * (create/import, then Share) — it is promoted <b>in place</b> ({@link #promoteInPlace}): the same node and its
+     * live {@link ProjectSpace} are kept and only the server lineage (origin + base version) advances, so an editor
+     * open across the Share keeps recording into the very same space and its edits stay visible to Commit. That fires
+     * {@link WorkspaceEvent#stateChanged}. Otherwise (a direct Share of content not yet in the workspace) a fresh
+     * {@link ProjectState#SHARED} node is checkpointed against {@code origin} and {@link WorkspaceEvent#added} fires.
+     * Stays free of the transport client.
      */
     public ProjectNode share(String projectId, String localName, Project base, VersionId root, ServerRef origin) {
-        return register(projectId, localName, base, root, origin, ProjectState.SHARED);
+        requireLoaded();
+        Objects.requireNonNull(origin, "origin");
+        // A Share promotes a project that is already in the workspace as a LOCAL node (the common path: create/import
+        // then Share). Transition that node IN PLACE — same node identity, same live ProjectSpace — instead of
+        // discarding it for a fresh one. An editor open across the Share keeps recording into the very same space, so
+        // its edits stay visible to a subsequent Commit; replacing the space here would strand them ("nothing to
+        // commit"). Only when there is no such local node (a direct Share of content not yet in the workspace) do we
+        // register a fresh node from {@code base}.
+        return projects.stream()
+                .filter(p -> p.state() == ProjectState.LOCAL
+                        && p.localName().equals(localName) && p.projectId().equals(projectId))
+                .findFirst()
+                .map(local -> promoteInPlace(local, root, origin))
+                .orElseGet(() -> register(projectId, localName, base, root, origin, ProjectState.SHARED));
+    }
+
+    /**
+     * Promote an existing {@link ProjectState#LOCAL} node to {@link ProjectState#SHARED} without replacing its live
+     * {@link ProjectSpace}. The project's current content (base + any local edits) becomes the shared root version, so
+     * the pending edits are baked into the base and cleared, the base version advances to {@code root}, and the
+     * durable snapshot is rewritten to match — leaving the space reading "at {@code root} with nothing pending". The
+     * node is rehandled onto the origin-bearing handle (adopting the same space; see {@link ProjectNode#rehandle}) and
+     * the registry is flushed, so the promotion survives a restart. Fires {@link WorkspaceEvent#stateChanged}.
+     */
+    private ProjectNode promoteInPlace(ProjectNode local, VersionId root, ServerRef origin) {
+        ProjectSpace space = local.open();       // the live local space — editors record into this very instance
+        space.clearPending();                    // the shared content is now the base at v0: no pending relative to it
+        space.setBaseVersion(root);              // writes the durable header through
+        ProjectSpaceHandle old = local.handle();
+        ProjectSpaceHandle shared = new ProjectSpaceHandle(
+                old.projectId(), old.localName(), origin, root, old.stateDir());
+        locator.snapshot(shared, space);         // rewrite state.snap = current content (pending now empty)
+        workspace.removeHandle(old.localName());
+        workspace.addHandle(shared);
+        ProjectNode sharedNode = local.rehandle(shared, ProjectState.SHARED);
+        projects.replaceAll(p -> p == local ? sharedNode : p);
+        persist();
+        fire(WorkspaceEvent.stateChanged(sharedNode));
+        return sharedNode;
     }
 
     /**
@@ -186,7 +230,9 @@ public final class WorkspaceModel {
                 old.projectId(), old.localName(), null, localBase, old.stateDir()); // origin == null ⇒ LOCAL
         workspace.removeHandle(old.localName());
         workspace.addHandle(demoted);
-        ProjectNode localNode = new ProjectNode(demoted, ProjectState.LOCAL, locator);
+        // Adopt the live space (node.open() above materialized it) so an editor open across the demotion keeps
+        // recording into the same space rather than being orphaned onto a freshly reopened one.
+        ProjectNode localNode = node.rehandle(demoted, ProjectState.LOCAL);
         projects.replaceAll(p -> p == node ? localNode : p);
         persist();                                    // flush the origin-less handle to the registry
         fire(WorkspaceEvent.stateChanged(localNode));
