@@ -1,5 +1,6 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.clientkit.emf.MoreNode;
 import com.humanfactor.emf.repository.clientkit.emf.ReflectiveLabels;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.jface.viewers.LabelProvider;
