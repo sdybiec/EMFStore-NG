@@ -204,7 +204,7 @@ public final class ReflectiveModelEditor extends EditorPart
             recorder.uninstall();
         }
         buildLiveResource(((ReflectiveModelEditorInput) getEditorInput()).getName());
-        viewer.setContentProvider(new AdapterFactoryContentProvider(adapterFactory));
+        viewer.setContentProvider(new IncrementalTreeContentProvider(adapterFactory));
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setInput(resource);
         viewer.expandToLevel(2);
@@ -218,7 +218,7 @@ public final class ReflectiveModelEditor extends EditorPart
     @Override
     public void createPartControl(Composite parent) {
         viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
-        viewer.setContentProvider(new AdapterFactoryContentProvider(adapterFactory));
+        viewer.setContentProvider(new IncrementalTreeContentProvider(adapterFactory));
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(adapterFactory));
         viewer.setUseHashlookup(true);
         viewer.setInput(resource);
