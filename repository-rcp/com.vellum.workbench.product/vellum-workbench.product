@@ -8,11 +8,16 @@
 
    <configIni use="default"/>
 
+   <!-- Heap and stack are sized for materializing large model snapshots. A checked-out project's durable snapshot
+        is Java-serialized, so opening it needs a peak of ~2x the model's steady-state size (the ObjectInputStream
+        handle table) and the read recurses by object-graph depth. Measured ceiling on 1 GB was ~300k elements
+        before OutOfMemoryError; 2 GB roughly doubles that headroom, and -Xss4m gives the deserialize recursion room
+        for deeper models. The real fix is a streaming snapshot format; this raises the ceiling until then. -->
    <launcherArgs>
       <programArgs>-consoleLog</programArgs>
       <vmArgs>-Dosgi.instance.area.default=@user.home/.vellum-workbench/workspace
               -Dosgi.requiredJavaVersion=17
-              -Xms256m -Xmx1024m</vmArgs>
+              -Xms512m -Xmx2048m -Xss4m</vmArgs>
    </launcherArgs>
 
    <launcher name="vellum-workbench"/>
