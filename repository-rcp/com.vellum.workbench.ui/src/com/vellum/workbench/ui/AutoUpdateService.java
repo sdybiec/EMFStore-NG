@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.version.Branch;
+import com.vellum.workbench.ui.dialogs.MergeWizard;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;

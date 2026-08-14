@@ -147,28 +147,28 @@
          point="org.eclipse.ui.handlers">
       <handler
             commandId="com.vellum.workbench.ui.connect"
-            class="com.vellum.workbench.ui.ConnectHandler">
+            class="com.vellum.workbench.ui.handlers.ConnectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isDisconnected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.disconnect"
-            class="com.vellum.workbench.ui.DisconnectHandler">
+            class="com.vellum.workbench.ui.handlers.DisconnectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.reconnect"
-            class="com.vellum.workbench.ui.ReconnectHandler">
+            class="com.vellum.workbench.ui.handlers.ReconnectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.checkout"
-            class="com.vellum.workbench.ui.CheckoutHandler">
+            class="com.vellum.workbench.ui.handlers.CheckoutHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -178,7 +178,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.checkoutBranch"
-            class="com.vellum.workbench.ui.CheckoutBranchHandler">
+            class="com.vellum.workbench.ui.handlers.CheckoutBranchHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -188,7 +188,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.share"
-            class="com.vellum.workbench.ui.ShareHandler">
+            class="com.vellum.workbench.ui.handlers.ShareHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -198,7 +198,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.deleteProject"
-            class="com.vellum.workbench.ui.DeleteProjectHandler">
+            class="com.vellum.workbench.ui.handlers.DeleteProjectHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -208,7 +208,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.projectProperties"
-            class="com.vellum.workbench.ui.ProjectPropertiesHandler">
+            class="com.vellum.workbench.ui.handlers.ProjectPropertiesHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -218,17 +218,17 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.newProject"
-            class="com.vellum.workbench.ui.NewProjectHandler">
+            class="com.vellum.workbench.ui.handlers.NewProjectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.newLocalProject"
-            class="com.vellum.workbench.ui.NewLocalProjectHandler"/>
+            class="com.vellum.workbench.ui.handlers.NewLocalProjectHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.compareVersions"
-            class="com.vellum.workbench.ui.CompareVersionsHandler">
+            class="com.vellum.workbench.ui.handlers.CompareVersionsHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -238,16 +238,16 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.toggleRealtime"
-            class="com.vellum.workbench.ui.ToggleRealtimeHandler"/>
+            class="com.vellum.workbench.ui.handlers.ToggleRealtimeHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.showElementHistory"
-            class="com.vellum.workbench.ui.ShowElementHistoryHandler"/>
+            class="com.vellum.workbench.ui.handlers.ShowElementHistoryHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.clearElementScope"
-            class="com.vellum.workbench.ui.ClearElementScopeHandler"/>
+            class="com.vellum.workbench.ui.handlers.ClearElementScopeHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.commit"
-            class="com.vellum.workbench.ui.CommitHandler">
+            class="com.vellum.workbench.ui.handlers.CommitHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -257,7 +257,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.update"
-            class="com.vellum.workbench.ui.UpdateHandler">
+            class="com.vellum.workbench.ui.handlers.UpdateHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -267,7 +267,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.sync"
-            class="com.vellum.workbench.ui.SyncHandler">
+            class="com.vellum.workbench.ui.handlers.SyncHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -277,26 +277,26 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.attach"
-            class="com.vellum.workbench.ui.AttachHandler"/>
+            class="com.vellum.workbench.ui.handlers.AttachHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.openAttachment"
-            class="com.vellum.workbench.ui.OpenAttachmentHandler"/>
+            class="com.vellum.workbench.ui.handlers.OpenAttachmentHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.replaceAttachment"
-            class="com.vellum.workbench.ui.ReplaceAttachmentHandler"/>
+            class="com.vellum.workbench.ui.handlers.ReplaceAttachmentHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.removeAttachment"
-            class="com.vellum.workbench.ui.RemoveAttachmentHandler"/>
+            class="com.vellum.workbench.ui.handlers.RemoveAttachmentHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.deleteModel"
-            class="com.vellum.workbench.ui.DeleteModelHandler">
+            class="com.vellum.workbench.ui.handlers.DeleteModelHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.removeFromWorkspace"
-            class="com.vellum.workbench.ui.RemoveFromWorkspaceHandler">
+            class="com.vellum.workbench.ui.handlers.RemoveFromWorkspaceHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
@@ -306,35 +306,35 @@
            recovery-time demotion. -->
       <handler
             commandId="com.vellum.workbench.ui.makeLocal"
-            class="com.vellum.workbench.ui.MakeLocalHandler">
+            class="com.vellum.workbench.ui.handlers.MakeLocalHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.newFolder"
-            class="com.vellum.workbench.ui.NewFolderHandler">
+            class="com.vellum.workbench.ui.handlers.NewFolderHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.rename"
-            class="com.vellum.workbench.ui.RenameHandler">
+            class="com.vellum.workbench.ui.handlers.RenameHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.move"
-            class="com.vellum.workbench.ui.MoveHandler">
+            class="com.vellum.workbench.ui.handlers.MoveHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.showHistory"
-            class="com.vellum.workbench.ui.ShowHistoryHandler">
+            class="com.vellum.workbench.ui.handlers.ShowHistoryHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -344,7 +344,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.showPermissions"
-            class="com.vellum.workbench.ui.ShowPermissionsHandler">
+            class="com.vellum.workbench.ui.handlers.ShowPermissionsHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -354,21 +354,21 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.revert"
-            class="com.vellum.workbench.ui.RevertHandler">
+            class="com.vellum.workbench.ui.handlers.RevertHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.renameProject"
-            class="com.vellum.workbench.ui.RenameProjectHandler">
+            class="com.vellum.workbench.ui.handlers.RenameProjectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.tagVersion"
-            class="com.vellum.workbench.ui.TagVersionHandler">
+            class="com.vellum.workbench.ui.handlers.TagVersionHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -378,7 +378,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.removeTag"
-            class="com.vellum.workbench.ui.RemoveTagHandler">
+            class="com.vellum.workbench.ui.handlers.RemoveTagHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
@@ -388,7 +388,7 @@
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.switchBranch"
-            class="com.vellum.workbench.ui.SwitchBranchHandler">
+            class="com.vellum.workbench.ui.handlers.SwitchBranchHandler">
          <enabledWhen>
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>

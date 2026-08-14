@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.vellum.workbench.ui.handlers.ShareHandler;
 import java.time.Instant;
 
 /**
