@@ -56,6 +56,7 @@ public final class ModelExplorerView extends ViewPart {
     private WorkspaceModel model;
     private WorkspaceListener listener;
     private Runnable sessionListener;
+    private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
     private boolean linkWithEditor;
     private IPartListener2 partListener;
 
@@ -197,8 +198,34 @@ public final class ModelExplorerView extends ViewPart {
             listener = event -> refreshAsync();
             model.addListener(listener);
         }
+        rebindConnectivity();
         viewer.refresh();
         updateVisiblePane();
+    }
+
+    /**
+     * (Re)subscribe to the current connection's {@link com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor
+     * reachability} so the sync-status badges (a project turns <em>Offline</em> when the server drops, back to
+     * <em>Modified</em>/<em>Synced</em> when it returns) refresh live. The monitor is per-connection, so this rebinds
+     * whenever the session changes.
+     */
+    private void rebindConnectivity() {
+        closeConnectivitySubscription();
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session != null && session.connectivity() != null) {
+            connectivitySubscription = session.connectivity().addListener(state -> refreshAsync());
+        }
+    }
+
+    private void closeConnectivitySubscription() {
+        if (connectivitySubscription != null) {
+            try {
+                connectivitySubscription.close();
+            } catch (Exception ignored) {
+                // removing a listener never fails meaningfully
+            }
+            connectivitySubscription = null;
+        }
     }
 
     /** The "get started" panel shown when the workspace has no projects; its links drive the onboarding commands. */
@@ -301,6 +328,7 @@ public final class ModelExplorerView extends ViewPart {
         if (model != null && listener != null) {
             model.removeListener(listener);
         }
+        closeConnectivitySubscription();
         super.dispose();
     }
 }
