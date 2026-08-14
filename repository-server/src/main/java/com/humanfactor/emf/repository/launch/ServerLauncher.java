@@ -151,14 +151,15 @@ public final class ServerLauncher {
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
-                             boolean eventsEnabled, boolean presenceEnabled) {
+                             boolean eventsEnabled, boolean presenceEnabled, String presenceRelay) {
             /**
              * No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout;
              * version-event SSE off (opt in with {@code vellum.events.enabled=true} so clients auto-update on commit);
-             * presence off (opt in with {@code vellum.presence.enabled=true}, requires the jetty provider).
+             * presence off (opt in with {@code vellum.presence.enabled=true}, requires the jetty provider); presence
+             * fan-out node-local ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB).
              */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false, false);
+                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false, false, "none");
             }
         }
 
@@ -349,8 +350,10 @@ public final class ServerLauncher {
                     cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
             boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
             boolean presenceEnabled = cfg.getBoolean(VellumConfigKeys.PRESENCE_ENABLED, false);
+            String presenceRelay = cfg.get(VellumConfigKeys.PRESENCE_RELAY, "none");
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
-                    tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled);
+                    tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
+                    presenceRelay);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -696,8 +699,20 @@ public final class ServerLauncher {
             if (config.tuning().presenceEnabled()) {
                 // Ephemeral presence on the repository host (WebSocket, so Jetty only). READ-gated at the handshake
                 // by the same session/ACL the version-event stream uses; a revoked READ severs the user's sockets.
-                com.humanfactor.emf.repository.presence.PresenceHub presenceHub =
-                        new com.humanfactor.emf.repository.presence.PresenceHub();
+                // Node-local by default; over the shared DB (vellum.presence.relay=jdbc, fleet member only) a user on
+                // one node is visible to peers on another — best-effort, no durability, TTL-healed.
+                com.humanfactor.emf.repository.presence.PresenceHub presenceHub;
+                if ("jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && ds != null) {
+                    com.humanfactor.emf.repository.presence.JdbcPresenceRelay presenceRelay =
+                            new com.humanfactor.emf.repository.presence.JdbcPresenceRelay(ds);
+                    closers.add(presenceRelay::close); // stops its tail poller on shutdown
+                    presenceHub = new com.humanfactor.emf.repository.presence.PresenceHub(
+                            java.time.Duration.ofSeconds(30), System::currentTimeMillis, presenceRelay,
+                            java.util.UUID.randomUUID().toString());
+                    closers.add(presenceHub::close); // detach from the relay on shutdown
+                } else {
+                    presenceHub = new com.humanfactor.emf.repository.presence.PresenceHub();
+                }
                 secured.withRevocationListener(presenceHub::disconnect);
                 jettyRepository.withPresence(presenceHub,
                         new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions));
@@ -992,7 +1007,8 @@ public final class ServerLauncher {
         String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
         boolean presenceOn = config.tuning().presenceEnabled()
                 && "jetty".equalsIgnoreCase(config.tuning().httpProvider());
-        String presence = presenceOn ? ", presence on (WebSocket)" : "";
+        boolean presenceFleet = presenceOn && "jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && config.isFleet();
+        String presence = presenceOn ? ", presence on (WebSocket" + (presenceFleet ? ", fleet relay)" : ")") : "";
         System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",

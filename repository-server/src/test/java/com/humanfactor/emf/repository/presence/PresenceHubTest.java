@@ -165,4 +165,17 @@ class PresenceHubTest {
         assertTrue(anaSink1.closed, "the revoked connection's socket is closed");
         assertTrue(anaSink2.closed, "every one of the user's connections is closed");
     }
+
+    @Test
+    void twoConnectionsOfOneUserCollapseToASinglePeer() {
+        PresenceHub hub = hub(30_000);
+        PresenceHub.Registration ana1 = hub.join("P", "c1", "ana", new CapturingSink());
+        PresenceHub.Registration ana2 = hub.join("P", "c2", "ana", new CapturingSink());
+        ana1.announce("na", Instant.EPOCH);
+        ana2.announce("na2", Instant.EPOCH);
+
+        // The same human on two connections is one presence — the snapshot lists the username once (the client
+        // registry keys by username too, so this matches what a peer ultimately sees).
+        assertEquals(List.of("ana"), hub.snapshot("P").stream().map(PresencePeer::username).toList());
+    }
 }

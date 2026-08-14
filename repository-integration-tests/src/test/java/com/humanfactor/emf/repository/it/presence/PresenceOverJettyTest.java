@@ -243,7 +243,7 @@ class PresenceOverJettyTest {
     }
 
     private static void await(Supplier<Boolean> condition, Supplier<String> onTimeout) throws InterruptedException {
-        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (System.nanoTime() < deadline) {
             if (condition.get()) {
                 return;

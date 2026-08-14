@@ -29,6 +29,7 @@ public final class VellumConfigKeys {
     public static final String REQUEST_TIMEOUT = "vellum.request.timeout";
     public static final String EVENTS_ENABLED = "vellum.events.enabled";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
+    public static final String PRESENCE_RELAY = "vellum.presence.relay";
     public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
     public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";
@@ -97,6 +98,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
             ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(PRESENCE_ENABLED, "false", "Opt in to the ephemeral presence WebSocket at GET /presence/{id} so clients see who else is editing a project (advisory; READ-gated; node-local; requires the jetty http provider). Off by default."),
+            ConfigKey.optional(PRESENCE_RELAY, "none", "Cross-node presence fan-out: none (node-local, default) or jdbc (fleet-wide over the shared DB, so a user on one node is visible to peers on another). jdbc requires a configured datasource; it is best-effort and adds no durability."),
             ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
             ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),

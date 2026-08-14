@@ -146,10 +146,11 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    single-node **Local Vellum** and small deployments (all collaborators on one node) this is complete. For a
    multi-node cluster it under-reports (you see who shares your node). Ship this first — it is the whole feature for
    the demo and small teams, and it needs no new infrastructure.
-2. **Cross-node fan-out (later, optional).** A lightweight pub/sub broker (Redis pub/sub, NATS) relays
-   announce/withdraw between nodes' hubs. No durability, no mailboxes — the broker is a best-effort relay, and the
-   client TTL still fades stale peers. This is the same "swap in a broker if needed" escape hatch the version channel
-   lists, and it is deferred until a real multi-node presence need appears.
+2. **Cross-node fan-out (built — Phase 6).** A `PresenceRelay` relays node-level PRESENT/ABSENT between nodes' hubs.
+   No durability, no mailboxes — the relay is best-effort and the client TTL still fades stale peers. This is the same
+   "swap in a broker if needed" escape hatch the version channel lists, realized behind the same interface shape as the
+   admin event bus: the shipped `JdbcPresenceRelay` fans out over the shared DB (no new infrastructure to run); a
+   Redis/NATS binding would drop in behind the same seam if lower latency were ever needed.
 
 ## What this deliberately is not
 
@@ -208,7 +209,16 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    changes; `WorkbenchAdvisor` starts/stops it. Authored-not-compiled — verified by review, manifest well-formedness
    (adds the `client.workspace.realtime` import for `Presence`), and the p2 wildcard export. *(v1 is project-level
    "who's here"; per-element/selection granularity is the documented future refinement.)*
-6. **Optional — cross-node broker.** Only if a multi-node presence need appears. *(Deferred.)*
+6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
+   PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
+   fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of
+   `JdbcAdminEventBus`). A `PresenceHub` given a relay publishes each local change and merges the ones it receives into
+   a per-project *remote* view, so a user on one node is visible to peers on another; remote peers carry the same TTL
+   (a silent node fades), the client heartbeat's `touch` republishes PRESENT to keep a live remote peer warm, a hub
+   ignores its own echoed `origin`, and a user present on two nodes collapses to one entry. Best-effort, no durability,
+   no mailboxes — a lost update self-heals via TTL + the next republish. Opt in with `vellum.presence.relay=jdbc` (a
+   fleet member only; node-local otherwise). `PresenceHubRelayTest` pins the merge/TTL/echo semantics, `JdbcPresenceRelayTest`
+   the DB-tail against H2, and `PresenceFleetOverJettyTest` drives two real Jetty nodes joined by one relay end-to-end.
 
 Phases 1–4 deliver live, cross-client presence on a single Jetty node — the whole feature for the demo and small
 teams. 5 makes it visible; 6 scales it out.
@@ -226,6 +236,7 @@ without READ is denied at the handshake, and presence is absent when the flag is
 1. **Jetty-only acceptable?** Presence requires the Jetty host; JDK-default deployments get none. (Recommended: yes —
    consistent with Jetty already being the production, opt-in host.)
 2. **Structure-node granularity for v1?** (Recommended: yes — cursors/selection ranges are a later refinement.)
-3. **Per-node presence for v1?** (Recommended: yes — complete for single-node/Local Vellum; broker deferred.)
+3. **Per-node presence for v1?** (Resolved: yes for the default — complete for single-node/Local Vellum — with the
+   fleet relay (`vellum.presence.relay=jdbc`) available for multi-node deployments.)
 4. **Jetty WebSocket API flavor** — `jakarta.websocket` (JSR-356, portable) vs the Jetty-native API (more control over
    backpressure/limits). (Leaning Jetty-native, to match the connector-level control `JettyConnectors` already uses.)
