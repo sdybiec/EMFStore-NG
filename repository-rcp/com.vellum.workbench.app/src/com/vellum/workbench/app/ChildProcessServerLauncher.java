@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.server.LocalServerLauncher;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerRecord;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerRegistry;
 import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.io.File;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -43,7 +44,10 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     @Override
     public ServerHandle launch(LocalServerConfig config) {
         String classpath = resolveServerClasspath();
-        int repositoryPort = freePort();
+        // Preference override: a fixed repository port (Vellum ▸ Local Vellum), else an ephemeral free port. The admin
+        // port always floats — it is an internal control channel the user never addresses.
+        int configuredPort = VellumPreferences.getLocalPort();
+        int repositoryPort = configuredPort > 0 ? configuredPort : freePort();
         int adminPort = freePort();
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         String token = UUID.randomUUID().toString(); // ties the run-record to this child (identity, §A.10.3)
@@ -71,12 +75,12 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         } catch (IOException | RuntimeException durableStorageUnavailable) {
             // leave VELLUM_DB_URL unset — the child runs in-memory; the run-record below stays ephemeral to match
         }
-        // Force the JDK (com.sun) HTTP provider so the bundled dist stays lean — repository-server + repository-core
-        // + slf4j-api + the h2 driver, no embedded Jetty. This overrides the server's default (vellum.http.provider=
-        // auto, which prefers Jetty when its jars are present): Local Vellum is single-user, so it wants the fast,
-        // small JDK host, not Jetty's HTTP/2/WebSocket machinery. (h2 is the runtime dep that lets VELLUM_DB_URL's
-        // jdbc:h2:file: database open; without it the child fails at boot with "No suitable driver found".)
-        builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
+        // HTTP provider (Vellum ▸ Local Vellum). Default "jdk": the bundled dist stays lean — repository-server +
+        // repository-core + slf4j-api + the h2 driver, no embedded Jetty — and Local Vellum is single-user, so the
+        // fast, small JDK host suits it over Jetty's HTTP/2/WebSocket machinery. "auto" resolves to jdk when Jetty's
+        // jars are absent (safe); "jetty" only works if the user points the dist at a build that includes them. (h2 is
+        // the runtime dep that lets VELLUM_DB_URL's jdbc:h2:file: database open; without it the child fails at boot.)
+        builder.environment().put("VELLUM_HTTP_PROVIDER", VellumPreferences.getLocalHttpProvider());
         // Publish version events over the GET /projects/{id}/events SSE stream so a second client connected to this
         // Local Vellum auto-updates the moment another commits — the multi-user "watch it update live" demo path.
         // This is the launcher default too; set explicitly so the behavior is unmistakable and survives a default flip.
@@ -167,6 +171,12 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
      * shape with {@link #serverLogPath()}: both live in the workspace so a "reset local server" could clear them.
      */
     static Path serverDataDir() {
+        // Preference override (Vellum ▸ Local Vellum): a user-chosen data directory, used verbatim. Reset targets the
+        // same directory, since deleteDurableState() also calls this.
+        String configured = VellumPreferences.getLocalDataDir();
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured);
+        }
         Path dir = instanceAreaRoot();
         if (dir == null) {
             dir = Path.of(System.getProperty("java.io.tmpdir"));

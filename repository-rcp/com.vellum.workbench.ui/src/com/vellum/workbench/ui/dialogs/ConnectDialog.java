@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.dialogs;
 import com.vellum.workbench.ui.handlers.ConnectHandler;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.RepositoryConnector;
+import com.vellum.workbench.ui.session.SecureCredentials;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
@@ -42,6 +43,12 @@ public final class ConnectDialog extends TitleAreaDialog {
         port = prefs.getInt(VellumPreferences.SERVER_PORT);
         tls = prefs.getBoolean(VellumPreferences.SERVER_TLS);
         user = prefs.getString(VellumPreferences.SERVER_USER);
+        if (VellumPreferences.isRememberPassword()) {
+            String remembered = SecureCredentials.load(host, port, user);
+            if (remembered != null) {
+                password = remembered; // prefilled from encrypted secure storage, never the plain preference file
+            }
+        }
     }
 
     @Override

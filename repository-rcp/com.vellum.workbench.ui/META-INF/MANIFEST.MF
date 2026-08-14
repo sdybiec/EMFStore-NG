@@ -13,6 +13,7 @@ Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.swt,
  org.eclipse.jface,
  org.eclipse.ui,
+ org.eclipse.equinox.security,
  com.humanfactor.emf.repository-clientkit
 Export-Package: com.vellum.workbench.ui,
  com.vellum.workbench.ui.actions,

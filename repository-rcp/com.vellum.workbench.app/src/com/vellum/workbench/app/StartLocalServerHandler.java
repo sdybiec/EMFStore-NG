@@ -37,11 +37,21 @@ public final class StartLocalServerHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Local Vellum", "Local Vellum is already running.");
             return null;
         }
+        startLocalServer();
+        return null;
+    }
 
+    /**
+     * Launch the bundled Local Vellum and connect as admin, off the UI thread. Shared by the interactive Start action
+     * and the "start on launch" preference ({@link WorkbenchAdvisor#postStartup}). Reclaims an orphan first, then no-ops
+     * if a server is already running; all user feedback is via async dialogs, so this is safe to call with no active
+     * shell (e.g. during start-up).
+     */
+    static void startLocalServer() {
         // Reclaim any orphan from a previous session first, so Start doesn't spawn a second server alongside it (§A.10).
         new LocalServerReaper().reconcile();
         if (LocalServer.isBusy()) {
-            return null; // reconcile adopted a running orphan — it is now the session's server
+            return; // reconcile adopted a running orphan — it is now the session's server
         }
 
         LocalServer.markStarting(); // disable Start for the duration of the launch (before /readyz is reached)
@@ -75,7 +85,6 @@ public final class StartLocalServerHandler extends AbstractHandler {
         });
         job.setUser(true);
         job.schedule();
-        return null;
     }
 
     /** On the UI thread: connect (plaintext) to the freshly started local server as admin and publish the session. */

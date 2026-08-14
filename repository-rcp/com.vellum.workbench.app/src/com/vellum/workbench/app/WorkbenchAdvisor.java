@@ -69,6 +69,47 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
         // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
         new LocalServerReaper().reconcile();
+
+        // Start-up connection preferences (Vellum ▸ Local Vellum / Connection). Best-effort — a failure here must never
+        // block the workbench from opening. "Start Local Vellum on launch" wins over "reconnect", since both would
+        // publish a session; when neither is set the workbench opens disconnected as before.
+        try {
+            if (VellumPreferences.isLocalAutoStart() && !LocalServer.isBusy()) {
+                StartLocalServerHandler.startLocalServer();
+            } else if (VellumPreferences.isAutoReconnect()) {
+                reconnectFromPreferences();
+            }
+        } catch (RuntimeException startupConnectFailed) {
+            // leave the workbench disconnected; the user can Connect / Start Local Vellum manually
+        }
+    }
+
+    /**
+     * Reconnect to the last server from {@link VellumPreferences} using the password remembered in secure storage
+     * (only meaningful when the user opted into {@link VellumPreferences#REMEMBER_PASSWORD}). Runs the login off the UI
+     * thread and publishes the session; silently does nothing if no password is stored.
+     */
+    private static void reconnectFromPreferences() {
+        String host = VellumPreferences.getHost();
+        int port = VellumPreferences.getPort();
+        boolean tls = VellumPreferences.isTls();
+        String user = VellumPreferences.getUser();
+        String password = com.vellum.workbench.ui.session.SecureCredentials.load(host, port, user);
+        if (host == null || host.isBlank() || password == null) {
+            return; // nothing remembered to reconnect with
+        }
+        org.eclipse.core.runtime.jobs.Job job = org.eclipse.core.runtime.jobs.Job.create("Reconnecting to Vellum",
+                monitor -> {
+                    try {
+                        var session = com.vellum.workbench.ui.session.RepositoryConnector.connect(
+                                host, port, tls, user, password);
+                        org.eclipse.swt.widgets.Display.getDefault().asyncExec(
+                                () -> WorkbenchSession.setRepositorySession(session));
+                    } catch (RuntimeException offlineOrRejected) {
+                        // start-up reconnect is best-effort: stay disconnected, no error popup at launch
+                    }
+                });
+        job.schedule();
     }
 
     /** Reflect the persisted realtime preference on the toggle command so its checkbox/button matches at launch. */
