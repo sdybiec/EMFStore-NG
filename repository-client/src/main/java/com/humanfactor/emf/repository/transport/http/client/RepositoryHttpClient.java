@@ -80,6 +80,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private volatile String sessionId;
     private volatile String reauthUsername; // non-null ⇒ transparently re-login + retry once on a session-invalid 401
     private volatile String reauthPassword;
+    private volatile ReauthenticationListener reauthListener; // observes the transparent re-auth (for ClientSession)
     private volatile int streamThreshold = DEFAULT_STREAM_THRESHOLD;
     private volatile Duration requestTimeout; // null ⇒ no per-request deadline
     private volatile HttpClient.Version lastResponseVersion; // the protocol the last call negotiated (HTTP/2 or 1.1)
@@ -171,6 +172,29 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         this.reauthUsername = username;
         this.reauthPassword = password;
         return this;
+    }
+
+    /**
+     * Observes the transparent re-authentication ({@link #withAutoReauthentication}) so a higher layer — the
+     * workbench's {@code ClientSession} state machine (ADR&nbsp;0006) — can reflect a "reconnecting" blip and a lost
+     * identity. {@link ReauthenticationListener#onReauthenticating()} fires when the client actually attempts a
+     * re-login after a session-invalid 401, and {@link ReauthenticationListener#onReauthenticated(boolean)} fires with
+     * the outcome. Purely observational; it never changes whether or how re-auth happens. Pass {@code null} to clear.
+     */
+    public RepositoryHttpClient withReauthenticationListener(ReauthenticationListener listener) {
+        this.reauthListener = listener;
+        return this;
+    }
+
+    /** Callback for the transparent re-authentication lifecycle (see {@link #withReauthenticationListener}). */
+    public interface ReauthenticationListener {
+        /** A re-login is about to be attempted after the server rejected an expired session. */
+        default void onReauthenticating() {
+        }
+
+        /** The re-login finished: {@code true} if a fresh session was obtained, {@code false} if it was refused. */
+        default void onReauthenticated(boolean succeeded) {
+        }
     }
 
     // ---- calls -----------------------------------------------------------------
@@ -849,8 +873,10 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             return false; // auto-reauth not enabled
         }
         if (sessionId != null && !sessionId.equals(staleSessionId)) {
-            return true; // a concurrent call already refreshed the session — reuse it
+            return true; // a concurrent call already refreshed the session — reuse it (not our re-auth to report)
         }
+        notifyReauthenticating();
+        boolean succeeded = false;
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve("/login"))
                     .header("Content-Type", "application/json")
@@ -863,13 +889,36 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 String fresh = (String) Json.parseObject(resp.body()).get("sessionId");
                 if (fresh != null) {
                     this.sessionId = fresh;
-                    return true;
+                    succeeded = true;
                 }
             }
         } catch (RuntimeException reloginFailed) {
             // fall through: surface the caller's original 401 rather than a re-login error
         }
-        return false;
+        notifyReauthenticated(succeeded);
+        return succeeded;
+    }
+
+    private void notifyReauthenticating() {
+        ReauthenticationListener listener = reauthListener;
+        if (listener != null) {
+            try {
+                listener.onReauthenticating();
+            } catch (RuntimeException ignored) {
+                // an observer must never break the re-auth path
+            }
+        }
+    }
+
+    private void notifyReauthenticated(boolean succeeded) {
+        ReauthenticationListener listener = reauthListener;
+        if (listener != null) {
+            try {
+                listener.onReauthenticated(succeeded);
+            } catch (RuntimeException ignored) {
+                // an observer must never break the re-auth path
+            }
+        }
     }
 
     /**

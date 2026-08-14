@@ -1,8 +1,10 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
+import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
@@ -14,11 +16,20 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
  * populate. Read-only view parts stay on the kit's gateway seams; only the sync/blob machinery reaches for
  * {@link #client()}.
  *
+ * <p>It also carries the offline-first runtime state for this connection (ADR&nbsp;0006, Phase&nbsp;1): the
+ * {@link ClientSession} state machine (login / transparent re-auth / expiry — driven by the transport's
+ * re-authentication hook) and the {@link ConnectivityMonitor} (ONLINE / OFFLINE / CHECKING — fed by the outcomes of
+ * server calls). The status bar and command enablement read these instead of inferring connection health from a raw
+ * {@code null} check.
+ *
  * @param connection   the logged-in server connection (carries the session token the gateways authenticate with)
  * @param client       the logged-in transport client, for building per-project sync/blob gateways
  * @param repositories the M4 repository gateway (list/branches/delete)
  * @param history      the M7 history gateway (version graph, tags, compare)
+ * @param clientSession the client-side session state machine for this connection
+ * @param connectivity the reachability monitor for this connection
  */
 public record RepositorySession(ServerConnection connection, RepositoryHttpClient client,
-                                RepositoryGateway repositories, HistoryGateway history) {
+                                RepositoryGateway repositories, HistoryGateway history,
+                                ClientSession clientSession, ConnectivityMonitor connectivity) {
 }

@@ -2,6 +2,8 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
+import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
+import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -58,6 +60,18 @@ public final class WorkbenchSession {
         return repositorySession;
     }
 
+    /** The client-side session state machine for the current connection (ADR 0006), or {@code null} if not connected. */
+    public static ClientSession clientSession() {
+        RepositorySession session = repositorySession;
+        return session == null ? null : session.clientSession();
+    }
+
+    /** The reachability monitor for the current connection (ADR 0006), or {@code null} if not connected. */
+    public static ConnectivityMonitor connectivityMonitor() {
+        RepositorySession session = repositorySession;
+        return session == null ? null : session.connectivity();
+    }
+
     /** Registers a listener fired whenever the repository session is published or cleared. */
     public static void addSessionListener(Runnable listener) {
         sessionListeners.add(listener);
@@ -90,7 +104,32 @@ public final class WorkbenchSession {
      */
     public static <T> T traced(String op, String projectId, Supplier<T> action, Function<T, String> summary) {
         DiagnosticsRecorder recorder = diagnostics;
-        return recorder == null ? action.get() : recorder.around(op, projectId, action, summary);
+        Supplier<T> reported = reportingConnectivity(action);
+        return recorder == null ? reported.get() : recorder.around(op, projectId, reported, summary);
+    }
+
+    /**
+     * Wraps a server-call action so its outcome feeds the {@link ConnectivityMonitor} (ADR 0006): a completed call —
+     * even one that answers with a domain error — proves reachable, while a transport failure marks the server
+     * unreachable ({@code reportFailure} classifies). Passive-first: this is how the monitor learns online/offline
+     * from the calls the workbench already makes, with no extra probing while healthy. The exception is rethrown
+     * unchanged so callers behave exactly as before.
+     */
+    private static <T> Supplier<T> reportingConnectivity(Supplier<T> action) {
+        return () -> {
+            ConnectivityMonitor monitor = connectivityMonitor();
+            if (monitor == null) {
+                return action.get();
+            }
+            try {
+                T result = action.get();
+                monitor.reportReachable();
+                return result;
+            } catch (RuntimeException failure) {
+                monitor.reportFailure(failure);
+                throw failure;
+            }
+        };
     }
 
     /**
@@ -102,8 +141,9 @@ public final class WorkbenchSession {
     public static <T> T tracedVersioned(String op, String projectId, String fromVersion, Supplier<T> action,
                                         Function<T, String> summary, Function<T, String> toVersion) {
         DiagnosticsRecorder recorder = diagnostics;
+        Supplier<T> reported = reportingConnectivity(action);
         return recorder == null
-                ? action.get()
-                : recorder.aroundVersioned(op, projectId, fromVersion, action, summary, toVersion);
+                ? reported.get()
+                : recorder.aroundVersioned(op, projectId, fromVersion, reported, summary, toVersion);
     }
 }

@@ -133,6 +133,40 @@ class SessionExpiryReauthOverHttpTest {
     }
 
     @Test
+    void theReauthenticationListenerObservesTheRecoveryForTheClientSessionStateMachine() {
+        // The ClientSession state machine (ADR 0006) reflects a "reconnecting" blip by observing the transport's
+        // re-auth. Assert the listener fires onReauthenticating then onReauthenticated(true) across an expiry.
+        java.util.List<String> events = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient())
+                .withAutoReauthentication("alice", "pw")
+                .withReauthenticationListener(new RepositoryHttpClient.ReauthenticationListener() {
+                    @Override
+                    public void onReauthenticating() {
+                        events.add("reauthenticating");
+                    }
+
+                    @Override
+                    public void onReauthenticated(boolean succeeded) {
+                        events.add("reauthenticated:" + succeeded);
+                    }
+                });
+        client.login("alice", "pw");
+
+        InMemoryProject initial = new InMemoryProject();
+        initial.addElement(ModelElement.create(X, "Thing"));
+        client.share("P", initial, LOG);
+        ProjectSpace space = space(client);
+
+        clockMillis.addAndGet(TTL_MILLIS + 1); // session expires
+
+        space.record(new AttributeOperation(X, "name", null, "renamed"));
+        new ControllerSyncGateway(client, space).commit(LOG); // recovers, firing the listener
+
+        assertEquals(java.util.List.of("reauthenticating", "reauthenticated:true"), events,
+                "the state machine saw the reconnect begin and succeed");
+    }
+
+    @Test
     void withoutAutoReauthTheExpiredSessionSurfacesAsAnAuthenticationError() {
         RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
         client.login("alice", "pw"); // no withAutoReauthentication
