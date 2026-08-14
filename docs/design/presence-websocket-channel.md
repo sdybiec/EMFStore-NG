@@ -40,16 +40,20 @@ nothing). This keeps the JDK-only core free of a WebSocket dependency and matche
 `Import-Package: …;resolution:=optional` discipline. For the bundled single-node **Local Vellum** (the demo target),
 turning on the Jetty host is a one-line launcher choice.
 
-New server dependency (scope of `org.eclipse.jetty.ee10`, `provided`, like the rest of Jetty):
-`jetty-ee10-websocket-jakarta-server` (or `jetty-ee10-websocket-jetty-server` for the Jetty-native API).
+New server dependency (`provided`, like the rest of Jetty): `org.eclipse.jetty.ee10.websocket:jetty-ee10-websocket-jetty-server`
+(the Jetty-native API, chosen for its connector-level backpressure/limits control — matching what `JettyConnectors`
+already does — over the portable `jakarta`-server variant).
 
 ## The endpoint
 
 ```
-GET /projects/{id}/presence      Upgrade: websocket
+GET /presence/{projectId}      Upgrade: websocket
 ```
 
-Mounted on the Jetty host beside the existing routes. On the upgrade handshake:
+Mounted on the Jetty host beside the existing routes, at `/presence/*`. (The path is `/presence/{projectId}`, not
+`/projects/{id}/presence`, because a servlet path mapping is a prefix, not a mid-path wildcard — a longer prefix than
+the JSON servlet's `/*`, so it wins for those paths without colliding with the `/projects/...` JSON routes.) On the
+upgrade handshake:
 
 1. **Authorize like a read.** Resolve the `SessionId` from the request (same session auth as every other route) and
    call the same READ gate the SSE endpoint uses — `server.headOf(sid, projectId, Branch.DEFAULT)` — *before*
@@ -165,10 +169,14 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    applying server snapshots. Covered by `PresenceCodecTest` (round-trips + malformed-frame rejection) and
    `PresenceTransportTest`, which drives two clients through an in-memory server that relays every message across the
    real codec — a faithful loopback of the eventual WebSocket.
-2. **Server hub + Jetty endpoint.** `PresenceHub` (TTL, fan-out, bounded queues) + `PresenceEndpoint` on the Jetty
-   host, READ-gated on handshake; add the `provided` Jetty-WebSocket dependency. Integration test hosts the endpoint
-   on Jetty and drives two WebSocket clients that see each other join/move/expire — mirroring `RealtimeSyncOverJettyTest`
-   and `AdminSsePushTest`. *(Medium.)*
+2. **Server hub + Jetty endpoint — done.** `PresenceHub` (per-project fan-out, TTL, opaque node pointer, non-blocking
+   sink, `disconnect`-for-revocation) and `PresenceWire` (strict frame parse/format over the shared `Json`), both
+   core-only and unit-tested; `PresenceEndpoint` + `PresenceWebSocketServlet` (READ-gated at the handshake via a
+   `PresenceAuthorizer` seam, server-owned username) mounted on the Jetty host through `JettyHttpServer.withPresence`.
+   `PresenceEndpointJettyTest` stands up a real Jetty server and drives two JDK `java.net.http.WebSocket` clients —
+   authorized peers see each other, a close drops the peer, presence is per-project, and an unauthorized handshake is
+   rejected. The version-event split is preserved: server `PresenceWire` and kit `PresenceCodec` are independent
+   implementations of one contract, pinned by this test.
 3. **Client binding.** `RepositoryHttpClient.openPresenceChannel` + `WebSocketPresenceTransport`, reusing the
    re-auth + backoff-reconnect seams; wire into `PresenceRegistry`. *(Medium.)*
 4. **Revocation + expiry.** Drop sockets on READ revocation; verify idle-expiry → transparent reconnect. *(Small.)*

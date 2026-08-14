@@ -31,6 +31,7 @@ public final class JettyHttpServer {
 
     private final Server server;
     private final ServerConnector connector;
+    private final ServletContextHandler context;
 
     /** Plaintext (loopback / internal testing only). */
     public JettyHttpServer(RequestHandler handler, int port) {
@@ -52,9 +53,26 @@ public final class JettyHttpServer {
         this.connector = JettyConnectors.http2Connector(server, port, sslContextFactory);
         server.addConnector(connector);
 
-        ServletContextHandler context = new ServletContextHandler("/");
+        this.context = new ServletContextHandler("/");
         context.addServlet(new VellumServlet(handler), "/*");
         server.setHandler(context);
+    }
+
+    /**
+     * Mounts the presence WebSocket endpoint at {@code /presence/*} (design note
+     * {@code presence-websocket-channel.md}), READ-gated by {@code authorizer}. Configures the Jetty WebSocket
+     * container on this context so the upgrade handshake is served alongside the JSON servlet on the same port; the
+     * longer {@code /presence/*} mapping wins over the {@code /*} JSON servlet for those paths. Must be called before
+     * {@link #start()}. Presence is a Jetty-only capability — the JDK-default host has no WebSocket.
+     */
+    public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer) {
+        org.eclipse.jetty.ee10.websocket.server.config.JettyWebSocketServletContainerInitializer.configure(context, null);
+        context.addServlet(
+                new org.eclipse.jetty.ee10.servlet.ServletHolder(
+                        new com.humanfactor.emf.repository.presence.PresenceWebSocketServlet(hub, authorizer)),
+                "/presence/*");
+        return this;
     }
 
     /**

@@ -55,6 +55,11 @@
       <artifactId>jetty-alpn-java-server</artifactId>
       <scope>provided</scope>
     </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.ee10.websocket</groupId>
+      <artifactId>jetty-ee10-websocket-jetty-server</artifactId>
+      <scope>provided</scope>
+    </dependency>
 
     <!-- Runtime-scoped JDBC driver. The server accepts any JDBC URL whose driver is on the classpath
          (DriverManagerDataSource → DriverManager.getConnection), and the Local Vellum launched by the workbench
