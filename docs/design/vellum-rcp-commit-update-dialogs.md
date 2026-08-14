@@ -62,10 +62,20 @@ the same resolver. Renderer and resolver are unit-tested in the kit (`ElementAwa
 `NameResolverTest`); it carries the intent of `ConflictSurface.describe` at the kit layer (it can't call it — that
 would invert the kit→client dependency).
 
-**Wired into Commit, Sync, and Update.** `CommitDialog` (and the atomic **Sync**, which reuses it) and `UpdateDialog`
-share one `ChangeTreeContentProvider` + `ChangeTreeLabelProvider` over the list of operation roots (pending vs.
-incoming). The **merge** and **history** trees are the remaining surfaces; each already has a change set and can adopt
-the same providers with a matching `nameResolver()`.
+**Wired into all four surfaces.** One shared rendering now spans commit, update, merge, and history:
+
+- **Commit / Sync / Update** — `CommitDialog` (and the atomic **Sync**, which reuses it) and `UpdateDialog` share one
+  `ChangeTreeContentProvider` + `ChangeTreeLabelProvider` over the list of operation roots (pending vs. incoming).
+- **Merge** — the Merge Wizard is a table, not a tree, so its "yours vs incoming" rows come from a `DecisionRenderer`.
+  `MergeDescriptions.forInbox(project, inbox)` composes the choose-side `FileConflictRenderer` over a
+  `DecisionRenderer.basic(new ElementAwareOperationRenderer(names))`, where `names` resolves against the project and
+  overlays the conflict's own captures; `UpdateHandler` and `AutoUpdateService` build the `MergeSession` with it.
+- **History** — `CompareDialog` renders a `VersionDiff`'s operations as the same change tree. Its resolver is
+  `byId()` overlaid with the diff's captured create/delete elements (historical names straight from the diff, and no
+  materializing the project space on the UI thread — which the History Browser deliberately avoids).
+
+`MergeDescriptions` is unit-tested (`MergeDescriptionsTest`); the tree providers and the element-aware renderer are the
+same tested kit pieces the commit path uses.
 
 ```mermaid
 classDiagram

@@ -5,7 +5,6 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
@@ -296,8 +295,9 @@ public final class AutoUpdateService {
             return;
         }
         Shell shell = window.getShell();
-        MergeSession merge = new MergeSession(watch.sync().conflicts(),
-                new FileConflictRenderer(watch.space().project()));
+        com.humanfactor.emf.repository.client.workspace.ConflictInbox inbox = watch.sync().conflicts();
+        MergeSession merge = new MergeSession(inbox,
+                com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions.forInbox(watch.space().project(), inbox));
         if (new WizardDialog(shell, new MergeWizard(projectId, merge, watch.sync())).open()
                 == org.eclipse.jface.window.Window.OK) {
             SyncEngineService.get().clearConflicted(projectId); // the merge was resolved and applied

@@ -3,7 +3,6 @@ package com.vellum.workbench.ui;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -92,7 +91,9 @@ public final class UpdateHandler extends AbstractHandler {
             }
             case CONFLICT -> {
                 SyncEngineService.get().markConflicted(project.projectId()); // badge it until the merge is resolved
-                MergeSession merge = new MergeSession(sync.conflicts(), new FileConflictRenderer(space.project()));
+                com.humanfactor.emf.repository.client.workspace.ConflictInbox inbox = sync.conflicts();
+                MergeSession merge = new MergeSession(inbox,
+                        com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions.forInbox(space.project(), inbox));
                 boolean resolved = new WizardDialog(shell, new MergeWizard(project.projectId(), merge, sync)).open()
                         == org.eclipse.jface.window.Window.OK;
                 if (resolved) {

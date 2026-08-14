@@ -38,7 +38,12 @@ public final class CompareVersionsHandler extends AbstractHandler {
                             + "History Browser.");
             return null;
         }
-        new CompareDialog(shell, diff).open();
+        // Resolve names from the diff's own captured create/delete elements (historical names, and no need to
+        // materialize the project space on the UI thread — the History Browser deliberately avoids that).
+        com.humanfactor.emf.repository.clientkit.sync.NameResolver names =
+                com.humanfactor.emf.repository.clientkit.sync.NameResolver.withCapturedElements(
+                        com.humanfactor.emf.repository.clientkit.sync.NameResolver.byId(), diff.operations());
+        new CompareDialog(shell, diff, names).open();
         return null;
     }
 
