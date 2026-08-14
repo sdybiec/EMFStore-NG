@@ -2,8 +2,8 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.clientkit.sync.CommitPreview;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
-import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
+import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -11,7 +11,6 @@ import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
-import org.eclipse.swt.widgets.List;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 
@@ -25,7 +24,6 @@ public final class CommitDialog extends TitleAreaDialog {
 
     private final CommitViewModel viewModel;
     private final String title;
-    private final OperationRenderer renderer = OperationRenderer.basic();
     private Text messageText;
     private String message = "";
 
@@ -59,13 +57,16 @@ public final class CommitDialog extends TitleAreaDialog {
         form.setLayout(new GridLayout(1, false));
 
         new Label(form, SWT.NONE).setText("Changes:");
-        List operations = new List(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        // A tree grouped by composite: each operation carries a kind icon, and expands to its affected element and any
+        // nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
+        TreeViewer changes = new TreeViewer(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
-        opData.heightHint = 140;
-        operations.setLayoutData(opData);
-        for (var operation : preview.operations()) {
-            operations.add(renderer.label(operation));
-        }
+        opData.heightHint = 180;
+        changes.getControl().setLayoutData(opData);
+        changes.setContentProvider(new ChangeTreeContentProvider());
+        changes.setLabelProvider(new ChangeTreeLabelProvider());
+        changes.setInput(preview);
+        changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
 
         java.util.List<String> previous = viewModel.previousMessages();
         if (!previous.isEmpty()) {

@@ -41,6 +41,15 @@ Both dialogs render a `List<AbstractOperation>` as an expandable tree; a `Compos
 `subOperations()` are its children. Each node's label comes from the **shared** `OperationRenderer` (extracted
 from `ConflictSurface.describe`) — one semantic rendering across commit, update, merge, and history.
 
+**Phase 1 — done (tree + kind icons + affected-element nodes).** The Commit/Sync dialog renders the preview as a
+JFace `TreeViewer` (`ChangeTreeContentProvider` + `ChangeTreeLabelProvider`), replacing the flat SWT `List`. Each
+operation shows a **kind icon** from `OperationKinds.classify(op)` → `OperationKind` (CREATE / DELETE / SET / ADD /
+REMOVE / MOVE / COMPOSITE / OTHER — a metamodel-agnostic mapping off the operation *type*, unit-tested in the kit so
+the authored-not-compiled RCP only picks pixels), and expands to a synthetic **`AffectedElement`** leaf (the model
+element it acts on) plus any nested sub-operations. Text is still the `BasicOperationRenderer` (op type + element
+id); the element-aware **descriptive sentences and resolved element names are Phase 2** (an `OperationRenderer` over
+a `NameResolver`, extracting `ConflictSurface.describe`), which will also upgrade update/merge/history in one place.
+
 ```mermaid
 classDiagram
   class OperationsTree {
