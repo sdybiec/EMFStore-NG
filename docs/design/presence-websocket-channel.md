@@ -207,8 +207,14 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    connect failure marks it unavailable and the workbench shows nothing (the quiet default). `WorkspaceLabelProvider`
    paints "· also here: ana, bob" on a project row (peers minus self); `ModelExplorerView` refreshes on presence
    changes; `WorkbenchAdvisor` starts/stops it. Authored-not-compiled — verified by review, manifest well-formedness
-   (adds the `client.workspace.realtime` import for `Presence`), and the p2 wildcard export. *(v1 is project-level
-   "who's here"; per-element/selection granularity is the documented future refinement.)*
+   (adds the `client.workspace.realtime` import for `Presence`), and the p2 wildcard export.
+   - **Per-element granularity — done.** `PresenceService` announces the structure node the local user has selected in
+     the Model Explorer — the `DirNode`'s `ModelElementId`, the canonical cross-client pointer — instead of a fixed
+     project-level placeholder; navigating re-announces (a project row, or no selection, resolves to a reserved project-root
+     marker). The user is at a specific element in at most one project at a time, so selecting elsewhere reverts the
+     others to root. `PresenceRegistry.peersAt(projectId, node)` (pinned by `PresenceRegistryTest`) filters the live view
+     to a node, and `WorkspaceLabelProvider` paints "· also here" on the exact element row, while the project row keeps
+     the at-a-glance "who's in this project". Still the structure-node unit (a tree element), not a text caret.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of

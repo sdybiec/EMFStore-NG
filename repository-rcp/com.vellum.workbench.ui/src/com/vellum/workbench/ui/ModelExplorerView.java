@@ -11,6 +11,8 @@ import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
@@ -79,6 +81,10 @@ public final class ModelExplorerView extends ViewPart {
         createContextMenu();
         contributeToActionBars();
         getSite().setSelectionProvider(viewer);
+
+        // Per-element presence: announce where the local user is as they navigate the tree, so peers see them "also
+        // here" on the exact element (or at the project root when a project row — or nothing — is selected).
+        viewer.addSelectionChangedListener(event -> announcePresenceLocation(event.getSelection()));
 
         // The advisor sets the workspace model in postStartup — after this view is built — so bind to whatever is
         // current now and re-bind whenever the session publishes it (or a connection appears/goes away).
@@ -176,6 +182,23 @@ public final class ModelExplorerView extends ViewPart {
                 viewer.setSelection(new StructuredSelection(node), true);
                 return;
             }
+        }
+    }
+
+    /**
+     * Tell {@link PresenceService} where the local user is now, from the tree selection: a structure node announces
+     * that element; a server project row announces the project root. A local project, a loading placeholder, or an
+     * empty/multi selection leaves the last announced location in place (the user is still "there").
+     */
+    private void announcePresenceLocation(ISelection selection) {
+        if (!(selection instanceof IStructuredSelection structured) || structured.size() != 1) {
+            return;
+        }
+        Object first = structured.getFirstElement();
+        if (first instanceof StructuredEntry entry && entry.project().state().isOnServer()) {
+            PresenceService.get().announceHere(entry.project().projectId(), entry.node().id());
+        } else if (first instanceof ProjectNode project && project.state().isOnServer()) {
+            PresenceService.get().announceHere(project.projectId(), null); // present at the project, no element
         }
     }
 

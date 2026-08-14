@@ -37,7 +37,17 @@ public final class WorkspaceLabelProvider extends LabelProvider {
             return label;
         }
         if (element instanceof StructuredEntry entry) {
-            return entry.node().name();
+            String name = entry.node().name();
+            // Per-element presence: who else is on this exact structure node right now (peers minus self). Only server
+            // projects have presence; a purely local one has no channel. Empty (the quiet default) adds nothing.
+            if (entry.project().state().isOnServer()) {
+                java.util.List<String> here =
+                        PresenceService.get().peersAt(entry.project().projectId(), entry.node().id());
+                if (!here.isEmpty()) {
+                    name += "  · also here: " + String.join(", ", here);
+                }
+            }
+            return name;
         }
         if (element instanceof LoadingNode) {
             return "Loading…"; // shown while the project space is materialized on a background thread

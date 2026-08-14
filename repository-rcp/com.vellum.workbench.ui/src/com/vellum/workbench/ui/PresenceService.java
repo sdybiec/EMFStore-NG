@@ -32,8 +32,12 @@ import java.util.concurrent.Executors;
  */
 public final class PresenceService {
 
-    /** A stable per-project marker: v1 presence is project-granularity ("who else is here"), not per-element. */
-    private static final ModelElementId HERE = ModelElementId.fromString("workbench");
+    /**
+     * The project-root marker: the user is "present here" in a project without being on a specific element (the Phase&nbsp;5
+     * baseline — "who else is in this project"). Selecting a structure node in the Model Explorer refines it to that
+     * element's {@link ModelElementId} (per-element granularity), which is what a peer's row then matches against.
+     */
+    private static final ModelElementId ROOT = ModelElementId.fromString("workbench:root");
 
     private static final PresenceService INSTANCE = new PresenceService();
 
@@ -46,6 +50,9 @@ public final class PresenceService {
     private final List<Runnable> uiListeners = new CopyOnWriteArrayList<>();
 
     private final Map<String, PresenceChannel> channels = new ConcurrentHashMap<>();
+    // The structure node the local user is at in each project (absent ⇒ the project root). Selecting an element in the
+    // Model Explorer updates it; the open channel re-announces so peers see where this user moved.
+    private final Map<String, ModelElementId> located = new ConcurrentHashMap<>();
     private final Set<String> starting = ConcurrentHashMap.newKeySet();
     // Opening a channel is a blocking WebSocket handshake — never on the UI thread. One daemon thread serializes them.
     private final ExecutorService opener = Executors.newSingleThreadExecutor(runnable -> {
@@ -118,6 +125,7 @@ public final class PresenceService {
                 return false;
             }
             close(entry.getValue());
+            located.remove(entry.getKey()); // a project no longer checked out carries no location
             return true;
         });
     }
@@ -130,7 +138,8 @@ public final class PresenceService {
                 registry.replace(projectId, peers);
                 fire();
             });
-            channel.announce(HERE); // v1: announce project-level presence ("I have this project open and am online")
+            // The announce that makes this user visible is deferred to finishOpen, under the lock, so it uses the
+            // latest selected location even if the user navigated while this blocking handshake was in flight.
             available = Boolean.TRUE;
             return channel;
         } catch (AccessDeniedException noRead) {
@@ -153,9 +162,20 @@ public final class PresenceService {
         if (WorkbenchSession.repositorySession() == session && isCheckedOut(projectId)
                 && !channels.containsKey(projectId)) {
             channels.put(projectId, channel);
+            // Announce the user's presence at the current location for this project (its selected element, or the
+            // project root) so a connected-but-not-yet-announced connection becomes visible in the peer view.
+            announceTo(channel, located.getOrDefault(projectId, ROOT));
             fire(); // a fresh channel may already carry peers
         } else {
             close(channel); // the world moved on while it was opening — do not leak it
+        }
+    }
+
+    private static void announceTo(PresenceChannel channel, ModelElementId node) {
+        try {
+            channel.announce(node);
+        } catch (RuntimeException ignored) {
+            // advisory — a failed announce is caught up by the channel's reconnect re-announce or the next selection
         }
     }
 
@@ -167,14 +187,53 @@ public final class PresenceService {
 
     /** The other users present in a project (excluding the local user). Empty when presence is off or no one else. */
     public List<String> peersIn(String projectId) {
+        return others(registry.presentIn(projectId));
+    }
+
+    /**
+     * The other users present <em>at a specific structure node</em> in a project (per-element granularity) — those the
+     * Model Explorer paints "also here" on that element's row. Empty when no one else is on that node.
+     */
+    public List<String> peersAt(String projectId, ModelElementId structureNode) {
+        return others(registry.peersAt(projectId, structureNode));
+    }
+
+    /** Usernames from a peer list, minus the local user, distinct and in list order. */
+    private static List<String> others(List<Presence> peers) {
         String me = WorkbenchSession.clientSession() == null
                 ? null
                 : WorkbenchSession.clientSession().username().orElse(null);
-        return registry.presentIn(projectId).stream()
+        return peers.stream()
                 .map(Presence::username)
                 .filter(user -> !user.equals(me))
                 .distinct()
                 .toList();
+    }
+
+    /**
+     * Record where the local user is now working — a structure node they selected in the Model Explorer, or {@code null}
+     * for "in this project but at no particular element" (the project root). The user is at a specific element in at most
+     * one project at a time, so every other open project reverts to its root marker. Idempotent per (project, node): an
+     * unchanged location does not re-announce. Safe to call from the UI thread.
+     */
+    public synchronized void announceHere(String projectId, ModelElementId structureNode) {
+        setLocation(projectId, structureNode == null ? ROOT : structureNode);
+        for (String other : channels.keySet()) {
+            if (!other.equals(projectId)) {
+                setLocation(other, ROOT); // present, but not on a named element in a project you are not navigating
+            }
+        }
+    }
+
+    /** Update a project's announced location and, if its channel is open and the node changed, re-announce it. */
+    private void setLocation(String projectId, ModelElementId node) {
+        if (node.equals(located.put(projectId, node))) {
+            return; // unchanged — no redundant frame
+        }
+        PresenceChannel channel = channels.get(projectId);
+        if (channel != null) {
+            announceTo(channel, node);
+        }
     }
 
     /** Subscribe to presence changes (a UI refresh callback). The handle unsubscribes on close. */
@@ -197,6 +256,7 @@ public final class PresenceService {
         starting.clear();
         channels.values().forEach(PresenceService::close);
         channels.clear();
+        located.clear();
     }
 
     private static void close(PresenceChannel channel) {

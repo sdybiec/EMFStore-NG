@@ -115,4 +115,34 @@ class PresenceRegistryTest {
         assertEquals(List.of("ana"), bob.presentIn("P").stream().map(Presence::username).toList());
         assertEquals(List.of("ana"), ana.presentIn("P").stream().map(Presence::username).toList());
     }
+
+    @Test
+    void peersAtReturnsOnlyThoseAtTheGivenNode() {
+        PresenceRegistry registry = registry(10_000);
+        ModelElementId chapter = ModelElementId.fromString("chapter-1");
+        ModelElementId preface = ModelElementId.fromString("preface");
+        registry.announce("P", new Presence("ana", chapter, Instant.EPOCH));
+        registry.announce("P", new Presence("bob", chapter, Instant.EPOCH));
+        registry.announce("P", new Presence("cid", preface, Instant.EPOCH));
+
+        // Sorted by username, filtered to the node — ana and bob are on chapter-1, cid is elsewhere.
+        assertEquals(List.of("ana", "bob"),
+                registry.peersAt("P", chapter).stream().map(Presence::username).toList());
+        assertEquals(List.of("cid"),
+                registry.peersAt("P", preface).stream().map(Presence::username).toList());
+        assertTrue(registry.peersAt("P", ModelElementId.fromString("empty")).isEmpty(),
+                "a node no one is at has no peers");
+        assertTrue(registry.peersAt("OTHER", chapter).isEmpty(), "a project no one is in has no peers at any node");
+    }
+
+    @Test
+    void peersAtExpiresWithTheProjectView() {
+        PresenceRegistry registry = registry(1_000);
+        ModelElementId node = ModelElementId.fromString("n");
+        registry.announce("P", new Presence("ana", node, Instant.EPOCH));
+        assertEquals(1, registry.peersAt("P", node).size());
+
+        now.set(1_000); // TTL elapsed with no re-announce
+        assertTrue(registry.peersAt("P", node).isEmpty(), "an expired peer is not reported at its node");
+    }
 }

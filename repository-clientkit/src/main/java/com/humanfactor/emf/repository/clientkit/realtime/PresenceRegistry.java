@@ -98,6 +98,19 @@ public final class PresenceRegistry {
         return List.copyOf(present);
     }
 
+    /**
+     * The live peers present <em>at a specific structure node</em> in a project (per-element granularity, spec §10.5) —
+     * those whose latest announce pinned them to {@code structureNode}. Sorted by username; prunes expired entries as it
+     * reads. Empty when no one is at that node. A peer present in the project but at another node (or at the project
+     * root) is deliberately excluded, so the Model Explorer can paint "also here" precisely on the element row.
+     */
+    public List<Presence> peersAt(String projectId, com.humanfactor.emf.repository.model.ModelElementId structureNode) {
+        Objects.requireNonNull(structureNode, "structureNode");
+        return presentIn(projectId).stream()
+                .filter(presence -> structureNode.equals(presence.structureNode()))
+                .toList();
+    }
+
     /** Subscribe to presence changes for any project; the callback gets the projectId and its current live view. */
     public AutoCloseable addListener(BiConsumer<String, List<Presence>> listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));
