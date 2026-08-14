@@ -197,6 +197,7 @@ public final class WorkspaceModel {
         ProjectSpace space = new ProjectSpace(projectId, base, localBase);
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
+        space.close();                               // release the pending-log handle: the node reopens its own lazily
         ProjectNode node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
         persist();
         return node;
@@ -256,6 +257,7 @@ public final class WorkspaceModel {
         ProjectSpace space = new ProjectSpace(projectId, base, version);
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateDir);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
+        space.close();                               // release the pending-log handle: the node reopens its own lazily
         ProjectNode node = addProject(handle, state); // registers handle + node, fires added
         persist();                                    // flush the workspace registry
         return node;
@@ -266,7 +268,10 @@ public final class WorkspaceModel {
      * managed store, and forget the node. This is local-only — a {@link ProjectState#SHARED}/{@link
      * ProjectState#CHECKED_OUT} project's copy on its server is untouched (re-check-out to get it back). The registry
      * drop is flushed durably before the (best-effort) state deletion, so the removal survives a restart even if a
-     * locked file leaves orphan bytes behind. Fires {@link WorkspaceEvent#removed}.
+     * locked file leaves orphan bytes behind. The node's open project space is {@linkplain ProjectNode#close closed}
+     * first so its durable pending-log handle is released — otherwise that handle keeps {@code pending.log} locked
+     * (notably on Windows), which both defeats the delete and blocks re-creating a project in the same directory.
+     * Fires {@link WorkspaceEvent#removed}.
      */
     public void remove(ProjectNode node) {
         requireLoaded();
@@ -274,6 +279,7 @@ public final class WorkspaceModel {
         workspace.removeHandle(node.localName());
         projects.removeIf(p -> p.localName().equals(node.localName()));
         persist();                              // registry no longer references it — authoritative
+        node.close();                           // drop the open pending-log handle so the file is unlocked for delete
         locator.deleteProject(node.projectId()); // best-effort durable cleanup
         fire(WorkspaceEvent.removed(node));
     }

@@ -231,6 +231,29 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
+     * Releases the durability resources: closes the {@code pending.log} file so the OS drops its handle (spec §14.2).
+     * After this the space is no longer durable — further edits stay in memory only — so call it when the space is
+     * being discarded (a checkpoint-only space, or a project being removed), never on a space that keeps recording.
+     *
+     * <p>Why this matters: an open pending-log handle keeps the file locked on Windows, which both defeats a
+     * best-effort delete of the project's state directory (the file cannot be removed) and blocks re-materializing a
+     * new project into the same directory (the leftover {@code pending.log} cannot be truncated). Closing the handle
+     * first lets the delete succeed and the directory be reused. Idempotent and best-effort — a close failure is
+     * swallowed (the OS reclaims the descriptor on process exit regardless); a space without durability is a no-op.
+     */
+    public void close() {
+        DurablePendingLog toClose = this.log;
+        this.log = null; // idempotent: a second close, or an edit after close, sees no log
+        if (toClose != null) {
+            try {
+                toClose.close();
+            } catch (IOException ignored) {
+                // best-effort: nothing a caller can do, and the descriptor is reclaimed at process exit
+            }
+        }
+    }
+
+    /**
      * Recovers a project space from a durability directory (spec §14.2): reads the
      * base version and pending log, replays the pending operations onto {@code baseState}
      * to reconstruct the pre-crash local state, and re-attaches the log.

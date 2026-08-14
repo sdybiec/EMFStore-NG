@@ -187,6 +187,25 @@ class WorkspaceModelTest {
     }
 
     @Test
+    void removeClosesAnOpenProjectSpaceBeforeDeletingItsState() {
+        // Regression: removing a project must release its open durable pending-log handle first, otherwise the
+        // file stays locked (on Windows), the best-effort delete leaves a leftover pending.log, and re-creating a
+        // project in the same directory later fails with "cannot enable durability at <dir>".
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        WorkspaceModel model = modelOver(store);
+        model.restore();
+        ProjectNode drafts = model.project("Drafts").orElseThrow();
+        model.open(drafts);
+        assertTrue(drafts.isOpen(), "materialized before removal");
+
+        model.remove(drafts);
+
+        assertFalse(drafts.isOpen(), "the durable pending-log handle is released before the delete");
+        assertEquals("id-Drafts", store.deletedProject, "and the durable state is then deleted");
+    }
+
+    @Test
     void renameChangesTheLocalNameKeepsServerIdentityAndFiresRenamed() {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(local("Drafts"));

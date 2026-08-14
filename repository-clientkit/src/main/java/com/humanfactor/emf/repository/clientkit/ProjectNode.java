@@ -97,6 +97,22 @@ public final class ProjectNode {
         return directory;
     }
 
+    /**
+     * Release the materialized project space, if any: closes its durable pending-log handle and forgets it (and the
+     * directory overlay), so a later {@link #open()} re-materializes a fresh space. Used by {@link WorkspaceModel#remove}
+     * to drop the open file handle before deleting the project's state directory — otherwise the handle keeps
+     * {@code pending.log} locked (notably on Windows), the best-effort delete cannot remove it, and re-creating a
+     * project in the same directory later fails to enable durability. Idempotent; a never-opened node is a no-op.
+     */
+    public synchronized void close() {
+        ProjectSpace open = this.projectSpace;
+        this.projectSpace = null;
+        this.directory = null;
+        if (open != null) {
+            open.close();
+        }
+    }
+
     /** Children of {@code path} in the reserved structure; {@code ""} is the project root. */
     public List<DirNode> list(String path) {
         return directory().list(path);

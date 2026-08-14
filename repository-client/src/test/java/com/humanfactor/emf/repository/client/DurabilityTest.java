@@ -75,6 +75,40 @@ class DurabilityTest {
     }
 
     @Test
+    void enableDurabilityReusesADirectoryWithAStaleLeftoverLog(@TempDir Path dir) {
+        // The reported "cannot enable durability at <dir>" scenario: a prior project left a pending.log behind
+        // (a best-effort delete could not remove a still-open file). Re-creating a project in the same directory
+        // must succeed — truncating the stale log and rewriting the new space's pending — never throw.
+        ProjectSpace stale = recordedSpace(dir);
+        stale.close();                                   // release the handle (as remove()/checkpoint now do)
+
+        ProjectSpace fresh = new ProjectSpace("p2", new InMemoryProject(), VersionId.of("v2"));
+        fresh.enableDurability(dir);                     // must not throw over the leftover pending.log
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+        assertEquals("p2", recovered.projectId());
+        assertEquals(0, recovered.pendingOperations().size(), "the stale log must be truncated on reuse");
+    }
+
+    @Test
+    void closeIsIdempotentAndEditsAfterCloseStayInMemoryOnly(@TempDir Path dir) {
+        ProjectSpace ps = recordedSpace(dir);
+        int durable = ps.pendingOperations().size();
+        ps.close();
+        ps.close(); // idempotent — a second close must not throw
+
+        // An edit after close still updates the in-memory pending list but is not written to the (closed) log.
+        ApiChangeRecorder rec = new ApiChangeRecorder();
+        rec.install(ps);
+        rec.setAttribute(book, "title", "post-close");
+        assertEquals(durable + 1, ps.pendingOperations().size());
+
+        ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
+        assertEquals(durable, recovered.pendingOperations().size(),
+                "edits after close must not reach the durable log");
+    }
+
+    @Test
     void tornTrailingRecordIsDiscarded(@TempDir Path dir) {
         ProjectSpace original = recordedSpace(dir);
         int intact = original.pendingOperations().size();

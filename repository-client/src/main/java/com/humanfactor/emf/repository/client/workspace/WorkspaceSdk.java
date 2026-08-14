@@ -219,7 +219,11 @@ public final class WorkspaceSdk {
 
     // --- not yet implemented (later phases) ---
 
-    public void close() { /* registry is persisted on every mutation; nothing to flush */ }
+    /** Releases open project spaces (their durable pending-log handles); the registry is persisted on every mutation. */
+    public void close() {
+        openSpaces.values().forEach(ProjectSpace::close);
+        openSpaces.clear();
+    }
     public void removeServer(String id) { throw new UnsupportedOperationException("stub: removeServer — spec §13.8"); }
     public void logout(String serverId) { throw new UnsupportedOperationException("stub: logout — spec §13.8"); }
     public void forget(String localName, boolean purge) { throw new UnsupportedOperationException("stub: forget — spec §11"); }
