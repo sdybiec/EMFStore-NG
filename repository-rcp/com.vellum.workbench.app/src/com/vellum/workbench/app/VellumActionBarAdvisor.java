@@ -2,6 +2,7 @@ package com.vellum.workbench.app;
 
 import org.eclipse.jface.action.GroupMarker;
 import org.eclipse.jface.action.IMenuManager;
+import org.eclipse.jface.action.IStatusLineManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.ui.IWorkbenchActionConstants;
@@ -54,6 +55,16 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         menuBar.add(createVellumMenu());
         menuBar.add(createWindowMenu());
         menuBar.add(createHelpMenu());
+    }
+
+    /**
+     * The offline-first connection indicator (ADR 0006, Phase 1): a live status-bar badge — Online / Offline /
+     * Reconnecting / Session expired / Not connected — so connectivity and session health are always visible instead
+     * of only surfacing as an error. Persistent across perspectives, it observes the connection's state machines.
+     */
+    @Override
+    protected void fillStatusLine(IStatusLineManager statusLine) {
+        statusLine.add(new ConnectionStatusItem());
     }
 
     private MenuManager createFileMenu() {
