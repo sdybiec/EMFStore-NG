@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.net.URI;
 import java.net.http.HttpClient;
 
@@ -34,7 +35,10 @@ public final class RepositoryConnector {
 
     public static RepositorySession connect(String host, int port, boolean tls, String user, String password) {
         URI baseUri = URI.create((tls ? "https" : "http") + "://" + host + ":" + port);
-        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        HttpClient http = HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofMillis(VellumPreferences.getConnectTimeoutMs()))
+                .build();
+        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, http);
 
         ClientSession clientSession = new ClientSession(host);
         clientSession.authenticating();

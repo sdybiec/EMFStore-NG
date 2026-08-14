@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.sync.OperationKind;
 import com.humanfactor.emf.repository.clientkit.sync.OperationKinds;
 import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -43,9 +44,19 @@ final class ChangeTreeLabelProvider extends LabelProvider {
             return renderer.label(op);
         }
         if (node instanceof AffectedElement element) {
-            return names.nameOf(element.id());
+            return elementLabel(element);
         }
         return String.valueOf(node);
+    }
+
+    /** The affected element's label per the {@code Change Views ▸ Label elements by} preference (name / id / both). */
+    private String elementLabel(AffectedElement element) {
+        String id = element.id().value();
+        return switch (VellumPreferences.getChangeNameDisplay()) {
+            case VellumPreferences.NAME_DISPLAY_ID -> id;
+            case VellumPreferences.NAME_DISPLAY_BOTH -> names.nameOf(element.id()) + "  [" + id + "]";
+            default -> names.nameOf(element.id());
+        };
     }
 
     @Override
@@ -59,9 +70,9 @@ final class ChangeTreeLabelProvider extends LabelProvider {
         return null;
     }
 
-    /** The element's metamodel-type icon when one is available (EMF.Edit), else the generic element icon. */
+    /** The element's metamodel-type icon when one is available (EMF.Edit) and enabled, else the generic element icon. */
     private Image elementIcon(AffectedElement element) {
-        String type = names.typeOf(element.id());
+        String type = VellumPreferences.isChangeShowTypeIcons() ? names.typeOf(element.id()) : null;
         if (type != null) {
             Optional<Image> typeIcon = typeIcons.computeIfAbsent(type, t -> {
                 ImageDescriptor descriptor = ElementTypeIcons.iconFor(t);

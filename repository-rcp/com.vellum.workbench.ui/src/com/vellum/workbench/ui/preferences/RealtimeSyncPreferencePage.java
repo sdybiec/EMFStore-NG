@@ -43,11 +43,5 @@ public final class RealtimeSyncPreferencePage extends FieldEditorPreferencePage 
                 VellumPreferences.PRESENCE_HEARTBEAT_SEC, "Presence &heartbeat (seconds):", getFieldEditorParent());
         heartbeat.setValidRange(5, 600);
         addField(heartbeat);
-        IntegerFieldEditor debounce = new IntegerFieldEditor(
-                VellumPreferences.AUTO_UPDATE_DEBOUNCE_MS, "Auto-update &debounce (ms):", getFieldEditorParent());
-        debounce.setValidRange(0, 10_000);
-        addField(debounce);
-        addField(new BooleanFieldEditor(
-                VellumPreferences.AUTO_DRAIN_ON_CONNECT, "Drain pending &conflicts on connect", getFieldEditorParent()));
     }
 }

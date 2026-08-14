@@ -46,12 +46,9 @@ public final class VellumPreferences {
     public static final String ADMISSION_DEFER = "defer";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
     public static final String PRESENCE_HEARTBEAT_SEC = "vellum.presence.heartbeatSeconds";
-    public static final String AUTO_UPDATE_DEBOUNCE_MS = "vellum.realtime.debounceMs";
-    public static final String AUTO_DRAIN_ON_CONNECT = "vellum.sync.autoDrainOnConnect";
 
     // ---- Change views (Commit / Update / Compare) ----
     public static final String CHANGE_AUTO_EXPAND_LIMIT = "vellum.changes.autoExpandLimit";
-    public static final String CHANGE_LAZY_THRESHOLD = "vellum.changes.lazyThreshold";
     public static final String CHANGE_SHOW_TYPE_ICONS = "vellum.changes.showTypeIcons";
     /** How an affected element is labelled: {@link #NAME_DISPLAY_NAME}, {@link #NAME_DISPLAY_ID}, or {@link #NAME_DISPLAY_BOTH}. */
     public static final String CHANGE_NAME_DISPLAY = "vellum.changes.nameDisplay";
@@ -59,10 +56,8 @@ public final class VellumPreferences {
     public static final String NAME_DISPLAY_ID = "id";
     public static final String NAME_DISPLAY_BOTH = "nameAndId";
     public static final String CHANGE_REMEMBER_FILTER = "vellum.changes.rememberFilter";
-
-    // ---- Attachments ----
-    public static final String BLOB_OPEN_EXTERNAL = "vellum.blobs.openExternal";
-    public static final String BLOB_CACHE_MAX_MB = "vellum.blobs.cacheMaxMb";
+    /** Internal state (no page): the last filter text, persisted only while {@link #CHANGE_REMEMBER_FILTER} is on. */
+    public static final String CHANGE_LAST_FILTER = "vellum.changes.lastFilter";
 
     // ---- Local Vellum (embedded server) ----
     /** {@code auto} | {@code jdk} | {@code jetty}; written through to the child-process launcher. */
@@ -75,16 +70,6 @@ public final class VellumPreferences {
     public static final String LOCAL_AUTO_START = "vellum.local.autoStart";
     /** Embedded-server data directory; empty means the managed default location. */
     public static final String LOCAL_DATA_DIR = "vellum.local.dataDir";
-
-    // ---- Diagnostics ----
-    public static final String DIAG_TRACE_ENABLED = "vellum.diag.traceEnabled";
-
-    // ---- Appearance ----
-    /** Timestamp rendering: {@link #DATE_RELATIVE}, {@link #DATE_ABSOLUTE}, or {@link #DATE_ISO}. */
-    public static final String DATE_FORMAT = "vellum.ui.dateFormat";
-    public static final String DATE_RELATIVE = "relative";
-    public static final String DATE_ABSOLUTE = "absolute";
-    public static final String DATE_ISO = "iso";
 
     private static final ScopedPreferenceStore STORE = new ScopedPreferenceStore(InstanceScope.INSTANCE, PLUGIN_ID);
 
@@ -129,13 +114,7 @@ public final class VellumPreferences {
 
     public static int getPresenceHeartbeatSeconds() { return STORE.getInt(PRESENCE_HEARTBEAT_SEC); }
 
-    public static int getAutoUpdateDebounceMs() { return STORE.getInt(AUTO_UPDATE_DEBOUNCE_MS); }
-
-    public static boolean isAutoDrainOnConnect() { return STORE.getBoolean(AUTO_DRAIN_ON_CONNECT); }
-
     public static int getChangeAutoExpandLimit() { return STORE.getInt(CHANGE_AUTO_EXPAND_LIMIT); }
-
-    public static int getChangeLazyThreshold() { return STORE.getInt(CHANGE_LAZY_THRESHOLD); }
 
     public static boolean isChangeShowTypeIcons() { return STORE.getBoolean(CHANGE_SHOW_TYPE_ICONS); }
 
@@ -143,9 +122,17 @@ public final class VellumPreferences {
 
     public static boolean isChangeRememberFilter() { return STORE.getBoolean(CHANGE_REMEMBER_FILTER); }
 
-    public static boolean isBlobOpenExternal() { return STORE.getBoolean(BLOB_OPEN_EXTERNAL); }
+    /** The remembered filter text (empty when {@link #CHANGE_REMEMBER_FILTER} is off or nothing is stored). */
+    public static String getChangeLastFilter() {
+        return isChangeRememberFilter() ? STORE.getString(CHANGE_LAST_FILTER) : "";
+    }
 
-    public static int getBlobCacheMaxMb() { return STORE.getInt(BLOB_CACHE_MAX_MB); }
+    /** Persist the last filter text, but only while the user asked us to remember it. */
+    public static void setChangeLastFilter(String text) {
+        if (isChangeRememberFilter()) {
+            STORE.setValue(CHANGE_LAST_FILTER, text == null ? "" : text);
+        }
+    }
 
     public static String getLocalHttpProvider() { return STORE.getString(LOCAL_HTTP_PROVIDER); }
 
@@ -154,8 +141,4 @@ public final class VellumPreferences {
     public static boolean isLocalAutoStart() { return STORE.getBoolean(LOCAL_AUTO_START); }
 
     public static String getLocalDataDir() { return STORE.getString(LOCAL_DATA_DIR); }
-
-    public static boolean isDiagTraceEnabled() { return STORE.getBoolean(DIAG_TRACE_ENABLED); }
-
-    public static String getDateFormat() { return STORE.getString(DATE_FORMAT); }
 }

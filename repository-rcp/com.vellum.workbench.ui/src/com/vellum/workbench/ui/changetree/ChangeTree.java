@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.changetree;
 import com.humanfactor.emf.repository.clientkit.sync.ChangeFilter;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.List;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
@@ -18,13 +19,6 @@ import org.eclipse.swt.widgets.Text;
  * Returns the container (filter box + tree) for the caller to place; the caller sets the layout data on it.
  */
 final public class ChangeTree {
-
-    /**
-     * Above this many roots the first level is left collapsed: with a virtual tree only the visible rows materialize,
-     * so a huge change set opens instantly, but auto-expanding thousands of roots would defeat that. A normal change
-     * set stays comfortably under the limit and gets the expanded-at-a-glance view.
-     */
-    private static final int AUTO_EXPAND_LIMIT = 200;
 
     private ChangeTree() {
     }
@@ -52,19 +46,29 @@ final public class ChangeTree {
         // A lazy/virtual tree filters by re-feeding the matching roots, not by a JFace ViewerFilter (which an
         // ILazyTreeContentProvider does not support). The match text is exactly what the tree renders.
         List<AbstractOperation> all = List.copyOf(roots);
-        show(viewer, all);
-        filter.addModifyListener(event -> show(viewer, ChangeFilter.apply(all, filter.getText(), names)));
+        filter.addModifyListener(event -> {
+            String text = filter.getText();
+            VellumPreferences.setChangeLastFilter(text); // no-op unless "remember filter" is on
+            show(viewer, ChangeFilter.apply(all, text, names));
+        });
         filter.addListener(SWT.Selection, event -> {
             if (event.detail == SWT.ICON_CANCEL) {
                 filter.setText(""); // the search box's clear (×) button — reverts to the full tree
             }
         });
+        // Seed the last remembered filter (empty unless the user opted in), which also runs the modify listener above.
+        String remembered = VellumPreferences.getChangeLastFilter();
+        if (remembered.isEmpty()) {
+            show(viewer, all);
+        } else {
+            filter.setText(remembered);
+        }
         return container;
     }
 
     private static void show(TreeViewer viewer, List<AbstractOperation> roots) {
         viewer.setInput(roots);
-        if (roots.size() <= AUTO_EXPAND_LIMIT) {
+        if (roots.size() <= VellumPreferences.getChangeAutoExpandLimit()) {
             viewer.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
         }
     }

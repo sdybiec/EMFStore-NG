@@ -9,6 +9,8 @@ import com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceLocation;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
+import java.time.Duration;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -109,6 +111,15 @@ public final class PresenceService {
             available = null;
             boundSession = session;
         }
+        if (!VellumPreferences.isPresenceEnabled()) {
+            // Presence turned off in preferences: tear down any open channels and stop announcing.
+            if (!channels.isEmpty()) {
+                closeAll();
+                registry = new PresenceRegistry();
+                fire();
+            }
+            return;
+        }
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         if (session == null || workspace == null || !workspace.isLoaded() || Boolean.FALSE.equals(available)) {
             return; // disconnected, no workspace, or the server does not offer presence
@@ -137,7 +148,8 @@ public final class PresenceService {
     /** Open one project's presence channel off the UI thread. Returns {@code null} if it could not be opened. */
     private PresenceChannel open(RepositorySession session, String projectId) {
         try {
-            WebSocketPresenceTransport transport = new WebSocketPresenceTransport(session.client());
+            WebSocketPresenceTransport transport = new WebSocketPresenceTransport(
+                    session.client(), Duration.ofSeconds(VellumPreferences.getPresenceHeartbeatSeconds()));
             PresenceChannel channel = transport.open(projectId, peers -> {
                 registry.replace(projectId, peers);
                 fire();

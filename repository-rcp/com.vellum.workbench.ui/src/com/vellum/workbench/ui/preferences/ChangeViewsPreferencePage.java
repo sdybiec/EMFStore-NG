@@ -21,7 +21,8 @@ public final class ChangeViewsPreferencePage extends FieldEditorPreferencePage i
     @Override
     public void init(IWorkbench workbench) {
         setPreferenceStore(VellumPreferences.store());
-        setDescription("The change tree shown by Commit, Update and Compare.");
+        setDescription("The change tree shown by Commit, Update and Compare. (The tree is always virtual, so it opens "
+                + "instantly at any size.)");
     }
 
     @Override
@@ -30,10 +31,6 @@ public final class ChangeViewsPreferencePage extends FieldEditorPreferencePage i
                 VellumPreferences.CHANGE_AUTO_EXPAND_LIMIT, "Auto-&expand up to (roots):", getFieldEditorParent());
         expand.setValidRange(0, 100_000);
         addField(expand);
-        IntegerFieldEditor lazy = new IntegerFieldEditor(
-                VellumPreferences.CHANGE_LAZY_THRESHOLD, "Use a &virtual tree past (roots):", getFieldEditorParent());
-        lazy.setValidRange(0, 1_000_000);
-        addField(lazy);
         addField(new BooleanFieldEditor(
                 VellumPreferences.CHANGE_SHOW_TYPE_ICONS, "Show element &type icons", getFieldEditorParent()));
         addField(new ComboFieldEditor(VellumPreferences.CHANGE_NAME_DISPLAY, "Label elements by:",

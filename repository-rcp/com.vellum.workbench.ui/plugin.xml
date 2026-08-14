@@ -663,25 +663,10 @@
             name="Conflicts"
             class="com.vellum.workbench.ui.preferences.ConflictsPreferencePage"/>
       <page
-            id="com.vellum.workbench.ui.preferences.attachments"
-            category="com.vellum.workbench.ui.preferences"
-            name="Attachments"
-            class="com.vellum.workbench.ui.preferences.AttachmentsPreferencePage"/>
-      <page
             id="com.vellum.workbench.ui.preferences.localServer"
             category="com.vellum.workbench.ui.preferences"
             name="Local Vellum"
             class="com.vellum.workbench.ui.preferences.LocalServerPreferencePage"/>
-      <page
-            id="com.vellum.workbench.ui.preferences.diagnostics"
-            category="com.vellum.workbench.ui.preferences"
-            name="Diagnostics"
-            class="com.vellum.workbench.ui.preferences.DiagnosticsPreferencePage"/>
-      <page
-            id="com.vellum.workbench.ui.preferences.appearance"
-            category="com.vellum.workbench.ui.preferences"
-            name="Appearance"
-            class="com.vellum.workbench.ui.preferences.AppearancePreferencePage"/>
    </extension>
 
    <extension
