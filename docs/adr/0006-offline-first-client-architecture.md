@@ -238,5 +238,16 @@ half:
   reconnect with idempotent retry.
 - **Phase 4 — Conflict policy selection.** Per-project *Ask / Keep-mine / Keep-theirs / LWW (side-preference)* over
   the existing `Merger`, recorded in `MergeAuditLog`; wire into the auto-drain and `AutoUpdater` paths.
-- **Later — realtime §10 seams.** `DeferWhileDirtyGuard`, `IdleOnlyGuard`, `SpeculativeShadow`, presence — already
-  stubbed; out of scope here.
+- **Phase 5 — realtime §10 seams.** The four §10 stubs, made real in `clientkit.realtime` and tested:
+  - **Admission (§10.4) — done and wired.** `UpdateAdmission` gates *whether* an auto-triggered update applies now.
+    `DeferWhileDirtyGuard` holds a peer's commit back while the local project has uncommitted edits and re-attempts
+    it on the next commit/revert (`AutoUpdater.retryDeferred`); `IdleOnlyGuard` waits for a typing lull. The workbench
+    exposes *Apply incoming updates: Immediately / When my edits are committed* (default immediate), so a peer's
+    change never lands mid-edit.
+  - **Presence (§10.5) — model done, transport pending.** `PresenceRegistry` is the client-side ephemeral awareness
+    model (per-project, TTL-expiring, observable). It has no live cross-process source yet: presence rides an
+    out-of-band WebSocket the commit-only version-event SSE deliberately is not, so the model and its expiry are
+    pinned by tests, ready to bind when a WebSocket transport lands.
+  - **Speculative shadow (§10.6) — model done, transport pending.** `SpeculativeShadow` is the discardable
+    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), tested; streaming a peer's
+    *uncommitted* ops needs the same future bidirectional channel.

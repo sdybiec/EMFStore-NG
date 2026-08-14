@@ -21,6 +21,12 @@ public final class VellumPreferences {
     public static final String SERVER_USER = "vellum.server.user";
     /** Whether realtime auto-update is on; the persisted source of truth for the toggle and {@code AutoUpdateService}. */
     public static final String REALTIME_ENABLED = "vellum.realtime.enabled";
+    /**
+     * When a realtime update may land (ADR 0006 §10.4): {@code "immediate"} applies a peer's commit at once (the
+     * default); {@code "defer"} holds it back while the local project has uncommitted edits and re-attempts after the
+     * next commit/revert, so an incoming change never lands mid-edit.
+     */
+    public static final String REALTIME_ADMISSION = "vellum.realtime.admission";
 
     private static final ScopedPreferenceStore STORE = new ScopedPreferenceStore(InstanceScope.INSTANCE, PLUGIN_ID);
 

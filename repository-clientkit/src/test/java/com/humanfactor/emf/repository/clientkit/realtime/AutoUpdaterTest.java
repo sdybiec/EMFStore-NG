@@ -117,6 +117,108 @@ class AutoUpdaterTest {
         assertEquals(1, gateway.updateCalls);
     }
 
+    @Test
+    void deferWhileDirtyHoldsTheUpdateUntilCleanThenReattempts() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        gateway.pending = List.of(dirtyOp()); // local edits in flight
+        FakeNotifier notifier = new FakeNotifier();
+        List<AutoUpdateEvent> events = new ArrayList<>();
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)
+                .withAdmission(new DeferWhileDirtyGuard(), EditActivity.NONE)) {
+            updater.addListener(events::add);
+            updater.start();
+
+            notifier.emit(commit("P", "trunk", "v2"));
+            assertEquals(0, gateway.updateCalls, "dirty → nothing applied");
+            assertTrue(updater.hasDeferredUpdate());
+            assertTrue(events.get(0).isDeferred());
+            assertFalse(events.get(0).wasApplied());
+            assertFalse(events.get(0).isConflict());
+
+            gateway.pending = List.of();  // the user commits/reverts → clean
+            updater.retryDeferred();
+            assertEquals(1, gateway.updateCalls, "the gate opened → the deferred update applied");
+            assertFalse(updater.hasDeferredUpdate());
+            assertTrue(events.get(1).wasApplied());
+        }
+    }
+
+    @Test
+    void retryDeferredIsANoOpWhenNothingIsDeferred() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        FakeNotifier notifier = new FakeNotifier();
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)
+                .withAdmission(new DeferWhileDirtyGuard(), EditActivity.NONE).start()) {
+            updater.retryDeferred();
+            assertEquals(0, gateway.updateCalls);
+            assertFalse(updater.hasDeferredUpdate());
+        }
+    }
+
+    @Test
+    void idleOnlyDefersWhileTypingThenAppliesOnceIdle() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v2")));
+        FakeNotifier notifier = new FakeNotifier();
+        FakeActivity activity = new FakeActivity();
+        activity.millisSinceLastEdit = 100; // just typed
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)
+                .withAdmission(new IdleOnlyGuard(500), activity).start()) {
+            notifier.emit(commit("P", "trunk", "v2"));
+            assertEquals(0, gateway.updateCalls, "still typing → deferred");
+            assertTrue(updater.hasDeferredUpdate());
+
+            activity.millisSinceLastEdit = 800; // the editor went idle
+            updater.retryDeferred();
+            assertEquals(1, gateway.updateCalls, "idle long enough → applied");
+        }
+    }
+
+    @Test
+    void aBurstOfDeferredCommitsCollapsesToOneCatchUp() {
+        FakeGateway gateway = new FakeGateway(new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v4")));
+        gateway.pending = List.of(dirtyOp());
+        FakeNotifier notifier = new FakeNotifier();
+
+        try (AutoUpdater updater = new AutoUpdater("P", "trunk", gateway, notifier)
+                .withAdmission(new DeferWhileDirtyGuard(), EditActivity.NONE).start()) {
+            notifier.emit(commit("P", "trunk", "v2"));
+            notifier.emit(commit("P", "trunk", "v3"));
+            notifier.emit(commit("P", "trunk", "v4"));
+            assertEquals(0, gateway.updateCalls);
+
+            gateway.pending = List.of();
+            updater.retryDeferred();
+            assertEquals(1, gateway.updateCalls, "three deferred commits collapse to one catch-up update");
+        }
+    }
+
+    private static AbstractOperation dirtyOp() {
+        return new AbstractOperation() {
+            @Override public void apply(com.humanfactor.emf.repository.model.Project project) { }
+            @Override public AbstractOperation reverse() { return this; }
+            @Override public com.humanfactor.emf.repository.model.ModelElementId modelElementId() {
+                return com.humanfactor.emf.repository.model.ModelElementId.fromString("elem-1");
+            }
+        };
+    }
+
+    /** An EditActivity whose composite/idle signals the test drives. */
+    private static final class FakeActivity implements EditActivity {
+        boolean compositeOpen;
+        long millisSinceLastEdit = Long.MAX_VALUE;
+
+        @Override public boolean compositeOpen() {
+            return compositeOpen;
+        }
+
+        @Override public long millisSinceLastEdit() {
+            return millisSinceLastEdit;
+        }
+    }
+
     /** A notifier that hands the watcher an emit hook and honors close(). */
     private static final class FakeNotifier implements RemoteCommitNotifier {
         private Consumer<VersionEvent> consumer;
@@ -136,17 +238,18 @@ class AutoUpdaterTest {
         }
     }
 
-    /** A SyncGateway whose update() returns a scripted result and counts calls. */
+    /** A SyncGateway whose update() returns a scripted result and counts calls; {@code pending} drives dirtiness. */
     private static final class FakeGateway implements SyncGateway {
         private final UpdateResult updateResult;
         int updateCalls;
+        List<AbstractOperation> pending = List.of(); // non-empty ⇒ the local model is dirty
 
         FakeGateway(UpdateResult updateResult) {
             this.updateResult = updateResult;
         }
 
         @Override public List<AbstractOperation> pendingCanonized() {
-            return List.of();
+            return pending;
         }
 
         @Override public CommitResult commit(LogMessage log) {

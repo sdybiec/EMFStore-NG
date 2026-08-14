@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui;
 
 import org.eclipse.jface.preference.BooleanFieldEditor;
+import org.eclipse.jface.preference.ComboFieldEditor;
 import org.eclipse.jface.preference.FieldEditorPreferencePage;
 import org.eclipse.jface.preference.IntegerFieldEditor;
 import org.eclipse.jface.preference.StringFieldEditor;
@@ -34,5 +35,13 @@ public final class VellumPreferencePage extends FieldEditorPreferencePage implem
         addField(new StringFieldEditor(VellumPreferences.SERVER_USER, "Default &username:", getFieldEditorParent()));
         addField(new BooleanFieldEditor(
                 VellumPreferences.SERVER_TLS, "Use &TLS (https) by default", getFieldEditorParent()));
+        // When a peer's commit may land while you are editing (ADR 0006 §10.4). "Defer" holds it until you commit or
+        // revert, so an incoming change never disrupts an in-progress edit.
+        addField(new ComboFieldEditor(VellumPreferences.REALTIME_ADMISSION, "Apply &incoming updates:",
+                new String[][] {
+                        {"Immediately", "immediate"},
+                        {"When my edits are committed", "defer"},
+                },
+                getFieldEditorParent()));
     }
 }

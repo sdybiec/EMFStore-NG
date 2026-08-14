@@ -16,6 +16,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * edits conflict, returns {@code CONFLICT} with the workspace untouched — the {@link AutoUpdateEvent} carries that
  * so the UI can open the Merge Wizard. SWT-free and headless-testable; the workbench supplies an
  * {@link UpdateGuard} that marshals onto the UI thread and suspends the change recorder.
+ *
+ * <p><b>Admission (spec §10.4).</b> Before it touches the model the updater asks an {@link UpdateAdmission} whether
+ * now is a good moment. The default {@link UpdateAdmission#applyImmediately()} always says yes (the historical
+ * behaviour); {@link DeferWhileDirtyGuard} / {@link IdleOnlyGuard} say no while the user is mid-edit, so the update is
+ * <em>deferred</em> (a {@link AutoUpdateEvent#isDeferred() deferred} event fires, nothing is applied) and remembered.
+ * {@link #retryDeferred()} re-attempts it once the editing state quiets — the workbench calls it after a local commit
+ * or revert, and on an idle re-check. Only the latest deferred trigger is kept; a burst of peer commits collapses to
+ * one catch-up update, which is what a single {@code update()} does anyway.
  */
 public final class AutoUpdater implements AutoCloseable {
 
@@ -25,6 +33,12 @@ public final class AutoUpdater implements AutoCloseable {
     private final RemoteCommitNotifier notifier;
     private final UpdateGuard guard;
     private final List<AutoUpdateListener> listeners = new CopyOnWriteArrayList<>();
+
+    private volatile UpdateAdmission admission = UpdateAdmission.applyImmediately();
+    private volatile EditActivity activity = EditActivity.NONE;
+
+    private final Object deferralLock = new Object();
+    private VersionEvent deferredTrigger; // non-null ⇒ an update is held back awaiting the admission gate
 
     private AutoCloseable subscription;
 
@@ -41,6 +55,17 @@ public final class AutoUpdater implements AutoCloseable {
         this.guard = Objects.requireNonNull(guard, "guard");
     }
 
+    /**
+     * Sets the admission policy (spec §10.4) and the editor activity it weighs. Fluent, so it composes with
+     * {@code new AutoUpdater(...).withAdmission(...).start()}. Passing {@link UpdateAdmission#applyImmediately()}
+     * restores the historical apply-on-arrival behaviour.
+     */
+    public AutoUpdater withAdmission(UpdateAdmission admission, EditActivity activity) {
+        this.admission = Objects.requireNonNull(admission, "admission");
+        this.activity = Objects.requireNonNull(activity, "activity");
+        return this;
+    }
+
     /** Begin watching for remote commits. Idempotent. */
     public AutoUpdater start() {
         if (subscription == null) {
@@ -55,6 +80,28 @@ public final class AutoUpdater implements AutoCloseable {
 
     public void removeListener(AutoUpdateListener listener) {
         listeners.remove(listener);
+    }
+
+    /** True while a remote commit is held back awaiting the admission gate (nothing applied yet). */
+    public boolean hasDeferredUpdate() {
+        synchronized (deferralLock) {
+            return deferredTrigger != null;
+        }
+    }
+
+    /**
+     * Re-attempt a deferred update if the admission gate now opens. Called by the workbench when the local editing
+     * state may have quieted — after a commit or revert, or on an idle re-check. A no-op when nothing is deferred or
+     * the gate is still closed.
+     */
+    public void retryDeferred() {
+        VersionEvent trigger;
+        synchronized (deferralLock) {
+            trigger = deferredTrigger;
+        }
+        if (trigger != null) {
+            attempt(trigger);
+        }
     }
 
     @Override
@@ -76,10 +123,39 @@ public final class AutoUpdater implements AutoCloseable {
         if (branch != null && !branch.equals(event.branch())) {
             return; // a different branch
         }
+        attempt(event);
+    }
+
+    /**
+     * Apply the update for {@code trigger}, or defer it if the admission gate is closed. The apply runs outside the
+     * deferral lock (it may marshal to the UI thread through the guard), so a concurrent {@link #retryDeferred()} from
+     * the UI thread cannot deadlock; the worst case is two applies racing, and the second finds nothing to update.
+     */
+    private void attempt(VersionEvent trigger) {
+        if (!admits()) {
+            synchronized (deferralLock) {
+                deferredTrigger = trigger; // keep only the latest; a catch-up update subsumes the earlier ones
+            }
+            fire(new AutoUpdateEvent(projectId, trigger, null)); // deferred — nothing applied
+            return;
+        }
+        synchronized (deferralLock) {
+            deferredTrigger = null; // we are about to apply; clear any pending deferral for this project
+        }
         UpdateResult result = guard.applyUpdate(gateway::update);
-        AutoUpdateEvent updated = new AutoUpdateEvent(projectId, event, result);
+        fire(new AutoUpdateEvent(projectId, trigger, result));
+    }
+
+    /** Consult the admission policy with the current pending/editor signals. */
+    private boolean admits() {
+        boolean localDirty = !gateway.pendingCanonized().isEmpty();
+        return admission.admits(new UpdateAdmission.Signals(
+                localDirty, activity.compositeOpen(), activity.millisSinceLastEdit()));
+    }
+
+    private void fire(AutoUpdateEvent event) {
         for (AutoUpdateListener listener : listeners) {
-            listener.onAutoUpdate(updated);
+            listener.onAutoUpdate(event);
         }
     }
 }

@@ -17,5 +17,6 @@ public final class VellumPreferenceInitializer extends AbstractPreferenceInitial
         store.setDefault(VellumPreferences.SERVER_TLS, false);
         store.setDefault(VellumPreferences.SERVER_USER, "admin");
         store.setDefault(VellumPreferences.REALTIME_ENABLED, true);
+        store.setDefault(VellumPreferences.REALTIME_ADMISSION, "immediate"); // preserve apply-on-arrival by default
     }
 }

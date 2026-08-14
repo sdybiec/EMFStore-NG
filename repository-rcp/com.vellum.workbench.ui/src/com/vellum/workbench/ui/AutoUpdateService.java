@@ -10,7 +10,10 @@ import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.DeferWhileDirtyGuard;
+import com.humanfactor.emf.repository.clientkit.realtime.EditActivity;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission;
 import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -66,7 +69,13 @@ public final class AutoUpdateService {
         return t;
     });
     private final Runnable sessionListener = this::resync;
-    private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> resync();
+    // A local model change may have opened the admission gate (a commit/revert cleared the pending edits), so re-attempt
+    // any deferred auto-update before reconciling the watch set. retryDeferred re-checks admission, so a change that
+    // leaves the project still dirty just leaves it deferred.
+    private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> {
+        retryDeferredAll();
+        resync();
+    };
     private boolean started;
     private boolean enabled = true; // the realtime toggle; when false no watchers run
 
@@ -159,7 +168,8 @@ public final class AutoUpdateService {
             ProjectSpace space = node.open(); // the costly step; safe off the UI thread (ProjectNode.open is synchronized)
             SyncGateway sync = new ControllerSyncGateway(session.client(), space);
             AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
-                    new SseCommitNotifier(session.client()), uiThreadGuard());
+                    new SseCommitNotifier(session.client()), uiThreadGuard())
+                    .withAdmission(admissionFromPreferences(), EditActivity.NONE);
             updater.addListener(this::onAutoUpdate);
             updater.start();
             return new Watch(updater, sync, space);
@@ -200,6 +210,30 @@ public final class AutoUpdateService {
         watches.clear();
     }
 
+    /**
+     * The realtime admission policy (ADR&nbsp;0006 §10.4), from the preference. {@code defer} holds an incoming update
+     * back while the project has uncommitted edits (it re-attempts on the next commit/revert); the default applies
+     * immediately, the historical behaviour. Idle-only lives in the kit but is not offered here yet — it needs the
+     * editor to report last-edit times, which this build does not wire.
+     */
+    private static UpdateAdmission admissionFromPreferences() {
+        String mode = VellumPreferences.store().getString(VellumPreferences.REALTIME_ADMISSION);
+        return "defer".equals(mode) ? new DeferWhileDirtyGuard() : UpdateAdmission.applyImmediately();
+    }
+
+    /** Re-attempt a deferred auto-update for one project if the admission gate has since opened. UI-thread. */
+    public void retryDeferred(String projectId) {
+        Watch watch = watches.get(projectId);
+        if (watch != null) {
+            watch.updater().retryDeferred();
+        }
+    }
+
+    /** Re-attempt every project's deferred auto-update (each re-checks admission, so still-dirty ones stay held). */
+    private void retryDeferredAll() {
+        watches.values().forEach(watch -> watch.updater().retryDeferred());
+    }
+
     /** Fires on the SSE delivery thread after an update attempt; marshal the UI reaction onto the display thread. */
     private void onAutoUpdate(AutoUpdateEvent event) {
         Display display = display();
@@ -210,6 +244,11 @@ public final class AutoUpdateService {
     }
 
     private void react(AutoUpdateEvent event) {
+        if (event.isDeferred()) {
+            // The admission policy held the update back (the user is mid-edit); nothing was applied and nothing to
+            // refresh. It re-attempts when the editing state quiets (a local commit/revert, via retryDeferred).
+            return;
+        }
         if (event.isConflict()) {
             SyncEngineService.get().markConflicted(event.projectId()); // badge it until the merge resolves
             // Phase 4: an automatic per-project policy resolves the conflict headlessly (recorded in the merge audit

@@ -599,6 +599,11 @@ public final class VellumCli {
     }
 
     private static String renderAutoUpdate(AutoUpdateEvent event) {
+        if (event.isDeferred()) {
+            // An admission policy held the update back (mid-edit); it re-attempts when the editing state quiets.
+            return "remote commit " + event.trigger().version().value() + " to " + event.projectId()
+                    + " — deferred until local edits settle";
+        }
         if (event.isConflict()) {
             return "remote commit " + event.trigger().version().value()
                     + " conflicts with local changes — run `update` after resolving";

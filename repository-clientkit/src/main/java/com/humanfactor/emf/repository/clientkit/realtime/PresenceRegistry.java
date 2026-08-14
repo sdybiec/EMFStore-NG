@@ -1,0 +1,105 @@
+package com.humanfactor.emf.repository.clientkit.realtime;
+
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+import java.util.function.LongSupplier;
+
+/**
+ * The client-side model of who else is editing a project (spec §10.5): ephemeral, advisory awareness — never
+ * persisted, never authoritative. Peers {@linkplain #announce announce} their {@link Presence} (who, at which
+ * structure node, since when) and the registry keeps a per-project view of the live ones, expiring any peer that
+ * stops re-announcing within a TTL (so a crashed or disconnected client fades out instead of lingering). A UI binds
+ * to {@link #addListener} to paint "also here: …".
+ *
+ * <p>Presence rides an out-of-band push channel — a WebSocket in the eventual binding (the version-event SSE is
+ * commit-only and deliberately not a presence channel, per the realtime design note). This registry is that channel's
+ * client model: transport-agnostic, thread-safe, and headless-testable; a transport feeds {@link #announce} /
+ * {@link #withdraw} as peer messages arrive. Until a WebSocket transport lands it has no live cross-process source —
+ * the model and its expiry semantics are complete and pinned by tests, ready to bind.
+ */
+public final class PresenceRegistry {
+
+    private record Entry(Presence presence, long lastSeenMillis) {}
+
+    private final long ttlMillis;
+    private final LongSupplier clock;
+    private final Map<String, Map<String, Entry>> byProject = new ConcurrentHashMap<>(); // projectId → username → entry
+    private final CopyOnWriteArrayList<BiConsumer<String, List<Presence>>> listeners = new CopyOnWriteArrayList<>();
+
+    /** A registry expiring peers after 30&nbsp;s without a re-announce, on the wall clock. */
+    public PresenceRegistry() {
+        this(Duration.ofSeconds(30), System::currentTimeMillis);
+    }
+
+    public PresenceRegistry(Duration ttl, LongSupplier clock) {
+        this.ttlMillis = Objects.requireNonNull(ttl, "ttl").toMillis();
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** Record or refresh a peer's presence in a project (resets its TTL). Fires listeners with the fresh view. */
+    public void announce(String projectId, Presence presence) {
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(presence, "presence");
+        byProject.computeIfAbsent(projectId, k -> new ConcurrentHashMap<>())
+                .put(presence.username(), new Entry(presence, clock.getAsLong()));
+        fire(projectId);
+    }
+
+    /** Drop a peer's presence explicitly (a clean "left"). Fires listeners if it changed anything. */
+    public void withdraw(String projectId, String username) {
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(username, "username");
+        Map<String, Entry> peers = byProject.get(projectId);
+        if (peers != null && peers.remove(username) != null) {
+            fire(projectId);
+        }
+    }
+
+    /** The live (non-expired) peers present in a project, sorted by username. Prunes expired entries as it reads. */
+    public List<Presence> presentIn(String projectId) {
+        Map<String, Entry> peers = byProject.get(Objects.requireNonNull(projectId, "projectId"));
+        if (peers == null) {
+            return List.of();
+        }
+        long now = clock.getAsLong();
+        peers.entrySet().removeIf(entry -> isExpired(entry.getValue(), now));
+        List<Presence> present = new ArrayList<>();
+        for (Entry entry : peers.values()) {
+            present.add(entry.presence());
+        }
+        present.sort(Comparator.comparing(Presence::username));
+        return List.copyOf(present);
+    }
+
+    /** Subscribe to presence changes for any project; the callback gets the projectId and its current live view. */
+    public AutoCloseable addListener(BiConsumer<String, List<Presence>> listener) {
+        listeners.add(Objects.requireNonNull(listener, "listener"));
+        return () -> listeners.remove(listener);
+    }
+
+    private boolean isExpired(Entry entry, long now) {
+        return now - entry.lastSeenMillis() >= ttlMillis;
+    }
+
+    private void fire(String projectId) {
+        if (listeners.isEmpty()) {
+            return;
+        }
+        List<Presence> snapshot = presentIn(projectId);
+        for (BiConsumer<String, List<Presence>> listener : listeners) {
+            try {
+                listener.accept(projectId, snapshot);
+            } catch (RuntimeException listenerFailed) {
+                // advisory only — a listener must never break presence delivery
+            }
+        }
+    }
+}
