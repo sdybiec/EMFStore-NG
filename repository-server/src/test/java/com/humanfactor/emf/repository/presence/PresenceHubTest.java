@@ -16,13 +16,19 @@ class PresenceHubTest {
     private final AtomicLong clock = new AtomicLong(0);
     private final LongSupplier now = clock::get;
 
-    /** A connection sink that remembers the latest snapshot it was handed. */
+    /** A connection sink that remembers the latest snapshot it was handed and whether it was closed. */
     private static final class CapturingSink implements PresenceHub.Sink {
         volatile List<PresencePeer> last = List.of();
+        volatile boolean closed;
 
         @Override
         public void present(List<PresencePeer> peers) {
             last = peers;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
         }
 
         List<String> users() {
@@ -141,11 +147,13 @@ class PresenceHubTest {
     }
 
     @Test
-    void disconnectDropsEveryConnectionOfAUser() {
+    void disconnectDropsAndClosesEveryConnectionOfAUser() {
         PresenceHub hub = hub(30_000);
         CapturingSink bob = new CapturingSink();
-        PresenceHub.Registration ana1 = hub.join("P", "c1", "ana", new CapturingSink());
-        PresenceHub.Registration ana2 = hub.join("P", "c2", "ana", new CapturingSink());
+        CapturingSink anaSink1 = new CapturingSink();
+        CapturingSink anaSink2 = new CapturingSink();
+        PresenceHub.Registration ana1 = hub.join("P", "c1", "ana", anaSink1);
+        PresenceHub.Registration ana2 = hub.join("P", "c2", "ana", anaSink2);
         PresenceHub.Registration bobReg = hub.join("P", "c3", "bob", bob);
         ana1.announce("na", Instant.EPOCH);
         ana2.announce("na2", Instant.EPOCH);
@@ -154,5 +162,7 @@ class PresenceHubTest {
         hub.disconnect("P", "ana"); // e.g. READ revoked for ana
 
         assertEquals(List.of("bob"), bob.users());
+        assertTrue(anaSink1.closed, "the revoked connection's socket is closed");
+        assertTrue(anaSink2.closed, "every one of the user's connections is closed");
     }
 }

@@ -29,19 +29,27 @@ import org.junit.jupiter.api.Test;
 class PresenceEndpointJettyTest {
 
     private JettyHttpServer server;
+    private PresenceHub hub;
     private String baseWsUrl;
 
-    /** Stub authorizer: a "&lt;user&gt;-token" session grants READ as &lt;user&gt;; "deny" is rejected. */
-    private static String authorize(String sessionId, String projectId) {
-        if (sessionId == null || sessionId.equals("deny")) {
-            return null;
+    /**
+     * Stub authorizer: a "&lt;user&gt;-token" session grants READ as &lt;user&gt; (AUTHORIZED); a missing or "expired"
+     * session is UNAUTHENTICATED (401); anything else is a valid session without READ — DENIED (403).
+     */
+    private static PresenceAuthorizer.Decision authorize(String sessionId, String projectId) {
+        if (sessionId == null || sessionId.equals("expired")) {
+            return PresenceAuthorizer.Decision.unauthenticated();
         }
-        return sessionId.endsWith("-token") ? sessionId.substring(0, sessionId.length() - "-token".length()) : null;
+        if (sessionId.endsWith("-token")) {
+            return PresenceAuthorizer.Decision.authorized(
+                    sessionId.substring(0, sessionId.length() - "-token".length()));
+        }
+        return PresenceAuthorizer.Decision.denied();
     }
 
     @BeforeEach
     void startServer() {
-        PresenceHub hub = new PresenceHub(); // real wall-clock TTL (30s) — far longer than the test
+        hub = new PresenceHub(); // real wall-clock TTL (30s) — far longer than the test
         server = new JettyHttpServer(exchange -> { /* JSON path unused by presence */ }, 0)
                 .withPresence(hub, PresenceEndpointJettyTest::authorize)
                 .start();
@@ -95,9 +103,39 @@ class PresenceEndpointJettyTest {
     }
 
     @Test
-    void anUnauthorizedHandshakeIsRejected() {
-        CompletionException thrown = assertThrows(CompletionException.class, () -> connect("P", "deny"));
-        assertTrue(thrown.getCause() != null, "the 403 handshake surfaces as a failed connection");
+    void revokingReadSeversTheSocketAndDropsThePeer() throws Exception {
+        Client ana = connect("P", "ana-token");
+        ana.announce("na");
+        Client bob = connect("P", "bob-token");
+        bob.announce("nb");
+        bob.awaitPeers("ana", "bob");
+
+        hub.disconnect("P", "ana"); // the ACL revocation hook would call this
+
+        assertEquals(1008, ana.awaitClosed(), "the revoked socket is severed with a policy-violation close");
+        assertEquals(List.of("bob"), bob.awaitPeers("bob"), "the revoked peer disappears for everyone else");
+        bob.close();
+    }
+
+    @Test
+    void aDeniedReadHandshakeReturns403() {
+        assertEquals(403, handshakeStatus("P", "no-read-session"),
+                "a valid session without READ is a 403 the client must not retry");
+    }
+
+    @Test
+    void anUnauthenticatedHandshakeReturns401() {
+        assertEquals(401, handshakeStatus("P", "expired"),
+                "no/expired session is a 401 the client re-authenticates and retries");
+    }
+
+    /** Attempt a handshake and return the HTTP status the server rejected it with. */
+    private int handshakeStatus(String projectId, String sessionToken) {
+        CompletionException thrown = assertThrows(CompletionException.class, () -> connect(projectId, sessionToken));
+        Throwable cause = thrown.getCause();
+        assertTrue(cause instanceof java.net.http.WebSocketHandshakeException,
+                "expected a handshake rejection but got " + cause);
+        return ((java.net.http.WebSocketHandshakeException) cause).getResponse().statusCode();
     }
 
     private Client connect(String projectId, String sessionToken) {
@@ -108,6 +146,8 @@ class PresenceEndpointJettyTest {
     private final class Client {
         private final WebSocket socket;
         private final LinkedBlockingQueue<List<String>> snapshots = new LinkedBlockingQueue<>();
+        private final java.util.concurrent.CountDownLatch closed = new java.util.concurrent.CountDownLatch(1);
+        private volatile int closeStatus = -1;
 
         Client(String projectId, String sessionToken) {
             HttpClient http = HttpClient.newHttpClient();
@@ -127,6 +167,14 @@ class PresenceEndpointJettyTest {
                         snapshots.add(usersOf(buffer.toString()));
                         buffer.setLength(0);
                     }
+                    return null;
+                }
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onClose(WebSocket webSocket, int statusCode,
+                        String reason) {
+                    closeStatus = statusCode;
+                    closed.countDown();
                     return null;
                 }
             };
@@ -156,6 +204,11 @@ class PresenceEndpointJettyTest {
                 }
             }
             throw new AssertionError("expected peers " + want + " but last saw " + lastSeen.get());
+        }
+
+        /** Wait until the server closed this socket, returning the close status code (or -1 on timeout). */
+        int awaitClosed() throws InterruptedException {
+            return closed.await(5, TimeUnit.SECONDS) ? closeStatus : -1;
         }
 
         void close() {

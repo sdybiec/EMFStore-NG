@@ -657,14 +657,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return URI.create(wsScheme + "://" + base.getAuthority() + "/presence/" + seg(projectId));
     }
 
-    /** True when a handshake failed with a session-rejected status the transparent re-auth can retry (401/403). */
-    private static boolean isSessionRejected(java.util.concurrent.CompletionException handshakeFailure) {
+    /** The HTTP status a failed handshake was rejected with, or -1 if the failure was not an HTTP rejection. */
+    private static int handshakeStatus(java.util.concurrent.CompletionException handshakeFailure) {
         Throwable cause = handshakeFailure.getCause();
         if (cause instanceof java.net.http.WebSocketHandshakeException handshake) {
-            int status = handshake.getResponse().statusCode();
-            return status == 401 || status == 403;
+            return handshake.getResponse().statusCode();
         }
-        return false;
+        return -1;
     }
 
     /** A resilient presence WebSocket: reconnects (re-authenticating) on a drop; sends serialized on a worker. */
@@ -730,7 +729,11 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             };
         }
 
-        /** Perform the upgrade, transparently re-authenticating once on a session-rejected (401/403) handshake. */
+        /**
+         * Perform the upgrade. A 401 (expired/absent session) transparently re-authenticates and retries once; a 403
+         * (a valid session without READ) is terminal — it throws {@link AccessDeniedException} so the reconnect loop
+         * gives up rather than hammering a denied resource. This is what makes a revoked READ stick.
+         */
         private java.net.http.WebSocket handshake(java.net.http.WebSocket.Listener listener) {
             URI uri = presenceUri(projectId);
             String carried = sessionId;
@@ -741,11 +744,15 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             try {
                 return builder.buildAsync(uri, listener).join();
             } catch (java.util.concurrent.CompletionException rejected) {
-                if (carried != null && isSessionRejected(rejected) && reauthenticate(carried)) {
+                int status = handshakeStatus(rejected);
+                if (status == 403) {
+                    throw new AccessDeniedException("presence denied — no READ on " + projectId);
+                }
+                if (status == 401 && carried != null && reauthenticate(carried)) {
                     return http.newWebSocketBuilder().header(SESSION_HEADER, sessionId)
                             .buildAsync(uri, listener).join();
                 }
-                throw rejected;
+                throw rejected; // other statuses or no re-auth available → retryable by the reconnect loop
             }
         }
 
@@ -762,9 +769,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             while (!closed && next == null) {
                 try {
                     next = handshake(newListener());
-                } catch (AuthenticationException unrecoverable) {
+                } catch (AuthenticationException | AccessDeniedException unrecoverable) {
                     reconnecting.set(false);
-                    return; // credentials can no longer establish a session — stop retrying
+                    return; // session cannot be re-established, or READ was revoked — stop retrying
                 } catch (RuntimeException retry) {
                     if (++failures >= MAX_SSE_RECONNECT_ATTEMPTS || !sleep(backoffMillis(failures))) {
                         reconnecting.set(false);

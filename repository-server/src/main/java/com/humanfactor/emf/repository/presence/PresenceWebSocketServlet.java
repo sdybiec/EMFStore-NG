@@ -22,33 +22,42 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
 
     private final transient PresenceHub hub;
     private final transient PresenceAuthorizer authorizer;
+    private final transient Duration idleTimeout;
     private final AtomicLong connectionIds = new AtomicLong();
 
-    public PresenceWebSocketServlet(PresenceHub hub, PresenceAuthorizer authorizer) {
+    public PresenceWebSocketServlet(PresenceHub hub, PresenceAuthorizer authorizer, Duration idleTimeout) {
         this.hub = hub;
         this.authorizer = authorizer;
+        this.idleTimeout = idleTimeout;
     }
 
     @Override
     protected void configure(JettyWebSocketServletFactory factory) {
-        factory.setIdleTimeout(Duration.ofSeconds(60)); // Jetty closes a dead socket → onClose → hub withdraw
+        factory.setIdleTimeout(idleTimeout); // Jetty closes a silent socket → onClose → hub withdraw → client reconnect
         factory.setCreator((request, response) -> {
             String projectId = projectIdFrom(request.getRequestPath());
             if (projectId == null) {
                 return null; // not a /presence/{id} path
             }
             String sessionId = request.getHeader(SESSION_HEADER);
-            String username;
+            PresenceAuthorizer.Decision decision;
             try {
-                username = authorizer.authorize(sessionId, projectId);
-            } catch (RuntimeException denied) {
-                username = null;
+                decision = authorizer.authorize(sessionId, projectId);
+            } catch (RuntimeException error) {
+                decision = PresenceAuthorizer.Decision.unauthenticated(); // treat an auth error as a re-authable 401
             }
-            if (username == null) {
-                response.sendForbidden("presence requires READ on " + projectId);
-                return null;
+            switch (decision.outcome()) {
+                case AUTHORIZED:
+                    return new PresenceEndpoint(hub, projectId, decision.username(),
+                            "c" + connectionIds.incrementAndGet());
+                case UNAUTHENTICATED:
+                    response.sendError(401, "presence requires a valid session"); // client re-authenticates + retries
+                    return null;
+                case DENIED:
+                default:
+                    response.sendForbidden("presence requires READ on " + projectId); // 403 — client must not retry
+                    return null;
             }
-            return new PresenceEndpoint(hub, projectId, username, "c" + connectionIds.incrementAndGet());
         });
     }
 

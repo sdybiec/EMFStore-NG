@@ -185,7 +185,16 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    contract. Building it surfaced and fixed a Phase-2 gap: the endpoint's naive async `sendText` dropped back-to-back
    snapshots (a withdraw immediately followed by a re-announce), so `PresenceEndpoint` now serializes outbound frames
    on a single thread with a bounded, drop-oldest queue — the outbound-queue rule made real.
-4. **Revocation + expiry.** Drop sockets on READ revocation; verify idle-expiry → transparent reconnect. *(Small.)*
+4. **Revocation + expiry — done.** The handshake now distinguishes expired-session (**401**, the client
+   transparently re-authenticates and retries) from denied-READ (**403**, the client throws and stops) via a
+   `PresenceAuthorizer.Decision`; the client's reconnect loop treats 403 as terminal, so a revoked READ sticks.
+   `PresenceHub.Sink.close()` lets `disconnect` actually sever a revoked user's sockets (a 1008 policy-violation
+   close), and `SecuredRepositoryService.withRevocationListener` is the wiring point the production launcher passes
+   `hub::disconnect` to (fired on `revokeRole`). `PresenceEndpointJettyTest` asserts the 401/403 split and that a
+   `disconnect` severs the socket and drops the peer; `PresenceOverJettyTest` verifies idle-expiry → transparent
+   reconnect + re-announce end-to-end (a short idle timeout drops a silent socket; the client reconnects and the
+   empty rejoin snapshot proves it). *(A client-side heartbeat to keep a truly-idle socket alive — avoiding the
+   drop/reconnect churn every idle window — is a small future optimization, not required for correctness.)*
 5. **RCP surface.** Announce the current selection; paint the "also here" decoration behind the realtime toggle and a
    server feature-probe. *(Authored-not-compiled; small.)*
 6. **Optional — cross-node broker.** Only if a multi-node presence need appears. *(Deferred.)*

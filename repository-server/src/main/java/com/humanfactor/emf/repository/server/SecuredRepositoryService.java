@@ -62,6 +62,9 @@ public final class SecuredRepositoryService {
     private OperationClassifier operationClassifier = OperationClassifier.byLeafType();
     private CommitQuota metamodelTypeQuota = new UnlimitedCommitQuota();
     private boolean metamodelTypeQuotaEnabled; // gates the extra base-version resolution it needs
+    // Notified (projectId, username) after a role is revoked, so an ephemeral READ-scoped channel (presence) can drop
+    // the affected connections. Off by default — a no-op — so nothing changes unless a deployment wires it.
+    private java.util.function.BiConsumer<String, String> revocationListener = (projectId, username) -> { };
 
     /** Metamodel-type key used when an element's type is null or unresolvable. */
     private static final String UNKNOWN_TYPE = "unknown";
@@ -500,6 +503,18 @@ public final class SecuredRepositoryService {
             throw new LastAdminException("cannot revoke the last ADMIN of project '" + projectId + "'");
         }
         authorization.revoke(projectId, targetUser);
+        revocationListener.accept(projectId, targetUser); // e.g. drop the user's live presence sockets on this project
+    }
+
+    /**
+     * Registers a listener notified with {@code (projectId, username)} immediately after a role is revoked
+     * (design note {@code presence-websocket-channel.md}). The production wiring passes {@code presenceHub::disconnect}
+     * so a revoked READ severs the user's live presence sockets; the dropped client then reconnects, re-handshakes,
+     * and is denied — making the revocation stick. Defaults to a no-op.
+     */
+    public SecuredRepositoryService withRevocationListener(java.util.function.BiConsumer<String, String> listener) {
+        this.revocationListener = java.util.Objects.requireNonNull(listener, "listener");
+        return this;
     }
 
     private boolean isSoleAdmin(String projectId, String username) {

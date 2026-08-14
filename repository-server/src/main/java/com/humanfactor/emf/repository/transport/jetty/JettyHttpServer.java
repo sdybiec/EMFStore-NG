@@ -67,10 +67,19 @@ public final class JettyHttpServer {
      */
     public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
             com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer) {
+        return withPresence(hub, authorizer, java.time.Duration.ofSeconds(60));
+    }
+
+    /** As {@link #withPresence(com.humanfactor.emf.repository.presence.PresenceHub,
+     * com.humanfactor.emf.repository.presence.PresenceAuthorizer)}, with an explicit socket idle timeout (a silent
+     * socket past this is closed, so the client reconnects). Tests use a short timeout to exercise the reconnect. */
+    public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout) {
         org.eclipse.jetty.ee10.websocket.server.config.JettyWebSocketServletContainerInitializer.configure(context, null);
         context.addServlet(
                 new org.eclipse.jetty.ee10.servlet.ServletHolder(
-                        new com.humanfactor.emf.repository.presence.PresenceWebSocketServlet(hub, authorizer)),
+                        new com.humanfactor.emf.repository.presence.PresenceWebSocketServlet(hub, authorizer,
+                                idleTimeout)),
                 "/presence/*");
         return this;
     }

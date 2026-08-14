@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.presence.PresenceAuthorizer;
 import com.humanfactor.emf.repository.presence.PresenceHub;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
@@ -32,10 +33,10 @@ class PresenceOverJettyTest {
     private String baseUrl;
 
     /** Stub authorizer (auth itself is covered by the Phase 2 Jetty test): "&lt;user&gt;-token" grants READ as user. */
-    private static String authorize(String sessionId, String projectId) {
+    private static PresenceAuthorizer.Decision authorize(String sessionId, String projectId) {
         return sessionId != null && sessionId.endsWith("-token")
-                ? sessionId.substring(0, sessionId.length() - "-token".length())
-                : null;
+                ? PresenceAuthorizer.Decision.authorized(sessionId.substring(0, sessionId.length() - "-token".length()))
+                : PresenceAuthorizer.Decision.denied();
     }
 
     @BeforeEach
@@ -116,10 +117,37 @@ class PresenceOverJettyTest {
         bobInQ.close();
     }
 
+    @Test
+    void anIdleSocketReconnectsTransparentlyAndReannounces() throws Exception {
+        restartWithIdle(Duration.ofMillis(600)); // short idle so a silent socket drops quickly
+
+        Peer ana = peer("ana");
+        ana.open("P");
+        ana.announce("na"); // then goes idle — its socket times out with no other traffic to keep it alive
+
+        // On the fresh socket after a reconnect, the rejoin snapshot is empty (ana has not re-announced yet); that
+        // empty snapshot — arriving after ana was present — is the unambiguous proof the socket dropped and the
+        // client transparently reconnected, and the [ana] that follows is the automatic re-announce.
+        int afterPresent = ana.awaitSnapshot(List.of("ana"), 0);
+        int afterRejoin = ana.awaitSnapshot(List.of(), afterPresent);
+        ana.awaitSnapshot(List.of("ana"), afterRejoin);
+        ana.close();
+    }
+
+    private void restartWithIdle(Duration idle) {
+        server.stop();
+        server = new JettyHttpServer(exchange -> { }, 0)
+                .withPresence(new PresenceHub(), PresenceOverJettyTest::authorize, idle)
+                .start();
+        baseUrl = "http://localhost:" + server.port();
+    }
+
     /** One presence client: a transport, a channel, and a registry fed by its snapshots. */
     private static final class Peer {
         private final WebSocketPresenceTransport transport;
         private final PresenceRegistry registry = new PresenceRegistry();
+        // Every snapshot this client received, in order (usernames, sorted) — used to observe a drop then recovery.
+        private final List<List<String>> history = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         private PresenceChannel channel;
 
         Peer(WebSocketPresenceTransport transport) {
@@ -127,11 +155,31 @@ class PresenceOverJettyTest {
         }
 
         void open(String projectId) {
-            channel = transport.open(projectId, peers -> registry.replace(projectId, peers));
+            channel = transport.open(projectId, peers -> {
+                history.add(peers.stream().map(Presence::username).sorted().toList());
+                registry.replace(projectId, peers);
+            });
         }
 
         void announce(String node) {
             channel.announce(ModelElementId.fromString(node));
+        }
+
+        /** Wait until {@code want} appears as a snapshot at or after index {@code fromIndex}; returns its index+1. */
+        int awaitSnapshot(List<String> want, int fromIndex) throws InterruptedException {
+            int[] found = {-1};
+            await(() -> {
+                synchronized (history) {
+                    for (int i = fromIndex; i < history.size(); i++) {
+                        if (history.get(i).equals(want)) {
+                            found[0] = i;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }, () -> "snapshot " + want + " never arrived; history=" + history);
+            return found[0] + 1;
         }
 
         void withdraw() {

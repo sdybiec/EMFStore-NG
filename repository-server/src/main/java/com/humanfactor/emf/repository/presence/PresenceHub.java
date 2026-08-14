@@ -27,6 +27,14 @@ public final class PresenceHub {
     @FunctionalInterface
     public interface Sink {
         void present(List<PresencePeer> peers);
+
+        /**
+         * Close the underlying transport for this connection — used when the hub {@linkplain #disconnect drops} a peer
+         * whose READ was revoked, so the socket is actually severed (the client then reconnects, re-handshakes, and is
+         * denied). A no-op for non-transport sinks (e.g. a test capturing sink).
+         */
+        default void close() {
+        }
     }
 
     private static final class Connection {
@@ -89,16 +97,31 @@ public final class PresenceHub {
         return List.copyOf(peers);
     }
 
-    /** Drop every connection of {@code username} in {@code projectId} (a READ revocation), closing their sinks. */
+    /** Drop every connection of {@code username} in {@code projectId} (a READ revocation), closing their sockets. */
     public void disconnect(String projectId, String username) {
         Map<String, Connection> conns = byProject.get(projectId);
         if (conns == null) {
             return;
         }
-        boolean changed = conns.values().removeIf(c -> c.username.equals(username));
-        if (changed) {
-            broadcast(projectId);
+        List<Connection> dropped = new ArrayList<>();
+        conns.values().removeIf(c -> {
+            if (c.username.equals(username)) {
+                dropped.add(c);
+                return true;
+            }
+            return false;
+        });
+        if (dropped.isEmpty()) {
+            return;
         }
+        for (Connection c : dropped) {
+            try {
+                c.sink.close(); // sever the socket so the client learns it was revoked
+            } catch (RuntimeException ignored) {
+                // best-effort — a failed close must not stop the rest
+            }
+        }
+        broadcast(projectId); // the remaining peers lose the revoked one
     }
 
     private void broadcast(String projectId) {

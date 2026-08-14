@@ -97,6 +97,19 @@ class SecuredRepositoryServiceTest {
     }
 
     @Test
+    void revokingARoleNotifiesTheRevocationListener() {
+        SessionId alice = loginAs("alice");
+        secured.share(alice, P, initial(), log);
+        secured.grantRole(alice, P, "bob", Role.READER);
+
+        String[] captured = {null};
+        secured.withRevocationListener((projectId, user) -> captured[0] = projectId + "/" + user);
+        secured.revokeRole(alice, P, "bob"); // the production wiring passes presenceHub::disconnect here
+
+        assertEquals(P + "/bob", captured[0]);
+    }
+
+    @Test
     void adminCanGrantWriterWhoThenCommits() {
         SessionId alice = loginAs("alice");
         var v0 = secured.share(alice, P, initial(), log);

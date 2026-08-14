@@ -53,7 +53,25 @@ public final class PresenceEndpoint {
     @OnWebSocketOpen
     public void onOpen(Session session) {
         this.session = session;
-        this.registration = hub.join(projectId, connectionId, username, this::sendSnapshot);
+        this.registration = hub.join(projectId, connectionId, username, new PresenceHub.Sink() {
+            @Override
+            public void present(List<PresencePeer> peers) {
+                sendSnapshot(peers);
+            }
+
+            @Override
+            public void close() {
+                closeSocket(); // the hub dropped us (READ revoked) — sever the socket
+            }
+        });
+    }
+
+    /** Sever the socket with a policy-violation code, so the client sees a definitive close (not a transient drop). */
+    private void closeSocket() {
+        Session s = session;
+        if (s != null && s.isOpen()) {
+            s.close(1008, "presence access revoked", Callback.NOOP); // 1008 = policy violation
+        }
     }
 
     @OnWebSocketMessage
