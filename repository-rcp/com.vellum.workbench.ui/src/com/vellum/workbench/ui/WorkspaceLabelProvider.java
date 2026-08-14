@@ -22,13 +22,19 @@ public final class WorkspaceLabelProvider extends LabelProvider {
         if (element instanceof ProjectNode project) {
             String base = project.localName() + " [" + project.state() + "]";
             if (!project.state().isOnServer()) {
-                return base; // a LOCAL project has nothing to synchronize — no sync badge
+                return base; // a LOCAL project has nothing to synchronize — no sync badge, no presence
             }
             // The SyncEngine (Phase 3) combines the live pending state with connectivity and the transient
             // syncing/conflicted signals into the badge — Modified / Offline / Syncing… / Conflict.
             ProjectSyncStatus status = SyncEngineService.get()
                     .status(project.projectId(), project.hasUncommittedChanges());
-            return status.isSynced() ? base : base + "  — " + status.label();
+            String label = status.isSynced() ? base : base + "  — " + status.label();
+            // Ephemeral presence (Phase 5): who else is editing this project right now. Empty when presence is off.
+            java.util.List<String> peers = PresenceService.get().peersIn(project.projectId());
+            if (!peers.isEmpty()) {
+                label += "  · also here: " + String.join(", ", peers);
+            }
+            return label;
         }
         if (element instanceof StructuredEntry entry) {
             return entry.node().name();

@@ -195,8 +195,15 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    reconnect + re-announce end-to-end (a short idle timeout drops a silent socket; the client reconnects and the
    empty rejoin snapshot proves it). *(A client-side heartbeat to keep a truly-idle socket alive — avoiding the
    drop/reconnect churn every idle window — is a small future optimization, not required for correctness.)*
-5. **RCP surface.** Announce the current selection; paint the "also here" decoration behind the realtime toggle and a
-   server feature-probe. *(Authored-not-compiled; small.)*
+5. **RCP surface — done.** `PresenceService` (the RCP counterpart of `AutoUpdateService`) follows the session and
+   workspace: while connected it opens a `WebSocketPresenceTransport` to each checked-out server project, announces the
+   local user there, and feeds every project's peer snapshot into one `PresenceRegistry`. It <em>feature-probes</em>
+   from the connect result — a READ-denied handshake (`AccessDeniedException`) proves presence is available, any other
+   connect failure marks it unavailable and the workbench shows nothing (the quiet default). `WorkspaceLabelProvider`
+   paints "· also here: ana, bob" on a project row (peers minus self); `ModelExplorerView` refreshes on presence
+   changes; `WorkbenchAdvisor` starts/stops it. Authored-not-compiled — verified by review, manifest well-formedness
+   (adds the `client.workspace.realtime` import for `Presence`), and the p2 wildcard export. *(v1 is project-level
+   "who's here"; per-element/selection granularity is the documented future refinement.)*
 6. **Optional — cross-node broker.** Only if a multi-node presence need appears. *(Deferred.)*
 
 Phases 1–4 deliver live, cross-client presence on a single Jetty node — the whole feature for the demo and small

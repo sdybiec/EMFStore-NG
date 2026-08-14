@@ -2,6 +2,7 @@ package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.vellum.workbench.ui.AutoUpdateService;
+import com.vellum.workbench.ui.PresenceService;
 import com.vellum.workbench.ui.SyncEngineService;
 import com.vellum.workbench.ui.VellumPreferences;
 import com.vellum.workbench.ui.WorkbenchSession;
@@ -61,6 +62,10 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         // the per-project sync-status the Model Explorer badges read. Follows the session like the auto-updater.
         SyncEngineService.get().start();
 
+        // Ephemeral presence (ADR 0006 §10.5 / presence-websocket-channel.md, Phase 5): the "also here" awareness the
+        // Model Explorer paints. Feature-probes the server (WebSocket, opt-in) and shows nothing unless it is offered.
+        PresenceService.get().start();
+
         // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
         // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
         new LocalServerReaper().reconcile();
@@ -83,6 +88,7 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
     public boolean preShutdown() {
         AutoUpdateService.get().shutdown(); // stop the SSE watchers before the workbench and its display go away
         SyncEngineService.get().stop();     // stop the connectivity heartbeat + outbox drain thread
+        PresenceService.get().shutdown();   // close the presence WebSockets (withdraws the local user everywhere)
         WorkspaceModel model = WorkbenchSession.workspaceModel();
         if (model != null && model.isLoaded()) {
             model.persist();
