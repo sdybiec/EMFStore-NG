@@ -154,8 +154,13 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
 
 ## What this deliberately is not
 
-- **Not character-level cursors.** v1 granularity is the **structure node** (which model element you are on), not a
-  text caret or selection range. Finer awareness is a later refinement on the same channel.
+- **Character-level cursors — carried by the channel.** The presence pointer now encodes an optional text **caret** (and
+  selection range) *within* an element — `element`, `element#42`, or `element#10-25` — so awareness can be as fine as a
+  caret. Because the pointer stays opaque to the server (a caret is a location, not content), this needed no wire, hub,
+  or relay change; only the client parses the finer form (`PresenceLocation`), and element-level matching still holds so
+  a caret-bearing peer keeps its "also here" on the element. What remains is purely presentational: the workbench's EMF
+  editors are tree/form editors with no text caret to publish or paint, so rendering remote carets is the integration
+  step when a text-capable editor is added — the channel and client model are ready for it.
 - **Not a delivery guarantee.** Best-effort, at-most-once, TTL-healed — like the version channel. No acks, no durable
   per-subscriber queues.
 - **Not a state or content channel.** Frames carry identity + a node id + a timestamp. Model content moves only over
@@ -214,7 +219,14 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
      marker). The user is at a specific element in at most one project at a time, so selecting elsewhere reverts the
      others to root. `PresenceRegistry.peersAt(projectId, node)` (pinned by `PresenceRegistryTest`) filters the live view
      to a node, and `WorkspaceLabelProvider` paints "· also here" on the exact element row, while the project row keeps
-     the at-a-glance "who's in this project". Still the structure-node unit (a tree element), not a text caret.
+     the at-a-glance "who's in this project".
+   - **Character-level cursors — channel + client model done.** `PresenceLocation` encodes an optional caret/selection
+     into the same opaque pointer (`element`, `element#42`, `element#10-25`), so presence can be caret-precise with no
+     wire/hub/relay change — the server still never interprets the pointer. `PresenceRegistry.peersAt` matches by element
+     (a caret-bearing peer keeps its "also here"), and `cursorsAt(projectId, element)` returns the peers whose caret is
+     on that element, paired with their parsed location, for a caret-painting editor; `PresenceService.announceHere` has a
+     `PresenceLocation` overload for an editor to push its caret. Pinned by `PresenceLocationTest` and `PresenceRegistryTest`.
+     Rendering remote carets awaits a text-capable editor (the current EMF editors are tree/form) — the channel is ready.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the
    fleet-wide binding (publish appends to a shared `presence_updates` table, each node tails it — the exact shape of

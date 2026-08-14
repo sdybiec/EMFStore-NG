@@ -99,16 +99,39 @@ public final class PresenceRegistry {
     }
 
     /**
-     * The live peers present <em>at a specific structure node</em> in a project (per-element granularity, spec §10.5) —
-     * those whose latest announce pinned them to {@code structureNode}. Sorted by username; prunes expired entries as it
-     * reads. Empty when no one is at that node. A peer present in the project but at another node (or at the project
-     * root) is deliberately excluded, so the Model Explorer can paint "also here" precisely on the element row.
+     * The live peers present <em>at a specific structure element</em> in a project (per-element granularity, spec §10.5)
+     * — those whose latest announce pinned them to {@code element}. Matching is by <b>element</b>: a peer carrying a
+     * character-level caret ({@code element#42}) still matches {@code element}, so the "also here" decoration survives
+     * the finer granularity. Sorted by username; prunes expired entries as it reads. A peer at another element (or at
+     * the project root) is excluded.
      */
-    public List<Presence> peersAt(String projectId, com.humanfactor.emf.repository.model.ModelElementId structureNode) {
-        Objects.requireNonNull(structureNode, "structureNode");
+    public List<Presence> peersAt(String projectId, com.humanfactor.emf.repository.model.ModelElementId element) {
+        com.humanfactor.emf.repository.model.ModelElementId target =
+                PresenceLocation.parse(Objects.requireNonNull(element, "element")).element();
         return presentIn(projectId).stream()
-                .filter(presence -> structureNode.equals(presence.structureNode()))
+                .filter(presence -> target.equals(PresenceLocation.parse(presence.structureNode()).element()))
                 .toList();
+    }
+
+    /**
+     * The peers whose caret is within a structure element (character-level cursors, design note
+     * {@code presence-websocket-channel.md}) — every peer at {@code element} that carries a caret, paired with its
+     * parsed {@link PresenceLocation}, for an editor that renders remote carets. Sorted by username; prunes expired
+     * entries as it reads. A peer present on the element but at no particular character (element-level) is excluded, so
+     * the caret layer shows only real carets.
+     */
+    public List<PresenceCursor> cursorsAt(String projectId,
+            com.humanfactor.emf.repository.model.ModelElementId element) {
+        com.humanfactor.emf.repository.model.ModelElementId target =
+                PresenceLocation.parse(Objects.requireNonNull(element, "element")).element();
+        List<PresenceCursor> cursors = new ArrayList<>();
+        for (Presence presence : presentIn(projectId)) {
+            PresenceLocation location = PresenceLocation.parse(presence.structureNode());
+            if (location.hasCaret() && target.equals(location.element())) {
+                cursors.add(new PresenceCursor(presence.username(), location));
+            }
+        }
+        return List.copyOf(cursors);
     }
 
     /** Subscribe to presence changes for any project; the callback gets the projectId and its current live view. */

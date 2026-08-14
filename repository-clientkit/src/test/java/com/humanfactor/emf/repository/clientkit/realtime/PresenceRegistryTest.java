@@ -136,6 +136,38 @@ class PresenceRegistryTest {
     }
 
     @Test
+    void peersAtMatchesByElementEvenWhenPeersCarryCarets() {
+        PresenceRegistry registry = registry(10_000);
+        ModelElementId chapter = ModelElementId.fromString("chapter-1");
+        // ana is element-level on chapter-1; bob has a caret at offset 42 within it (a finer pointer).
+        registry.announce("P", new Presence("ana", chapter, Instant.EPOCH));
+        registry.announce("P", new Presence("bob", PresenceLocation.caret(chapter, 42).toPointer(), Instant.EPOCH));
+
+        assertEquals(List.of("ana", "bob"),
+                registry.peersAt("P", chapter).stream().map(Presence::username).toList(),
+                "a caret-bearing peer still matches its element");
+    }
+
+    @Test
+    void cursorsAtReturnsOnlyPeersWithACaretOnThatElement() {
+        PresenceRegistry registry = registry(10_000);
+        ModelElementId chapter = ModelElementId.fromString("chapter-1");
+        ModelElementId preface = ModelElementId.fromString("preface");
+        registry.announce("P", new Presence("ana", chapter, Instant.EPOCH)); // element-level — no caret
+        registry.announce("P", new Presence("bob", PresenceLocation.caret(chapter, 42).toPointer(), Instant.EPOCH));
+        registry.announce("P", new Presence("cid", PresenceLocation.selection(chapter, 5, 9).toPointer(), Instant.EPOCH));
+        registry.announce("P", new Presence("dan", PresenceLocation.caret(preface, 1).toPointer(), Instant.EPOCH));
+
+        List<PresenceCursor> cursors = registry.cursorsAt("P", chapter);
+        assertEquals(List.of("bob", "cid"), cursors.stream().map(PresenceCursor::username).toList(),
+                "only carets on chapter-1, sorted by username (ana is element-level, dan is elsewhere)");
+        assertEquals(42, cursors.get(0).location().caret());
+        assertTrue(cursors.get(1).location().hasSelection());
+        assertEquals(5, cursors.get(1).location().selectionStart());
+        assertEquals(9, cursors.get(1).location().selectionEnd());
+    }
+
+    @Test
     void peersAtExpiresWithTheProjectView() {
         PresenceRegistry registry = registry(1_000);
         ModelElementId node = ModelElementId.fromString("n");

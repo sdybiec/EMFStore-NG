@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceLocation;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -198,11 +200,20 @@ public final class PresenceService {
         return others(registry.peersAt(projectId, structureNode));
     }
 
+    /**
+     * The other users whose caret is within a structure element (character-level cursors) — for an editor that paints
+     * remote carets. Each carries a parsed {@link PresenceLocation} with a caret. Empty when no peer has a caret there.
+     */
+    public List<PresenceCursor> cursorsAt(String projectId, ModelElementId element) {
+        String me = me();
+        return registry.cursorsAt(projectId, element).stream()
+                .filter(cursor -> !cursor.username().equals(me))
+                .toList();
+    }
+
     /** Usernames from a peer list, minus the local user, distinct and in list order. */
     private static List<String> others(List<Presence> peers) {
-        String me = WorkbenchSession.clientSession() == null
-                ? null
-                : WorkbenchSession.clientSession().username().orElse(null);
+        String me = me();
         return peers.stream()
                 .map(Presence::username)
                 .filter(user -> !user.equals(me))
@@ -210,14 +221,34 @@ public final class PresenceService {
                 .toList();
     }
 
+    private static String me() {
+        return WorkbenchSession.clientSession() == null
+                ? null
+                : WorkbenchSession.clientSession().username().orElse(null);
+    }
+
     /**
      * Record where the local user is now working — a structure node they selected in the Model Explorer, or {@code null}
      * for "in this project but at no particular element" (the project root). The user is at a specific element in at most
-     * one project at a time, so every other open project reverts to its root marker. Idempotent per (project, node): an
-     * unchanged location does not re-announce. Safe to call from the UI thread.
+     * one project at a time, so every other open project reverts to its root marker. Idempotent per (project, pointer):
+     * an unchanged location does not re-announce. Safe to call from the UI thread.
      */
     public synchronized void announceHere(String projectId, ModelElementId structureNode) {
-        setLocation(projectId, structureNode == null ? ROOT : structureNode);
+        announceAt(projectId, structureNode == null ? ROOT : structureNode);
+    }
+
+    /**
+     * As {@link #announceHere(String, ModelElementId)} but to character precision — a caret or selection within an
+     * element (character-level cursors). A text-capable editor calls this as the caret moves; {@code null} resolves to
+     * the project root. The caret rides the same opaque pointer, so the server and channel are unchanged.
+     */
+    public synchronized void announceHere(String projectId, PresenceLocation location) {
+        announceAt(projectId, location == null ? ROOT : location.toPointer());
+    }
+
+    /** Announce {@code pointer} in {@code projectId} and revert every other open project to its root marker. */
+    private void announceAt(String projectId, ModelElementId pointer) {
+        setLocation(projectId, pointer);
         for (String other : channels.keySet()) {
             if (!other.equals(projectId)) {
                 setLocation(other, ROOT); // present, but not on a named element in a project you are not navigating
