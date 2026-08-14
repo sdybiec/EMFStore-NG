@@ -647,6 +647,41 @@
             id="com.vellum.workbench.ui.preferences"
             name="Vellum"
             class="com.vellum.workbench.ui.preferences.VellumPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.realtime"
+            category="com.vellum.workbench.ui.preferences"
+            name="Real-time &amp; Sync"
+            class="com.vellum.workbench.ui.preferences.RealtimeSyncPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.changeViews"
+            category="com.vellum.workbench.ui.preferences"
+            name="Change Views"
+            class="com.vellum.workbench.ui.preferences.ChangeViewsPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.conflicts"
+            category="com.vellum.workbench.ui.preferences"
+            name="Conflicts"
+            class="com.vellum.workbench.ui.preferences.ConflictsPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.attachments"
+            category="com.vellum.workbench.ui.preferences"
+            name="Attachments"
+            class="com.vellum.workbench.ui.preferences.AttachmentsPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.localServer"
+            category="com.vellum.workbench.ui.preferences"
+            name="Local Vellum"
+            class="com.vellum.workbench.ui.preferences.LocalServerPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.diagnostics"
+            category="com.vellum.workbench.ui.preferences"
+            name="Diagnostics"
+            class="com.vellum.workbench.ui.preferences.DiagnosticsPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.appearance"
+            category="com.vellum.workbench.ui.preferences"
+            name="Appearance"
+            class="com.vellum.workbench.ui.preferences.AppearancePreferencePage"/>
    </extension>
 
    <extension

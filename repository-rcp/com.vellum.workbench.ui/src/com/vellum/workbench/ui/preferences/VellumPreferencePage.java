@@ -1,7 +1,6 @@
 package com.vellum.workbench.ui.preferences;
 
 import org.eclipse.jface.preference.BooleanFieldEditor;
-import org.eclipse.jface.preference.ComboFieldEditor;
 import org.eclipse.jface.preference.FieldEditorPreferencePage;
 import org.eclipse.jface.preference.IntegerFieldEditor;
 import org.eclipse.jface.preference.StringFieldEditor;
@@ -9,9 +8,10 @@ import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 
 /**
- * The <b>Vellum</b> preference page (Window ▸ Preferences): the default server connection the Connect dialog prefills
- * — host, port, TLS, username. Realtime auto-update is controlled by its own toggle (Vellum ▸ Real-time Updates), so
- * it is not duplicated here. A grid {@link FieldEditorPreferencePage} over {@link VellumPreferences#store()}.
+ * The <b>Vellum</b> root preference page (Window ▸ Preferences ▸ Vellum): the default server connection the Connect
+ * dialog prefills — host, port, TLS, username — plus connection timeout and start-up reconnect. The realtime, change
+ * view, conflict, attachment, embedded-server, diagnostics and appearance settings live on child pages. A grid
+ * {@link FieldEditorPreferencePage} over {@link VellumPreferences#store()}.
  */
 public final class VellumPreferencePage extends FieldEditorPreferencePage implements IWorkbenchPreferencePage {
 
@@ -22,7 +22,8 @@ public final class VellumPreferencePage extends FieldEditorPreferencePage implem
     @Override
     public void init(IWorkbench workbench) {
         setPreferenceStore(VellumPreferences.store());
-        setDescription("Default connection for Vellum ▸ Connect. Real-time updates are toggled from the Vellum menu.");
+        setDescription("Default connection for Vellum ▸ Connect. Expand the tree for real-time, change-view, "
+                + "conflict, attachment, embedded-server and appearance settings.");
     }
 
     @Override
@@ -35,13 +36,13 @@ public final class VellumPreferencePage extends FieldEditorPreferencePage implem
         addField(new StringFieldEditor(VellumPreferences.SERVER_USER, "Default &username:", getFieldEditorParent()));
         addField(new BooleanFieldEditor(
                 VellumPreferences.SERVER_TLS, "Use &TLS (https) by default", getFieldEditorParent()));
-        // When a peer's commit may land while you are editing (ADR 0006 §10.4). "Defer" holds it until you commit or
-        // revert, so an incoming change never disrupts an in-progress edit.
-        addField(new ComboFieldEditor(VellumPreferences.REALTIME_ADMISSION, "Apply &incoming updates:",
-                new String[][] {
-                        {"Immediately", "immediate"},
-                        {"When my edits are committed", "defer"},
-                },
-                getFieldEditorParent()));
+        IntegerFieldEditor timeout = new IntegerFieldEditor(
+                VellumPreferences.CONNECT_TIMEOUT_MS, "Connection &timeout (ms):", getFieldEditorParent());
+        timeout.setValidRange(500, 600_000);
+        addField(timeout);
+        addField(new BooleanFieldEditor(
+                VellumPreferences.AUTO_RECONNECT, "&Reconnect to the last server on start-up", getFieldEditorParent()));
+        addField(new BooleanFieldEditor(VellumPreferences.REMEMBER_PASSWORD,
+                "Remember my pass&word (stored in the platform's secure storage)", getFieldEditorParent()));
     }
 }
