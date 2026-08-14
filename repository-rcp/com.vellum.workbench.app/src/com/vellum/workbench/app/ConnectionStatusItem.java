@@ -41,14 +41,14 @@ public final class ConnectionStatusItem extends ContributionItem {
         label = new CLabel(parent, SWT.NONE);
         WorkbenchSession.addSessionListener(sessionListener);
         rebind();
-        update();
+        repaint();
     }
 
     /** A connection appeared or went away: subscribe to the new connection's state machines and repaint. */
     private void onStateChangedAsync() {
         runOnUi(() -> {
             rebind();
-            update();
+            repaint();
         });
     }
 
@@ -74,11 +74,16 @@ public final class ConnectionStatusItem extends ContributionItem {
     }
 
     private void repaintAsync() {
-        runOnUi(this::update);
+        runOnUi(this::repaint);
     }
 
-    /** Compute and paint the current status. Runs on the UI thread; no-op if the control is gone. */
-    private void update() {
+    /**
+     * Compute and paint the current status. Runs on the UI thread; no-op if the control is gone.
+     *
+     * <p>Named {@code repaint}, not {@code update}: {@link ContributionItem#update()} is a {@code public} framework
+     * hook, so a {@code private void update()} here would illegally narrow its visibility.
+     */
+    private void repaint() {
         if (label == null || label.isDisposed()) {
             return;
         }
