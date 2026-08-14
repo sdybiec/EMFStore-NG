@@ -23,6 +23,7 @@
     <module>repository-core</module>
     <module>repository-client</module>
     <module>repository-server</module>
+    <module>repository-dist</module>
     <module>repository-emf</module>
     <module>repository-cli</module>
     <module>repository-transport-hessian</module>

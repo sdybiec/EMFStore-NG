@@ -1,0 +1,11 @@
+#!/bin/sh
+# Vellum standalone server launcher.
+#
+# Runs com.humanfactor.emf.repository.launch.ServerLauncher against every jar in ../lib. This distribution ships the
+# embedded Jetty jars, so the default vellum.http.provider=auto resolves to Jetty (HTTP/2, real per-request timeouts,
+# WebSocket presence). Force a host explicitly with VELLUM_HTTP_PROVIDER=jetty|jdk. Configure everything else through
+# VELLUM_* environment variables (see docs/config-reference.md) — e.g. VELLUM_REPOSITORY_PORT, VELLUM_ADMIN_PORT,
+# VELLUM_DB_URL, VELLUM_USERS. Extra JVM flags go in JAVA_OPTS.
+set -e
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec java ${JAVA_OPTS:-} -cp "$DIR/lib/*" com.humanfactor.emf.repository.launch.ServerLauncher "$@"

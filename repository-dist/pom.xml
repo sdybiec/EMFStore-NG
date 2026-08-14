@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-dist</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Vellum (standalone server distribution)</name>
+  <description>The runnable standalone server distribution: repository-server plus its runtime dependencies AND the
+    embedded Jetty jars (which repository-server itself keeps `provided`, so its own artifact stays lean for
+    embedders). Because Jetty is on this distribution's classpath, the default vellum.http.provider=auto resolves to
+    Jetty (HTTP/2, real per-request timeouts, WebSocket presence). Contrast repository-server's own target/server-dist,
+    which is the lean, Jetty-less bundle the workbench ships for the single-user Local Vellum (which pins
+    vellum.http.provider=jdk). Assembled under target/vellum-server/{lib,bin} with copy-dependencies + resources — the
+    same plain-Maven mechanism repository-server uses, so no new build plugins.</description>
+
+  <dependencies>
+    <!-- The server tier and, transitively, repository-core + slf4j-api + the h2 driver (h2 is runtime-scoped in
+         repository-server so it reaches this distribution's classpath). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+    </dependency>
+
+    <!-- The embedded Jetty 12 host. repository-server declares these `provided` (its default host is the zero-dep JDK
+         one), so they do NOT transit to this distribution — declare them here at runtime scope so copy-dependencies
+         places them in lib/. Their presence is exactly what makes vellum.http.provider=auto pick Jetty. -->
+    <dependency>
+      <groupId>org.eclipse.jetty.ee10</groupId>
+      <artifactId>jetty-ee10-servlet</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.http2</groupId>
+      <artifactId>jetty-http2-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-alpn-java-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.ee10.websocket</groupId>
+      <artifactId>jetty-ee10-websocket-jetty-server</artifactId>
+    </dependency>
+    <!-- No slf4j binding is bundled: like the rest of the project, the server runs against slf4j's NOP provider by
+         default (repository-server ships only slf4j-api). Drop a binding jar into lib/ to capture logs — see README. -->
+  </dependencies>
+
+  <build>
+    <finalName>vellum-server</finalName>
+    <plugins>
+      <!-- lib/: this distribution's full runtime closure — repository-server + repository-core + slf4j-api +
+           slf4j-simple + h2 + the Jetty jars. includeScope=runtime pulls compile- and runtime-scoped artifacts
+           (the Jetty deps above are compile-scoped here). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-runtime-deps-to-dist</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-dependencies</goal>
+            </goals>
+            <configuration>
+              <includeScope>runtime</includeScope>
+              <outputDirectory>${project.build.directory}/vellum-server/lib</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- bin/ launcher scripts + README: java -cp "lib/*" com.humanfactor.emf.repository.launch.ServerLauncher. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-dist-files</id>
+            <phase>package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/vellum-server</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/src/main/dist</directory>
+                  <filtering>false</filtering>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
