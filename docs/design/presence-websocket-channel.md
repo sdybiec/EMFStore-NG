@@ -224,8 +224,9 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
      into the same opaque pointer (`element`, `element#42`, `element#10-25`), so presence can be caret-precise with no
      wire/hub/relay change — the server still never interprets the pointer. `PresenceRegistry.peersAt` matches by element
      (a caret-bearing peer keeps its "also here"), and `cursorsAt(projectId, element)` returns the peers whose caret is
-     on that element, paired with their parsed location, for a caret-painting editor; `PresenceService.announceHere` has a
-     `PresenceLocation` overload for an editor to push its caret. Pinned by `PresenceLocationTest` and `PresenceRegistryTest`.
+     on that element, paired with their parsed location, for a caret-painting editor; `PresenceService.announceLocation`
+     lets an editor push its caret (a distinct name from the element-level `announceHere`, so a `null` element stays
+     unambiguous). Pinned by `PresenceLocationTest` and `PresenceRegistryTest`.
      Rendering remote carets awaits a text-capable editor (the current EMF editors are tree/form) — the channel is ready.
 6. **Cross-node fan-out — done.** A `PresenceRelay` seam (the presence sibling of `AdminEventBus`) carries node-level
    PRESENT/ABSENT updates between hubs: `PresenceRelay.none()` is the single-node default, `JdbcPresenceRelay` is the

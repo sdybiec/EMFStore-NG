@@ -240,9 +240,10 @@ public final class PresenceService {
     /**
      * As {@link #announceHere(String, ModelElementId)} but to character precision — a caret or selection within an
      * element (character-level cursors). A text-capable editor calls this as the caret moves; {@code null} resolves to
-     * the project root. The caret rides the same opaque pointer, so the server and channel are unchanged.
+     * the project root. The caret rides the same opaque pointer, so the server and channel are unchanged. A distinct
+     * name (not an overload) keeps {@code announceHere(projectId, null)} unambiguous for the element-level callers.
      */
-    public synchronized void announceHere(String projectId, PresenceLocation location) {
+    public synchronized void announceLocation(String projectId, PresenceLocation location) {
         announceAt(projectId, location == null ? ROOT : location.toPointer());
     }
 
