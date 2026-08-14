@@ -151,13 +151,14 @@ public final class ServerLauncher {
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
-                             boolean eventsEnabled) {
+                             boolean eventsEnabled, boolean presenceEnabled) {
             /**
              * No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout;
-             * version-event SSE off (opt in with {@code vellum.events.enabled=true} so clients auto-update on commit).
+             * version-event SSE off (opt in with {@code vellum.events.enabled=true} so clients auto-update on commit);
+             * presence off (opt in with {@code vellum.presence.enabled=true}, requires the jetty provider).
              */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false);
+                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false, false);
             }
         }
 
@@ -347,8 +348,9 @@ public final class ServerLauncher {
             long requestTimeoutMillis =
                     cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
             boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
+            boolean presenceEnabled = cfg.getBoolean(VellumConfigKeys.PRESENCE_ENABLED, false);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
-                    tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled);
+                    tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -690,7 +692,17 @@ public final class ServerLauncher {
                     ? new JettyHttpServer(repository::handle, config.repositoryPort(),
                             tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                     : new JettyHttpServer(repository::handle, config.repositoryPort()))
-                    .withRequestTimeout(requestTimeout).start();
+                    .withRequestTimeout(requestTimeout);
+            if (config.tuning().presenceEnabled()) {
+                // Ephemeral presence on the repository host (WebSocket, so Jetty only). READ-gated at the handshake
+                // by the same session/ACL the version-event stream uses; a revoked READ severs the user's sockets.
+                com.humanfactor.emf.repository.presence.PresenceHub presenceHub =
+                        new com.humanfactor.emf.repository.presence.PresenceHub();
+                secured.withRevocationListener(presenceHub::disconnect);
+                jettyRepository.withPresence(presenceHub,
+                        new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions));
+            }
+            jettyRepository.start();
             JettyHttpServer jettyAdmin = (config.isAdminTls()
                     ? new JettyHttpServer(admin::handle, config.adminPort(),
                             tls(config.adminTlsKeystore(), config.adminTlsPassword()))
@@ -978,10 +990,13 @@ public final class ServerLauncher {
                         config.isHessianTls() ? "[TLS]" : "[plaintext]")
                 : "";
         String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
-        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%n",
+        boolean presenceOn = config.tuning().presenceEnabled()
+                && "jetty".equalsIgnoreCase(config.tuning().httpProvider());
+        String presence = presenceOn ? ", presence on (WebSocket)" : "";
+        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                hessian, backend, events);
+                hessian, backend, events, presence);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
     }

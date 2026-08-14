@@ -202,6 +202,14 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
 Phases 1–4 deliver live, cross-client presence on a single Jetty node — the whole feature for the demo and small
 teams. 5 makes it visible; 6 scales it out.
 
+**Production wiring — done.** `ServerLauncher` mounts presence on the Jetty repository host and wires
+`SecuredRepositoryService.withRevocationListener(hub::disconnect)` when opted in via `vellum.presence.enabled=true`
+(off by default, and only under `vellum.http.provider=jetty` — presence is WebSocket-only). The handshake is
+READ-gated by `RepositoryPresenceAuthorizer`, which resolves the session and requires READ through the same
+`headOf` the version-event stream uses (unit-tested over the real login/ACL/revoke stack). `PresenceLauncherTest`
+boots a node through the actual launcher and proves it end-to-end: two authorized users see each other, a user
+without READ is denied at the handshake, and presence is absent when the flag is off.
+
 ## Open decisions for sign-off
 
 1. **Jetty-only acceptable?** Presence requires the Jetty host; JDK-default deployments get none. (Recommended: yes —
