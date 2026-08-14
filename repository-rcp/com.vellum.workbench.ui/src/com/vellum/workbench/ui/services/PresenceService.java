@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
@@ -11,6 +11,8 @@ import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;

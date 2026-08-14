@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.preferences;
 
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.jface.preference.IPreferenceStore;

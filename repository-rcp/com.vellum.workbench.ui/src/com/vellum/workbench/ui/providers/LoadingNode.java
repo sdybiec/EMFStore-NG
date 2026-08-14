@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.providers;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 

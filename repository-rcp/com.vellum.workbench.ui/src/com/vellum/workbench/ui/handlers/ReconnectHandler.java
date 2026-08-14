@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connectivity;
-import com.vellum.workbench.ui.SyncEngineService;
+import com.vellum.workbench.ui.services.SyncEngineService;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

@@ -1,8 +1,8 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.vellum.workbench.ui.BlobActions;
 import com.vellum.workbench.ui.PermissionsView;
+import com.vellum.workbench.ui.actions.BlobActions;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.commands.ExecutionException;

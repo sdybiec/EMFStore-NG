@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.actions;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 

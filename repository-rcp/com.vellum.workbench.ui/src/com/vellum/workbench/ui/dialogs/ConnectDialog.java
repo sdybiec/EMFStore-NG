@@ -1,8 +1,8 @@
 package com.vellum.workbench.ui.dialogs;
 
-import com.vellum.workbench.ui.RepositoryConnector;
-import com.vellum.workbench.ui.VellumPreferences;
 import com.vellum.workbench.ui.handlers.ConnectHandler;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
+import com.vellum.workbench.ui.session.RepositoryConnector;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;

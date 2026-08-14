@@ -2,8 +2,8 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.vellum.workbench.ui.AutoUpdateService;
-import com.vellum.workbench.ui.BlobActions;
+import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.services.AutoUpdateService;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

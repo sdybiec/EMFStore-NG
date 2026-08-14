@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.vellum.workbench.ui.RepositorySession;
-import com.vellum.workbench.ui.WorkbenchSession;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 

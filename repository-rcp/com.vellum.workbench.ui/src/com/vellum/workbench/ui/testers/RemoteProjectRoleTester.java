@@ -1,7 +1,8 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.testers;
 
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.security.Role;
+import com.vellum.workbench.ui.actions.RemoteRoles;
 import org.eclipse.core.expressions.PropertyTester;
 
 /**

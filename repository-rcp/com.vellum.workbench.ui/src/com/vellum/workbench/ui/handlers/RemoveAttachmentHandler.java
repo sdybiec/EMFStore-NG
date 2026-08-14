@@ -2,8 +2,8 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
-import com.vellum.workbench.ui.BlobActions;
-import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

@@ -1,6 +1,7 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.testers;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.expressions.PropertyTester;
 
 /**

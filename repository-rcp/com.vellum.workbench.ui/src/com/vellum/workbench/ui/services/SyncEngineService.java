@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
@@ -11,8 +11,10 @@ import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connecti
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
-import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
+import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;

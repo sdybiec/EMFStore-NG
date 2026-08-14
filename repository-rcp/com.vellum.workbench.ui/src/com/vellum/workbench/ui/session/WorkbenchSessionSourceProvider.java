@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.session;
 
 import java.util.HashMap;
 import java.util.Map;

@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.dialogs;
 
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
-import com.vellum.workbench.ui.Hashes;
+import com.vellum.workbench.ui.actions.Hashes;
 import com.vellum.workbench.ui.changetree.ChangeTree;
 import com.vellum.workbench.ui.handlers.UpdateHandler;
 import org.eclipse.jface.dialogs.IDialogConstants;

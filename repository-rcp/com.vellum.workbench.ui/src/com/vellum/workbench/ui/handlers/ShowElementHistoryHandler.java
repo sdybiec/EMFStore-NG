@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.vellum.workbench.ui.HistoryBrowserView;
-import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -17,7 +17,13 @@ import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.version.Branch;
+import com.vellum.workbench.ui.HistoryBrowserView;
+import com.vellum.workbench.ui.ModelExplorerView;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
+import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;

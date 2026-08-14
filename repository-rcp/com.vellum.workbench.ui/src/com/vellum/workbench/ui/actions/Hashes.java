@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.actions;
 
 /** Short forms of content/version hashes for compact table cells (drill-down {@code vellum-rcp-history-browser.md}). */
 final public class Hashes {

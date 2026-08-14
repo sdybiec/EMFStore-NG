@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.actions;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
@@ -8,6 +8,10 @@ import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
+import com.vellum.workbench.ui.ModelExplorerView;
+import com.vellum.workbench.ui.providers.StructuredEntry;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.Locale;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

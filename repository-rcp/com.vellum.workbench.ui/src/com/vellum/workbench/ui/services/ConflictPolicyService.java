@@ -1,10 +1,11 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicyStore;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.function.BiConsumer;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;

@@ -1,9 +1,9 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.vellum.workbench.ui.RepositoryConnector;
-import com.vellum.workbench.ui.RepositorySession;
-import com.vellum.workbench.ui.WorkbenchSession;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
+import com.vellum.workbench.ui.session.RepositoryConnector;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

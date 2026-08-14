@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.actions;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
@@ -7,7 +7,9 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.handlers.ShareHandler;
+import com.vellum.workbench.ui.session.RepositorySession;
 import java.time.Instant;
 
 /**

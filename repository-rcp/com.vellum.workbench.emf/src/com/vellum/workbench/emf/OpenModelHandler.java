@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.ModelElement;
-import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;

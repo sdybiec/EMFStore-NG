@@ -1,11 +1,11 @@
 package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.vellum.workbench.ui.AutoUpdateService;
-import com.vellum.workbench.ui.PresenceService;
-import com.vellum.workbench.ui.SyncEngineService;
-import com.vellum.workbench.ui.VellumPreferences;
-import com.vellum.workbench.ui.WorkbenchSession;
+import com.vellum.workbench.ui.services.AutoUpdateService;
+import com.vellum.workbench.ui.services.PresenceService;
+import com.vellum.workbench.ui.services.SyncEngineService;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.Command;
 import org.eclipse.core.commands.State;
 import org.eclipse.ui.PlatformUI;

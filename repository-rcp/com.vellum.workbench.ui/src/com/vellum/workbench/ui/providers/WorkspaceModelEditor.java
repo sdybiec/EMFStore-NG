@@ -1,4 +1,6 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.providers;
+
+import com.vellum.workbench.ui.services.AutoUpdateService;
 
 /**
  * A workbench editor that materializes a live workspace project and can re-materialize it on demand. Lets the

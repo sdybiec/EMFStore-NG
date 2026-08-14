@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.vellum.workbench.ui.ModelExplorerView;
-import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;

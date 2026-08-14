@@ -1,6 +1,6 @@
 package com.vellum.workbench.app;
 
-import com.vellum.workbench.ui.WorkbenchSession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;

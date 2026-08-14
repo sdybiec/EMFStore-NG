@@ -1,4 +1,4 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.session;
 
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import java.util.List;
@@ -10,5 +10,5 @@ import java.util.List;
  * the tree's content/label providers and the command enablement (which keys off {@link RemoteProjectEntry}) stay
  * simple — project actions never light up on the server node itself.
  */
-record RepositoryServerNode(String label, List<RemoteProjectEntry> projects) {
+public record RepositoryServerNode(String label, List<RemoteProjectEntry> projects) {
 }

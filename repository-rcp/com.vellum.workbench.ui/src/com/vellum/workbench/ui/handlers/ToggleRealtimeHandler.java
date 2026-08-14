@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.vellum.workbench.ui.AutoUpdateService;
-import com.vellum.workbench.ui.VellumPreferences;
+import com.vellum.workbench.ui.preferences.VellumPreferences;
+import com.vellum.workbench.ui.services.AutoUpdateService;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.commands.ExecutionException;

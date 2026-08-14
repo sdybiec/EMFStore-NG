@@ -3,7 +3,7 @@ package com.vellum.workbench.emf;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
-import com.vellum.workbench.ui.StructuredEntry;
+import com.vellum.workbench.ui.providers.StructuredEntry;
 import java.util.Map;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;

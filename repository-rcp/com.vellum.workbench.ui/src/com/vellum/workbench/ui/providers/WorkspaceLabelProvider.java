@@ -1,8 +1,10 @@
-package com.vellum.workbench.ui;
+package com.vellum.workbench.ui.providers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
+import com.vellum.workbench.ui.services.PresenceService;
+import com.vellum.workbench.ui.services.SyncEngineService;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.ui.ISharedImages;

@@ -3,7 +3,7 @@ package com.vellum.workbench.ui.dialogs;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
 import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.vellum.workbench.ui.Hashes;
+import com.vellum.workbench.ui.actions.Hashes;
 import com.vellum.workbench.ui.changetree.ChangeTree;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;

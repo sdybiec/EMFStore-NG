@@ -646,19 +646,19 @@
       <page
             id="com.vellum.workbench.ui.preferences"
             name="Vellum"
-            class="com.vellum.workbench.ui.VellumPreferencePage"/>
+            class="com.vellum.workbench.ui.preferences.VellumPreferencePage"/>
    </extension>
 
    <extension
          point="org.eclipse.core.runtime.preferences">
-      <initializer class="com.vellum.workbench.ui.VellumPreferenceInitializer"/>
+      <initializer class="com.vellum.workbench.ui.preferences.VellumPreferenceInitializer"/>
    </extension>
 
    <!-- Connection state as a core-expression variable, driving the enabledWhen expressions below. -->
    <extension
          point="org.eclipse.ui.services">
       <sourceProvider
-            provider="com.vellum.workbench.ui.WorkbenchSessionSourceProvider">
+            provider="com.vellum.workbench.ui.session.WorkbenchSessionSourceProvider">
          <variable
                name="com.vellum.workbench.connected"
                priorityLevel="workbench"/>
@@ -675,7 +675,7 @@
             type="java.lang.Object"
             namespace="com.vellum.workbench.ui"
             properties="remoteRole"
-            class="com.vellum.workbench.ui.RemoteProjectRoleTester"/>
+            class="com.vellum.workbench.ui.testers.RemoteProjectRoleTester"/>
       <!-- Registered on java.lang.Object for the same reason as remoteRole above: the 'onServer' property is
            evaluated against arbitrary workbench selections, so a tester must always be found. It returns false for
            any receiver that is not a project row / structure node. -->
@@ -684,7 +684,7 @@
             type="java.lang.Object"
             namespace="com.vellum.workbench.ui"
             properties="onServer"
-            class="com.vellum.workbench.ui.ProjectStateTester"/>
+            class="com.vellum.workbench.ui.testers.ProjectStateTester"/>
    </extension>
 
    <extension
@@ -705,7 +705,7 @@
             <iterate ifEmpty="false">
                <or>
                   <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectNode"/>
-                  <instanceof value="com.vellum.workbench.ui.StructuredEntry"/>
+                  <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
                </or>
             </iterate>
          </with>
@@ -773,7 +773,7 @@
       <definition id="com.vellum.workbench.structureNodeSelected">
          <with variable="selection">
             <iterate ifEmpty="false">
-               <instanceof value="com.vellum.workbench.ui.StructuredEntry"/>
+               <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
             </iterate>
          </with>
       </definition>
