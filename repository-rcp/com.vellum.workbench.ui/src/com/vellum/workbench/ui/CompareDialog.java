@@ -53,15 +53,11 @@ public final class CompareDialog extends TitleAreaDialog {
             none.setEnabled(false);
             none.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         } else {
-            TreeViewer changes = new TreeViewer(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+            TreeViewer changes = ChangeTree.create(form, diff.operations(), names);
             GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
             opData.heightHint = 200;
             opData.widthHint = 460;
             changes.getControl().setLayoutData(opData);
-            changes.setContentProvider(new ChangeTreeContentProvider());
-            changes.setLabelProvider(new ChangeTreeLabelProvider(names));
-            changes.setInput(diff.operations());
-            changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
         }
         return area;
     }

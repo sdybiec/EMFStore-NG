@@ -77,6 +77,14 @@ would invert the kit→client dependency).
 `MergeDescriptions` is unit-tested (`MergeDescriptionsTest`); the tree providers and the element-aware renderer are the
 same tested kit pieces the commit path uses.
 
+**Lazy tree for large change sets.** The change tree is <em>virtual</em>: `ChangeTreeContentProvider` is an
+`ILazyTreeContentProvider` that computes a node's children on demand by index (an `O(1)` list lookup — affected
+element, then sub-operations), and the shared `ChangeTree.create(parent, roots, names)` helper builds every dialog's
+`SWT.VIRTUAL` viewer, so a change set of thousands of operations only ever materializes the visible rows. Auto-expand
+to level 2 is applied only below a root-count threshold (so a huge set stays collapsed and instant); hash lookup is
+off, because the same element can appear under several operations (equal `AffectedElement` leaves) and the lazy tree is
+keyed by `(parent, index)`, not by element identity.
+
 ```mermaid
 classDiagram
   class OperationsTree {

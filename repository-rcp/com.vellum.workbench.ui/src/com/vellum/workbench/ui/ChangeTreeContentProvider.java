@@ -1,45 +1,79 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.operation.AbstractOperation;
-import java.util.ArrayList;
 import java.util.List;
-import org.eclipse.jface.viewers.ITreeContentProvider;
+import org.eclipse.jface.viewers.ILazyTreeContentProvider;
+import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.jface.viewers.Viewer;
 
 /**
- * The change tree behind the Commit / Sync / Update dialogs (drill-down {@code vellum-rcp-commit-update-dialogs.md}
- * §2): the canonized operations grouped by composite. The input is the list of operation roots (a commit's pending or
- * an update's incoming); a composite's children are its {@linkplain AbstractOperation#subOperations() sub-operations},
- * and every operation with a target element also gets a synthetic {@link AffectedElement} leaf (the mockup's bold
- * element node under each change). Structure only — the tree mirrors exactly the change set it previews.
+ * Lazy (virtual) content for the change tree behind the Commit / Sync / Update / Compare dialogs (drill-down
+ * {@code vellum-rcp-commit-update-dialogs.md} §2): only the <em>visible</em> rows are ever materialized as tree
+ * widgets, so a change set with thousands of operations opens instantly. The input is the list of operation roots
+ * (a commit's pending, an update's incoming, a diff's operations); an operation's children are a synthetic
+ * {@link AffectedElement} leaf (when it has a target element) followed by its
+ * {@linkplain AbstractOperation#subOperations() sub-operations}. Each child is computed on demand by index — an
+ * {@code O(1)} list lookup — never by walking the whole set.
  */
-final class ChangeTreeContentProvider implements ITreeContentProvider {
+final class ChangeTreeContentProvider implements ILazyTreeContentProvider {
+
+    private TreeViewer viewer;
+    private List<?> roots = List.of();
 
     @Override
-    public Object[] getElements(Object input) {
-        return input instanceof List<?> roots ? roots.toArray() : new Object[0];
+    public void inputChanged(Viewer newViewer, Object oldInput, Object newInput) {
+        this.viewer = (TreeViewer) newViewer;
+        this.roots = newInput instanceof List<?> list ? list : List.of();
     }
 
     @Override
-    public Object[] getChildren(Object node) {
-        if (node instanceof AbstractOperation op) {
-            List<Object> children = new ArrayList<>();
-            if (op.modelElementId() != null) {
-                children.add(new AffectedElement(op.modelElementId())); // the element the op acts on, first
-            }
-            children.addAll(op.subOperations()); // then the nested changes (composites)
-            return children.toArray();
+    public void updateChildCount(Object element, int currentChildCount) {
+        int count = childCount(element);
+        if (count != currentChildCount) {
+            viewer.setChildCount(element, count);
         }
-        return new Object[0]; // an AffectedElement is a leaf
     }
 
     @Override
-    public boolean hasChildren(Object node) {
-        return node instanceof AbstractOperation op
-                && (op.modelElementId() != null || !op.subOperations().isEmpty());
+    public void updateElement(Object parent, int index) {
+        Object child = childAt(parent, index);
+        if (child == null) {
+            return;
+        }
+        viewer.replace(parent, index, child);
+        viewer.setChildCount(child, childCount(child)); // so the row shows an expander only if it has children
     }
 
     @Override
-    public Object getParent(Object node) {
-        return null; // not needed for a preview tree; reveal/expand work without it
+    public Object getParent(Object element) {
+        return null; // navigation-by-parent (reveal/select) is unused in the read-only preview dialogs
+    }
+
+    /** The child count of a node: the root list, an operation's element+sub-ops, or 0 for an element leaf. */
+    private int childCount(Object node) {
+        if (node instanceof AbstractOperation op) {
+            return (op.modelElementId() != null ? 1 : 0) + op.subOperations().size();
+        }
+        if (node instanceof List<?> list) { // the input: the operation roots
+            return list.size();
+        }
+        return 0; // an AffectedElement is a leaf
+    }
+
+    /** The {@code index}-th child of {@code parent} (affected element first, then sub-operations), or null. */
+    private Object childAt(Object parent, int index) {
+        if (parent instanceof List<?> list) {
+            return index >= 0 && index < list.size() ? list.get(index) : null;
+        }
+        if (parent instanceof AbstractOperation op) {
+            int elementSlots = op.modelElementId() != null ? 1 : 0;
+            if (index < elementSlots) {
+                return new AffectedElement(op.modelElementId());
+            }
+            List<AbstractOperation> subs = op.subOperations();
+            int subIndex = index - elementSlots;
+            return subIndex >= 0 && subIndex < subs.size() ? subs.get(subIndex) : null;
+        }
+        return null;
     }
 }

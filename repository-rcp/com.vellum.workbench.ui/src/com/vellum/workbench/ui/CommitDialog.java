@@ -57,16 +57,12 @@ public final class CommitDialog extends TitleAreaDialog {
         form.setLayout(new GridLayout(1, false));
 
         new Label(form, SWT.NONE).setText("Changes:");
-        // A tree grouped by composite: each operation carries a kind icon, and expands to its affected element and any
-        // nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
-        TreeViewer changes = new TreeViewer(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        // A lazy tree grouped by composite: each operation carries a kind icon, and expands to its affected element
+        // and any nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
+        TreeViewer changes = ChangeTree.create(form, preview.operations(), viewModel.nameResolver());
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
         changes.getControl().setLayoutData(opData);
-        changes.setContentProvider(new ChangeTreeContentProvider());
-        changes.setLabelProvider(new ChangeTreeLabelProvider(viewModel.nameResolver()));
-        changes.setInput(preview.operations());
-        changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
 
         java.util.List<String> previous = viewModel.previousMessages();
         if (!previous.isEmpty()) {

@@ -50,14 +50,10 @@ public final class UpdateDialog extends TitleAreaDialog {
         new Label(form, SWT.NONE).setText(
                 "From " + Hashes.shortHash(idOf(preview.base())) + " → " + Hashes.shortHash(idOf(preview.head())));
 
-        TreeViewer changes = new TreeViewer(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        TreeViewer changes = ChangeTree.create(form, preview.incoming(), names);
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
         changes.getControl().setLayoutData(opData);
-        changes.setContentProvider(new ChangeTreeContentProvider());
-        changes.setLabelProvider(new ChangeTreeLabelProvider(names));
-        changes.setInput(preview.incoming());
-        changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
         return area;
     }
 
