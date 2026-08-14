@@ -104,6 +104,30 @@
           </execution>
         </executions>
       </plugin>
+
+      <!-- Package the assembled target/vellum-server tree into vellum-server.tar.gz (unpacks to vellum-server/, bin/
+           scripts executable). Runs after copy-dependencies + copy-resources in the same package phase, so it archives
+           the tree they produced rather than re-deriving it. This tar.gz becomes the module's build artifact. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-assembly-plugin</artifactId>
+        <version>3.7.1</version>
+        <configuration>
+          <appendAssemblyId>false</appendAssemblyId>
+          <descriptors>
+            <descriptor>${project.basedir}/src/assembly/dist.xml</descriptor>
+          </descriptors>
+        </configuration>
+        <executions>
+          <execution>
+            <id>archive-dist</id>
+            <phase>package</phase>
+            <goals>
+              <goal>single</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 </project>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.1.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.1.0 http://maven.apache.org/xsd/assembly-2.1.0.xsd">
+  <id>dist</id>
+  <formats>
+    <format>tar.gz</format>
+  </formats>
+  <!-- Unpacks to a single vellum-server/ directory (lib/, bin/, README.md). -->
+  <baseDirectory>vellum-server</baseDirectory>
+
+  <fileSets>
+    <!-- The assembled tree (lib/ + README) minus bin, which is added below with the executable bit. copy-dependencies
+         and copy-resources populate target/vellum-server earlier in the same package phase. -->
+    <fileSet>
+      <directory>${project.build.directory}/vellum-server</directory>
+      <outputDirectory></outputDirectory>
+      <fileMode>0644</fileMode>
+      <directoryMode>0755</directoryMode>
+      <excludes>
+        <exclude>bin/**</exclude>
+      </excludes>
+    </fileSet>
+    <!-- Launcher scripts, made executable in the archive. -->
+    <fileSet>
+      <directory>${project.build.directory}/vellum-server/bin</directory>
+      <outputDirectory>bin</outputDirectory>
+      <fileMode>0755</fileMode>
+      <directoryMode>0755</directoryMode>
+    </fileSet>
+  </fileSets>
+</assembly>
