@@ -92,6 +92,15 @@ label, its element name, or any descendant matches the case-insensitive query â€
 composite â€” and the tree is re-`setInput` with the result. Because the filter matches against exactly what
 `ElementAwareOperationRenderer` renders, what you filter is what you see.
 
+**Metamodel icons.** The affected-element leaf shows the element's own metamodel icon when one is available. The seam
+stays out of EMF: the EMF-free UI bundle defines `ElementIcons` + the `ElementTypeIcons` registry, and the label
+provider paints `ElementTypeIcons.iconFor(names.typeOf(id))` (the type comes from `NameResolver.typeOf`), falling back
+to the generic element icon. The EMF integration bundle contributes `EmfElementIcons` at start-up (`MetamodelStartup`):
+it finds the `EClass` by name across the registered metamodels and asks a `ComposedAdapterFactory` over the
+<b>generated</b> EMF.Edit item-provider registry for the icon. A metamodel that ships generated `.edit` code gets its
+real per-type icons; a dynamic/reflective metamodel (a bare `.ecore`) has no generated provider, so the lookup returns
+`null` and the generic icon stands.
+
 ```mermaid
 classDiagram
   class OperationsTree {

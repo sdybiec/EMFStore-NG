@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
@@ -17,7 +18,8 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
  * Labels and icons for the change tree (drill-down {@code vellum-rcp-commit-update-dialogs.md} §2). An operation's text
  * comes from the shared {@link ElementAwareOperationRenderer} (human sentences with element names resolved through the
  * {@link NameResolver}) and its icon from the semantic {@link OperationKinds#classify kind}; an {@link AffectedElement}
- * shows the model-element icon and its resolved display name. Icons are created lazily and disposed with the provider,
+ * shows its resolved display name and — when {@link ElementTypeIcons} can supply one for the element's metamodel type
+ * — the type's own icon, else a generic element icon. Icons are created lazily and disposed with the provider,
  * mirroring {@code ModelRepositoriesView}.
  */
 final class ChangeTreeLabelProvider extends LabelProvider {
@@ -25,6 +27,9 @@ final class ChangeTreeLabelProvider extends LabelProvider {
     private final NameResolver names;
     private final OperationRenderer renderer;
     private final Map<String, Image> images = new HashMap<>();
+    // Per metamodel-type icons from ElementTypeIcons; Optional.empty() caches "this type has no icon" so we do not
+    // re-ask the provider on every row.
+    private final Map<String, Optional<Image>> typeIcons = new HashMap<>();
 
     /** @param names resolves element ids to display names; drives both the operation sentences and the element leaves */
     ChangeTreeLabelProvider(NameResolver names) {
@@ -48,10 +53,25 @@ final class ChangeTreeLabelProvider extends LabelProvider {
         if (node instanceof AbstractOperation op) {
             return icon(iconPath(OperationKinds.classify(op)));
         }
-        if (node instanceof AffectedElement) {
-            return icon("icons/change_element.svg");
+        if (node instanceof AffectedElement element) {
+            return elementIcon(element);
         }
         return null;
+    }
+
+    /** The element's metamodel-type icon when one is available (EMF.Edit), else the generic element icon. */
+    private Image elementIcon(AffectedElement element) {
+        String type = names.typeOf(element.id());
+        if (type != null) {
+            Optional<Image> typeIcon = typeIcons.computeIfAbsent(type, t -> {
+                ImageDescriptor descriptor = ElementTypeIcons.iconFor(t);
+                return Optional.ofNullable(descriptor == null ? null : descriptor.createImage());
+            });
+            if (typeIcon.isPresent()) {
+                return typeIcon.get();
+            }
+        }
+        return icon("icons/change_element.svg");
     }
 
     private static String iconPath(OperationKind kind) {
@@ -86,6 +106,10 @@ final class ChangeTreeLabelProvider extends LabelProvider {
             }
         }
         images.clear();
+        for (Optional<Image> typeIcon : typeIcons.values()) {
+            typeIcon.ifPresent(Image::dispose);
+        }
+        typeIcons.clear();
         super.dispose();
     }
 }

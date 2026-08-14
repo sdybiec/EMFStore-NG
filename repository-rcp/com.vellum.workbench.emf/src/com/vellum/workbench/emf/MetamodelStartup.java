@@ -46,6 +46,13 @@ public final class MetamodelStartup implements IStartup {
         } catch (RuntimeException failed) {
             log(IStatus.WARNING, "Could not register the bundled sample metamodels: " + failed.getMessage());
         }
+
+        try {
+            // Let the change tree (Commit/Update/Compare) show each element's metamodel icon via EMF.Edit.
+            com.vellum.workbench.ui.ElementTypeIcons.set(new EmfElementIcons());
+        } catch (RuntimeException failed) {
+            log(IStatus.WARNING, "Could not install element-type icons: " + failed.getMessage());
+        }
     }
 
     private static void log(int severity, String message) {

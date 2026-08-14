@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.humanfactor.emf.repository.model.InMemoryModelElement;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -68,5 +69,26 @@ class NameResolverTest {
     void withCapturedElementsReturnsTheBaseWhenThereAreNoCaptures() {
         NameResolver base = NameResolver.byId();
         assertEquals(base, NameResolver.withCapturedElements(base, List.of()));
+    }
+
+    @Test
+    void typeOfResolvesTheElementTypeOrNull() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(element("e1", "Employee", "Jochen Krause"));
+        NameResolver resolver = NameResolver.forProject(project);
+
+        assertEquals("Employee", resolver.typeOf(id("e1")));
+        assertNull(resolver.typeOf(id("missing")), "an unknown element has no type");
+        assertNull(NameResolver.byId().typeOf(id("e1")), "the id-only resolver knows no types");
+    }
+
+    @Test
+    void withCapturedElementsResolvesADeletedElementType() {
+        List<AbstractOperation> ops = List.of(
+                new CreateDeleteOperation(List.of(element("d1", "Invoice", "2013-456")), true));
+        NameResolver resolver = NameResolver.withCapturedElements(NameResolver.byId(), ops);
+
+        assertEquals("Invoice", resolver.typeOf(id("d1")), "the deleted element's type comes from the capture");
+        assertNull(resolver.typeOf(id("other")), "and falls back to the base resolver otherwise");
     }
 }
