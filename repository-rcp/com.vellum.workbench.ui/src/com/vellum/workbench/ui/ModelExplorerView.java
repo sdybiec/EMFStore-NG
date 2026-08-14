@@ -57,6 +57,7 @@ public final class ModelExplorerView extends ViewPart {
     private WorkspaceListener listener;
     private Runnable sessionListener;
     private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
+    private AutoCloseable syncStatusSubscription;   // refreshes badges on engine status changes (drain/conflict/sync)
     private boolean linkWithEditor;
     private IPartListener2 partListener;
 
@@ -83,6 +84,9 @@ public final class ModelExplorerView extends ViewPart {
         bindModel();
         sessionListener = this::onSessionChanged;
         WorkbenchSession.addSessionListener(sessionListener);
+        // Refresh the sync-status badges when the engine reports a change (a background outbox drain, an update
+        // conflict, a commit finishing). This subscription persists across reconnects, so it is not rebound per session.
+        syncStatusSubscription = SyncEngineService.get().addStatusListener((projectId, status) -> refreshAsync());
     }
 
     /** The view's local affordances (toolbar + view menu): Refresh, Collapse All, and a Link-with-Editor toggle. */
@@ -329,6 +333,13 @@ public final class ModelExplorerView extends ViewPart {
             model.removeListener(listener);
         }
         closeConnectivitySubscription();
+        if (syncStatusSubscription != null) {
+            try {
+                syncStatusSubscription.close();
+            } catch (Exception ignored) {
+                // removing a listener never fails meaningfully
+            }
+        }
         super.dispose();
     }
 }

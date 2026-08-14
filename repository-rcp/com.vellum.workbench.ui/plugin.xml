@@ -42,6 +42,9 @@
             id="com.vellum.workbench.ui.disconnect"
             name="Disconnect"/>
       <command
+            id="com.vellum.workbench.ui.reconnect"
+            name="Reconnect"/>
+      <command
             id="com.vellum.workbench.ui.checkout"
             name="Checkout"/>
       <command
@@ -152,6 +155,13 @@
       <handler
             commandId="com.vellum.workbench.ui.disconnect"
             class="com.vellum.workbench.ui.DisconnectHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.isConnected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.reconnect"
+            class="com.vellum.workbench.ui.ReconnectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
          </enabledWhen>
@@ -399,6 +409,10 @@
          <command
                commandId="com.vellum.workbench.ui.disconnect"
                label="Disconnect"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.reconnect"
+               label="Reconnect"
                style="push"/>
          <command
                commandId="com.vellum.workbench.ui.checkout"

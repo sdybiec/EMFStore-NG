@@ -85,13 +85,19 @@ public final class UpdateHandler extends AbstractHandler {
             case UP_TO_DATE -> MessageDialog.openInformation(shell, "Update",
                     project.projectId() + " is already up to date.");
             case UPDATED, MERGED -> {
+                SyncEngineService.get().clearConflicted(project.projectId()); // the update (or merge) resolved it
                 BlobActions.refreshNavigator(event);
                 MessageDialog.openInformation(shell, "Update",
                         "Updated " + project.projectId() + " to " + result.version().value() + ".");
             }
             case CONFLICT -> {
+                SyncEngineService.get().markConflicted(project.projectId()); // badge it until the merge is resolved
                 MergeSession merge = new MergeSession(sync.conflicts(), new FileConflictRenderer(space.project()));
-                new WizardDialog(shell, new MergeWizard(project.projectId(), merge, sync)).open();
+                boolean resolved = new WizardDialog(shell, new MergeWizard(project.projectId(), merge, sync)).open()
+                        == org.eclipse.jface.window.Window.OK;
+                if (resolved) {
+                    SyncEngineService.get().clearConflicted(project.projectId());
+                }
                 BlobActions.refreshNavigator(event);
             }
             default -> MessageDialog.openInformation(shell, "Update", "Update finished: " + result.status() + ".");

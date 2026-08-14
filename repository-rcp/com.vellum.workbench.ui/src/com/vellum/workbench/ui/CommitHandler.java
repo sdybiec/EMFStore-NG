@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
@@ -47,40 +48,59 @@ public final class CommitHandler extends AbstractHandler {
             return null;
         }
         String author = session.connection().session().map(UserSession::username).orElse("");
+        String projectId = project.projectId();
+        SyncEngineService engine = SyncEngineService.get();
+        String requestedMessage = null; // set once the user confirms — used to queue the commit if it fails offline
 
+        engine.markSyncing(projectId);
         try {
             ProjectSpace space = project.open();
             SyncGateway sync = new ControllerSyncGateway(session.client(), space);
-            CommitViewModel commit = new CommitViewModel(project.projectId(), sync);
+            CommitViewModel commit = new CommitViewModel(projectId, sync);
             if (!commit.canCommit()) {
-                MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + project.projectId() + ".");
+                MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + projectId + ".");
                 return null;
             }
             CommitDialog dialog = new CommitDialog(shell, commit);
             if (dialog.open() != Window.OK) {
                 return null;
             }
+            final String message = dialog.message();
+            requestedMessage = message;
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
             int uploaded = blobs.uploadPending();
             String base = space.baseVersion().value(); // the version this commit applies onto (M10 §5 range)
-            CommitResult result = WorkbenchSession.tracedVersioned("commit", project.projectId(), base,
-                    () -> commit.commit(author, dialog.message()), r -> r.status().name(),
+            CommitResult result = WorkbenchSession.tracedVersioned("commit", projectId, base,
+                    () -> commit.commit(author, message), r -> r.status().name(),
                     r -> r.isCommitted() ? r.newVersion().value() : null);
             if (result.isCommitted()) {
+                engine.clearConflicted(projectId); // a clean commit resolves any prior conflict flag
                 BlobActions.refreshNavigator(event);
                 String blobNote = uploaded > 0 ? " (" + uploaded + " blob(s) uploaded)" : "";
                 MessageDialog.openInformation(shell, "Commit",
-                        "Committed " + project.projectId() + " at " + result.newVersion().value() + blobNote + ".");
+                        "Committed " + projectId + " at " + result.newVersion().value() + blobNote + ".");
             } else if (result.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
-                MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + project.projectId() + ".");
+                MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + projectId + ".");
             } else {
                 MessageDialog.openWarning(shell, "Commit rejected",
-                        "The branch moved on — update " + project.projectId() + " and commit again.");
+                        "The branch moved on — update " + projectId + " and commit again.");
             }
         } catch (RuntimeException failed) {
-            MessageDialog.openError(shell, "Commit failed",
-                    "Could not commit " + project.projectId() + ".\n\n" + failed.getMessage());
+            ConnectivityMonitor monitor = WorkbenchSession.connectivityMonitor();
+            if (requestedMessage != null && monitor != null && monitor.isOffline()) {
+                // Offline-first: don't lose the user's commit. Queue it (with their message) for the reconnect drain;
+                // the durable commit token makes the eventual retry idempotent. The row badge shows Offline meanwhile.
+                engine.requestPush(projectId, requestedMessage);
+                MessageDialog.openInformation(shell, "Commit",
+                        projectId + " is offline — your commit is queued and will sync automatically when the "
+                                + "connection returns.");
+            } else {
+                MessageDialog.openError(shell, "Commit failed",
+                        "Could not commit " + projectId + ".\n\n" + failed.getMessage());
+            }
+        } finally {
+            engine.clearSyncing(projectId);
         }
         return null;
     }

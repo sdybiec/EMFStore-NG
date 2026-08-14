@@ -2,7 +2,6 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.graphics.Image;
@@ -25,10 +24,10 @@ public final class WorkspaceLabelProvider extends LabelProvider {
             if (!project.state().isOnServer()) {
                 return base; // a LOCAL project has nothing to synchronize — no sync badge
             }
-            // Phase 2 derives Modified/Offline/Synced from pending + connectivity; the conflicted/syncing signals
-            // arrive with the SyncEngine (Phase 3), so they are false here for now.
-            ProjectSyncStatus status = ProjectSyncStatus.of(
-                    project.hasUncommittedChanges(), false, false, currentConnectivity());
+            // The SyncEngine (Phase 3) combines the live pending state with connectivity and the transient
+            // syncing/conflicted signals into the badge — Modified / Offline / Syncing… / Conflict.
+            ProjectSyncStatus status = SyncEngineService.get()
+                    .status(project.projectId(), project.hasUncommittedChanges());
             return status.isSynced() ? base : base + "  — " + status.label();
         }
         if (element instanceof StructuredEntry entry) {
@@ -38,12 +37,6 @@ public final class WorkspaceLabelProvider extends LabelProvider {
             return "Loading…"; // shown while the project space is materialized on a background thread
         }
         return String.valueOf(element);
-    }
-
-    /** The current workspace-wide reachability, or {@code null} (treated as online) when not connected. */
-    private static ConnectivityMonitor.Connectivity currentConnectivity() {
-        ConnectivityMonitor monitor = WorkbenchSession.connectivityMonitor();
-        return monitor == null ? null : monitor.state();
     }
 
     @Override

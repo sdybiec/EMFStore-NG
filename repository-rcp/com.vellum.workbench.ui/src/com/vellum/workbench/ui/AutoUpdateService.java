@@ -210,7 +210,10 @@ public final class AutoUpdateService {
 
     private void react(AutoUpdateEvent event) {
         if (event.isConflict()) {
+            SyncEngineService.get().markConflicted(event.projectId()); // badge it until the merge resolves
             openMergeWizard(event.projectId()); // applies the merge on finish, advancing the project space
+        } else if (event.wasApplied()) {
+            SyncEngineService.get().clearConflicted(event.projectId()); // a clean auto-update leaves no conflict
         }
         // Refresh regardless: an applied update advances History/Explorer; a conflict may have moved the server head.
         refreshViews();
@@ -228,7 +231,10 @@ public final class AutoUpdateService {
         Shell shell = window.getShell();
         MergeSession merge = new MergeSession(watch.sync().conflicts(),
                 new FileConflictRenderer(watch.space().project()));
-        new WizardDialog(shell, new MergeWizard(projectId, merge, watch.sync())).open();
+        if (new WizardDialog(shell, new MergeWizard(projectId, merge, watch.sync())).open()
+                == org.eclipse.jface.window.Window.OK) {
+            SyncEngineService.get().clearConflicted(projectId); // the merge was resolved and applied
+        }
     }
 
     private void refreshViews() {
