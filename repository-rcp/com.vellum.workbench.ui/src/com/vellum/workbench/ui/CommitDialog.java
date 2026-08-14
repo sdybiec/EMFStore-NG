@@ -64,7 +64,7 @@ public final class CommitDialog extends TitleAreaDialog {
         opData.heightHint = 180;
         changes.getControl().setLayoutData(opData);
         changes.setContentProvider(new ChangeTreeContentProvider());
-        changes.setLabelProvider(new ChangeTreeLabelProvider());
+        changes.setLabelProvider(new ChangeTreeLabelProvider(viewModel.nameResolver()));
         changes.setInput(preview);
         changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
 

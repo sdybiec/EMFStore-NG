@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui;
 
+import com.humanfactor.emf.repository.clientkit.sync.ElementAwareOperationRenderer;
+import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.clientkit.sync.OperationKind;
 import com.humanfactor.emf.repository.clientkit.sync.OperationKinds;
 import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
@@ -13,15 +15,22 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 /**
  * Labels and icons for the change tree (drill-down {@code vellum-rcp-commit-update-dialogs.md} §2). An operation's text
- * comes from the shared {@link OperationRenderer} (Phase&nbsp;1: the metamodel-agnostic basic renderer) and its icon
- * from the semantic {@link OperationKinds#classify kind}; an {@link AffectedElement} shows the model-element icon and,
- * for now, its id (the element-aware renderer resolves the display name in Phase&nbsp;2). Icons are created lazily and
- * disposed with the provider, mirroring {@code ModelRepositoriesView}.
+ * comes from the shared {@link ElementAwareOperationRenderer} (human sentences with element names resolved through the
+ * {@link NameResolver}) and its icon from the semantic {@link OperationKinds#classify kind}; an {@link AffectedElement}
+ * shows the model-element icon and its resolved display name. Icons are created lazily and disposed with the provider,
+ * mirroring {@code ModelRepositoriesView}.
  */
 final class ChangeTreeLabelProvider extends LabelProvider {
 
-    private final OperationRenderer renderer = OperationRenderer.basic();
+    private final NameResolver names;
+    private final OperationRenderer renderer;
     private final Map<String, Image> images = new HashMap<>();
+
+    /** @param names resolves element ids to display names; drives both the operation sentences and the element leaves */
+    ChangeTreeLabelProvider(NameResolver names) {
+        this.names = names;
+        this.renderer = new ElementAwareOperationRenderer(names);
+    }
 
     @Override
     public String getText(Object node) {
@@ -29,7 +38,7 @@ final class ChangeTreeLabelProvider extends LabelProvider {
             return renderer.label(op);
         }
         if (node instanceof AffectedElement element) {
-            return element.id().value();
+            return names.nameOf(element.id());
         }
         return String.valueOf(node);
     }

@@ -27,6 +27,16 @@ public interface SyncGateway {
     /** The canonized pending operations — what a commit will actually send. */
     List<AbstractOperation> pendingCanonized();
 
+    /**
+     * Resolves element ids to display names for the change tree (drill-down {@code vellum-rcp-commit-update-dialogs.md}
+     * §2). The default is {@link NameResolver#byId()} (a headless/fake gateway shows raw ids); the production binding
+     * resolves against the local project, overlaying names captured in delete operations so deleted elements still
+     * resolve.
+     */
+    default NameResolver names() {
+        return NameResolver.byId();
+    }
+
     /** Commit the pending change package with the given log message. */
     CommitResult commit(LogMessage log);
 

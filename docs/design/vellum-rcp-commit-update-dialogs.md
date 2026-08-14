@@ -46,9 +46,20 @@ JFace `TreeViewer` (`ChangeTreeContentProvider` + `ChangeTreeLabelProvider`), re
 operation shows a **kind icon** from `OperationKinds.classify(op)` → `OperationKind` (CREATE / DELETE / SET / ADD /
 REMOVE / MOVE / COMPOSITE / OTHER — a metamodel-agnostic mapping off the operation *type*, unit-tested in the kit so
 the authored-not-compiled RCP only picks pixels), and expands to a synthetic **`AffectedElement`** leaf (the model
-element it acts on) plus any nested sub-operations. Text is still the `BasicOperationRenderer` (op type + element
-id); the element-aware **descriptive sentences and resolved element names are Phase 2** (an `OperationRenderer` over
-a `NameResolver`, extracting `ConflictSurface.describe`), which will also upgrade update/merge/history in one place.
+element it acts on) plus any nested sub-operations.
+
+**Phase 2 — done (element-aware sentences + resolved names).** `ElementAwareOperationRenderer` (a shared
+`OperationRenderer`) renders each op as a sentence — "Created Employee Jochen Krause", "Set name in Project
+Thunderstorm from 'Thunderbird' to 'Thunderstorm'", "Unset advisor in Invoice 2013-456 from previous value Employee
+Maximilian Kögel" — resolving ids through a `NameResolver` (element `type` + `name`, with type+short-id then short-id
+fallbacks). The subtle case, a **deleted** element (gone from the local project), resolves via
+`NameResolver.withCapturedElements`, which overlays the names captured in delete operations. `SyncGateway.names()`
+(default `byId()`; `ControllerSyncGateway` builds it from the project + captures) exposes the resolver, threaded to
+the dialog by `CommitViewModel.nameResolver()`; the `AffectedElement` leaves resolve through the same resolver. The
+renderer and resolver are unit-tested in the kit (`ElementAwareOperationRendererTest`, `NameResolverTest`). It carries
+the intent of `ConflictSurface.describe` at the kit layer (it can't call it — that would invert the kit→client
+dependency), and being the **shared** `OperationRenderer` it is ready to upgrade the update/merge/history trees next
+(each view-model exposes the same `names()`).
 
 ```mermaid
 classDiagram

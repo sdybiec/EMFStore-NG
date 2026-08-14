@@ -34,6 +34,11 @@ public final class CommitViewModel {
         return new CommitPreview(projectId, gateway.pendingCanonized());
     }
 
+    /** Resolves element ids to display names for the change tree (element-aware operation labels). */
+    public NameResolver nameResolver() {
+        return gateway.names();
+    }
+
     /** OK is enabled only when there is something to commit. */
     public boolean canCommit() {
         return !gateway.pendingCanonized().isEmpty();
