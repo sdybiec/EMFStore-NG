@@ -23,13 +23,13 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * selected File node back to its {@link Attachment} by element id, and guesses a content type. Kept together so the
  * four handlers stay thin.
  */
-final class BlobActions {
+final public class BlobActions {
 
     private BlobActions() {
     }
 
     /** The per-project blob service for {@code project}, or {@code null} (after a message) if not connected. */
-    static BlobService blobsFor(Shell shell, ProjectNode project) {
+    public static BlobService blobsFor(Shell shell, ProjectNode project) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             MessageDialog.openInformation(shell, "Attachments", "Connect to a server first.");
@@ -40,7 +40,7 @@ final class BlobActions {
     }
 
     /** The {@link Attachment} for a File node, matched by element id within its folder, or {@code null}. */
-    static Attachment attachmentFor(BlobService blobs, DirNode file) {
+    public static Attachment attachmentFor(BlobService blobs, DirNode file) {
         return blobs.list(parentFolder(file.path())).stream()
                 .filter(candidate -> candidate.id().equals(file.id()))
                 .findFirst().orElse(null);
@@ -53,13 +53,13 @@ final class BlobActions {
     }
 
     /** The selected element if it is a File node, else {@code null}. */
-    static StructuredEntry selectedFile(ExecutionEvent event) {
+    public static StructuredEntry selectedFile(ExecutionEvent event) {
         Object first = firstElement(event);
         return first instanceof StructuredEntry entry && entry.node().kind() == NodeKind.FILE ? entry : null;
     }
 
     /** The project the current selection belongs to (a project node, or a node under one), else {@code null}. */
-    static ProjectNode selectedProject(ExecutionEvent event) {
+    public static ProjectNode selectedProject(ExecutionEvent event) {
         Object first = firstElement(event);
         if (first instanceof ProjectNode project) {
             return project;
@@ -67,13 +67,13 @@ final class BlobActions {
         return first instanceof StructuredEntry entry ? entry.project() : null;
     }
 
-    static Object firstElement(ExecutionEvent event) {
+    public static Object firstElement(ExecutionEvent event) {
         IStructuredSelection selection = HandlerUtil.getCurrentStructuredSelection(event);
         return selection == null || selection.isEmpty() ? null : selection.getFirstElement();
     }
 
     /** Refreshes the Model Explorer after a mutation, when it is the active part. */
-    static void refreshNavigator(ExecutionEvent event) {
+    public static void refreshNavigator(ExecutionEvent event) {
         IWorkbenchPart part = HandlerUtil.getActivePart(event);
         if (part instanceof ModelExplorerView view) {
             view.refresh();
@@ -81,7 +81,7 @@ final class BlobActions {
     }
 
     /** A best-effort content type from the file extension. */
-    static String contentType(String name) {
+    public static String contentType(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".txt") || lower.endsWith(".md")) {
             return "text/plain";

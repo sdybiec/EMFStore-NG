@@ -18,13 +18,13 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * in the kit ({@link WorkspaceModel#checkout}); this only performs the transport {@code checkout} and hands the
  * result over.
  */
-final class Checkouts {
+final public class Checkouts {
 
     private Checkouts() {
     }
 
     /** The project id selected in the Model Repositories view, or {@code null} when nothing suitable is selected. */
-    static String selectedProjectId(ExecutionEvent event) {
+    public static String selectedProjectId(ExecutionEvent event) {
         ISelection selection = HandlerUtil.getCurrentSelection(event);
         if (selection instanceof IStructuredSelection structured
                 && structured.getFirstElement() instanceof RemoteProjectEntry entry) {
@@ -37,7 +37,7 @@ final class Checkouts {
      * Checks {@code projectId} out at {@code branch} into the workspace (replacing any prior checkout of the same
      * project), reporting the outcome. One workspace node per project — a branch checkout repoints it.
      */
-    static void checkout(Shell shell, RepositorySession session, String projectId, String branch) {
+    public static void checkout(Shell shell, RepositorySession session, String projectId, String branch) {
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         if (workspace == null || !workspace.isLoaded()) {
             MessageDialog.openError(shell, "Checkout", "The workspace is not ready yet.");

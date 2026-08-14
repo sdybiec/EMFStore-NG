@@ -25,7 +25,7 @@ import org.eclipse.swt.widgets.Shell;
  * <p>The conflict-handling combo offers <em>Use default</em> (inherit the workspace default) plus the four policies;
  * pressing OK persists the choice through {@link ConflictPolicyService}. Cancel leaves it unchanged.
  */
-final class ProjectPropertiesDialog extends Dialog {
+final public class ProjectPropertiesDialog extends Dialog {
 
     /** The explicit policies offered below the "Use default" entry, in menu order. */
     private static final ConflictPolicy[] POLICIES = {
@@ -35,7 +35,7 @@ final class ProjectPropertiesDialog extends Dialog {
     private final String currentUser;
     private Combo policyCombo;
 
-    ProjectPropertiesDialog(Shell parent, RemoteProjectDetails details, String currentUser) {
+    public ProjectPropertiesDialog(Shell parent, RemoteProjectDetails details, String currentUser) {
         super(parent);
         this.details = details;
         this.currentUser = currentUser;

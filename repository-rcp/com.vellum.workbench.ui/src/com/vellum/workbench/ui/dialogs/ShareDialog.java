@@ -17,14 +17,14 @@ import org.eclipse.swt.widgets.Text;
  * local name by default) and the initial log message for promoting a local project to the connected server. Input
  * only — the {@link ShareHandler} performs the transport {@code share} and the workspace transition.
  */
-final class ShareDialog extends Dialog {
+final public class ShareDialog extends Dialog {
 
     private Text idText;
     private Text messageText;
     private String projectId;
     private String message = "";
 
-    ShareDialog(Shell parent, String defaultProjectId) {
+    public ShareDialog(Shell parent, String defaultProjectId) {
         super(parent);
         this.projectId = defaultProjectId == null ? "" : defaultProjectId;
     }
@@ -70,11 +70,11 @@ final class ShareDialog extends Dialog {
         createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
     }
 
-    String projectId() {
+    public String projectId() {
         return projectId;
     }
 
-    String message() {
+    public String message() {
         return message;
     }
 }

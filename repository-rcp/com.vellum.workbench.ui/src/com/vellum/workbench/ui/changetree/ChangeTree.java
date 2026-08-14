@@ -17,7 +17,7 @@ import org.eclipse.swt.widgets.Text;
  * {@link SWT#VIRTUAL virtual} viewer with the {@link ChangeTreeContentProvider} and {@link ChangeTreeLabelProvider}.
  * Returns the container (filter box + tree) for the caller to place; the caller sets the layout data on it.
  */
-final class ChangeTree {
+final public class ChangeTree {
 
     /**
      * Above this many roots the first level is left collapsed: with a virtual tree only the visible rows materialize,
@@ -30,7 +30,7 @@ final class ChangeTree {
     }
 
     /** A filterable virtual change tree over {@code roots}; labels and filtering both resolve names through {@code names}. */
-    static Composite create(Composite parent, List<AbstractOperation> roots, NameResolver names) {
+    public static Composite create(Composite parent, List<AbstractOperation> roots, NameResolver names) {
         Composite container = new Composite(parent, SWT.NONE);
         GridLayout layout = new GridLayout(1, false);
         layout.marginWidth = 0;
