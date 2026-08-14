@@ -1,5 +1,6 @@
 package com.vellum.workbench.ui;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
@@ -21,7 +22,9 @@ import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.ITreeViewerListener;
 import org.eclipse.jface.viewers.StructuredSelection;
+import org.eclipse.jface.viewers.TreeExpansionEvent;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StackLayout;
@@ -71,6 +74,10 @@ public final class ModelExplorerView extends ViewPart {
     private AutoCloseable presenceSubscription;     // refreshes the "also here" decoration as peers come and go
     private boolean linkWithEditor;
     private IPartListener2 partListener;
+    // Live dirty badge: a repaint subscribed to each open project's space, so an edit repaints the ">" / overlay marker
+    // at once. Keyed by projectId and reconciled to the open projects on every refresh; a peek only, never an open.
+    private final java.util.Map<String, ProjectSpace> dirtyWatched = new java.util.HashMap<>();
+    private final Runnable dirtyRefresh = this::refreshAsync;
 
     @Override
     public void createPartControl(Composite parent) {
@@ -93,6 +100,19 @@ public final class ModelExplorerView extends ViewPart {
         // Per-element presence: announce where the local user is as they navigate the tree, so peers see them "also
         // here" on the exact element (or at the project root when a project row — or nothing — is selected).
         viewer.addSelectionChangedListener(event -> announcePresenceLocation(event.getSelection()));
+
+        // Expanding a project materializes its space; refresh so the just-opened project's dirty badge subscribes for
+        // live repaints (reconcileDirtyListeners) and shows its current state.
+        viewer.addTreeListener(new ITreeViewerListener() {
+            @Override
+            public void treeExpanded(TreeExpansionEvent event) {
+                refreshAsync();
+            }
+
+            @Override
+            public void treeCollapsed(TreeExpansionEvent event) {
+            }
+        });
 
         // The advisor sets the workspace model in postStartup — after this view is built — so bind to whatever is
         // current now and re-bind whenever the session publishes it (or a connection appears/goes away).
@@ -237,6 +257,7 @@ public final class ModelExplorerView extends ViewPart {
             model.addListener(listener);
         }
         rebindConnectivity();
+        reconcileDirtyListeners();
         viewer.refresh();
         updateVisiblePane();
     }
@@ -330,6 +351,7 @@ public final class ModelExplorerView extends ViewPart {
         }
         viewer.getControl().getDisplay().asyncExec(() -> {
             if (!viewer.getControl().isDisposed()) {
+                reconcileDirtyListeners();
                 viewer.refresh();
                 updateVisiblePane();
             }
@@ -339,9 +361,49 @@ public final class ModelExplorerView extends ViewPart {
     /** Refreshes the tree on the UI thread — the M9 attachment actions call this after mutating the workspace. */
     public void refresh() {
         if (viewer != null && !viewer.getControl().isDisposed()) {
+            reconcileDirtyListeners();
             viewer.refresh();
             updateVisiblePane();
         }
+    }
+
+    /**
+     * Subscribe a repaint to each currently-open project's space so editing a model repaints its dirty badge at once,
+     * and drop subscriptions for projects that closed or left the workspace. A peek only ({@link ProjectNode#openedSpace})
+     * — it never opens a project, so it does not defeat lazy loading. Runs on the UI thread as part of every refresh.
+     */
+    private void reconcileDirtyListeners() {
+        java.util.Set<String> live = new java.util.HashSet<>();
+        if (model != null) {
+            for (ProjectNode node : model.projects()) {
+                ProjectSpace space = node.isOpen() ? node.openedSpace().orElse(null) : null;
+                if (space == null) {
+                    continue;
+                }
+                live.add(node.projectId());
+                if (dirtyWatched.get(node.projectId()) != space) {
+                    ProjectSpace previous = dirtyWatched.put(node.projectId(), space);
+                    if (previous != null) {
+                        previous.removeChangeListener(dirtyRefresh);
+                    }
+                    space.addChangeListener(dirtyRefresh);
+                }
+            }
+        }
+        dirtyWatched.entrySet().removeIf(entry -> {
+            if (live.contains(entry.getKey())) {
+                return false;
+            }
+            entry.getValue().removeChangeListener(dirtyRefresh);
+            return true;
+        });
+    }
+
+    private void clearDirtyListeners() {
+        for (ProjectSpace space : dirtyWatched.values()) {
+            space.removeChangeListener(dirtyRefresh);
+        }
+        dirtyWatched.clear();
     }
 
     /** Shows the tree once the workspace has projects, the get-started hint while it is empty. */
@@ -373,6 +435,7 @@ public final class ModelExplorerView extends ViewPart {
         closeConnectivitySubscription();
         closeQuietly(syncStatusSubscription);
         closeQuietly(presenceSubscription);
+        clearDirtyListeners();
         super.dispose();
     }
 }

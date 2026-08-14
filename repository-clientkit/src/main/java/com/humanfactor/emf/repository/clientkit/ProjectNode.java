@@ -79,6 +79,16 @@ public final class ProjectNode {
     }
 
     /**
+     * The materialized project space if this node is already {@linkplain #isOpen() open}, else empty — a
+     * <b>non-opening</b> peek. Unlike {@link #open()} it never triggers the costly snapshot read, so a caller (e.g. the
+     * Model Explorer subscribing a dirty-badge refresh to open projects) can reach the live space without defeating the
+     * lazy-open design.
+     */
+    public java.util.Optional<ProjectSpace> openedSpace() {
+        return java.util.Optional.ofNullable(projectSpace);
+    }
+
+    /**
      * Materialize the project space lazily and cache it (drill-down §6, §8). Idempotent: repeated calls
      * return the same instance and open the store only once.
      */

@@ -39,7 +39,12 @@ public final class ProjectSpace implements EditSessionSpace {
     private Path durabilityDir;
     private DurablePendingLog log; // null unless durability enabled
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
-    private Runnable changeListener = () -> { }; // fired after each top-level record — a Tier B view hint
+    // Change notification (a Tier B "model changed" view hint, fired after each recorded top-level operation). Two
+    // seams: a single legacy "primary" slot ({@link #onChange}) the dev Change-Package inspector claims by replacement,
+    // and an observer list ({@link #addChangeListener}) for any number of additional views (e.g. the Model Explorer's
+    // dirty badge). Both fire on every record; they are independent, so neither clobbers the other.
+    private volatile Runnable primaryChangeListener = () -> { };
+    private final List<Runnable> changeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public ProjectSpace(String projectId, Project project) {
         this(projectId, project, null);
@@ -82,18 +87,42 @@ public final class ProjectSpace implements EditSessionSpace {
             if (log != null) {
                 log.append(operation);
             }
-            changeListener.run(); // one top-level record = one "model changed" hint
+            fireChanged(); // one top-level record = one "model changed" hint
         }
     }
 
     /**
-     * Registers a callback fired after each <em>top-level</em> operation is recorded into the pending list —
-     * the "model advanced" hint a server-hosted Tier B session pushes to its view (spec §3.2). Sub-operations
-     * of an open composite fire once, when the composite closes. Tier A leaves this unset (a no-op). Setting a
-     * new listener replaces any prior one.
+     * Registers the single <em>primary</em> callback fired after each <em>top-level</em> operation is recorded into the
+     * pending list — the "model advanced" hint a server-hosted Tier B session pushes to its view (spec §3.2).
+     * Sub-operations of an open composite fire once, when the composite closes. Tier A leaves this unset (a no-op).
+     * Setting a new listener replaces any prior one. Additional observers should use {@link #addChangeListener} instead,
+     * which does not replace this slot.
      */
     public void onChange(Runnable listener) {
-        this.changeListener = listener == null ? () -> { } : listener;
+        this.primaryChangeListener = listener == null ? () -> { } : listener;
+    }
+
+    /**
+     * Adds an observer fired after each recorded top-level operation (the same "model changed" hint as {@link #onChange},
+     * but any number may register). Independent of the {@link #onChange} primary slot. Use {@link #removeChangeListener}
+     * to detach — e.g. a view removing its refresh callback on dispose.
+     */
+    public void addChangeListener(Runnable listener) {
+        if (listener != null) {
+            changeListeners.add(listener);
+        }
+    }
+
+    /** Removes a listener previously registered with {@link #addChangeListener} (no-op if it was never added). */
+    public void removeChangeListener(Runnable listener) {
+        changeListeners.remove(listener);
+    }
+
+    private void fireChanged() {
+        primaryChangeListener.run();
+        for (Runnable listener : changeListeners) {
+            listener.run();
+        }
     }
 
     public void beginComposite() {
