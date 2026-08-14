@@ -5,7 +5,6 @@ import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
-import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -53,11 +52,11 @@ public final class CompareDialog extends TitleAreaDialog {
             none.setEnabled(false);
             none.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         } else {
-            TreeViewer changes = ChangeTree.create(form, diff.operations(), names);
+            Composite changes = ChangeTree.create(form, diff.operations(), names);
             GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
             opData.heightHint = 200;
             opData.widthHint = 460;
-            changes.getControl().setLayoutData(opData);
+            changes.setLayoutData(opData);
         }
         return area;
     }

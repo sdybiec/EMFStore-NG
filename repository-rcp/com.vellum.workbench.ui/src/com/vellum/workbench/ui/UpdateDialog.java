@@ -4,7 +4,6 @@ import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
-import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -50,10 +49,10 @@ public final class UpdateDialog extends TitleAreaDialog {
         new Label(form, SWT.NONE).setText(
                 "From " + Hashes.shortHash(idOf(preview.base())) + " → " + Hashes.shortHash(idOf(preview.head())));
 
-        TreeViewer changes = ChangeTree.create(form, preview.incoming(), names);
+        Composite changes = ChangeTree.create(form, preview.incoming(), names);
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
-        changes.getControl().setLayoutData(opData);
+        changes.setLayoutData(opData);
         return area;
     }
 

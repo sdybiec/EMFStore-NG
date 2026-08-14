@@ -85,6 +85,13 @@ to level 2 is applied only below a root-count threshold (so a huge set stays col
 off, because the same element can appear under several operations (equal `AffectedElement` leaves) and the lazy tree is
 keyed by `(parent, index)`, not by element identity.
 
+**Filter box.** A search field sits above the tree (built by the same `ChangeTree.create` helper). A lazy tree cannot
+use a JFace `ViewerFilter` (that requires the viewer to materialize and test elements), so it filters the <em>model</em>
+and re-feeds the survivors: `ChangeFilter.apply(roots, query, names)` (kit, unit-tested) keeps a root when its rendered
+label, its element name, or any descendant matches the case-insensitive query — a match deep in a composite keeps the
+composite — and the tree is re-`setInput` with the result. Because the filter matches against exactly what
+`ElementAwareOperationRenderer` renders, what you filter is what you see.
+
 ```mermaid
 classDiagram
   class OperationsTree {

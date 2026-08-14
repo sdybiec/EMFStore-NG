@@ -3,7 +3,6 @@ package com.vellum.workbench.ui;
 import com.humanfactor.emf.repository.clientkit.sync.CommitPreview;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
-import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -57,12 +56,12 @@ public final class CommitDialog extends TitleAreaDialog {
         form.setLayout(new GridLayout(1, false));
 
         new Label(form, SWT.NONE).setText("Changes:");
-        // A lazy tree grouped by composite: each operation carries a kind icon, and expands to its affected element
-        // and any nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
-        TreeViewer changes = ChangeTree.create(form, preview.operations(), viewModel.nameResolver());
+        // A filterable, lazy tree grouped by composite: each operation carries a kind icon, and expands to its affected
+        // element and any nested sub-operations. Preview equals payload — the tree is exactly what commit will send.
+        Composite changes = ChangeTree.create(form, preview.operations(), viewModel.nameResolver());
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
         opData.heightHint = 180;
-        changes.getControl().setLayoutData(opData);
+        changes.setLayoutData(opData);
 
         java.util.List<String> previous = viewModel.previousMessages();
         if (!previous.isEmpty()) {
