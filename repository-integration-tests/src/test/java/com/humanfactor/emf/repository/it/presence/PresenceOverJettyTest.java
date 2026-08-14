@@ -1,0 +1,174 @@
+package com.humanfactor.emf.repository.it.presence;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
+import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.presence.PresenceHub;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * End-to-end presence over a real Jetty WebSocket (design note {@code presence-websocket-channel.md}), driving the
+ * <em>actual</em> kit {@link WebSocketPresenceTransport} against the <em>actual</em> server
+ * {@code PresenceEndpoint}/{@code PresenceHub}. This is the strongest pin of the contract: the kit's
+ * {@code PresenceCodec} and the server's {@code PresenceWire} — two independent implementations of one wire — must
+ * agree, and the client's WebSocket mechanics must carry it. Mirrors {@code RealtimeSyncOverJettyTest}.
+ */
+class PresenceOverJettyTest {
+
+    private JettyHttpServer server;
+    private String baseUrl;
+
+    /** Stub authorizer (auth itself is covered by the Phase 2 Jetty test): "&lt;user&gt;-token" grants READ as user. */
+    private static String authorize(String sessionId, String projectId) {
+        return sessionId != null && sessionId.endsWith("-token")
+                ? sessionId.substring(0, sessionId.length() - "-token".length())
+                : null;
+    }
+
+    @BeforeEach
+    void startServer() {
+        server = new JettyHttpServer(exchange -> { /* JSON path unused */ }, 0)
+                .withPresence(new PresenceHub(), PresenceOverJettyTest::authorize)
+                .start();
+        baseUrl = "http://localhost:" + server.port();
+    }
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) {
+            server.stop();
+        }
+    }
+
+    private Peer peer(String user) {
+        RepositoryHttpClient client = new RepositoryHttpClient(URI.create(baseUrl), HttpClient.newHttpClient())
+                .useSession(user + "-token");
+        return new Peer(new WebSocketPresenceTransport(client));
+    }
+
+    @Test
+    void twoClientsSeeEachOtherThroughTheRealTransportAndEndpoint() throws Exception {
+        Peer ana = peer("ana");
+        Peer bob = peer("bob");
+        ana.open("P");
+        bob.open("P");
+
+        ana.announce("na");
+        bob.announce("nb");
+
+        ana.awaitUsers("P", "ana", "bob");
+        bob.awaitUsers("P", "ana", "bob");
+        // The structure node survived the round trip through both wire implementations.
+        assertEquals("na", ana.peerNode("P", "ana"));
+        assertEquals("nb", ana.peerNode("P", "bob"));
+
+        ana.close();
+        bob.close();
+    }
+
+    @Test
+    void withdrawAndCloseRemoveThePeer() throws Exception {
+        Peer ana = peer("ana");
+        Peer bob = peer("bob");
+        ana.open("P");
+        bob.open("P");
+        ana.announce("na");
+        bob.announce("nb");
+        bob.awaitUsers("P", "ana", "bob");
+
+        ana.withdraw();
+        bob.awaitUsers("P", "bob");
+
+        ana.announce("na2"); // the channel is still open — can re-announce
+        bob.awaitUsers("P", "ana", "bob");
+
+        ana.close();
+        bob.awaitUsers("P", "bob");
+        bob.close();
+    }
+
+    @Test
+    void presenceIsScopedPerProject() throws Exception {
+        Peer anaInP = peer("ana");
+        Peer bobInQ = peer("bob");
+        anaInP.open("P");
+        bobInQ.open("Q");
+        anaInP.announce("na");
+        bobInQ.announce("nb");
+
+        bobInQ.awaitUsers("Q", "bob"); // Q sees only Q's peers
+        assertEquals(List.of(), anaInP.users("Q"));
+
+        anaInP.close();
+        bobInQ.close();
+    }
+
+    /** One presence client: a transport, a channel, and a registry fed by its snapshots. */
+    private static final class Peer {
+        private final WebSocketPresenceTransport transport;
+        private final PresenceRegistry registry = new PresenceRegistry();
+        private PresenceChannel channel;
+
+        Peer(WebSocketPresenceTransport transport) {
+            this.transport = transport;
+        }
+
+        void open(String projectId) {
+            channel = transport.open(projectId, peers -> registry.replace(projectId, peers));
+        }
+
+        void announce(String node) {
+            channel.announce(ModelElementId.fromString(node));
+        }
+
+        void withdraw() {
+            channel.withdraw();
+        }
+
+        void close() {
+            channel.close();
+        }
+
+        List<String> users(String projectId) {
+            return registry.presentIn(projectId).stream().map(Presence::username).toList();
+        }
+
+        String peerNode(String projectId, String user) {
+            return registry.presentIn(projectId).stream()
+                    .filter(p -> p.username().equals(user))
+                    .map(p -> p.structureNode().value())
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        /** Poll until the registry's view of a project is exactly {@code expected} (snapshots arrive async). */
+        void awaitUsers(String projectId, String... expected) throws InterruptedException {
+            await(() -> users(projectId).equals(List.of(expected)),
+                    () -> "expected " + List.of(expected) + " but saw " + users(projectId));
+        }
+    }
+
+    private static void await(Supplier<Boolean> condition, Supplier<String> onTimeout) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (System.nanoTime() < deadline) {
+            if (condition.get()) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError(onTimeout.get());
+    }
+}

@@ -1,6 +1,11 @@
 package com.humanfactor.emf.repository.presence;
 
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
@@ -22,10 +27,18 @@ import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 @WebSocket
 public final class PresenceEndpoint {
 
+    /** Bounded outbound queue: a slow client that falls this far behind drops its oldest queued snapshots. */
+    private static final int MAX_QUEUED_SENDS = 64;
+
     private final PresenceHub hub;
     private final String projectId;
     private final String username;
     private final String connectionId;
+
+    // Serializes outbound frames on one thread (a WebSocket forbids overlapping sends), with a bounded,
+    // drop-oldest queue so a slow client never blocks the hub or its peers — the design note's outbound-queue rule.
+    private final ThreadPoolExecutor outbound = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(MAX_QUEUED_SENDS), sender(), new ThreadPoolExecutor.DiscardOldestPolicy());
 
     private volatile Session session;
     private volatile PresenceHub.Registration registration;
@@ -80,17 +93,47 @@ public final class PresenceEndpoint {
         if (reg != null) {
             reg.close();
         }
+        outbound.shutdownNow(); // stop draining; queued snapshots for a gone socket are moot
     }
 
-    /** The hub {@link PresenceHub.Sink}: encode and async-send a peer snapshot (non-blocking). */
+    /** The hub {@link PresenceHub.Sink}: enqueue a peer snapshot for the outbound thread (non-blocking for the hub). */
     private void sendSnapshot(List<PresencePeer> peers) {
         rawSend(PresenceWire.present(peers));
     }
 
+    /** Enqueue one frame for the single outbound thread; a WebSocket forbids overlapping sends, so they serialize. */
     private void rawSend(String text) {
         Session s = session;
-        if (s != null && s.isOpen()) {
-            s.sendText(text, Callback.NOOP); // async, best-effort — a failed/slow send never blocks the hub
+        if (s == null || !s.isOpen()) {
+            return;
         }
+        try {
+            outbound.execute(() -> blockingSend(text));
+        } catch (RejectedExecutionException closing) {
+            // the connection is shutting down — drop the frame
+        }
+    }
+
+    /** Send one frame and wait for it to complete, so the next queued send does not overlap it. */
+    private void blockingSend(String text) {
+        Session s = session;
+        if (s == null || !s.isOpen()) {
+            return;
+        }
+        CountDownLatch sent = new CountDownLatch(1);
+        s.sendText(text, Callback.from(sent::countDown, error -> sent.countDown()));
+        try {
+            sent.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static java.util.concurrent.ThreadFactory sender() {
+        return runnable -> {
+            Thread thread = new Thread(runnable, "vellum-presence-out");
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 }

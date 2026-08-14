@@ -177,8 +177,14 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    authorized peers see each other, a close drops the peer, presence is per-project, and an unauthorized handshake is
    rejected. The version-event split is preserved: server `PresenceWire` and kit `PresenceCodec` are independent
    implementations of one contract, pinned by this test.
-3. **Client binding.** `RepositoryHttpClient.openPresenceChannel` + `WebSocketPresenceTransport`, reusing the
-   re-auth + backoff-reconnect seams; wire into `PresenceRegistry`. *(Medium.)*
+3. **Client binding — done.** `RepositoryHttpClient.openPresenceChannel` (JDK `java.net.http.WebSocket` to
+   `ws(s)://host/presence/{id}`, re-auth once on a session-rejected handshake, capped-backoff reconnect with an
+   `onReconnect` re-announce, sends serialized off the caller thread) + the kit `WebSocketPresenceTransport` framing it
+   with `PresenceCodec` into a `PresenceRegistry`. `PresenceOverJettyTest` (in `repository-integration-tests`) drives
+   the **real** kit transport against the **real** server endpoint over Jetty — the strongest pin of the two-sided
+   contract. Building it surfaced and fixed a Phase-2 gap: the endpoint's naive async `sendText` dropped back-to-back
+   snapshots (a withdraw immediately followed by a re-announce), so `PresenceEndpoint` now serializes outbound frames
+   on a single thread with a bounded, drop-oldest queue — the outbound-queue rule made real.
 4. **Revocation + expiry.** Drop sockets on READ revocation; verify idle-expiry → transparent reconnect. *(Small.)*
 5. **RCP surface.** Announce the current selection; paint the "also here" decoration behind the realtime toggle and a
    server feature-probe. *(Authored-not-compiled; small.)*

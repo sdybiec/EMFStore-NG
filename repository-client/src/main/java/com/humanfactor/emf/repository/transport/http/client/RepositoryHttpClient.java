@@ -620,6 +620,210 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
     }
 
+    // ---- presence WebSocket channel (design note presence-websocket-channel.md) ----------------------------------
+
+    /** A live, bidirectional presence connection: send text frames and reconnect transparently on a drop. */
+    public interface PresenceConnection extends AutoCloseable {
+
+        /** Send one text frame (asynchronous, serialized so a burst never overlaps a pending send; best-effort). */
+        void send(String text);
+
+        /** Stop reconnecting and close the socket. Non-blocking; idempotent. */
+        @Override
+        void close();
+    }
+
+    /**
+     * Open a bidirectional presence channel to {@code ws(s)://host/presence/{projectId}} (design note
+     * {@code presence-websocket-channel.md}) — the presence counterpart of {@link #subscribeVersionEvents}. Inbound
+     * text frames are delivered to {@code onText} on the WebSocket reader; after a dropped connection is
+     * re-established, {@code onReconnect} runs so the caller can re-announce its position on the fresh socket.
+     *
+     * <p><b>Resilient like the version-event stream.</b> The handshake carries the session and transparently
+     * re-authenticates once on a session-rejected (401/403) status; a dropped socket reconnects with the same capped
+     * exponential backoff, re-authenticating as needed, until {@link PresenceConnection#close()} or a prolonged
+     * outage. Presence is advisory, so a send while disconnected is dropped — the reconnect's {@code onReconnect}
+     * re-announce restores the view.
+     */
+    public PresenceConnection openPresenceChannel(String projectId,
+            java.util.function.Consumer<String> onText, Runnable onReconnect) {
+        PresenceWebSocketConnection connection = new PresenceWebSocketConnection(projectId, onText, onReconnect);
+        connection.connectInitial(); // blocks until connected; throws if the very first connect cannot be made
+        return connection;
+    }
+
+    private URI presenceUri(String projectId) {
+        String wsScheme = "https".equalsIgnoreCase(base.getScheme()) ? "wss" : "ws";
+        return URI.create(wsScheme + "://" + base.getAuthority() + "/presence/" + seg(projectId));
+    }
+
+    /** True when a handshake failed with a session-rejected status the transparent re-auth can retry (401/403). */
+    private static boolean isSessionRejected(java.util.concurrent.CompletionException handshakeFailure) {
+        Throwable cause = handshakeFailure.getCause();
+        if (cause instanceof java.net.http.WebSocketHandshakeException handshake) {
+            int status = handshake.getResponse().statusCode();
+            return status == 401 || status == 403;
+        }
+        return false;
+    }
+
+    /** A resilient presence WebSocket: reconnects (re-authenticating) on a drop; sends serialized on a worker. */
+    private final class PresenceWebSocketConnection implements PresenceConnection {
+
+        private final String projectId;
+        private final java.util.function.Consumer<String> onText;
+        private final Runnable onReconnect;
+        private final java.util.concurrent.ExecutorService reconnector = daemonExecutor("vellum-presence-reconnect");
+        private final java.util.concurrent.ExecutorService sender = daemonExecutor("vellum-presence-send");
+        private final java.util.concurrent.atomic.AtomicBoolean reconnecting =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile java.net.http.WebSocket socket;
+        private volatile boolean closed;
+
+        PresenceWebSocketConnection(String projectId, java.util.function.Consumer<String> onText,
+                Runnable onReconnect) {
+            this.projectId = projectId;
+            this.onText = onText;
+            this.onReconnect = onReconnect;
+        }
+
+        void connectInitial() {
+            this.socket = handshake(newListener());
+        }
+
+        private java.net.http.WebSocket.Listener newListener() {
+            return new java.net.http.WebSocket.Listener() {
+                private final StringBuilder buffer = new StringBuilder();
+
+                @Override
+                public void onOpen(java.net.http.WebSocket webSocket) {
+                    webSocket.request(Long.MAX_VALUE); // demand every frame; presence frames are small
+                }
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onText(java.net.http.WebSocket webSocket,
+                        CharSequence data, boolean last) {
+                    buffer.append(data);
+                    if (last) {
+                        String frame = buffer.toString();
+                        buffer.setLength(0);
+                        try {
+                            onText.accept(frame);
+                        } catch (RuntimeException ignored) {
+                            // a listener must never break the reader
+                        }
+                    }
+                    return null;
+                }
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket webSocket,
+                        int statusCode, String reason) {
+                    scheduleReconnect();
+                    return null;
+                }
+
+                @Override
+                public void onError(java.net.http.WebSocket webSocket, Throwable error) {
+                    scheduleReconnect();
+                }
+            };
+        }
+
+        /** Perform the upgrade, transparently re-authenticating once on a session-rejected (401/403) handshake. */
+        private java.net.http.WebSocket handshake(java.net.http.WebSocket.Listener listener) {
+            URI uri = presenceUri(projectId);
+            String carried = sessionId;
+            java.net.http.WebSocket.Builder builder = http.newWebSocketBuilder();
+            if (carried != null) {
+                builder.header(SESSION_HEADER, carried);
+            }
+            try {
+                return builder.buildAsync(uri, listener).join();
+            } catch (java.util.concurrent.CompletionException rejected) {
+                if (carried != null && isSessionRejected(rejected) && reauthenticate(carried)) {
+                    return http.newWebSocketBuilder().header(SESSION_HEADER, sessionId)
+                            .buildAsync(uri, listener).join();
+                }
+                throw rejected;
+            }
+        }
+
+        private void scheduleReconnect() {
+            if (closed || !reconnecting.compareAndSet(false, true)) {
+                return; // shutting down, or a reconnect is already in flight
+            }
+            reconnector.execute(this::reconnectLoop);
+        }
+
+        private void reconnectLoop() {
+            int failures = 0;
+            java.net.http.WebSocket next = null;
+            while (!closed && next == null) {
+                try {
+                    next = handshake(newListener());
+                } catch (AuthenticationException unrecoverable) {
+                    reconnecting.set(false);
+                    return; // credentials can no longer establish a session — stop retrying
+                } catch (RuntimeException retry) {
+                    if (++failures >= MAX_SSE_RECONNECT_ATTEMPTS || !sleep(backoffMillis(failures))) {
+                        reconnecting.set(false);
+                        return; // gave up after a prolonged outage, or interrupted
+                    }
+                }
+            }
+            reconnecting.set(false);
+            if (closed) {
+                if (next != null) {
+                    next.abort();
+                }
+                return;
+            }
+            socket = next;
+            try {
+                onReconnect.run(); // re-announce the local position on the fresh socket
+            } catch (RuntimeException ignored) {
+                // best-effort
+            }
+        }
+
+        @Override
+        public void send(String text) {
+            if (closed) {
+                return;
+            }
+            sender.execute(() -> {
+                java.net.http.WebSocket s = socket;
+                if (s != null && !closed) {
+                    try {
+                        s.sendText(text, true).join(); // serialized here → never overlaps a pending send
+                    } catch (RuntimeException sendFailed) {
+                        // advisory — a failed send is dropped; the drop's reconnect + re-announce recovers state
+                    }
+                }
+            });
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            reconnector.shutdownNow(); // interrupts a backoff sleep between reconnects
+            sender.shutdownNow();
+            java.net.http.WebSocket s = socket;
+            if (s != null) {
+                s.abort(); // immediate, non-blocking
+            }
+        }
+    }
+
+    private static java.util.concurrent.ExecutorService daemonExecutor(String name) {
+        return java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, name);
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
     private static void closeQuietly(java.io.Closeable resource) {
         if (resource != null) {
             try {
