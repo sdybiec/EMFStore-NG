@@ -2,9 +2,11 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connectivity;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
@@ -17,6 +19,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
+import org.eclipse.swt.widgets.Display;
 
 /**
  * Owns the offline-first {@link SyncEngine} for the running workbench (ADR&nbsp;0006, Phase&nbsp;3) — the RCP
@@ -108,10 +112,12 @@ public final class SyncEngineService {
     }
 
     /**
-     * The outbox pusher: retry {@code projectId}'s commit with the user's {@code message}. Runs on the drain thread
-     * (never the UI thread) and only reads thread-safe workspace/session state. Maps the commit result to a
-     * {@link PushOutcome}: a rejected commit (the branch moved on) becomes {@link PushOutcome#CONFLICT} — it needs a
-     * manual update/merge — while a transport failure becomes {@link PushOutcome#FAILED} so the reconnect drain retries.
+     * The outbox pusher: retry {@code projectId}'s commit with the user's {@code message}. Runs on the drain thread and
+     * only reads thread-safe workspace/session state. Maps the commit result to a {@link PushOutcome}: a transport
+     * failure becomes {@link PushOutcome#FAILED} so the reconnect drain retries. A rejected commit (the branch moved on)
+     * is handed to the project's {@linkplain ConflictPolicyService conflict policy} (Phase&nbsp;4): an automatic policy
+     * updates, resolves headlessly, and re-commits; the default {@code ASK} leaves it {@link PushOutcome#CONFLICT} for
+     * the user to merge.
      */
     private PushOutcome push(String projectId, String message) {
         RepositorySession session = WorkbenchSession.repositorySession();
@@ -125,7 +131,8 @@ public final class SyncEngineService {
         }
         try {
             ProjectSpace space = node.open();
-            CommitViewModel commit = new CommitViewModel(projectId, new ControllerSyncGateway(session.client(), space));
+            ControllerSyncGateway gateway = new ControllerSyncGateway(session.client(), space);
+            CommitViewModel commit = new CommitViewModel(projectId, gateway);
             if (!commit.canCommit()) {
                 return PushOutcome.NOTHING_TO_PUSH;
             }
@@ -134,12 +141,61 @@ public final class SyncEngineService {
             if (result.isCommitted()) {
                 return PushOutcome.PUSHED;
             }
-            return result.status() == CommitResult.Status.NOTHING_TO_COMMIT
-                    ? PushOutcome.NOTHING_TO_PUSH
-                    : PushOutcome.CONFLICT; // REJECTED — the branch moved on; the user must update/merge
+            if (result.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
+                return PushOutcome.NOTHING_TO_PUSH;
+            }
+            // REJECTED — the branch moved on while we were offline. Apply the project's conflict policy.
+            return resolveThenRecommit(gateway, projectId, space, author, message);
         } catch (RuntimeException pushFailed) {
             return PushOutcome.FAILED; // e.g. still offline — the engine keeps it queued for the next reconnect
         }
+    }
+
+    /**
+     * On a rejected drain commit, apply the project's {@link com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy}:
+     * {@code ASK} defers to the user (returns {@link PushOutcome#CONFLICT}); an automatic policy updates onto the server
+     * head, resolves any hard conflict headlessly (recording it to the merge audit trail), and re-commits the kept local
+     * change. The update mutates the project model and fetches from the server, so — like the realtime auto-updater — it
+     * runs on the UI thread to serialize with editing (ADR&nbsp;0006: auto-updates route through the UI-thread guard).
+     */
+    private PushOutcome resolveThenRecommit(ControllerSyncGateway gateway, String projectId, ProjectSpace space,
+            String author, String message) {
+        if (!ConflictPolicyService.get().policyFor(projectId).isAutomatic()) {
+            return PushOutcome.CONFLICT; // ASK — hand the rejection to the user to update/merge
+        }
+        return onUiThread(() -> {
+            String base = space.baseVersion().value(); // the version the merge audit records moving from
+            UpdateResult update = gateway.update();
+            if (update.isConflict()) {
+                PolicyMerge.Result resolved = ConflictPolicyService.get().resolve(gateway, projectId, base);
+                if (!resolved.isResolved()) {
+                    return PushOutcome.CONFLICT; // the policy declined / merge aborted → the user resolves it
+                }
+            }
+            // The workspace now sits on the server head with our kept local ops rerecorded on top — re-commit them.
+            CommitViewModel recommit = new CommitViewModel(projectId, gateway);
+            if (!recommit.canCommit()) {
+                return PushOutcome.NOTHING_TO_PUSH; // the merge subsumed our change (e.g. Keep-theirs took it all)
+            }
+            CommitResult result = recommit.commit(author, message);
+            if (result.isCommitted()) {
+                return PushOutcome.PUSHED;
+            }
+            return result.status() == CommitResult.Status.NOTHING_TO_COMMIT
+                    ? PushOutcome.NOTHING_TO_PUSH
+                    : PushOutcome.CONFLICT;
+        });
+    }
+
+    /** Run {@code work} on the UI thread (serializing model mutation with editing); inline if already there/headless. */
+    private static PushOutcome onUiThread(Supplier<PushOutcome> work) {
+        Display display = Display.getCurrent() != null ? Display.getCurrent() : Display.getDefault();
+        if (display == null || display.isDisposed() || Thread.currentThread() == display.getThread()) {
+            return work.get();
+        }
+        PushOutcome[] box = new PushOutcome[1];
+        display.syncExec(() -> box[0] = work.get());
+        return box[0];
     }
 
     // ---- accessors the handlers, label provider, and views use ----------------

@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
+import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
@@ -211,7 +212,11 @@ public final class AutoUpdateService {
     private void react(AutoUpdateEvent event) {
         if (event.isConflict()) {
             SyncEngineService.get().markConflicted(event.projectId()); // badge it until the merge resolves
-            openMergeWizard(event.projectId()); // applies the merge on finish, advancing the project space
+            // Phase 4: an automatic per-project policy resolves the conflict headlessly (recorded in the merge audit
+            // trail); the default ASK — or a policy that declines/aborts — falls back to the interactive Merge Wizard.
+            if (!resolveByPolicy(event.projectId())) {
+                openMergeWizard(event.projectId()); // applies the merge on finish, advancing the project space
+            }
         } else if (event.wasApplied()) {
             SyncEngineService.get().clearConflicted(event.projectId()); // a clean auto-update leaves no conflict
         }
@@ -220,6 +225,29 @@ public final class AutoUpdateService {
         if (event.wasApplied() || event.isConflict()) {
             reloadEditors(event.projectId()); // re-materialize open editors from the advanced project space
         }
+    }
+
+    /**
+     * Apply {@code projectId}'s automatic conflict policy to the pending conflict, on the UI thread (so the model
+     * mutation serializes with editing). Returns {@code true} when the policy resolved it — the caller then skips the
+     * Merge Wizard. An {@link com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy#ASK} project, a missing
+     * watch, or a policy that declines/aborts returns {@code false} so the wizard opens as before.
+     */
+    private boolean resolveByPolicy(String projectId) {
+        if (!ConflictPolicyService.get().policyFor(projectId).isAutomatic()) {
+            return false;
+        }
+        Watch watch = watches.get(projectId);
+        if (watch == null) {
+            return false;
+        }
+        String base = watch.space().baseVersion().value();
+        PolicyMerge.Result resolved = ConflictPolicyService.get().resolve(watch.sync(), projectId, base);
+        if (resolved.isResolved()) {
+            SyncEngineService.get().clearConflicted(projectId); // the policy resolved and applied the merge
+            return true;
+        }
+        return false; // policy declined / merge aborted — fall back to the interactive wizard
     }
 
     private void openMergeWizard(String projectId) {
