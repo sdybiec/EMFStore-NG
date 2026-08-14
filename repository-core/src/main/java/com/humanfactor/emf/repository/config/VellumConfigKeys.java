@@ -94,7 +94,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(ADMIN_PORT, "8081", "Operator admin HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(HESSIAN_PORT, null, "Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only)"),
             ConfigKey.optional(WORKER_THREADS, "16", "Repository-port request worker threads"),
-            ConfigKey.optional(HTTP_PROVIDER, "jdk", "HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12)"),
+            ConfigKey.optional(HTTP_PROVIDER, "auto", "HTTP server provider: auto (default — embedded Jetty 12 when its jars are on the classpath, else the zero-dependency com.sun JDK host), jetty (force embedded Jetty; HTTP/2, real per-request timeout, WebSocket presence), or jdk (force the lean com.sun host)"),
             ConfigKey.optional(REQUEST_TIMEOUT, "30s", "Server-side per-request receive/response deadline (e.g. 30s, 2m)"),
             ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(PRESENCE_ENABLED, "false", "Opt in to the ephemeral presence WebSocket at GET /presence/{id} so clients see who else is editing a project (advisory; READ-gated; node-local; requires the jetty http provider). Off by default."),

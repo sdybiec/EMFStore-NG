@@ -71,7 +71,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.admin.port` | no | `8081` | no | no | Operator admin HTTP(S) port (0 = ephemeral) |
 | `vellum.hessian.port` | no | — | no | no | Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only) |
 | `vellum.worker.threads` | no | `16` | no | no | Repository-port request worker threads |
-| `vellum.http.provider` | no | `jdk` | no | no | HTTP server provider: jdk (com.sun, default) or jetty (embedded Jetty 12) |
+| `vellum.http.provider` | no | `auto` | no | no | HTTP server provider: auto (default — embedded Jetty 12 when its jars are on the classpath, else the zero-dependency com.sun JDK host), jetty (force embedded Jetty; HTTP/2, real per-request timeout, WebSocket presence), or jdk (force the lean com.sun host) |
 | `vellum.request.timeout` | no | `30s` | no | no | Server-side per-request receive/response deadline (e.g. 30s, 2m) |
 | `vellum.events.enabled` | no | `false` | no | no | Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled. |
 | `vellum.repository.tls.keystore` | no | — | no | no | Repository-port TLS keystore (PKCS#12); omit for plaintext |

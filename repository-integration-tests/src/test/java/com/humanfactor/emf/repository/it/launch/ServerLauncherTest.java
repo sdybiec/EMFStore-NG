@@ -19,6 +19,8 @@ import javax.net.ssl.SSLContext;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
@@ -400,18 +402,21 @@ class ServerLauncherTest {
         assertEquals(0, off.tracingSampleRate()); // tracing off by default
     }
 
-    @Test
-    void launchesOnTheJettyProviderAndBothPortsServe() throws Exception {
-        // vellum.http.provider=jetty makes the launcher host both servers on embedded Jetty instead of the JDK
-        // default; the same client drives them unchanged.
+    @ParameterizedTest
+    @ValueSource(strings = {"jdk", "jetty", "auto"})
+    void launchesOnEachHttpProviderAndBothPortsServe(String provider) throws Exception {
+        // Both HTTP hosts must serve the same client unchanged: the explicit jdk (com.sun) host, the explicit embedded
+        // Jetty host, and the "auto" default (which resolves to Jetty here, since Jetty is on the test classpath — the
+        // standalone server's production default under prototype B). This is the dual-provider parity pin: neither host
+        // may silently regress as the default flips to Jetty.
         com.humanfactor.emf.repository.config.Config cfg = com.humanfactor.emf.repository.config.Config.of(
                 com.humanfactor.emf.repository.config.ConfigSource.map(Map.of(
-                        "vellum.http.provider", "jetty",
+                        "vellum.http.provider", provider,
                         "vellum.repository.port", "0",
                         "vellum.admin.port", "0")));
         try (ServerLauncher.Node node = ServerLauncher.launch(ServerLauncher.Config.from(cfg))) {
             assertTrue(node.repositoryPort() > 0 && node.adminPort() > 0);
-            assertTrue(node.repositoryPort() != node.adminPort());
+            assertNotEquals(node.repositoryPort(), node.adminPort());
 
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin"); // from()'s default users
@@ -422,6 +427,16 @@ class ServerLauncherTest {
             admin.login("admin", "admin");
             assertEquals(NodeState.RUNNING, admin.nodeReadiness().state());
         }
+    }
+
+    @Test
+    void theDefaultHttpProviderIsAutoResolvingToJettyWhenAvailable() {
+        // Prototype B: an unset vellum.http.provider now defaults to "auto" (the standalone server prefers Jetty),
+        // not the old hardcoded "jdk". The lean Local Vellum still pins jdk explicitly (ChildProcessServerLauncher).
+        ServerLauncher.Config config = ServerLauncher.Config.from(
+                com.humanfactor.emf.repository.config.Config.of(
+                        com.humanfactor.emf.repository.config.ConfigSource.map(Map.of())));
+        assertEquals("auto", config.tuning().httpProvider());
     }
 
     @Test

@@ -72,7 +72,9 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
             // leave VELLUM_DB_URL unset — the child runs in-memory; the run-record below stays ephemeral to match
         }
         // Force the JDK (com.sun) HTTP provider so the bundled dist stays lean — repository-server + repository-core
-        // + slf4j-api + the h2 driver, no embedded Jetty. (h2 is the runtime dep that lets VELLUM_DB_URL's
+        // + slf4j-api + the h2 driver, no embedded Jetty. This overrides the server's default (vellum.http.provider=
+        // auto, which prefers Jetty when its jars are present): Local Vellum is single-user, so it wants the fast,
+        // small JDK host, not Jetty's HTTP/2/WebSocket machinery. (h2 is the runtime dep that lets VELLUM_DB_URL's
         // jdbc:h2:file: database open; without it the child fails at boot with "No suitable driver found".)
         builder.environment().put("VELLUM_HTTP_PROVIDER", "jdk");
         // Publish version events over the GET /projects/{id}/events SSE stream so a second client connected to this

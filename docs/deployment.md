@@ -21,23 +21,30 @@ The HTTP transport runs on one of two interchangeable providers, chosen by `vell
 routing, streaming, TLS rotation, and app-layer protections (rate limiter, load-shedder, drain) on either; only
 the socket layer differs:
 
-- **`jdk`** (default) — the JDK's built-in `com.sun.net.httpserver`. Zero extra dependencies; fine for
-  development and low-traffic internal single nodes. HTTP/1.1 only, and its per-request deadline is a coarse
-  process-global (`sun.net.httpserver.maxReqTime`).
 - **`jetty`** — an embedded **Jetty 12** server, the production provider: **HTTP/2** (h2 negotiated by ALPN over
   TLS, h2c over cleartext) alongside HTTP/1.1, a **real per-connection idle timeout** wired to
-  `vellum.request.timeout`, and TLS with **zero-downtime certificate rotation** (`ReloadableSslContext` →
-  Jetty `SslContextFactory`, PROD-12). The client-facing repository port and the operator admin port switch
-  together.
+  `vellum.request.timeout`, WebSocket **presence**, and TLS with **zero-downtime certificate rotation**
+  (`ReloadableSslContext` → Jetty `SslContextFactory`, PROD-12). The client-facing repository port and the
+  operator admin port switch together.
+- **`jdk`** — the JDK's built-in `com.sun.net.httpserver`. Zero extra dependencies; fine for development, CI, and
+  low-traffic internal single nodes, and the deliberate choice for the bundled **Local Vellum** (single-user, so it
+  wants the lean, fast host). HTTP/1.1 only, no WebSocket, and its per-request deadline is a coarse process-global
+  (`sun.net.httpserver.maxReqTime`).
+- **`auto`** (**default**) — resolve against the runtime classpath: use **Jetty when its jars are present** (the
+  standalone server ships them), else fall back to the **JDK** host. So a normal server deployment gets Jetty
+  automatically, while a lean embed that ships no Jetty jars still boots on the JDK host instead of failing. An
+  explicit `jetty`/`jdk` always overrides; the Local Vellum child launcher pins `jdk` explicitly for this reason.
 
 Select it with one config key — no code change:
 
 ```sh
-VELLUM_HTTP_PROVIDER=jetty
+VELLUM_HTTP_PROVIDER=jetty   # or jdk, or auto (the default)
 ```
 
 **Extra dependencies.** Like EMF / Hessian / the servlet API, Jetty is `provided` — the JDK-only core never
-pulls it in. A deployment choosing `jetty` adds these to the runtime classpath / image (all Jetty `12.0.16`):
+pulls it in, which is why the `auto` default degrades to the JDK host when they are absent rather than failing to
+boot. A deployment on Jetty (explicitly, or by letting `auto` pick it) puts these on the runtime classpath /
+image (all Jetty `12.0.16`):
 
 - `org.eclipse.jetty.ee10:jetty-ee10-servlet` — the Servlet 6 container;
 - `org.eclipse.jetty.http2:jetty-http2-server` — the HTTP/2 transport;

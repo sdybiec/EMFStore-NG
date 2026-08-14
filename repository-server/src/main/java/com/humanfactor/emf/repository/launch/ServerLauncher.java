@@ -104,7 +104,46 @@ import java.util.Set;
  */
 public final class ServerLauncher {
 
+    /**
+     * The default {@code vellum.http.provider} value: resolve the HTTP host against the runtime classpath — embedded
+     * Jetty when its jars are present (the standalone server ships them), else the zero-dependency JDK
+     * {@code com.sun.net.httpserver} host. An explicit {@code jetty} or {@code jdk} always overrides. This makes the
+     * production server default to Jetty (HTTP/2, real per-request timeouts, WebSocket presence) while a lean embed
+     * that ships no Jetty jars degrades gracefully to the JDK host instead of failing to boot.
+     */
+    public static final String HTTP_PROVIDER_AUTO = "auto";
+
     private ServerLauncher() {
+    }
+
+    /** Whether to host on embedded Jetty, resolving the {@code auto} default against the runtime classpath. */
+    static boolean useJetty(String provider) {
+        return useJetty(provider, jettyOnClasspath());
+    }
+
+    /**
+     * Pure provider resolution (unit-testable): an explicit {@code jetty}/{@code jdk} wins; anything else — the
+     * {@code auto} default, or an unrecognized value — prefers Jetty when it is available, else the JDK host.
+     */
+    static boolean useJetty(String provider, boolean jettyAvailable) {
+        if ("jetty".equalsIgnoreCase(provider)) {
+            return true;
+        }
+        if ("jdk".equalsIgnoreCase(provider)) {
+            return false;
+        }
+        return jettyAvailable;
+    }
+
+    /** Whether the embedded-Jetty classes are on the runtime classpath (they are {@code provided} scope, so a lean
+     * deployment may ship without them). */
+    private static boolean jettyOnClasspath() {
+        try {
+            Class.forName("org.eclipse.jetty.server.Server", false, ServerLauncher.class.getClassLoader());
+            return true;
+        } catch (Throwable absent) { // ClassNotFoundException / NoClassDefFoundError / other LinkageError
+            return false;
+        }
     }
 
     /**
@@ -153,13 +192,14 @@ public final class ServerLauncher {
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay) {
             /**
-             * No overload protection wired; log level at the default; tracing off; JDK provider; 30s timeout;
-             * version-event SSE off (opt in with {@code vellum.events.enabled=true} so clients auto-update on commit);
-             * presence off (opt in with {@code vellum.presence.enabled=true}, requires the jetty provider); presence
-             * fan-out node-local ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB).
+             * No overload protection wired; log level at the default; tracing off; {@code auto} HTTP provider (Jetty
+             * when on the classpath, else the JDK host); 30s timeout; version-event SSE off (opt in with
+             * {@code vellum.events.enabled=true} so clients auto-update on commit); presence off (opt in with
+             * {@code vellum.presence.enabled=true}, requires the jetty provider); presence fan-out node-local
+             * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB).
              */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, "jdk", 30_000, false, false, "none");
+                return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none");
             }
         }
 
@@ -345,7 +385,7 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.ADMISSION_MAX_CONCURRENT).map(Integer::parseInt).orElse(null);
             String logLevel = cfg.get(VellumConfigKeys.LOG_LEVEL, "INFO");
             int tracingSampleRate = cfg.getInt(VellumConfigKeys.TRACING_SAMPLE_RATE, 0);
-            String httpProvider = cfg.get(VellumConfigKeys.HTTP_PROVIDER, "jdk");
+            String httpProvider = cfg.get(VellumConfigKeys.HTTP_PROVIDER, HTTP_PROVIDER_AUTO);
             long requestTimeoutMillis =
                     cfg.getDuration(VellumConfigKeys.REQUEST_TIMEOUT, java.time.Duration.ofSeconds(30)).toMillis();
             boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
@@ -649,9 +689,11 @@ public final class ServerLauncher {
                     local.store(), local.hasher(), sessions::revokeUser, local.policy()));
         }
 
-        // The HTTP provider (production-readiness PROD-13): the JDK com.sun.net.httpserver default, or the
-        // embedded Jetty 12 binding for production (HTTP/2-capable connector, real per-request timeout).
-        boolean jetty = "jetty".equalsIgnoreCase(config.tuning().httpProvider());
+        // The HTTP provider (production-readiness PROD-13): the embedded Jetty 12 binding (HTTP/2-capable connector,
+        // real per-request timeout, WebSocket presence), or the zero-dependency JDK com.sun.net.httpserver host. The
+        // default is "auto" — Jetty when its jars are on the classpath (the standalone server ships them), else the JDK
+        // host (a lean embed, e.g. the bundled Local Vellum, which also pins vellum.http.provider=jdk explicitly).
+        boolean jetty = useJetty(config.tuning().httpProvider());
 
         // The configured request handlers. Under Jetty the JDK servers are built handler-only — they route via
         // handle(ServerExchange) and bind no socket — and Jetty serves the real ports; under the JDK provider
@@ -1006,7 +1048,7 @@ public final class ServerLauncher {
                 : "";
         String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
         boolean presenceOn = config.tuning().presenceEnabled()
-                && "jetty".equalsIgnoreCase(config.tuning().httpProvider());
+                && useJetty(config.tuning().httpProvider());
         boolean presenceFleet = presenceOn && "jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && config.isFleet();
         String presence = presenceOn ? ", presence on (WebSocket" + (presenceFleet ? ", fleet relay)" : ")") : "";
         System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%n",
