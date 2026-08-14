@@ -193,8 +193,12 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
    `hub::disconnect` to (fired on `revokeRole`). `PresenceEndpointJettyTest` asserts the 401/403 split and that a
    `disconnect` severs the socket and drops the peer; `PresenceOverJettyTest` verifies idle-expiry → transparent
    reconnect + re-announce end-to-end (a short idle timeout drops a silent socket; the client reconnects and the
-   empty rejoin snapshot proves it). *(A client-side heartbeat to keep a truly-idle socket alive — avoiding the
-   drop/reconnect churn every idle window — is a small future optimization, not required for correctness.)*
+   empty rejoin snapshot proves it).
+   - **Client heartbeat — done.** `WebSocketPresenceTransport` sends a periodic `ping` (default every 20 s — under the
+     30 s hub TTL and 60 s socket idle), so a connected-but-quiet user stays present without the drop/reconnect churn
+     every idle window. It is off with a non-positive cadence; `PresenceOverJettyTest` pins it with the mirror of the
+     reconnect test — under a short idle timeout, a fast heartbeat keeps the socket alive so the empty rejoin snapshot
+     never appears.
 5. **RCP surface — done.** `PresenceService` (the RCP counterpart of `AutoUpdateService`) follows the session and
    workspace: while connected it opens a `WebSocketPresenceTransport` to each checked-out server project, announces the
    local user there, and feeds every project's peer snapshot into one `PresenceRegistry`. It <em>feature-probes</em>

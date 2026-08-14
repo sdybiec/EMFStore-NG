@@ -3,9 +3,13 @@ package com.humanfactor.emf.repository.clientkit.realtime;
 import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -19,13 +23,30 @@ import java.util.function.Consumer;
  * inbound {@code present} snapshots into the {@code onPresence} sink (typically {@code PresenceRegistry::replace}).
  * The channel keeps a stable {@code since} per node (a re-announce is a heartbeat, a new node restamps) and, when the
  * underlying connection reconnects after a drop, re-announces the current position so the peer view heals.
+ *
+ * <p><b>Heartbeat.</b> An idle presence socket would otherwise be closed by the server's idle timeout (and expired by
+ * the hub's TTL), forcing a needless drop/reconnect every idle window. Each channel therefore sends a periodic
+ * {@code ping} (default every 20&nbsp;s — safely under the 30&nbsp;s hub TTL and the 60&nbsp;s socket idle) that
+ * refreshes both, so a connected-but-quiet user stays present without churn. The server answers {@code pong} and
+ * touches the connection.
  */
 public final class WebSocketPresenceTransport implements PresenceTransport {
 
+    /** Default heartbeat cadence — under the hub TTL (30s) and the socket idle timeout (60s). */
+    public static final Duration DEFAULT_HEARTBEAT = Duration.ofSeconds(20);
+
     private final RepositoryHttpClient client;
+    private final Duration heartbeat;
 
     public WebSocketPresenceTransport(RepositoryHttpClient client) {
+        this(client, DEFAULT_HEARTBEAT);
+    }
+
+    /** As {@link #WebSocketPresenceTransport(RepositoryHttpClient)}, with an explicit heartbeat cadence (tests use a
+     * short one; a non-positive duration disables the heartbeat). */
+    public WebSocketPresenceTransport(RepositoryHttpClient client, Duration heartbeat) {
         this.client = Objects.requireNonNull(client, "client");
+        this.heartbeat = Objects.requireNonNull(heartbeat, "heartbeat");
     }
 
     @Override
@@ -39,6 +60,7 @@ public final class WebSocketPresenceTransport implements PresenceTransport {
 
         private final RepositoryHttpClient.PresenceConnection connection;
         private final Consumer<List<Presence>> onPresence;
+        private final ScheduledExecutorService heartbeats; // null ⇒ heartbeat disabled
         private volatile ModelElementId currentNode; // null ⇒ withdrawn / not at any node
         private volatile Instant since;
 
@@ -46,6 +68,30 @@ public final class WebSocketPresenceTransport implements PresenceTransport {
             this.onPresence = onPresence;
             // openPresenceChannel connects synchronously; onText/onReconnect fire on the connection's threads.
             this.connection = client.openPresenceChannel(projectId, this::onFrame, this::onReconnect);
+            this.heartbeats = startHeartbeat();
+        }
+
+        private ScheduledExecutorService startHeartbeat() {
+            if (heartbeat.isZero() || heartbeat.isNegative()) {
+                return null;
+            }
+            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "vellum-presence-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+            long millis = Math.max(1, heartbeat.toMillis());
+            scheduler.scheduleWithFixedDelay(this::ping, millis, millis, TimeUnit.MILLISECONDS);
+            return scheduler;
+        }
+
+        /** Keep the socket (and the hub TTL) alive while idle; a send while disconnected is harmlessly dropped. */
+        private void ping() {
+            try {
+                connection.send(PresenceCodec.encode(new PresenceFrame.Ping()));
+            } catch (RuntimeException ignored) {
+                // advisory — a failed heartbeat is caught up by the next tick or a reconnect
+            }
         }
 
         private void onFrame(String frameJson) {
@@ -88,6 +134,9 @@ public final class WebSocketPresenceTransport implements PresenceTransport {
 
         @Override
         public void close() {
+            if (heartbeats != null) {
+                heartbeats.shutdownNow();
+            }
             connection.close();
         }
     }

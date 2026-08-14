@@ -55,9 +55,13 @@ class PresenceOverJettyTest {
     }
 
     private Peer peer(String user) {
+        return peer(user, WebSocketPresenceTransport.DEFAULT_HEARTBEAT);
+    }
+
+    private Peer peer(String user, Duration heartbeat) {
         RepositoryHttpClient client = new RepositoryHttpClient(URI.create(baseUrl), HttpClient.newHttpClient())
                 .useSession(user + "-token");
-        return new Peer(new WebSocketPresenceTransport(client));
+        return new Peer(new WebSocketPresenceTransport(client, heartbeat));
     }
 
     @Test
@@ -134,6 +138,24 @@ class PresenceOverJettyTest {
         ana.close();
     }
 
+    @Test
+    void aHeartbeatKeepsAnIdleSocketAliveSoItNeverDropsAndReconnects() throws Exception {
+        restartWithIdle(Duration.ofSeconds(2)); // same short idle, but now the heartbeat outruns it
+
+        // A heartbeat well under the 2s idle window: the periodic ping keeps resetting the server's idle timer, so a
+        // connected-but-silent user never trips it.
+        Peer ana = peer("ana", Duration.ofMillis(300));
+        ana.open("P");
+        ana.announce("na"); // then goes quiet — only the heartbeat travels the socket
+
+        int afterPresent = ana.awaitSnapshot(List.of("ana"), 0);
+        // Stay idle for longer than the idle window; had the socket dropped, the reconnect would push an empty rejoin
+        // snapshot (as anIdleSocketReconnectsTransparentlyAndReannounces asserts it does with the default heartbeat).
+        Thread.sleep(Duration.ofSeconds(3).toMillis());
+        ana.assertNoSnapshotSince(List.of(), afterPresent); // no [] ⇒ the socket was never dropped
+        ana.close();
+    }
+
     private void restartWithIdle(Duration idle) {
         server.stop();
         server = new JettyHttpServer(exchange -> { }, 0)
@@ -180,6 +202,17 @@ class PresenceOverJettyTest {
                 return false;
             }, () -> "snapshot " + want + " never arrived; history=" + history);
             return found[0] + 1;
+        }
+
+        /** Fail if any snapshot at or after {@code fromIndex} equals {@code unwanted} (e.g. an empty rejoin snapshot). */
+        void assertNoSnapshotSince(List<String> unwanted, int fromIndex) {
+            synchronized (history) {
+                for (int i = fromIndex; i < history.size(); i++) {
+                    if (history.get(i).equals(unwanted)) {
+                        throw new AssertionError("unexpected snapshot " + unwanted + " at " + i + "; history=" + history);
+                    }
+                }
+            }
         }
 
         void withdraw() {
