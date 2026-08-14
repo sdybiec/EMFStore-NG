@@ -63,7 +63,14 @@ public class ReflectiveModelEditorActionBarContributor extends EditingDomainActi
 
     @Override
     public void setActiveEditor(IEditorPart part) {
-        super.setActiveEditor(part);
+        // A read-only historical editor (History Browser §9) exposes no EditingDomain — getEditingDomain() is null.
+        // EMF's inherited global edit actions (Delete/Cut/Copy/Paste) build commands against the active editor's domain
+        // (RemoveCommand.create(domain, …)) and would throw an NPE the moment such an editor is activated or its
+        // selection changes. There is nothing to edit in a point-in-time snapshot, so present it to the superclass as
+        // "no active editable editor": those actions deactivate cleanly. We still track the real part below so the
+        // Properties view and the (correctly empty) New Child / New Sibling menus follow the historical selection.
+        boolean editable = part instanceof IEditingDomainProvider provider && provider.getEditingDomain() != null;
+        super.setActiveEditor(editable ? part : null);
         activeEditor = part;
         if (selectionProvider != null) {
             selectionProvider.removeSelectionChangedListener(this);
