@@ -45,9 +45,8 @@ public final class ControllerSyncGateway implements SyncGateway {
 
     @Override
     public NameResolver names() {
-        // Resolve against the local working copy, overlaying names captured in delete operations so a deleted element
-        // still resolves to its name (it is gone from the project by the time the tree renders).
-        return NameResolver.withCapturedElements(NameResolver.forProject(projectSpace.project()), pendingCanonized());
+        // The base resolver over the local working copy; the view-model overlays its change set's captured elements.
+        return NameResolver.forProject(projectSpace.project());
     }
 
     @Override

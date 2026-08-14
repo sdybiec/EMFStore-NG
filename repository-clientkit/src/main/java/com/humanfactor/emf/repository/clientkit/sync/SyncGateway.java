@@ -28,10 +28,12 @@ public interface SyncGateway {
     List<AbstractOperation> pendingCanonized();
 
     /**
-     * Resolves element ids to display names for the change tree (drill-down {@code vellum-rcp-commit-update-dialogs.md}
-     * §2). The default is {@link NameResolver#byId()} (a headless/fake gateway shows raw ids); the production binding
-     * resolves against the local project, overlaying names captured in delete operations so deleted elements still
-     * resolve.
+     * The <b>base</b> resolver of element ids to display names for the change tree (drill-down
+     * {@code vellum-rcp-commit-update-dialogs.md} §2): the local project. The default is {@link NameResolver#byId()}
+     * (a headless/fake gateway shows raw ids); the production binding resolves against the local working copy. Each
+     * view-model then overlays the names captured in <em>its</em> change set (commit → pending, update → incoming) via
+     * {@link NameResolver#withCapturedElements}, so a created/deleted element still resolves even when it is not (yet)
+     * in the project.
      */
     default NameResolver names() {
         return NameResolver.byId();

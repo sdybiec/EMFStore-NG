@@ -54,12 +54,18 @@ Thunderstorm from 'Thunderbird' to 'Thunderstorm'", "Unset advisor in Invoice 20
 Maximilian Kögel" — resolving ids through a `NameResolver` (element `type` + `name`, with type+short-id then short-id
 fallbacks). The subtle case, a **deleted** element (gone from the local project), resolves via
 `NameResolver.withCapturedElements`, which overlays the names captured in delete operations. `SyncGateway.names()`
-(default `byId()`; `ControllerSyncGateway` builds it from the project + captures) exposes the resolver, threaded to
-the dialog by `CommitViewModel.nameResolver()`; the `AffectedElement` leaves resolve through the same resolver. The
-renderer and resolver are unit-tested in the kit (`ElementAwareOperationRendererTest`, `NameResolverTest`). It carries
-the intent of `ConflictSurface.describe` at the kit layer (it can't call it — that would invert the kit→client
-dependency), and being the **shared** `OperationRenderer` it is ready to upgrade the update/merge/history trees next
-(each view-model exposes the same `names()`).
+(default `byId()`; `ControllerSyncGateway` returns the base project resolver) supplies the base; each view-model then
+overlays the names captured in <em>its</em> change set — `CommitViewModel.nameResolver()` over the pending ops,
+`UpdateViewModel.nameResolver(preview)` over the incoming ops — so a created/deleted element resolves on the correct
+side and does not leak across (pinned by `ChangeDescriptionWiringTest`). The `AffectedElement` leaves resolve through
+the same resolver. Renderer and resolver are unit-tested in the kit (`ElementAwareOperationRendererTest`,
+`NameResolverTest`); it carries the intent of `ConflictSurface.describe` at the kit layer (it can't call it — that
+would invert the kit→client dependency).
+
+**Wired into Commit, Sync, and Update.** `CommitDialog` (and the atomic **Sync**, which reuses it) and `UpdateDialog`
+share one `ChangeTreeContentProvider` + `ChangeTreeLabelProvider` over the list of operation roots (pending vs.
+incoming). The **merge** and **history** trees are the remaining surfaces; each already has a change set and can adopt
+the same providers with a matching `nameResolver()`.
 
 ```mermaid
 classDiagram

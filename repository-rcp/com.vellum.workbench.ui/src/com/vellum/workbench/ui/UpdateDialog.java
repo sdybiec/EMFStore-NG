@@ -1,32 +1,34 @@
 package com.vellum.workbench.ui;
 
-import com.humanfactor.emf.repository.clientkit.sync.OperationRenderer;
+import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
+import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
-import org.eclipse.swt.widgets.List;
 import org.eclipse.swt.widgets.Shell;
 
 /**
  * The Update preview dialog (M5; drill-down {@code vellum-rcp-commit-update-dialogs.md}): shows the incoming change
- * span of an {@link UpdatePreview} — the base→head jump, the number of incoming versions, and each operation labelled
- * by the shared {@link OperationRenderer} — before {@link UpdateHandler} applies it. Confirming (the OK button reads
- * <em>Update</em>) applies the update, which may in turn open the Merge Wizard on a conflict.
+ * span of an {@link UpdatePreview} — the base→head jump, the number of incoming versions, and the incoming operations
+ * as the same element-aware change tree the Commit dialog uses (kind icons, resolved element names) — before
+ * {@link UpdateHandler} applies it. Confirming (the OK button reads <em>Update</em>) applies the update, which may in
+ * turn open the Merge Wizard on a conflict.
  */
 public final class UpdateDialog extends TitleAreaDialog {
 
     private final UpdatePreview preview;
-    private final OperationRenderer renderer = OperationRenderer.basic();
+    private final NameResolver names;
 
-    public UpdateDialog(Shell parentShell, UpdatePreview preview) {
+    public UpdateDialog(Shell parentShell, UpdatePreview preview, NameResolver names) {
         super(parentShell);
         this.preview = preview;
+        this.names = names;
     }
 
     @Override
@@ -48,13 +50,14 @@ public final class UpdateDialog extends TitleAreaDialog {
         new Label(form, SWT.NONE).setText(
                 "From " + Hashes.shortHash(idOf(preview.base())) + " → " + Hashes.shortHash(idOf(preview.head())));
 
-        List operations = new List(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        TreeViewer changes = new TreeViewer(form, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         GridData opData = new GridData(SWT.FILL, SWT.FILL, true, true);
-        opData.heightHint = 160;
-        operations.setLayoutData(opData);
-        for (var operation : preview.incoming()) {
-            operations.add(renderer.label(operation));
-        }
+        opData.heightHint = 180;
+        changes.getControl().setLayoutData(opData);
+        changes.setContentProvider(new ChangeTreeContentProvider());
+        changes.setLabelProvider(new ChangeTreeLabelProvider(names));
+        changes.setInput(preview.incoming());
+        changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
         return area;
     }
 

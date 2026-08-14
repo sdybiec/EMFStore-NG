@@ -65,7 +65,7 @@ public final class CommitDialog extends TitleAreaDialog {
         changes.getControl().setLayoutData(opData);
         changes.setContentProvider(new ChangeTreeContentProvider());
         changes.setLabelProvider(new ChangeTreeLabelProvider(viewModel.nameResolver()));
-        changes.setInput(preview);
+        changes.setInput(preview.operations());
         changes.expandToLevel(2); // roots + each op's affected element / first-level sub-operations
 
         java.util.List<String> previous = viewModel.previousMessages();

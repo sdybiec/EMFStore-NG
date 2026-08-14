@@ -34,9 +34,10 @@ public final class CommitViewModel {
         return new CommitPreview(projectId, gateway.pendingCanonized());
     }
 
-    /** Resolves element ids to display names for the change tree (element-aware operation labels). */
+    /** Resolves element ids to display names for the change tree, overlaying the names captured in the pending change
+     * set so a locally-created or -deleted element resolves. */
     public NameResolver nameResolver() {
-        return gateway.names();
+        return NameResolver.withCapturedElements(gateway.names(), gateway.pendingCanonized());
     }
 
     /** OK is enabled only when there is something to commit. */

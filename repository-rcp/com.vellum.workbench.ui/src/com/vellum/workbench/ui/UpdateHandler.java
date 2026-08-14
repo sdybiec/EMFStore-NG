@@ -66,7 +66,7 @@ public final class UpdateHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Update", project.projectId() + " is already up to date.");
             return null;
         }
-        if (new UpdateDialog(shell, preview).open() != Window.OK) {
+        if (new UpdateDialog(shell, preview, updates.nameResolver(preview)).open() != Window.OK) {
             return null;
         }
 

@@ -21,6 +21,12 @@ public final class UpdateViewModel {
         return gateway.previewUpdate();
     }
 
+    /** Resolves element ids to display names for a preview's change tree, overlaying the names captured in the
+     * <em>incoming</em> operations so a remotely-created or -deleted element resolves. */
+    public NameResolver nameResolver(UpdatePreview preview) {
+        return NameResolver.withCapturedElements(gateway.names(), preview.incoming());
+    }
+
     /** Apply incoming changes. Inspect the result; {@link #isConflict} routes to the Merge Wizard. */
     public UpdateResult update() {
         return gateway.update();
