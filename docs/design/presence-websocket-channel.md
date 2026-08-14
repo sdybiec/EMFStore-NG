@@ -1,0 +1,186 @@
+# Design note — Server-side WebSocket channel for presence
+
+- **Status:** Proposed (scope)
+- **Date:** 2026-08-14
+- **Depends on:** [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md) (the version-event SSE push),
+  [ADR 0006 §Phase 5](../adr/0006-offline-first-client-architecture.md) (the client-side presence model)
+- **Scope of this note:** what it takes to give the workbench's already-built `PresenceRegistry` a live
+  cross-client source. It is a plan, not an implementation.
+
+## What already exists — and what it leaves open
+
+The client edge of presence is **done and tested** (ADR 0006, Phase 5):
+
+- `com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry` — the client-side model of who is editing a
+  project: per-project, TTL-expiring (a peer that stops re-announcing fades out), observable via `addListener`.
+- `com.humanfactor.emf.repository.client.workspace.realtime.Presence` — the record it holds:
+  `(String username, ModelElementId structureNode, Instant since)`.
+
+What is missing is the **wire**: a live source that feeds one client's `announce` into every other client's
+registry. The realtime design note already reserved this — *"presence/awareness … a separate ephemeral channel (a
+later WebSocket feature)"* — because presence is **bidirectional** (each client both announces and receives), and the
+version-event channel is deliberately one-way SSE. This note scopes that WebSocket channel.
+
+## Why WebSocket, and why on Jetty only
+
+Version events are one-way (server→client), so they ride SSE over the existing gateway. Presence is not: every client
+is both a publisher (I moved to node X) and a subscriber (who else is here). A single long-lived, bidirectional,
+low-latency connection per (client, project) is the natural fit — a WebSocket.
+
+The server has two HTTP hosts today:
+
+- `com.sun.net.httpserver` (`RepositoryHttpServer` + `JdkServerExchange`) — the **default**, JDK-only. It has **no
+  WebSocket support**.
+- **Jetty 12 / EE10** (`JettyHttpServer` + `VellumServlet` + `JettyServerExchange`) — the production host, a
+  `provided`, opt-in dependency. Jetty ships a first-class WebSocket container.
+
+So the presence channel is a **Jetty-only** capability, exactly as the rest of the Jetty binding is opt-in. A
+JDK-default deployment simply has no presence, and the client degrades silently (the "who's here" decoration shows
+nothing). This keeps the JDK-only core free of a WebSocket dependency and matches the existing
+`Import-Package: …;resolution:=optional` discipline. For the bundled single-node **Local Vellum** (the demo target),
+turning on the Jetty host is a one-line launcher choice.
+
+New server dependency (scope of `org.eclipse.jetty.ee10`, `provided`, like the rest of Jetty):
+`jetty-ee10-websocket-jakarta-server` (or `jetty-ee10-websocket-jetty-server` for the Jetty-native API).
+
+## The endpoint
+
+```
+GET /projects/{id}/presence      Upgrade: websocket
+```
+
+Mounted on the Jetty host beside the existing routes. On the upgrade handshake:
+
+1. **Authorize like a read.** Resolve the `SessionId` from the request (same session auth as every other route) and
+   call the same READ gate the SSE endpoint uses — `server.headOf(sid, projectId, Branch.DEFAULT)` — *before*
+   accepting the socket. A caller without READ on the project is rejected at handshake (HTTP 403), never upgraded.
+2. **Bind the socket to the session and project.** The server remembers `(sessionId, username, projectId)` for the
+   life of the socket. The username is taken from the **authenticated session**, never from a client-supplied field —
+   presence cannot be spoofed onto another user's name.
+
+This mirrors `RepositoryHttpServer.streamVersionEvents` (which authorizes with `headOf` and then holds the stream),
+only bidirectional.
+
+## Wire protocol
+
+Small JSON text frames, symmetric with the "push pointers, never payloads" rule of the version channel — presence
+carries only identity + a structure-node pointer + a timestamp, never model content.
+
+Client → server:
+
+```jsonc
+{ "t": "announce", "node": "<ModelElementId>", "since": "<ISO-8601>" }   // I am editing at this structure node
+{ "t": "withdraw" }                                                      // I am leaving (clean close also withdraws)
+{ "t": "ping" }                                                          // keepalive
+```
+
+Server → client:
+
+```jsonc
+{ "t": "present", "peers": [ { "user": "ana", "node": "<id>", "since": "<ISO-8601>" }, … ] }  // snapshot on change
+{ "t": "pong" }
+```
+
+- The server **owns the username** and stamps it onto each peer entry from the socket's session; the client's
+  `announce` never carries a username.
+- The server sends a **full `present` snapshot** on every change (join, move, leave, expiry) — the client's
+  `PresenceRegistry` is snapshot-oriented already, and per-project peer counts are small (a handful of
+  collaborators), so snapshots are cheaper than a delta protocol and need no client-side reconciliation.
+- **Heartbeat / TTL.** The client re-announces (or `ping`s) every ~10 s; the server expires a peer after ~30 s
+  without a frame — the same TTL the client `PresenceRegistry` already applies to its own view, so both ends fade a
+  crashed peer out consistently.
+
+## Server components
+
+Two new server-side pieces, both ephemeral and off every durable/critical path:
+
+- **`PresenceHub`** — the server-side registry: per-project `Map<SessionId, Entry(Presence, lastSeenMillis)>`, TTL
+  expiry on read, and fan-out to the connected sockets of that project. Purely in-memory, **never persisted, never
+  audited** (presence is ephemeral awareness — distinct from the merge audit trail, which is durable and
+  security-relevant). It is the server mirror of the client `PresenceRegistry`, and can reuse the same shape and TTL
+  logic.
+- **`PresenceEndpoint`** — the Jetty WebSocket endpoint adapting each socket ↔ the hub: on connect (post-auth)
+  register with the hub; on `announce`/`withdraw`/`ping` update the hub; on any hub change for the project, push a
+  `present` snapshot to this socket. Per-connection **bounded** outbound queue with drop-oldest (a slow client never
+  stalls the hub), matching the `q.offer(event)` non-blocking rule the SSE fan-out already follows.
+
+Neither touches the `commit_latch` critical section, the `versions` log, or the ACL store beyond the read check —
+presence has no interaction with commit, projection, or audit.
+
+## Auth, revocation, and session expiry
+
+- **READ-gated on connect** (above). A client that never had READ never gets a socket.
+- **Revocation drops live sockets.** When a user's READ on a project is revoked, their open presence sockets for that
+  project must be closed — reuse the same ACL/revocation hook the realtime note calls for on the SSE side ("a user
+  whose READ is revoked must have live subscriptions dropped, not merely be blocked from future commits"). The hub
+  drops the peer and re-snapshots the rest.
+- **Session expiry → reconnect.** The 30-minute `SessionManager` TTL closes an idle socket server-side. The client
+  handles this exactly as the offline-first work already handles it for JSON calls, streaming reads, and the SSE
+  subscription: transparent re-authentication (`RepositoryHttpClient.withAutoReauthentication`) plus the capped
+  exponential-backoff reconnect the SSE subscription already implements. The presence transport reuses both, so an
+  idle client silently drops out of and rejoins the presence view rather than throwing.
+
+## Client components
+
+- **`PresenceTransport` (kit seam)** — `announce(projectId, node)`, `withdraw(projectId)`, and a subscription that
+  feeds incoming `present` snapshots into a `PresenceRegistry`. The interface mirrors `RemoteCommitNotifier`; the
+  in-memory fake (already used in `PresenceRegistryTest`'s fan-out test) is the headless double.
+- **`WebSocketPresenceTransport`** — the production binding over a new
+  `RepositoryHttpClient.openPresenceChannel(projectId, listener)` (bidirectional, the presence analog of the existing
+  one-way `subscribeVersionEvents`). It carries the re-auth + reconnect behavior above.
+- **RCP surface** — the workbench announces the local user's current **structure-node selection** (from the Model
+  Explorer / editor) as they navigate, and paints a "also here: ana, bob" decoration on the affected rows/editor,
+  driven by `PresenceRegistry.addListener`. This is a thin, authored-not-compiled layer, gated on the realtime toggle
+  and on the server actually offering the endpoint (feature-probe on connect; absent → no decoration).
+
+## Fleet / multi-node
+
+Presence is ephemeral and advisory, so the durable tricks the version channel uses (tail the `versions` log; pull to
+reconcile) **do not apply** — there is nothing to tail and nothing to reconcile against. Two honest options:
+
+1. **Per-node presence (v1).** Each node's `PresenceHub` sees only the peers connected to *that* node. For the
+   single-node **Local Vellum** and small deployments (all collaborators on one node) this is complete. For a
+   multi-node cluster it under-reports (you see who shares your node). Ship this first — it is the whole feature for
+   the demo and small teams, and it needs no new infrastructure.
+2. **Cross-node fan-out (later, optional).** A lightweight pub/sub broker (Redis pub/sub, NATS) relays
+   announce/withdraw between nodes' hubs. No durability, no mailboxes — the broker is a best-effort relay, and the
+   client TTL still fades stale peers. This is the same "swap in a broker if needed" escape hatch the version channel
+   lists, and it is deferred until a real multi-node presence need appears.
+
+## What this deliberately is not
+
+- **Not character-level cursors.** v1 granularity is the **structure node** (which model element you are on), not a
+  text caret or selection range. Finer awareness is a later refinement on the same channel.
+- **Not a delivery guarantee.** Best-effort, at-most-once, TTL-healed — like the version channel. No acks, no durable
+  per-subscriber queues.
+- **Not a state or content channel.** Frames carry identity + a node id + a timestamp. Model content moves only over
+  the sealed, ACL-gated pull path, exactly as for version events.
+- **Not persisted or audited.** Presence leaves no trace; it is the opposite of the durable merge-audit trail.
+- **Not on the JDK-default host, and not on the commit critical section.**
+
+## Phasing
+
+1. **Kit seam + protocol.** `PresenceTransport` interface + the frame codec, with the in-memory fake; unit-tested
+   against the existing `PresenceRegistry`. *(Small — the model and its fan-out test already exist.)*
+2. **Server hub + Jetty endpoint.** `PresenceHub` (TTL, fan-out, bounded queues) + `PresenceEndpoint` on the Jetty
+   host, READ-gated on handshake; add the `provided` Jetty-WebSocket dependency. Integration test hosts the endpoint
+   on Jetty and drives two WebSocket clients that see each other join/move/expire — mirroring `RealtimeSyncOverJettyTest`
+   and `AdminSsePushTest`. *(Medium.)*
+3. **Client binding.** `RepositoryHttpClient.openPresenceChannel` + `WebSocketPresenceTransport`, reusing the
+   re-auth + backoff-reconnect seams; wire into `PresenceRegistry`. *(Medium.)*
+4. **Revocation + expiry.** Drop sockets on READ revocation; verify idle-expiry → transparent reconnect. *(Small.)*
+5. **RCP surface.** Announce the current selection; paint the "also here" decoration behind the realtime toggle and a
+   server feature-probe. *(Authored-not-compiled; small.)*
+6. **Optional — cross-node broker.** Only if a multi-node presence need appears. *(Deferred.)*
+
+Phases 1–4 deliver live, cross-client presence on a single Jetty node — the whole feature for the demo and small
+teams. 5 makes it visible; 6 scales it out.
+
+## Open decisions for sign-off
+
+1. **Jetty-only acceptable?** Presence requires the Jetty host; JDK-default deployments get none. (Recommended: yes —
+   consistent with Jetty already being the production, opt-in host.)
+2. **Structure-node granularity for v1?** (Recommended: yes — cursors/selection ranges are a later refinement.)
+3. **Per-node presence for v1?** (Recommended: yes — complete for single-node/Local Vellum; broker deferred.)
+4. **Jetty WebSocket API flavor** — `jakarta.websocket` (JSR-356, portable) vs the Jetty-native API (more control over
+   backpressure/limits). (Leaning Jetty-native, to match the connector-level control `JettyConnectors` already uses.)
