@@ -53,6 +53,25 @@ public final class PresenceRegistry {
         fire(projectId);
     }
 
+    /**
+     * Replace a project's live view with an authoritative snapshot — a server {@code present} frame delivered over a
+     * {@link PresenceTransport}. Snapshot sources are self-authoritative (the server already expired stale peers), so
+     * this swaps the whole project view and fires listeners once. Each entry is stamped with the current time, so the
+     * TTL still acts as a backstop: if snapshots stop arriving (a dead channel), the stale peers fade out rather than
+     * linger forever.
+     */
+    public void replace(String projectId, List<Presence> peers) {
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(peers, "peers");
+        long now = clock.getAsLong();
+        Map<String, Entry> fresh = new ConcurrentHashMap<>();
+        for (Presence presence : peers) {
+            fresh.put(presence.username(), new Entry(presence, now));
+        }
+        byProject.put(projectId, fresh);
+        fire(projectId);
+    }
+
     /** Drop a peer's presence explicitly (a clean "left"). Fires listeners if it changed anything. */
     public void withdraw(String projectId, String username) {
         Objects.requireNonNull(projectId, "projectId");

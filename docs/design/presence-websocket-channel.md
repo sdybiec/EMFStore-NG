@@ -160,8 +160,11 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
 
 ## Phasing
 
-1. **Kit seam + protocol.** `PresenceTransport` interface + the frame codec, with the in-memory fake; unit-tested
-   against the existing `PresenceRegistry`. *(Small — the model and its fan-out test already exist.)*
+1. **Kit seam + protocol — done.** `PresenceTransport` / `PresenceChannel` seam, the `PresenceFrame` wire model +
+   `PresenceCodec` (JSON over the transport-layer `Json`, strict decoding), and `PresenceRegistry.replace` for
+   applying server snapshots. Covered by `PresenceCodecTest` (round-trips + malformed-frame rejection) and
+   `PresenceTransportTest`, which drives two clients through an in-memory server that relays every message across the
+   real codec — a faithful loopback of the eventual WebSocket.
 2. **Server hub + Jetty endpoint.** `PresenceHub` (TTL, fan-out, bounded queues) + `PresenceEndpoint` on the Jetty
    host, READ-gated on handshake; add the `provided` Jetty-WebSocket dependency. Integration test hosts the endpoint
    on Jetty and drives two WebSocket clients that see each other join/move/expire — mirroring `RealtimeSyncOverJettyTest`
