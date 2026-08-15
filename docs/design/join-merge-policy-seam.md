@@ -116,6 +116,11 @@ Intercepts a decision whose conflict is entirely one joinable single-valued feat
 delegates **everything else** to a fallback policy (interactive UI, `AbortOnHardConflictPolicy`, …). It changes which
 side is kept — never the `Merger` — so it composes with the existing two-phase merge untouched.
 
+**Never aborts.** The join is invoked defensively: a join that *throws* on the two operands — a mis-declared `MAX`/`MIN`
+over incomparable or mismatched types, the classic `ClassCastException` — is caught and the decision delegated, exactly
+like a value-synthesizing or null-operand decision. The declarer's contract (comparable values) is a correctness
+preference, not a crash risk; a bad declaration degrades to the policy/wizard, it does not break the merge.
+
 ```java
 package com.humanfactor.emf.repository.merge;
 

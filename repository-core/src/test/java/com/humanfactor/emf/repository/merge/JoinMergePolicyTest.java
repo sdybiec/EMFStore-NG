@@ -119,6 +119,24 @@ class JoinMergePolicyTest {
     }
 
     @Test
+    void delegatesWhenTheJoinThrowsOnIncomparableValues() {
+        // A max register declared on a feature that ends up holding mutually-incomparable values (Integer vs String):
+        // the natural-order compare throws, and the policy must delegate — never let it abort the merge.
+        JoinSemilattice<Object> naturalMax = (a, b) -> ((Comparable<Object>) a).compareTo(b) >= 0 ? a : b;
+        FeatureJoins joins = FeatureJoins.builder().join("rank", naturalMax).build();
+        boolean[] seen = {false};
+        HeadlessMergePolicy fallback = d -> {
+            seen[0] = true;
+            return MergeChoice.ACCEPT_LOCAL;
+        };
+        JoinMergePolicy policy = new JoinMergePolicy(joins, fallback);
+
+        MergeChoice choice = policy.decide(decision(set("rank", 2, 5), set("rank", 2, "nine"))); // Integer vs String
+        assertEquals(MergeChoice.ACCEPT_LOCAL, choice);
+        assertEquals(true, seen[0], "the merge must fall through to the fallback, not throw");
+    }
+
+    @Test
     void delegatesWhenaSideClearsTheValue() {
         // A null newValue is a clear, not a register write — a join needs two values, so delegate.
         FeatureJoins joins = FeatureJoins.builder().join("rank", JoinSemilattices.<Integer>max()).build();

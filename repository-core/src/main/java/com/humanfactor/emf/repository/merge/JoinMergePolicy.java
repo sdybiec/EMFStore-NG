@@ -15,8 +15,9 @@ import java.util.Optional;
  *
  * <p>It takes over a decision only when it can resolve it <b>exactly</b>: a single-valued register on one joinable
  * feature whose join {@linkplain JoinSemilattice#selectsaSide selects a side}. Anything else — a multi-operation
- * decision, a mixed-feature cluster, a null operand, or a value-synthesizing join whose result is a third value — is
- * delegated, not silently mis-resolved. See {@code docs/design/join-merge-policy-seam.md}.
+ * decision, a mixed-feature cluster, a null operand, a value-synthesizing join whose result is a third value, or a join
+ * that <em>throws</em> on the two values (a mis-declared join over incomparable/mismatched types) — is delegated, not
+ * silently mis-resolved and never allowed to abort the merge. See {@code docs/design/join-merge-policy-seam.md}.
  */
 public final class JoinMergePolicy implements HeadlessMergePolicy {
 
@@ -51,7 +52,14 @@ public final class JoinMergePolicy implements HeadlessMergePolicy {
             return Optional.empty(); // a join needs two values — a clear is not a register write
         }
         return joins.joinFor(l.featureName()).flatMap(join -> {
-            Object merged = join.join(lv, iv);
+            Object merged;
+            try {
+                merged = join.join(lv, iv);
+            } catch (RuntimeException joinFailed) {
+                // A mis-declared join over incompatible values (e.g. a max over incomparable types → ClassCastException).
+                // Never let it abort the merge: fall through to the policy/wizard, which resolves the collision safely.
+                return Optional.empty();
+            }
             if (iv.equals(merged)) {
                 return Optional.of(MergeChoice.ACCEPT_INCOMING);
             }
