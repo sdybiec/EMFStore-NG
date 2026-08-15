@@ -176,11 +176,23 @@ the architecture** for live collaboration.
 None committed by this ADR — it records direction and a boundary. The concrete, independently-shippable follow-ups it
 authorizes, smallest first:
 
-1. **`JoinMergePolicy` (CvRDT-on-selected-features).** A merge policy that resolves a designated feature by a supplied
-   semilattice join, over the existing `FeatureConflictPolicy` / merge-policy seams. No core change. The cheap slice.
-   Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md); **Tier A (register joins) implemented**
-   in `repository-core` (`JoinSemilattice`/`FeatureJoins`/`JoinMergePolicy`). Tiers B (time-LWW) and C
-   (value-synthesizing joins) remain follow-ups.
+1. **`JoinMergePolicy` (CvRDT-on-selected-features). — Tier A DONE.** A merge policy that resolves a designated feature
+   by a supplied semilattice join, over the existing `FeatureConflictPolicy` / merge-policy seams. No core change.
+   Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md). Delivered end-to-end for the register
+   joins (max/min/boolean-or/-and):
+   - **Seam + policy** in `repository-core` — `JoinSemilattice`, `JoinSemilattices`, `FeatureJoins`, `JoinMergePolicy`
+     (a `HeadlessMergePolicy` decorator that resolves a joinable register and delegates everything else) with law and
+     end-to-end `Merger` tests.
+   - **Wired** into the workbench's automatic-resolution path: kit `PolicyMerge` composes it ahead of the policy's fixed
+     choice and records the actual per-decision side in the merge audit.
+   - **Declared** by the user: kit `RegisterJoin` (persistable vocabulary) + RCP `ConflictPolicyService` persistence,
+     surfaced in the **Vellum ▸ Conflicts** preference page as a feature/convergence table.
+   - **Robust + observable:** a mis-declared join that throws is caught and delegated (never aborts the merge), surfaced
+     through a `MisfireListener` → the `System.Logger` warning, the kit `JoinMisfireLog`, and the **Join Diagnostics**
+     view (auto-activated on the first misfire).
+
+   Tiers **B** (time-based LWW — needs commit metadata on `Decision`) and **C** (value-synthesizing joins: OR-set,
+   PN-counter, RGA — need a `Merge(synthesized-ops)` resolution in `Merger`) remain follow-ups.
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in
