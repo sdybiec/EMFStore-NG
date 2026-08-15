@@ -1,6 +1,6 @@
 # ADR 0009 — Non-EMF mapper targets and the live-edit/CRDT boundary
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-08-15
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the six-point
@@ -58,7 +58,7 @@ this ADR records where each actually lands.
   down to per-element and character-cursor granularity, plus realtime auto-update — the substrate a live-edit layer
   would sit on.
 
-## Decision (proposed)
+## Decision
 
 Record three findings and adopt them as direction, **without changing the core**:
 
