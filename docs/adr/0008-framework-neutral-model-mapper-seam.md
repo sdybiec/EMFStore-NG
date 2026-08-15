@@ -130,9 +130,11 @@ surface, and the framework keeps using its own native element API on its side of
 
 ## Implementation phases
 
-1. **Seam (this ADR):** `clientkit.mapping.ModelMapper` / `ModelMapperResolver` in the neutral kit (drafted).
-2. **Adopt for EMF:** make `EmfModelMapper` implement `ModelMapper<Resource>` and the workbench metamodel registry
-   implement `ModelMapperResolver`; add a neutral-kit round-trip conformance test.
+1. **Seam (this ADR):** `clientkit.mapping.ModelMapper` / `ModelMapperResolver` in the neutral kit. **Done.**
+2. **Adopt for EMF:** `EmfModelMapping implements ModelMapper<XMIResource>` binds one metamodel and delegates to
+   `EmfModelMapper` (`toProject` = share/commit, `toModel` = checkout/open, `metamodelId()` = nsURI), with a
+   round-trip conformance test (`EmfModelMappingTest`). **Done.** (Wiring the workbench metamodel registry as a
+   `ModelMapperResolver` folds into phase 4.)
 3. **Persist the id:** thread a metamodel id through share and `RemoteProjectDetails`; backfill/default for legacy
    projects.
 4. **Retire the prompt:** `OpenVersionHandler` (and the open-model path) resolve the mapper from the stored id,
@@ -141,7 +143,7 @@ surface, and the framework keeps using its own native element API on its side of
 ## References
 
 - Seam: `repository-clientkit/.../clientkit/mapping/ModelMapper.java`, `ModelMapperResolver.java`
-- EMF implementation basis: `repository-clientkit-emf/.../EmfModelMapper.java`,
-  `repository-rcp/com.vellum.workbench.emf/.../MetamodelResolver.java`, `OpenVersionHandler.java`
+- EMF implementation: `repository-clientkit-emf/.../EmfModelMapping.java` (+ `EmfModelMappingTest`), over
+  `EmfModelMapper.java`; `repository-rcp/com.vellum.workbench.emf/.../MetamodelResolver.java`, `OpenVersionHandler.java`
 - [ADR 0004](0004-offline-client-kit.md), [ADR 0005](0005-client-kit-emf-layer.md),
   [vellum-rcp-emf-onboarding.md](../design/vellum-rcp-emf-onboarding.md)
