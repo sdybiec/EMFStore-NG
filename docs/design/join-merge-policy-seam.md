@@ -122,8 +122,10 @@ decision delegated, exactly like a value-synthesizing or null-operand decision. 
 values) is a correctness preference, not a crash risk; a bad declaration degrades to the policy/wizard, it does not
 break the merge. It is also **surfaced**: `JoinMergePolicy` takes an optional `MisfireListener` (default no-op) fired
 with the offending feature, the two values, and the cause, so the broken declaration is discoverable rather than
-invisibly inert. The kit `PolicyMerge` threads it through; the RCP `ConflictPolicyService` logs it (via `System.Logger`,
-deduped per feature+cause-type, value *types* not values) so a workspace's mis-declared join shows up in the log.
+invisibly inert. The kit `PolicyMerge` threads it through; the RCP `ConflictPolicyService` both logs it (via
+`System.Logger`, deduped per feature+cause-type, value *types* not values) and records it into a kit `JoinMisfireLog`
+(aggregated per feature, types-not-values) that the **Join Diagnostics** view renders — the product's in-app
+equivalent of the Eclipse Problems view, which it ships without (`org.eclipse.ui.ide` is not in the RCP product).
 
 ```java
 package com.humanfactor.emf.repository.merge;

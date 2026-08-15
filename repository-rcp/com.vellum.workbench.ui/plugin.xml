@@ -31,6 +31,12 @@
             category="com.vellum.workbench.ui.category"
             class="com.vellum.workbench.ui.PermissionsView"
             restorable="true"/>
+      <view
+            id="com.vellum.workbench.ui.joinDiagnostics"
+            name="Join Diagnostics"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.JoinDiagnosticsView"
+            restorable="true"/>
    </extension>
 
    <extension

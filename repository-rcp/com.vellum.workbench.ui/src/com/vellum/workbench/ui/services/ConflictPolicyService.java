@@ -4,15 +4,18 @@ import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicyStore;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.merge.RegisterJoin;
+import com.humanfactor.emf.repository.clientkit.merge.JoinMisfireLog;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.JoinMergePolicy;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
@@ -60,7 +63,11 @@ public final class ConflictPolicyService {
     // the bundle's background-logging convention, and dedupes per (feature, cause-type) so a merge storm can't spam.
     private static final System.Logger LOG = System.getLogger(ConflictPolicyService.class.getName());
     private final Set<String> loggedJoinMisfires = ConcurrentHashMap.newKeySet();
+    private final JoinMisfireLog joinMisfires = new JoinMisfireLog();
+    private final List<Runnable> misfireListeners = new CopyOnWriteArrayList<>();
     private final JoinMergePolicy.MisfireListener joinMisfireListener = (feature, localValue, incomingValue, cause) -> {
+        joinMisfires.record(feature, localValue, incomingValue, cause);   // for the Join Diagnostics view
+        misfireListeners.forEach(Runnable::run);                          // notified off the UI thread; listeners marshal
         if (loggedJoinMisfires.add(feature + "|" + cause.getClass().getName())) {
             LOG.log(System.Logger.Level.WARNING,
                     "Feature-join declaration for \"" + feature + "\" misfired and was skipped; the conflict fell back "
@@ -201,6 +208,26 @@ public final class ConflictPolicyService {
     /** The simple type name of a value for a diagnostic, without dumping the value itself. */
     private static String typeName(Object value) {
         return value == null ? "null" : value.getClass().getSimpleName();
+    }
+
+    /** The mis-declared joins recorded so far (ADR 0009), for the Join Diagnostics view; aggregated per feature. */
+    public List<JoinMisfireLog.Entry> joinMisfires() {
+        return joinMisfires.entries();
+    }
+
+    /** Forgets every recorded misfire (e.g. after the user corrects the declarations) and notifies observers. */
+    public void clearJoinMisfires() {
+        joinMisfires.clear();
+        misfireListeners.forEach(Runnable::run);
+    }
+
+    /**
+     * Subscribe to misfire changes (a new misfire recorded, or the log cleared). The listener may be invoked off the UI
+     * thread — a view that touches widgets must marshal onto its display. Close the returned handle to unsubscribe.
+     */
+    public AutoCloseable addMisfireListener(Runnable listener) {
+        misfireListeners.add(listener);
+        return () -> misfireListeners.remove(listener);
     }
 
     /** Best-effort persist of one key; a value the backing store rejects (e.g. an odd id) still holds in memory. */
