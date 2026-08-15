@@ -179,7 +179,8 @@ authorizes, smallest first:
    Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md).
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
-   synthesized containment spine, and the ADR 0008 round-trip conformance test.
+   synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in
+   [jsonld-model-mapper-seam.md](../design/jsonld-model-mapper-seam.md).
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 
