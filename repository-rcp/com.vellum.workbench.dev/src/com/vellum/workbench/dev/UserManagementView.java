@@ -16,6 +16,7 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.ui.part.ViewPart;
@@ -47,10 +48,13 @@ public final class UserManagementView extends ViewPart {
     private Button delete;
 
     private final Runnable operatorListener = this::onOperatorChange;
+    private final Runnable sessionListener = this::onSessionChange;
+    private Display display;
     private boolean disposed;
 
     @Override
     public void createPartControl(Composite parent) {
+        display = parent.getDisplay();
         parent.setLayout(new GridLayout(1, false));
 
         header = new Label(parent, SWT.WRAP);
@@ -76,6 +80,7 @@ public final class UserManagementView extends ViewPart {
         viewer.addSelectionChangedListener(e -> updateButtons());
 
         OperatorSession.get().addListener(operatorListener);
+        WorkbenchSession.addSessionListener(sessionListener); // enable the sign-in button when a connection appears
         refresh();
     }
 
@@ -200,6 +205,18 @@ public final class UserManagementView extends ViewPart {
         }
     }
 
+    /** The repository connection was published or cleared — re-render (session listeners may fire off the UI thread). */
+    private void onSessionChange() {
+        if (disposed || display == null || display.isDisposed()) {
+            return;
+        }
+        display.asyncExec(() -> {
+            if (!disposed && viewer != null && !viewer.getControl().isDisposed()) {
+                refresh();
+            }
+        });
+    }
+
     private void render() {
         RepositorySession session = WorkbenchSession.repositorySession();
         OperatorSession op = OperatorSession.get();
@@ -250,6 +267,7 @@ public final class UserManagementView extends ViewPart {
     public void dispose() {
         disposed = true;
         OperatorSession.get().removeListener(operatorListener);
+        WorkbenchSession.removeSessionListener(sessionListener);
         super.dispose();
     }
 }
