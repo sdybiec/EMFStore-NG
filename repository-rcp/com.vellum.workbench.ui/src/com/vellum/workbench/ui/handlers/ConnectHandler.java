@@ -2,9 +2,9 @@ package com.vellum.workbench.ui.handlers;
 
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
+import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
-import com.vellum.workbench.ui.session.SecureCredentials;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
@@ -35,10 +35,11 @@ public final class ConnectHandler extends AbstractHandler {
                     dialog.host(), dialog.port(), dialog.tls(), dialog.user(), dialog.password());
             WorkbenchSession.setRepositorySession(session);
             // Only remember a password that actually logged in, and only when the user opted in; otherwise forget it.
+            EquinoxSecureCredentialStore credentials = EquinoxSecureCredentialStore.get();
             if (VellumPreferences.isRememberPassword()) {
-                SecureCredentials.store(dialog.host(), dialog.port(), dialog.user(), dialog.password());
+                credentials.rememberPassword(dialog.host(), dialog.port(), dialog.user(), dialog.password());
             } else {
-                SecureCredentials.clear(dialog.host(), dialog.port(), dialog.user());
+                credentials.forgetPassword(dialog.host(), dialog.port(), dialog.user());
             }
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Connection failed",

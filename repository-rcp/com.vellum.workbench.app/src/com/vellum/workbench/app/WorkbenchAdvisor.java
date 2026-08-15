@@ -94,7 +94,7 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         int port = VellumPreferences.getPort();
         boolean tls = VellumPreferences.isTls();
         String user = VellumPreferences.getUser();
-        String password = com.vellum.workbench.ui.session.SecureCredentials.load(host, port, user);
+        String password = com.vellum.workbench.ui.session.EquinoxSecureCredentialStore.get().loadPassword(host, port, user);
         if (host == null || host.isBlank() || password == null) {
             return; // nothing remembered to reconnect with
         }
