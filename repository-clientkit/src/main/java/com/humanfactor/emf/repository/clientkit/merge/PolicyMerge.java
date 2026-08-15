@@ -62,27 +62,40 @@ public final class PolicyMerge {
 
     private final MergeAuditLog auditLog;
     private final FeatureJoins joins;
+    private final JoinMergePolicy.MisfireListener onJoinMisfire;
     private final LongSupplier clock;
 
     /** Records to {@code auditLog}, timestamping events with the wall clock; no feature joins. */
     public PolicyMerge(MergeAuditLog auditLog) {
-        this(auditLog, FeatureJoins.none(), System::currentTimeMillis);
+        this(auditLog, FeatureJoins.none(), JoinMergePolicy.MisfireListener.NONE, System::currentTimeMillis);
     }
 
     /** Records to {@code auditLog} with an injectable {@code clock} (tests pin it); no feature joins. */
     public PolicyMerge(MergeAuditLog auditLog, LongSupplier clock) {
-        this(auditLog, FeatureJoins.none(), clock);
+        this(auditLog, FeatureJoins.none(), JoinMergePolicy.MisfireListener.NONE, clock);
     }
 
     /** Records to {@code auditLog}, converging {@code joins}' register features by their semilattice (ADR 0009 Tier A). */
     public PolicyMerge(MergeAuditLog auditLog, FeatureJoins joins) {
-        this(auditLog, joins, System::currentTimeMillis);
+        this(auditLog, joins, JoinMergePolicy.MisfireListener.NONE, System::currentTimeMillis);
     }
 
     /** Records to {@code auditLog}, applying {@code joins} and an injectable {@code clock} (tests pin it). */
     public PolicyMerge(MergeAuditLog auditLog, FeatureJoins joins, LongSupplier clock) {
+        this(auditLog, joins, JoinMergePolicy.MisfireListener.NONE, clock);
+    }
+
+    /** Records to {@code auditLog}, applying {@code joins} and reporting a mis-declared join to {@code onJoinMisfire}. */
+    public PolicyMerge(MergeAuditLog auditLog, FeatureJoins joins, JoinMergePolicy.MisfireListener onJoinMisfire) {
+        this(auditLog, joins, onJoinMisfire, System::currentTimeMillis);
+    }
+
+    /** The canonical constructor: audit sink, feature joins, misfire diagnostic sink, and an injectable clock. */
+    public PolicyMerge(MergeAuditLog auditLog, FeatureJoins joins, JoinMergePolicy.MisfireListener onJoinMisfire,
+                       LongSupplier clock) {
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
         this.joins = Objects.requireNonNull(joins, "joins");
+        this.onJoinMisfire = Objects.requireNonNull(onJoinMisfire, "onJoinMisfire");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -105,7 +118,7 @@ public final class PolicyMerge {
         // converges by its semilattice join, and every other decision falls through to the policy's side. Both layers
         // are pure functions of a decision, so the effective prompt can be evaluated per decision for the audit record.
         HeadlessMergePolicy fallback = policyPrompt.get()::choose;
-        JoinMergePolicy joined = new JoinMergePolicy(joins, fallback);
+        JoinMergePolicy joined = new JoinMergePolicy(joins, fallback, onJoinMisfire);
         InteractiveMergePolicy.MergeChoicePrompt effective = joined::decide;
         UpdateResult result = gateway.resolveWith(effective);
 

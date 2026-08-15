@@ -16,6 +16,8 @@ import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.JoinMergePolicy;
+import com.humanfactor.emf.repository.merge.JoinSemilattice;
 import com.humanfactor.emf.repository.merge.JoinSemilattices;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent;
 import com.humanfactor.emf.repository.merge.MergeChoice;
@@ -96,6 +98,32 @@ class PolicyMergeTest {
         // ...and the audit records the side each decision actually kept — the join override captured truthfully.
         assertEquals("ACCEPT_INCOMING", audit.events().get(0).conflicts().get(0).choice());
         assertEquals("ACCEPT_LOCAL", audit.events().get(0).conflicts().get(1).choice());
+    }
+
+    @Test
+    void aMisfiringDeclaredJoinIsSurfacedAndTheConflictStillResolves() {
+        // A max join declared on a feature that ends up holding Integer vs String: the join throws, the misfire is
+        // reported to the diagnostic sink, and the conflict falls back to the policy (KEEP_MINE) — no abort.
+        ModelElementId book = ModelElementId.fromString("book");
+        Decision incompatible = new Decision(
+                List.of(new AttributeOperation(book, "rank", 2, 5)),
+                List.of(new AttributeOperation(book, "rank", 2, "nine")));
+        JoinSemilattice<Object> naturalMax = (a, b) -> ((Comparable<Object>) a).compareTo(b) >= 0 ? a : b;
+
+        RecordingGateway gateway = new RecordingGateway();
+        gateway.inbox = new ConflictInbox(List.of(incompatible), List.of());
+        gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v2"));
+        InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
+
+        String[] reported = {null};
+        JoinMergePolicy.MisfireListener sink = (feature, l, i, cause) -> reported[0] = feature;
+        FeatureJoins joins = FeatureJoins.builder().join("rank", naturalMax).build();
+
+        PolicyMerge.Result result = new PolicyMerge(audit, joins, sink).resolve(gateway, ConflictPolicy.KEEP_MINE, "v1");
+
+        assertTrue(result.isResolved());
+        assertEquals(List.of(MergeChoice.ACCEPT_LOCAL), gateway.choices); // fell back to KEEP_MINE
+        assertEquals("rank", reported[0], "the misfire was surfaced to the diagnostic sink");
     }
 
     @Test

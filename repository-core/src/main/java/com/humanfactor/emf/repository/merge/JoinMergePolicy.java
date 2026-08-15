@@ -21,12 +21,32 @@ import java.util.Optional;
  */
 public final class JoinMergePolicy implements HeadlessMergePolicy {
 
+    /**
+     * Notified when a declared join <em>throws</em> on a decision's two values — a mis-declared join (e.g. a {@code MAX}
+     * over incomparable types). The decision is still delegated safely; this is the diagnostic hook so a broken
+     * declaration is discoverable rather than invisibly inert. Fired once per offending decision.
+     */
+    @FunctionalInterface
+    public interface MisfireListener {
+        void onMisfire(String feature, Object localValue, Object incomingValue, RuntimeException cause);
+
+        /** The default: ignore misfires (the decision is still delegated). */
+        MisfireListener NONE = (feature, localValue, incomingValue, cause) -> { };
+    }
+
     private final FeatureJoins joins;
     private final HeadlessMergePolicy fallback;
+    private final MisfireListener onMisfire;
 
     public JoinMergePolicy(FeatureJoins joins, HeadlessMergePolicy fallback) {
+        this(joins, fallback, MisfireListener.NONE);
+    }
+
+    /** As {@link #JoinMergePolicy(FeatureJoins, HeadlessMergePolicy)}, reporting a mis-declared join to {@code onMisfire}. */
+    public JoinMergePolicy(FeatureJoins joins, HeadlessMergePolicy fallback, MisfireListener onMisfire) {
         this.joins = Objects.requireNonNull(joins, "joins");
         this.fallback = Objects.requireNonNull(fallback, "fallback");
+        this.onMisfire = Objects.requireNonNull(onMisfire, "onMisfire");
     }
 
     @Override
@@ -57,7 +77,9 @@ public final class JoinMergePolicy implements HeadlessMergePolicy {
                 merged = join.join(lv, iv);
             } catch (RuntimeException joinFailed) {
                 // A mis-declared join over incompatible values (e.g. a max over incomparable types → ClassCastException).
-                // Never let it abort the merge: fall through to the policy/wizard, which resolves the collision safely.
+                // Surface it for diagnosis, then never let it abort the merge: fall through to the policy/wizard, which
+                // resolves the collision safely.
+                onMisfire.onMisfire(l.featureName(), lv, iv, joinFailed);
                 return Optional.empty();
             }
             if (iv.equals(merged)) {

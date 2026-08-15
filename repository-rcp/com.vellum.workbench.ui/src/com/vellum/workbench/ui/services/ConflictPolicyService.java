@@ -7,9 +7,12 @@ import com.humanfactor.emf.repository.clientkit.merge.RegisterJoin;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
+import com.humanfactor.emf.repository.merge.JoinMergePolicy;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
@@ -51,6 +54,21 @@ public final class ConflictPolicyService {
     // semilattice ahead of the project's fixed policy side. Guarded by `this` on write; featureJoins read via volatile.
     private final Map<String, RegisterJoin> joinDeclarations = new LinkedHashMap<>();
     private volatile FeatureJoins featureJoins = FeatureJoins.none();
+
+    // A declared join that throws (a mis-declared kind for the feature's value type) is delegated safely; this surfaces
+    // it so the broken declaration is discoverable. Uses System.Logger (routed to the platform log by Equinox), matching
+    // the bundle's background-logging convention, and dedupes per (feature, cause-type) so a merge storm can't spam.
+    private static final System.Logger LOG = System.getLogger(ConflictPolicyService.class.getName());
+    private final Set<String> loggedJoinMisfires = ConcurrentHashMap.newKeySet();
+    private final JoinMergePolicy.MisfireListener joinMisfireListener = (feature, localValue, incomingValue, cause) -> {
+        if (loggedJoinMisfires.add(feature + "|" + cause.getClass().getName())) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "Feature-join declaration for \"" + feature + "\" misfired and was skipped; the conflict fell back "
+                            + "to the configured policy. Values of type " + typeName(localValue) + " and "
+                            + typeName(incomingValue) + " are not compatible with the declared convergence: " + cause,
+                    cause);
+        }
+    };
 
     private ConflictPolicyService() {
         ConflictPolicy loadedDefault = parse(node.get(DEFAULT_KEY, ConflictPolicy.ASK.name()), ConflictPolicy.ASK);
@@ -176,7 +194,13 @@ public final class ConflictPolicyService {
      * then opens the Merge Wizard. {@code fromVersion} is the base the sync started from, for the audit range.
      */
     public PolicyMerge.Result resolve(SyncGateway gateway, String projectId, String fromVersion) {
-        return new PolicyMerge(auditLog, featureJoins).resolve(gateway, policyFor(projectId), fromVersion);
+        return new PolicyMerge(auditLog, featureJoins, joinMisfireListener)
+                .resolve(gateway, policyFor(projectId), fromVersion);
+    }
+
+    /** The simple type name of a value for a diagnostic, without dumping the value itself. */
+    private static String typeName(Object value) {
+        return value == null ? "null" : value.getClass().getSimpleName();
     }
 
     /** Best-effort persist of one key; a value the backing store rejects (e.g. an odd id) still holds in memory. */

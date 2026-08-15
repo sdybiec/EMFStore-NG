@@ -116,10 +116,14 @@ Intercepts a decision whose conflict is entirely one joinable single-valued feat
 delegates **everything else** to a fallback policy (interactive UI, `AbortOnHardConflictPolicy`, …). It changes which
 side is kept — never the `Merger` — so it composes with the existing two-phase merge untouched.
 
-**Never aborts.** The join is invoked defensively: a join that *throws* on the two operands — a mis-declared `MAX`/`MIN`
-over incomparable or mismatched types, the classic `ClassCastException` — is caught and the decision delegated, exactly
-like a value-synthesizing or null-operand decision. The declarer's contract (comparable values) is a correctness
-preference, not a crash risk; a bad declaration degrades to the policy/wizard, it does not break the merge.
+**Never aborts, but never silent.** The join is invoked defensively: a join that *throws* on the two operands — a
+mis-declared `MAX`/`MIN` over incomparable or mismatched types, the classic `ClassCastException` — is caught and the
+decision delegated, exactly like a value-synthesizing or null-operand decision. The declarer's contract (comparable
+values) is a correctness preference, not a crash risk; a bad declaration degrades to the policy/wizard, it does not
+break the merge. It is also **surfaced**: `JoinMergePolicy` takes an optional `MisfireListener` (default no-op) fired
+with the offending feature, the two values, and the cause, so the broken declaration is discoverable rather than
+invisibly inert. The kit `PolicyMerge` threads it through; the RCP `ConflictPolicyService` logs it (via `System.Logger`,
+deduped per feature+cause-type, value *types* not values) so a workspace's mis-declared join shows up in the log.
 
 ```java
 package com.humanfactor.emf.repository.merge;

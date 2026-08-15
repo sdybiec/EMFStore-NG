@@ -137,6 +137,29 @@ class JoinMergePolicyTest {
     }
 
     @Test
+    void aMisfiringJoinIsSurfacedToTheListenerAndStillDelegates() {
+        JoinSemilattice<Object> naturalMax = (a, b) -> ((Comparable<Object>) a).compareTo(b) >= 0 ? a : b;
+        FeatureJoins joins = FeatureJoins.builder().join("rank", naturalMax).build();
+        Object[] misfire = new Object[4];
+        JoinMergePolicy.MisfireListener listener =
+                (feature, localValue, incomingValue, cause) -> {
+                    misfire[0] = feature;
+                    misfire[1] = localValue;
+                    misfire[2] = incomingValue;
+                    misfire[3] = cause;
+                };
+        JoinMergePolicy policy = new JoinMergePolicy(joins, d -> MergeChoice.ACCEPT_INCOMING, listener);
+
+        MergeChoice choice = policy.decide(decision(set("rank", 2, 5), set("rank", 2, "nine")));
+
+        assertEquals(MergeChoice.ACCEPT_INCOMING, choice, "still delegated safely");
+        assertEquals("rank", misfire[0], "the offending feature is reported");
+        assertEquals(5, misfire[1]);
+        assertEquals("nine", misfire[2]);
+        assertTrue(misfire[3] instanceof ClassCastException, "the cause is the join's own exception");
+    }
+
+    @Test
     void delegatesWhenaSideClearsTheValue() {
         // A null newValue is a clear, not a register write — a join needs two values, so delegate.
         FeatureJoins joins = FeatureJoins.builder().join("rank", JoinSemilattices.<Integer>max()).build();
