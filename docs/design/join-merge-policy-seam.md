@@ -126,8 +126,8 @@ invisibly inert. The kit `PolicyMerge` threads it through; the RCP `ConflictPoli
 `System.Logger`, deduped per feature+cause-type, value *types* not values) and records it into a kit `JoinMisfireLog`
 (aggregated per feature, types-not-values) that the **Join Diagnostics** view renders — the product's in-app
 equivalent of the Eclipse Problems view, which it ships without (`org.eclipse.ui.ide` is not in the RCP product).
-A `JoinDiagnosticsAutoReveal` service (started in `postStartup`) brings that view to the front once per
-empty→non-empty episode — visible, not focus-stealing — so a first misfire is noticed without opening it by hand.
+A `JoinDiagnosticsAutoReveal` service (started in `postStartup`) activates that view once per empty→non-empty
+episode (`VIEW_ACTIVATE` — brought to front and focused) so a first misfire is unmissable without opening it by hand.
 
 ```java
 package com.humanfactor.emf.repository.merge;

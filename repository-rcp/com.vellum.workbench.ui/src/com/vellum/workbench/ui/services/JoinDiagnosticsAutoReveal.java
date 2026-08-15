@@ -15,9 +15,10 @@ import org.eclipse.ui.PlatformUI;
  * re-arms only after the log is cleared, so a burst of misfires (or every subsequent sync) does not keep popping the
  * view.
  *
- * <p>The view is brought <em>visible</em> ({@link IWorkbenchPage#VIEW_VISIBLE}), not activated: a misfire is typically
- * recorded during a background auto-update, so surfacing the view must not steal keyboard focus from whatever the user
- * is editing. Misfires are notified off the UI thread, so the reveal is marshalled onto the display.
+ * <p>The view is <em>activated</em> ({@link IWorkbenchPage#VIEW_ACTIVATE}): it is brought to the front and given focus
+ * so a misfire is unmissable. (A misfire is typically recorded during a background auto-update, so this can move focus
+ * away from an editor; that is the intended, once-per-episode interruption.) Misfires are notified off the UI thread,
+ * so the reveal is marshalled onto the display.
  */
 public final class JoinDiagnosticsAutoReveal {
 
@@ -77,7 +78,7 @@ public final class JoinDiagnosticsAutoReveal {
                 return;
             }
             try {
-                page.showView(JoinDiagnosticsView.ID, null, IWorkbenchPage.VIEW_VISIBLE);
+                page.showView(JoinDiagnosticsView.ID, null, IWorkbenchPage.VIEW_ACTIVATE);
             } catch (PartInitException cannotReveal) {
                 // The misfire is still recorded (view + log); a failed reveal is not worth interrupting the user.
             }
