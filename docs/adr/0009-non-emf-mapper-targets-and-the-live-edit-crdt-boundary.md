@@ -178,7 +178,9 @@ authorizes, smallest first:
 
 1. **`JoinMergePolicy` (CvRDT-on-selected-features).** A merge policy that resolves a designated feature by a supplied
    semilattice join, over the existing `FeatureConflictPolicy` / merge-policy seams. No core change. The cheap slice.
-   Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md).
+   Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md); **Tier A (register joins) implemented**
+   in `repository-core` (`JoinSemilattice`/`FeatureJoins`/`JoinMergePolicy`). Tiers B (time-LWW) and C
+   (value-synthesizing joins) remain follow-ups.
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in
