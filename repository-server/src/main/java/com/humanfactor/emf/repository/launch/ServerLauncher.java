@@ -449,7 +449,7 @@ public final class ServerLauncher {
                     secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_PEPPER),
                     cfg.find(VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_USERNAME).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.AUTH_LOCAL_BOOTSTRAP_PASSWORD),
-                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_MAX_LOGIN_FAILURES, 0),
+                    cfg.getInt(VellumConfigKeys.AUTH_LOCAL_MAX_LOGIN_FAILURES, DEFAULT_MAX_LOGIN_FAILURES),
                     cfg.getInt(VellumConfigKeys.AUTH_LOCAL_LOCKOUT_SECONDS, 60),
                     cfg.getInt(VellumConfigKeys.AUTH_LOCAL_MIN_PASSWORD_LENGTH, 0),
                     cfg.find(VellumConfigKeys.AUTH_LOCAL_PASSWORD_DENYLIST).orElse(null));
@@ -813,6 +813,14 @@ public final class ServerLauncher {
     /** Default and minimum PBKDF2 iteration count for the {@code local} provider's password hashing. */
     static final int DEFAULT_PBKDF2_ITERATIONS = 600_000;
     static final int MIN_PBKDF2_ITERATIONS = 10_000;
+
+    /**
+     * Default failed-login threshold for the {@code local} provider — on by default so a local-password deployment
+     * gets brute-force protection out of the box (exponential backoff, not a permanent lock). Set
+     * {@code vellum.auth.local.max-login-failures=0} to disable. Kept in sync with the {@link VellumConfigKeys}
+     * registry default.
+     */
+    static final int DEFAULT_MAX_LOGIN_FAILURES = 5;
 
     /** As {@link #authenticationStrategy(Config, DataSource)} with no datasource — the {@code local} store is in-memory. */
     static AuthenticationStrategy authenticationStrategy(Config config) {

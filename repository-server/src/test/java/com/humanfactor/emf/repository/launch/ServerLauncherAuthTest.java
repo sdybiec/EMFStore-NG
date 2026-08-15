@@ -315,6 +315,27 @@ class ServerLauncherAuthTest {
     }
 
     @Test
+    void localLockoutIsOnByDefault() {
+        // No max-login-failures configured: a local-password deployment still gets brute-force protection out of the
+        // box (the default is 5), so the wiring — not just the parsed value — is exercised here.
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "local",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+        assertEquals(5, config.auth().localMaxLoginFailures());
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+
+        for (int i = 0; i < 5; i++) {
+            assertThrows(AuthenticationException.class,
+                    () -> strategy.authenticate(new Credentials("root", "wrong")));
+        }
+        AuthenticationException locked = assertThrows(AuthenticationException.class,
+                () -> strategy.authenticate(new Credentials("root", "hunter2")));
+        assertTrue(locked.getMessage().contains("locked"), locked.getMessage());
+    }
+
+    @Test
     void localLockoutIsFleetSharedOverADatasource() {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:launch-throttle-" + LOCAL_DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");

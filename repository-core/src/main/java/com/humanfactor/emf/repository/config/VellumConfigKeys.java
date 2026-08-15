@@ -116,7 +116,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(AUTH_LOCAL_PEPPER, null, "Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore"),
             ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_USERNAME, null, "If set with a bootstrap password, seeds this admin user into the local store once when absent"),
             ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_PASSWORD, null, "Bootstrap admin password for the local provider (prefer VELLUM_SECRET_*); used only to seed a missing bootstrap user"),
-            ConfigKey.optional(AUTH_LOCAL_MAX_LOGIN_FAILURES, "0", "Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout"),
+            ConfigKey.optional(AUTH_LOCAL_MAX_LOGIN_FAILURES, "5", "Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout"),
             ConfigKey.optional(AUTH_LOCAL_LOCKOUT_SECONDS, "60", "Base lockout window (seconds) for the local provider's failed-login backoff; doubles per further failure up to a cap"),
             ConfigKey.optional(AUTH_LOCAL_MIN_PASSWORD_LENGTH, "0", "Minimum length the local provider requires of new passwords; 0 disables the length check"),
             ConfigKey.optional(AUTH_LOCAL_PASSWORD_DENYLIST, null, "Comma-separated passwords the local provider rejects (breached/common); matched case-insensitively"),
