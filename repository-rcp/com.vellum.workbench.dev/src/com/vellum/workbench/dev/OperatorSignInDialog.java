@@ -20,13 +20,16 @@ import org.eclipse.swt.widgets.Text;
  */
 final class OperatorSignInDialog extends Dialog {
 
+    private Text adminUrlField;
     private Text usernameField;
     private Text passwordField;
+    private String adminUrl;
     private String username = "admin";
     private String password = "admin";
 
-    OperatorSignInDialog(Shell parent) {
+    OperatorSignInDialog(Shell parent, String adminUrl) {
         super(parent);
+        this.adminUrl = adminUrl;
     }
 
     @Override
@@ -41,6 +44,11 @@ final class OperatorSignInDialog extends Dialog {
         Composite form = new Composite(area, SWT.NONE);
         form.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         form.setLayout(new GridLayout(2, false));
+
+        new Label(form, SWT.NONE).setText("Admin URL:");
+        adminUrlField = new Text(form, SWT.BORDER);
+        adminUrlField.setText(adminUrl == null ? "" : adminUrl);
+        adminUrlField.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
         new Label(form, SWT.NONE).setText("Operator user:");
         usernameField = new Text(form, SWT.BORDER);
@@ -57,9 +65,14 @@ final class OperatorSignInDialog extends Dialog {
 
     @Override
     protected void okPressed() {
+        adminUrl = adminUrlField.getText().trim();
         username = usernameField.getText();
         password = passwordField.getText();
         super.okPressed();
+    }
+
+    String adminUrl() {
+        return adminUrl;
     }
 
     @Override

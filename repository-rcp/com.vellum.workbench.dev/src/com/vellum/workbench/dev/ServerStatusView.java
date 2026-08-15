@@ -42,11 +42,10 @@ public final class ServerStatusView extends ViewPart {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private Text body;
-    private AdminHttpClient operator;      // non-null once an operator has signed in
-    private String operatorName;
     private boolean disposed;
     private TraceCorrelation correlation;  // set when a Sync Trace row is selected (M10 §5)
     private final ISelectionListener selectionListener = this::onSelection;
+    private final Runnable operatorListener = this::onOperatorChange; // shared operator sign-in state changed
 
     @Override
     public void createPartControl(Composite parent) {
@@ -58,12 +57,13 @@ public final class ServerStatusView extends ViewPart {
 
         Button signIn = new Button(parent, SWT.PUSH);
         signIn.setText("Sign in as operator…");
-        signIn.addListener(SWT.Selection, e -> signInAsOperator());
+        signIn.addListener(SWT.Selection, e -> OperatorSession.get().signIn(body.getShell()));
 
         body = new Text(parent, SWT.MULTI | SWT.READ_ONLY | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         body.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
 
         getSite().getPage().addSelectionListener(selectionListener);
+        OperatorSession.get().addListener(operatorListener);
         render();
         body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
     }
@@ -87,35 +87,15 @@ public final class ServerStatusView extends ViewPart {
         body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
     }
 
-    private void signInAsOperator() {
-        RepositorySession session = WorkbenchSession.repositorySession();
-        if (session == null) {
-            setBody("Connect to a server first.");
-            return;
+    private void onOperatorChange() {
+        if (!disposed && body != null && !body.isDisposed()) {
+            render();
         }
-        OperatorSignInDialog dialog = new OperatorSignInDialog(body.getShell());
-        if (dialog.open() != org.eclipse.jface.window.Window.OK) {
-            return;
-        }
-        try {
-            AdminHttpClient admin = new AdminHttpClient(session.client().baseUri(), HttpClient.newHttpClient());
-            String sessionId = admin.login(dialog.username(), dialog.password());
-            operator = admin.useSession(sessionId);
-            operatorName = dialog.username();
-        } catch (RuntimeException failed) {
-            operator = null;
-            operatorName = null;
-            org.eclipse.jface.dialogs.MessageDialog.openError(body.getShell(), "Operator sign-in failed",
-                    "Could not sign in as an operator.\n\n" + failed.getMessage());
-        }
-        render();
     }
 
     private void render() {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
-            operator = null;
-            operatorName = null;
             setBody("Connect to a server first — then this view shows /metrics, and node readiness / quotas / audit "
                     + "once you sign in as an operator.");
             return;
@@ -136,12 +116,13 @@ public final class ServerStatusView extends ViewPart {
         out.append("── /metrics (unauthenticated) ──\n");
         out.append(scrapeMetrics(base)).append("\n\n");
 
-        if (operator == null) {
+        if (!OperatorSession.get().isSignedIn()) {
             out.append("── Operator surface ──\n");
             out.append("Sign in as an operator for node readiness, configured quotas, and recent audit.\n");
             out.append("(The bundled Local Vellum accepts admin / admin.)");
         } else {
-            out.append("── Operator surface (signed in as ").append(operatorName).append(") ──\n");
+            out.append("── Operator surface (signed in as ").append(OperatorSession.get().operatorName())
+                    .append(") ──\n");
             out.append(renderOperator());
         }
         setBody(out.toString());
@@ -165,6 +146,10 @@ public final class ServerStatusView extends ViewPart {
     }
 
     private String renderOperator() {
+        AdminHttpClient operator = OperatorSession.get().client();
+        if (operator == null) {
+            return "  (signed out)\n";
+        }
         StringBuilder out = new StringBuilder();
         try {
             out.append("Readiness: ").append(String.valueOf(operator.nodeReadiness())).append('\n');
@@ -205,6 +190,7 @@ public final class ServerStatusView extends ViewPart {
     public void dispose() {
         disposed = true;
         getSite().getPage().removeSelectionListener(selectionListener);
+        OperatorSession.get().removeListener(operatorListener);
         super.dispose();
     }
 }

@@ -82,6 +82,9 @@ final class LocalServerReaper {
                 new LocalServerController(new ChildProcessServerLauncher(), ReadinessProbe.httpReadyz());
         controller.adopt(new AdoptedServerHandle(handle, record.baseUri()), info);
         LocalServer.set(controller); // the workbench owns it now — Stop, preShutdown, and the shutdown hook manage it
+        // Publish the adopted server's admin endpoint (its random admin port) so the operator views can reach /admin/*.
+        com.vellum.workbench.ui.session.OperatorEndpoints.setEmbedded(
+                record.baseUri(), java.net.URI.create("http://localhost:" + record.adminPort()));
         try {
             RepositorySession session =
                     RepositoryConnector.connect("localhost", record.repositoryPort(), false, "admin", "admin");

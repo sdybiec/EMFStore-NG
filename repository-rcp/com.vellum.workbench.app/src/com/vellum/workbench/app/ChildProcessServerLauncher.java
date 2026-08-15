@@ -56,6 +56,12 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         builder.environment().put("VELLUM_REPOSITORY_PORT", Integer.toString(repositoryPort));
         builder.environment().put("VELLUM_ADMIN_PORT", Integer.toString(adminPort));
         builder.environment().put("VELLUM_USERS", "admin:admin"); // the trial operator (drill-down Part A)
+        // Run the trial on the `local` provider so admin is a real, manageable credential (the User Management view
+        // works out of the box): admin/admin logs in against the seeded bootstrap admin, and the kept VELLUM_USERS
+        // above still resolves the default operator to `admin`.
+        builder.environment().put("VELLUM_AUTH_PROVIDER", "local");
+        builder.environment().put("VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME", "admin");
+        builder.environment().put("VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD", "admin");
         // Passed now so a future /readyz token echo can give a definitive identity match (§A.10.9); harmless if unused.
         builder.environment().put("VELLUM_INSTANCE_TOKEN", token);
         // Our PID so the child self-reaps if the workbench dies abruptly (a hard kill or an error that skips the
@@ -113,6 +119,9 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         } catch (RuntimeException recordUnavailable) {
             // ignore — the process still starts; orphan reaping simply won't have a record to work from
         }
+        // Publish the admin endpoint (a random port) so the operator views can reach /admin/* — otherwise unknowable.
+        com.vellum.workbench.ui.session.OperatorEndpoints.setEmbedded(
+                baseUri, URI.create("http://localhost:" + adminPort));
         return new ProcessServerHandle(process, baseUri);
     }
 
@@ -285,6 +294,7 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
                 process.destroyForcibly();
             } finally {
                 registry().delete(); // the record's process is gone — clear it on every teardown path
+                com.vellum.workbench.ui.session.OperatorEndpoints.clearEmbedded();
             }
         }
     }

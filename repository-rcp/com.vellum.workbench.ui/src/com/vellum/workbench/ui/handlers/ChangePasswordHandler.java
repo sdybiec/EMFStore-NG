@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.handlers;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.vellum.workbench.ui.dialogs.ChangePasswordDialog;
+import com.vellum.workbench.ui.session.OperatorEndpoints;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.net.http.HttpClient;
@@ -41,7 +42,9 @@ public final class ChangePasswordHandler extends AbstractHandler {
             return null;
         }
         try {
-            AdminHttpClient admin = new AdminHttpClient(session.client().baseUri(), HttpClient.newHttpClient());
+            // The self-password endpoint lives on the admin surface (a separate port from the repository connection).
+            AdminHttpClient admin = new AdminHttpClient(
+                    OperatorEndpoints.adminBaseFor(session.client().baseUri()), HttpClient.newHttpClient());
             // Re-authenticate as the user; this also verifies the current password before we send the change.
             String sessionId = admin.login(username, dialog.currentPassword());
             admin.useSession(sessionId).changeOwnPassword(dialog.currentPassword(), dialog.newPassword());
