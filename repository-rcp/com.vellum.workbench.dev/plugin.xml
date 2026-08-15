@@ -30,6 +30,14 @@
             name="Server Status"
             category="com.vellum.workbench.dev.diagnostics"
             class="com.vellum.workbench.dev.ServerStatusView"/>
+      <category
+            id="com.vellum.workbench.dev.administration"
+            name="Vellum Administration"/>
+      <view
+            id="com.vellum.workbench.dev.userManagement"
+            name="User Management"
+            category="com.vellum.workbench.dev.administration"
+            class="com.vellum.workbench.dev.UserManagementView"/>
    </extension>
 
 </plugin>

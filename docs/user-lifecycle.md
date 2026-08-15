@@ -51,6 +51,12 @@ id), and every mutation that could strand a session **revokes that user's sessio
 
 ## `local` provider runbook
 
+> **Two ways to drive this.** The steps below use the admin HTTP API (`curl` / `AdminHttpClient`) and are the
+> scriptable, headless path. The **Vellum Workbench** also ships a **User Management** view (Developer perspective →
+> *Vellum Administration → User Management*, or *Window ▸ Show View*): sign in as an operator once, then create,
+> reset-password, enable/disable, and delete users from a table — the same operations, GUI-driven. The rest of this
+> section documents the API each of those buttons calls.
+
 ### 0. Bootstrap the first admin (one time)
 
 Before any operator exists, seed one from config. On boot Vellum creates this user **only if it is absent** (the

@@ -20,6 +20,7 @@ public final class DeveloperPerspectiveFactory implements IPerspectiveFactory {
     public static final String CHANGE_PACKAGE_INSPECTOR_VIEW = ChangePackageInspectorView.ID;
     public static final String SYNC_TRACE_VIEW = SyncTraceView.ID;
     public static final String SERVER_STATUS_VIEW = ServerStatusView.ID;
+    public static final String USER_MANAGEMENT_VIEW = UserManagementView.ID;
 
     @Override
     public void createInitialLayout(IPageLayout layout) {
@@ -33,11 +34,13 @@ public final class DeveloperPerspectiveFactory implements IPerspectiveFactory {
         diagnostics.addView(CHANGE_PACKAGE_INSPECTOR_VIEW);
         diagnostics.addView(SYNC_TRACE_VIEW);
         diagnostics.addView(SERVER_STATUS_VIEW);
+        diagnostics.addView(USER_MANAGEMENT_VIEW);
         diagnostics.addPlaceholder("org.eclipse.ui.views.PropertySheet");
 
         layout.addShowViewShortcut(CHANGE_PACKAGE_INSPECTOR_VIEW);
         layout.addShowViewShortcut(SYNC_TRACE_VIEW);
         layout.addShowViewShortcut(SERVER_STATUS_VIEW);
+        layout.addShowViewShortcut(USER_MANAGEMENT_VIEW);
         layout.addShowViewShortcut(MODEL_EXPLORER_VIEW);
 
         // Let a developer swap to the Modeling perspective (and back) from the perspective bar.
