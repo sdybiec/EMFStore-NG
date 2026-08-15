@@ -18,6 +18,7 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.ISelectionListener;
 import org.eclipse.ui.IWorkbenchPart;
@@ -42,10 +43,12 @@ public final class ServerStatusView extends ViewPart {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private Text body;
+    private Display display;
     private boolean disposed;
     private TraceCorrelation correlation;  // set when a Sync Trace row is selected (M10 §5)
     private final ISelectionListener selectionListener = this::onSelection;
     private final Runnable operatorListener = this::onOperatorChange; // shared operator sign-in state changed
+    private final Runnable sessionListener = this::onSessionChange;   // repository connect/disconnect
 
     @Override
     public void createPartControl(Composite parent) {
@@ -61,9 +64,11 @@ public final class ServerStatusView extends ViewPart {
 
         body = new Text(parent, SWT.MULTI | SWT.READ_ONLY | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         body.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
+        display = body.getDisplay();
 
         getSite().getPage().addSelectionListener(selectionListener);
         OperatorSession.get().addListener(operatorListener);
+        WorkbenchSession.addSessionListener(sessionListener); // re-render at once on connect/disconnect (not just on the timer)
         render();
         body.getDisplay().timerExec(REFRESH_MILLIS, this::onTimer);
     }
@@ -91,6 +96,18 @@ public final class ServerStatusView extends ViewPart {
         if (!disposed && body != null && !body.isDisposed()) {
             render();
         }
+    }
+
+    /** The repository connection was published or cleared — re-render (session listeners may fire off the UI thread). */
+    private void onSessionChange() {
+        if (disposed || display == null || display.isDisposed()) {
+            return;
+        }
+        display.asyncExec(() -> {
+            if (!disposed && body != null && !body.isDisposed()) {
+                render();
+            }
+        });
     }
 
     private void render() {
@@ -191,6 +208,7 @@ public final class ServerStatusView extends ViewPart {
         disposed = true;
         getSite().getPage().removeSelectionListener(selectionListener);
         OperatorSession.get().removeListener(operatorListener);
+        WorkbenchSession.removeSessionListener(sessionListener);
         super.dispose();
     }
 }
