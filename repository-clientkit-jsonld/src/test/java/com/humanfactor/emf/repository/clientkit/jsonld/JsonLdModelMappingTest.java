@@ -183,6 +183,31 @@ class JsonLdModelMappingTest {
     }
 
     @Test
+    void roundTripsaPredicateMixingLiteralsAndNodeValues() {
+        // "related" holds, in order: a literal, an embedded node, a bare ref, a literal — the interleaving must survive.
+        Node child = node("urn:note:1", "Note", lit("text", "see also"));
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(
+                node("urn:book:1", "Book", new Property("related", true, List.of(
+                        new Literal("a string"),
+                        new Embedded(child),
+                        new Ref("urn:book:2"),
+                        new Literal("another")))),
+                node("urn:book:2", "Book", lit("title", "Vol II"))));
+
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical());
+
+        Node book = back.roots().stream().filter(n -> n.id().equals("urn:book:1")).findFirst().orElseThrow();
+        List<Value> related = propNamed(book, "related").values();
+        assertTrue(related.get(0) instanceof Literal, "position 0 is a literal");
+        assertTrue(related.get(1) instanceof Embedded, "position 1 is the embedded node");
+        assertTrue(related.get(2) instanceof Ref, "position 2 is the bare reference");
+        assertTrue(related.get(3) instanceof Literal, "position 3 is a literal");
+        assertEquals("urn:note:1", ((Embedded) related.get(1)).node().id());
+        assertEquals("urn:book:2", ((Ref) related.get(2)).id());
+    }
+
+    @Test
     void aLiteralHasAtMostOneOfTypeOrLanguage() {
         assertThrows(IllegalArgumentException.class, () -> new Literal("x", "urn:dt", "en"));
     }

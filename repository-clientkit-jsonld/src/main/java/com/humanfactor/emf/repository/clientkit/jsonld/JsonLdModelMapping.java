@@ -29,11 +29,13 @@ import java.util.Set;
  * <p><b>The mapping.</b> Each JSON-LD node becomes a {@link ModelElement}: its {@code @id} IRI is the
  * {@link ModelElementId} (identity — the gate — satisfied natively), its {@code @type} the element type. A predicate
  * whose values are literals becomes an attribute; a predicate whose values are node references ({@code {"@id":…}}) or
- * embedded nodes becomes a reference feature. Because RDF is a flat graph with no single tree, {@link #toProject}
- * synthesizes a containment root ({@link #DOCUMENT_ROOT}) that owns the top-level nodes; embedding supplies containment
- * below it. Containment is tracked <em>per node</em> (each node records the owner that embedded it), so a predicate may
- * freely mix embedded and referenced children — {@link #toModel} re-embeds a child under its recorded owner and emits
- * every other occurrence as a bare reference.
+ * embedded nodes becomes a reference feature; a predicate mixing both keeps its literals in the many-valued attribute
+ * and its node values in the reference list, with a recorded value-order <em>shape</em> so the interleaving round-trips.
+ * Because RDF is a flat graph with no single tree, {@link #toProject} synthesizes a containment root
+ * ({@link #DOCUMENT_ROOT}) that owns the top-level nodes; embedding supplies containment below it. Containment is
+ * tracked <em>per node</em> (each node records the owner that embedded it), so a predicate may freely mix embedded and
+ * referenced children — {@link #toModel} re-embeds a child under its recorded owner and emits every other occurrence as
+ * a bare reference.
  *
  * <p><b>Ordering (ADR 0009 adaptation #1).</b> RDF multi-valued predicates are unordered sets; only an {@code @list}
  * is ordered. Reference features remember their {@code @list}-ness so {@link #toModel} re-emits it, and
@@ -46,8 +48,8 @@ import java.util.Set;
  * codec-safe, self-describing scalar (under the reserved {@code @vellum:lit:} prefix) so the tag survives storage and
  * the binary codec; an untagged literal is stored as its native value.
  *
- * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream), and a predicate is
- * homogeneous (all literals, or all node-valued). These are documented increments, not architectural limits.
+ * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream) — the one remaining
+ * increment, not an architectural limit.
  */
 public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
 
@@ -65,6 +67,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private static final String RK_OWNER = RESERVED + "owner";         // id of the element that embedded this node
     private static final String RK_OWNER_FEATURE = RESERVED + "ownerFeature"; // the predicate it was embedded under
     private static final String RK_ORDERED = RESERVED + "ordered";     // space-joined @list reference predicates
+    private static final String SHAPE_PREFIX = RESERVED + "shape:";     // per mixed predicate: 'L'/'N' value order
 
     private final String contextId;
 
@@ -103,16 +106,15 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             if (property.values().isEmpty()) {
                 continue;
             }
-            if (property.values().get(0) instanceof Literal) {
+            boolean hasLiteral = property.values().stream().anyMatch(v -> v instanceof Literal);
+            boolean hasNode = property.values().stream().anyMatch(v -> v instanceof Ref || v instanceof Embedded);
+            if (hasLiteral && hasNode) {
+                writeMixedProperty(project, element, id, property); // literals + node values under one predicate
+            } else if (hasLiteral) {
                 writeLiteralProperty(element, property); // one attribute value, or a many-valued attribute list
             } else {
                 for (Value value : property.values()) {
-                    if (value instanceof Ref ref) {
-                        element.references(property.predicate()).add(ModelElementId.fromString(ref.id()));
-                    } else if (value instanceof Embedded embedded) {
-                        ModelElementId childId = writeNode(project, embedded.node(), id, property.predicate());
-                        element.references(property.predicate()).add(childId);
-                    }
+                    writeNodeValue(project, element, id, property.predicate(), value);
                 }
             }
             if (property.ordered()) {
@@ -137,6 +139,36 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             if (value instanceof Literal literal) {
                 multi.add(encodeLiteral(literal));
             }
+        }
+    }
+
+    /**
+     * A predicate whose values mix literals and node references. Literals go to the many-valued attribute, node values
+     * to the reference list, and a per-predicate <b>shape</b> string ({@code L}=literal, {@code N}=node, in order) is
+     * recorded so {@link #readNode} reconstructs the exact interleaving — the general case that a pure-literal or
+     * pure-node predicate specializes.
+     */
+    private void writeMixedProperty(InMemoryProject project, ModelElement element, ModelElementId id, Property property) {
+        StringBuilder shape = new StringBuilder(property.values().size());
+        for (Value value : property.values()) {
+            if (value instanceof Literal literal) {
+                element.attributeValues(property.predicate()).add(encodeLiteral(literal));
+                shape.append('L');
+            } else {
+                writeNodeValue(project, element, id, property.predicate(), value);
+                shape.append('N');
+            }
+        }
+        element.setAttribute(shapeKey(property.predicate()), shape.toString());
+    }
+
+    /** Appends one node value (a bare {@link Ref} or an {@link Embedded} child) to {@code predicate}'s reference list. */
+    private void writeNodeValue(InMemoryProject project, ModelElement element, ModelElementId ownerId, String predicate,
+                                Value value) {
+        if (value instanceof Ref ref) {
+            element.references(predicate).add(ModelElementId.fromString(ref.id()));
+        } else if (value instanceof Embedded embedded) {
+            element.references(predicate).add(writeNode(project, embedded.node(), ownerId, predicate));
         }
     }
 
@@ -187,16 +219,19 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         ModelElement element = project.element(id);
         String type = UNTYPED.equals(element.type()) ? null : element.type();
         Set<String> orderedFeatures = split(element.getAttribute(RK_ORDERED));
+        Map<String, String> shapes = shapesOf(element); // predicate -> 'L'/'N' interleaving, for mixed predicates
 
         List<Property> properties = new ArrayList<>();
+        // Pure single-valued literals (mixed predicates store their literals in the many-valued list, never here).
         for (Map.Entry<String, Object> attribute : element.attributes().entrySet()) {
             if (!isReserved(attribute.getKey())) {
                 properties.add(new Property(attribute.getKey(), orderedFeatures.contains(attribute.getKey()),
                         List.of(decodeLiteral(attribute.getValue()))));
             }
         }
+        // Pure many-valued literals (skip a predicate that is mixed — reconstructed below).
         for (Map.Entry<String, List<Object>> multi : element.allMultiAttributes().entrySet()) {
-            if (isReserved(multi.getKey())) {
+            if (isReserved(multi.getKey()) || shapes.containsKey(multi.getKey())) {
                 continue;
             }
             List<Value> values = new ArrayList<>();
@@ -205,20 +240,60 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             }
             properties.add(new Property(multi.getKey(), orderedFeatures.contains(multi.getKey()), values));
         }
+        // Pure node-valued predicates (skip a predicate that is mixed — reconstructed below).
         for (Map.Entry<String, List<ModelElementId>> reference : element.allReferences().entrySet()) {
             String predicate = reference.getKey();
-            if (isReserved(predicate)) {
+            if (isReserved(predicate) || shapes.containsKey(predicate)) {
                 continue;
             }
             List<Value> values = new ArrayList<>();
             for (ModelElementId childId : reference.getValue()) {
-                values.add(ownsChild(project, id, predicate, childId)
-                        ? new Embedded(readNode(project, childId))   // this node embedded the child -> containment
-                        : new Ref(childId.value()));                 // owned elsewhere, or dangling -> cross-reference
+                values.add(nodeValue(project, id, predicate, childId));
             }
             properties.add(new Property(predicate, orderedFeatures.contains(predicate), values));
         }
+        // Mixed predicates: interleave the literal and node lists back into their recorded order.
+        for (Map.Entry<String, String> shape : shapes.entrySet()) {
+            properties.add(readMixedProperty(project, element, id, shape.getKey(), shape.getValue(),
+                    orderedFeatures.contains(shape.getKey())));
+        }
         return new Node(id.value(), type, properties);
+    }
+
+    /** Reconstructs a mixed predicate by walking its shape, popping from the literal or node list per {@code L}/{@code N}. */
+    private Property readMixedProperty(Project project, ModelElement element, ModelElementId id, String predicate,
+                                       String shape, boolean ordered) {
+        java.util.Iterator<Object> literals = element.attributeValues(predicate).iterator();
+        java.util.Iterator<ModelElementId> nodes = element.references(predicate).iterator();
+        List<Value> values = new ArrayList<>(shape.length());
+        for (int i = 0; i < shape.length(); i++) {
+            values.add(shape.charAt(i) == 'L'
+                    ? decodeLiteral(literals.next())
+                    : nodeValue(project, id, predicate, nodes.next()));
+        }
+        return new Property(predicate, ordered, values);
+    }
+
+    /** One node value: an {@link Embedded} child when this node owns it, else a bare {@link Ref}. */
+    private Value nodeValue(Project project, ModelElementId parent, String predicate, ModelElementId childId) {
+        return ownsChild(project, parent, predicate, childId)
+                ? new Embedded(readNode(project, childId))   // this node embedded the child -> containment
+                : new Ref(childId.value());                  // owned elsewhere, or dangling -> cross-reference
+    }
+
+    /** The mixed-predicate shapes recorded on {@code element}: predicate -> the {@code L}/{@code N} value order. */
+    private static Map<String, String> shapesOf(ModelElement element) {
+        Map<String, String> shapes = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Object> attribute : element.attributes().entrySet()) {
+            if (attribute.getKey().startsWith(SHAPE_PREFIX)) {
+                shapes.put(attribute.getKey().substring(SHAPE_PREFIX.length()), (String) attribute.getValue());
+            }
+        }
+        return shapes;
+    }
+
+    private static String shapeKey(String predicate) {
+        return SHAPE_PREFIX + predicate;
     }
 
     /** True when {@code parent} is the recorded owner of {@code childId} via {@code predicate} (so it embedded it). */
