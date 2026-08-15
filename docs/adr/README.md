@@ -14,3 +14,4 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0005](0005-client-kit-emf-layer.md) | Extract the opt-in client-kit EMF layer (`repository-clientkit-emf`) for non-RCP EMF clients | Implemented |
 | [0006](0006-offline-first-client-architecture.md) | Offline-first runtime architecture for the Vellum Workbench (connectivity monitor, client session state machine, sync engine, sync-status badges) | Proposed |
 | [0007](0007-multi-factor-authentication.md) | Multi-factor authentication (MFA) options — delegate for external providers, TOTP for `local` | Proposed (options sketch) |
+| [0008](0008-framework-neutral-model-mapper-seam.md) | Framework-neutral model core and the `ModelMapper` seam (+ persist a metamodel id per project) | Proposed |
