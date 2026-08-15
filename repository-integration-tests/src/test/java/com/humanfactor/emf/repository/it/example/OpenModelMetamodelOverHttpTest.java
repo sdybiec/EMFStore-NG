@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
+import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.clientkit.samples.SampleLibrary;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -151,5 +152,25 @@ class OpenModelMetamodelOverHttpTest {
         } finally {
             adapterFactory.dispose();
         }
+    }
+
+    @Test
+    void shareRecordsTheProjectMetamodelIdSoOpenVersionNeedsNoPrompt() {
+        // Regression for the Open Version prompt (ADR 0008): sharing the mapped sample must persist its metamodel id,
+        // so the History Browser's Open Version resolves it with no prompt. Drives the exact Share sequence: derive the
+        // id from the project structure (ProjectMetamodel.idOf, as ShareActions does) and pass it to client.share.
+        MetamodelRegistry registry = new MetamodelRegistry();
+        new SampleLibrary().register(registry);
+        Project sample = new SampleLibrary().toProject(registry);
+
+        RepositoryHttpClient alice = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        alice.login("alice", "pw");
+        String derived = ProjectMetamodel.idOf(sample);
+        assertEquals(SampleLibrary.LIBRARY_NS, derived, "the sample's metamodel id is derivable from its structure");
+
+        alice.share(SampleLibrary.DEFAULT_PROJECT_ID, sample, LOG, derived);
+
+        assertEquals(SampleLibrary.LIBRARY_NS, alice.metamodelOf(SampleLibrary.DEFAULT_PROJECT_ID),
+                "the metamodel id persisted at share time reads back — Open Version resolves it, no prompt");
     }
 }

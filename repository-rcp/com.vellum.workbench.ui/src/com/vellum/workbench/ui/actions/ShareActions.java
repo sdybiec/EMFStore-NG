@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.ModelRepositoriesView;
@@ -34,7 +35,9 @@ public final class ShareActions {
         String author = session.connection().session().map(UserSession::username).orElse("");
         LogMessage log = new LogMessage(author, Instant.now(),
                 message == null || message.isBlank() ? "share " + projectId : message);
-        VersionId root = session.client().share(projectId, project, log);
+        // ADR 0008: persist the project's metamodel id at share time, so Open Version / Open Model resolve it later
+        // with no prompt. Derived from the models' recorded metamodel; null (no id recorded) when it can't be determined.
+        VersionId root = session.client().share(projectId, project, log, ProjectMetamodel.idOf(project));
         ServerRef origin = session.connection().server().ref();
         workspace.share(projectId, projectId, project, root, origin);
         // The server now holds a new project; re-list the Model Repositories view so it appears there too. Safe from
