@@ -208,6 +208,29 @@ class JsonLdModelMappingTest {
     }
 
     @Test
+    void skolemizesAndRoundTripsBlankNodes() {
+        // A blank node embedded under the book, and a bare reference to another blank node — both round-trip as blanks.
+        Node blankAuthor = node("_:b0", "Person", lit("name", "Anon"));
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(
+                node("urn:book:1", "Book",
+                        refs("author", false, new Embedded(blankAuthor)),
+                        refs("editor", false, new Ref("_:b1"))),
+                node("_:b1", "Person", lit("name", "Ed"))));
+
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical(), "blank labels are restored on the way out");
+
+        // Internally the blank node is a stable Skolem URN, not the fragile "_:b0" label.
+        Project project = mapper.toProject(doc);
+        assertTrue(project.contains(ModelElementId.fromString("urn:vellum:genid:b0")), "blank node skolemized");
+        assertFalse(project.contains(ModelElementId.fromString("_:b0")), "the raw blank label is not an id");
+
+        Node book = back.roots().stream().filter(n -> n.id().equals("urn:book:1")).findFirst().orElseThrow();
+        assertEquals("_:b0", ((Embedded) propNamed(book, "author").values().get(0)).node().id());
+        assertEquals("_:b1", ((Ref) propNamed(book, "editor").values().get(0)).id());
+    }
+
+    @Test
     void aLiteralHasAtMostOneOfTypeOrLanguage() {
         assertThrows(IllegalArgumentException.class, () -> new Literal("x", "urn:dt", "en"));
     }

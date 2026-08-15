@@ -7,7 +7,10 @@
   attribute, `@list`-ordered or set per adaptation #1) and carry an optional `@type`/`@language` tag (encoded into one
   codec-safe scalar under `@vellum:lit:`). A predicate may mix literals and node values — the literals go to the
   many-valued attribute, the nodes to the reference list, and a recorded value-order shape (`@vellum:shape:…`)
-  round-trips the interleaving. The one remaining v1 scope item (IRI-identified nodes) is noted in the class Javadoc.
+  round-trips the interleaving. Blank nodes (`_:b0`) are skolemized to a deterministic, reversible Skolem URN
+  (`urn:vellum:genid:b0`) so they have durable identity in the graph and round-trip. No mapper-level scope gaps remain;
+  matching blank nodes across a fresh re-import stays inherently impossible (the anonymous-identity gap), and turning
+  JSON text into a `JsonLdDocument` (expansion) is the upstream follow-up.
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 2 — "the intended
   second, non-EMF `ModelMapper`"), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the seam and the
   six-point structural contract this implements)

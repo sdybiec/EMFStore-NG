@@ -48,8 +48,11 @@ import java.util.Set;
  * codec-safe, self-describing scalar (under the reserved {@code @vellum:lit:} prefix) so the tag survives storage and
  * the binary codec; an untagged literal is stored as its native value.
  *
- * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream) — the one remaining
- * increment, not an architectural limit.
+ * <p><b>Blank nodes.</b> A node whose {@code @id} is a blank label ({@code _:b0}) is <b>skolemized</b> to a
+ * deterministic, reversible Skolem URN ({@code urn:vellum:genid:b0}) so it has a durable IRI in the versioned graph;
+ * {@link #toModel} de-skolemizes it back to the blank label. This gives a blank node stable identity <em>within</em> the
+ * project (references, operations, round-trip all work), but cannot match a blank node across a fresh re-import of an
+ * externally-edited document — that is inherent to blank nodes, exactly the anonymous-JSON identity gap.
  */
 public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
 
@@ -68,6 +71,23 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private static final String RK_OWNER_FEATURE = RESERVED + "ownerFeature"; // the predicate it was embedded under
     private static final String RK_ORDERED = RESERVED + "ordered";     // space-joined @list reference predicates
     private static final String SHAPE_PREFIX = RESERVED + "shape:";     // per mixed predicate: 'L'/'N' value order
+
+    // A blank node (@id "_:label") has no stable identity, so it is skolemized to a deterministic, reversible Skolem
+    // URN before it becomes a ModelElementId — giving it a durable IRI in the versioned graph. Reversible by prefix, so
+    // toModel restores the original blank label with no side metadata. (Matching a blank node across a fresh re-import
+    // of an externally-edited document is still impossible — the inherent blank-node limitation, same as anonymous JSON.)
+    private static final String BLANK_PREFIX = "_:";
+    private static final String SKOLEM_PREFIX = "urn:vellum:genid:";
+
+    /** JSON {@code @id} → the id stored in the Project: a blank node is skolemized, an IRI passes through. */
+    private static String toIri(String jsonId) {
+        return jsonId.startsWith(BLANK_PREFIX) ? SKOLEM_PREFIX + jsonId.substring(BLANK_PREFIX.length()) : jsonId;
+    }
+
+    /** Stored id → JSON {@code @id}: a Skolem URN is de-skolemized back to its blank label, an IRI passes through. */
+    private static String fromIri(String storedId) {
+        return storedId.startsWith(SKOLEM_PREFIX) ? BLANK_PREFIX + storedId.substring(SKOLEM_PREFIX.length()) : storedId;
+    }
 
     private final String contextId;
 
@@ -95,7 +115,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     }
 
     private ModelElementId writeNode(InMemoryProject project, Node node, ModelElementId ownerId, String ownerFeature) {
-        ModelElementId id = ModelElementId.fromString(node.id());
+        ModelElementId id = ModelElementId.fromString(toIri(node.id())); // skolemize a blank node's @id
         ModelElement element = ModelElement.create(id, node.type() == null ? UNTYPED : node.type());
         project.addElement(element);
         element.setAttribute(RK_OWNER, ownerId.value());
@@ -166,7 +186,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private void writeNodeValue(InMemoryProject project, ModelElement element, ModelElementId ownerId, String predicate,
                                 Value value) {
         if (value instanceof Ref ref) {
-            element.references(predicate).add(ModelElementId.fromString(ref.id()));
+            element.references(predicate).add(ModelElementId.fromString(toIri(ref.id()))); // skolemize a blank ref
         } else if (value instanceof Embedded embedded) {
             element.references(predicate).add(writeNode(project, embedded.node(), ownerId, predicate));
         }
@@ -257,7 +277,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             properties.add(readMixedProperty(project, element, id, shape.getKey(), shape.getValue(),
                     orderedFeatures.contains(shape.getKey())));
         }
-        return new Node(id.value(), type, properties);
+        return new Node(fromIri(id.value()), type, properties); // de-skolemize a blank node's @id
     }
 
     /** Reconstructs a mixed predicate by walking its shape, popping from the literal or node list per {@code L}/{@code N}. */
@@ -278,7 +298,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private Value nodeValue(Project project, ModelElementId parent, String predicate, ModelElementId childId) {
         return ownsChild(project, parent, predicate, childId)
                 ? new Embedded(readNode(project, childId))   // this node embedded the child -> containment
-                : new Ref(childId.value());                  // owned elsewhere, or dangling -> cross-reference
+                : new Ref(fromIri(childId.value()));         // owned elsewhere, or dangling -> cross-reference
     }
 
     /** The mixed-predicate shapes recorded on {@code element}: predicate -> the {@code L}/{@code N} value order. */
