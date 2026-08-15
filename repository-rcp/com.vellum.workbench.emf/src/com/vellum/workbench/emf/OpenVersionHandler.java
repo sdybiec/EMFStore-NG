@@ -4,6 +4,8 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.HistoryBrowserView;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
@@ -23,8 +25,10 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * Opens the version selected in the History Browser as a <b>read-only</b> model (M7; drill-down
  * {@code vellum-rcp-history-browser.md} §9): the server materializes the point-in-time {@code Project} via
  * {@code checkoutVersion}, and the reflective editor shows it with no change recorder — a viewer over history. The
- * project id comes from the browser's bound project; the metamodel namespace URI is prompted (prefilled from the M2
- * registry), mirroring {@link OpenModelHandler}.
+ * project id comes from the browser's bound project; the metamodel namespace URI is resolved from the id persisted
+ * with the project at share time (ADR 0008 phase 4) — so a project shared with a recorded, registered metamodel
+ * opens straight to history with no prompt. The prompt survives only as a fallback for a legacy project that records
+ * no id, an offline read, or a metamodel not registered in this workbench, mirroring {@link OpenModelHandler}.
  */
 public final class OpenVersionHandler extends AbstractHandler {
 
@@ -45,16 +49,19 @@ public final class OpenVersionHandler extends AbstractHandler {
         }
         ProjectNode project = view.boundProject();
 
-        Set<String> registered = WorkbenchMetamodels.registry().registeredNsUris();
-        String initial = registered.isEmpty() ? "" : registered.iterator().next();
-        String hint = registered.isEmpty() ? "" : "  (registered: " + String.join(", ", registered) + ")";
-        InputDialog prompt = new InputDialog(shell, "Open Version",
-                "Metamodel namespace URI for " + project.projectId() + " @ " + version.value() + hint + ":", initial,
-                value -> value == null || value.isBlank() ? "Enter a metamodel namespace URI." : null);
-        if (prompt.open() != Window.OK) {
-            return null;
+        // Phase 4 (ADR 0008): resolve the metamodel from the id persisted with the project at share time, so a
+        // project shared with a recorded metamodel opens with no prompt. The prompt survives only as a fallback for a
+        // legacy project that carries no id (or an offline read), or one whose metamodel is not registered here.
+        String stored = storedMetamodelId(project.projectId());
+        String nsUri;
+        if (stored != null && WorkbenchMetamodels.registry().isRegistered(stored)) {
+            nsUri = stored;
+        } else {
+            nsUri = promptForNsUri(shell, project.projectId(), version, stored);
+            if (nsUri == null) {
+                return null;
+            }
         }
-        String nsUri = prompt.getValue().trim();
 
         IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
         IWorkbenchPage page = window == null ? null : window.getActivePage();
@@ -70,6 +77,35 @@ public final class OpenVersionHandler extends AbstractHandler {
                     "Could not open " + project.projectId() + " @ " + version.value() + ".\n\n" + failed.getMessage());
         }
         return null;
+    }
+
+    /**
+     * The metamodel id persisted with the project at share time (ADR 0008 phase 3), read back through the connected
+     * repository session; {@code null} when no session is connected, the project records none, or the lookup fails (a
+     * legacy project shared before the id was recorded, or an offline read) — the caller then falls back to prompting.
+     */
+    private static String storedMetamodelId(String projectId) {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            return null;
+        }
+        try {
+            String id = session.client().metamodelOf(projectId);
+            return id != null && !id.isBlank() ? id : null;
+        } catch (RuntimeException lookupFailed) {
+            return null; // offline, or a server that does not record the id — prompt instead
+        }
+    }
+
+    /** Fallback prompt, prefilled with the project's stored metamodel id (if any) else a registered one; null if cancelled. */
+    private static String promptForNsUri(Shell shell, String projectId, VersionId version, String stored) {
+        Set<String> registered = WorkbenchMetamodels.registry().registeredNsUris();
+        String initial = stored != null ? stored : (registered.isEmpty() ? "" : registered.iterator().next());
+        String hint = registered.isEmpty() ? "" : "  (registered: " + String.join(", ", registered) + ")";
+        InputDialog prompt = new InputDialog(shell, "Open Version",
+                "Metamodel namespace URI for " + projectId + " @ " + version.value() + hint + ":", initial,
+                value -> value == null || value.isBlank() ? "Enter a metamodel namespace URI." : null);
+        return prompt.open() == Window.OK ? prompt.getValue().trim() : null;
     }
 
     private static HistoryBrowserView historyView(ExecutionEvent event) {

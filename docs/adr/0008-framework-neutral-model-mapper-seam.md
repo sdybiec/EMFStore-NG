@@ -1,6 +1,6 @@
 # ADR 0008 — Framework-neutral model core and the model-mapper seam
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-08-15
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the neutral client-kit this seam lives in),
@@ -42,7 +42,7 @@ The structural contract that makes a framework adaptable is well-defined (and ga
 identifiable metamodel. Frameworks that satisfy it natively (the MOF family — Ecore, UML/MOF, MPS, MetaEdit+) are
 near drop-in; frameworks that key on position or name (raw ASTs, XML/JSON trees) need an identity layer first.
 
-## Decision (proposed)
+## Decision
 
 Make the framework boundary explicit and close the metamodel-identity gap, without changing the core:
 
@@ -140,8 +140,11 @@ surface, and the framework keeps using its own native element API on its side of
    `POST /projects/{id}/share` with an optional `metamodel`) and read back via `GET /projects/{id}/metamodel`
    (`client.metamodelOf`) into `RemoteProjectDetails.metamodelId`. Legacy projects carry `null` → the caller falls
    back to prompting; no data migration needed. **Done.**
-4. **Retire the prompt:** `OpenVersionHandler` (and the open-model path) resolve the mapper from the stored id,
-   keeping the prompt only when the id is absent or unresolved.
+4. **Retire the prompt:** `OpenVersionHandler` resolves the metamodel from the project's persisted id
+   (`WorkbenchSession.repositorySession().client().metamodelOf(projectId)`) and, when that id is registered, opens the
+   historical version with no prompt; `OpenModelHandler` consults the same project-level id as a fallback after the
+   model node's own recorded metamodel. The prompt survives only when the id is absent (a legacy project), the read is
+   offline, or the metamodel is not registered in this workbench. **Done.**
 
 ## References
 

@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.vellum.workbench.ui.providers.StructuredEntry;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
@@ -24,8 +26,9 @@ import org.eclipse.ui.handlers.HandlerUtil;
 /**
  * Opens the selected model in the reflective editor (M2; drill-down {@code vellum-rcp-emf-onboarding.md} §5). The
  * model's metamodel is recorded on its reserved-structure node ({@link Structure#METAMODEL_NS_URI}, stamped by the
- * mapper at import/share), so when that metamodel is registered the model opens straight away with no prompt. The
- * prompt is a fallback only — for a model that records no metamodel, or one whose metamodel is not registered here.
+ * mapper at import/share), so when that metamodel is registered the model opens straight away with no prompt. Failing
+ * that, it falls back to the id persisted with the project at share time (ADR 0008 phase 4); the prompt survives only
+ * for a model that records no metamodel and whose project carries no registered id, or one not registered here.
  * {@link ModelEditorOpener} then chooses a registered content-type editor when one exists and the reflective editor
  * otherwise.
  */
@@ -63,10 +66,17 @@ public final class OpenModelHandler extends AbstractHandler {
         String nsUri = prep.nsUri();
         PreparedLiveModel prepared = prep.prepared();
         if (nsUri == null) {
-            // The project is already open, so the prompt (and the editor's own materialize on open) is cheap.
-            nsUri = promptForNsUri(shell, modelName, registered, prep.recorded());
-            if (nsUri == null) {
-                return null;
+            // The node recorded no registered metamodel. Fall back to the id persisted with the project at share time
+            // (ADR 0008 phase 4) before prompting, so a legacy model in a metamodel-tagged project still opens with no
+            // prompt. The project is already open, so materializing on open (and, failing all else, the prompt) is cheap.
+            String stored = storedMetamodelId(projectId);
+            if (stored != null && WorkbenchMetamodels.registry().isRegistered(stored)) {
+                nsUri = stored;
+            } else {
+                nsUri = promptForNsUri(shell, modelName, registered, prep.recorded() != null ? prep.recorded() : stored);
+                if (nsUri == null) {
+                    return null;
+                }
             }
         }
 
@@ -105,6 +115,24 @@ public final class OpenModelHandler extends AbstractHandler {
             }
         });
         return box[0];
+    }
+
+    /**
+     * The metamodel id persisted with the project at share time (ADR 0008 phase 3), read back through the connected
+     * repository session; {@code null} when no session is connected, the project records none, or the lookup fails (a
+     * legacy project, or an offline read) — the caller then falls back to prompting.
+     */
+    private static String storedMetamodelId(String projectId) {
+        RepositorySession session = WorkbenchSession.repositorySession();
+        if (session == null) {
+            return null;
+        }
+        try {
+            String id = session.client().metamodelOf(projectId);
+            return id != null && !id.isBlank() ? id : null;
+        } catch (RuntimeException lookupFailed) {
+            return null; // offline, or a server that does not record the id — prompt instead
+        }
     }
 
     /** The metamodel URI the model node records, read from an already-open space; {@code null} if it records none. */
