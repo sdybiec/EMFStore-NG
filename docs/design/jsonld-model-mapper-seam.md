@@ -9,8 +9,13 @@
   many-valued attribute, the nodes to the reference list, and a recorded value-order shape (`@vellum:shape:…`)
   round-trips the interleaving. Blank nodes (`_:b0`) are skolemized to a deterministic, reversible Skolem URN
   (`urn:vellum:genid:b0`) so they have durable identity in the graph and round-trip. No mapper-level scope gaps remain;
-  matching blank nodes across a fresh re-import stays inherently impossible (the anonymous-identity gap), and turning
-  JSON text into a `JsonLdDocument` (expansion) is the upstream follow-up.
+  matching blank nodes across a fresh re-import stays inherently impossible (the anonymous-identity gap).
+  **JSON-text expansion** is now provided too by `JsonLdExpander` (built on the transport's dependency-free `Json`
+  parser — no external library): it applies the `@context` (inline or string, `@vocab`/`@base`/default-`@language`,
+  prefixes, per-term `@id`/`@type`/`@container`/`@language`) and expands `@graph`, `@list`, refs, embedded nodes,
+  tagged literals, and unlabeled (blank) nodes. Full-JSON-LD features (remote/scoped contexts, named graphs,
+  `@reverse`/`@nest`/`@index`, multiple `@type`s) are the documented out-of-scope set, for which an upstream full
+  processor's expanded output maps directly.
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 2 — "the intended
   second, non-EMF `ModelMapper`"), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the seam and the
   six-point structural contract this implements)
