@@ -24,6 +24,7 @@ import com.humanfactor.emf.repository.tracing.SamplingTracer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.AuthenticationStrategy;
+import com.humanfactor.emf.repository.security.ChainedAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -253,7 +254,7 @@ public final class ServerLauncher {
          * provider shipped in another module would plug in through its own SPI, as the Hessian transport does
          * (ADR&nbsp;0001).
          */
-        public record Auth(Provider provider, String ldapUrl, String ldapDnPattern,
+        public record Auth(List<Provider> providers, String ldapUrl, String ldapDnPattern,
                            String oidcIssuer, String oidcAudience, String oidcJwksUri, String oidcUsernameClaim,
                            int localIterations, String localPepper, String localBootstrapUsername,
                            String localBootstrapPassword, int localMaxLoginFailures, int localLockoutSeconds,
@@ -263,56 +264,65 @@ public final class ServerLauncher {
             public enum Provider { MEMORY, LDAP, OIDC, LOCAL }
 
             public Auth {
-                provider = provider == null ? Provider.MEMORY : provider;
-                if (provider == Provider.LDAP) {
-                    if (ldapUrl == null || ldapUrl.isBlank()) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.ldap.url is required when vellum.auth.provider=ldap");
+                providers = providers == null || providers.isEmpty()
+                        ? List.of(Provider.MEMORY) : List.copyOf(providers);
+                // Each provider named in the chain (primary or break-glass fallback) must have its own keys present.
+                for (Provider provider : providers) {
+                    if (provider == Provider.LDAP) {
+                        if (ldapUrl == null || ldapUrl.isBlank()) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.ldap.url is required when vellum.auth.provider includes ldap");
+                        }
+                        if (ldapDnPattern == null || ldapDnPattern.isBlank()) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.ldap.dn-pattern is required when vellum.auth.provider includes ldap");
+                        }
+                        if (!ldapDnPattern.contains("{0}")) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.ldap.dn-pattern must contain the {0} username placeholder: "
+                                            + ldapDnPattern);
+                        }
                     }
-                    if (ldapDnPattern == null || ldapDnPattern.isBlank()) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.ldap.dn-pattern is required when vellum.auth.provider=ldap");
+                    if (provider == Provider.OIDC) {
+                        if (oidcIssuer == null || oidcIssuer.isBlank()) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.oidc.issuer is required when vellum.auth.provider includes oidc");
+                        }
+                        if (oidcAudience == null || oidcAudience.isBlank()) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.oidc.audience is required when vellum.auth.provider includes oidc");
+                        }
+                        if (oidcJwksUri == null || oidcJwksUri.isBlank()) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.oidc.jwks-uri is required when vellum.auth.provider includes oidc");
+                        }
                     }
-                    if (!ldapDnPattern.contains("{0}")) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.ldap.dn-pattern must contain the {0} username placeholder: "
-                                        + ldapDnPattern);
-                    }
-                }
-                if (provider == Provider.OIDC) {
-                    if (oidcIssuer == null || oidcIssuer.isBlank()) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.oidc.issuer is required when vellum.auth.provider=oidc");
-                    }
-                    if (oidcAudience == null || oidcAudience.isBlank()) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.oidc.audience is required when vellum.auth.provider=oidc");
-                    }
-                    if (oidcJwksUri == null || oidcJwksUri.isBlank()) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.oidc.jwks-uri is required when vellum.auth.provider=oidc");
-                    }
-                }
-                if (provider == Provider.LOCAL) {
-                    if (localIterations < MIN_PBKDF2_ITERATIONS) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.local.pbkdf2-iterations must be >= " + MIN_PBKDF2_ITERATIONS
-                                        + " when vellum.auth.provider=local: " + localIterations);
-                    }
-                    if (localMaxLoginFailures < 0) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.local.max-login-failures must be >= 0: " + localMaxLoginFailures);
-                    }
-                    if (localMinPasswordLength < 0) {
-                        throw new IllegalArgumentException(
-                                "vellum.auth.local.min-password-length must be >= 0: " + localMinPasswordLength);
+                    if (provider == Provider.LOCAL) {
+                        if (localIterations < MIN_PBKDF2_ITERATIONS) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.local.pbkdf2-iterations must be >= " + MIN_PBKDF2_ITERATIONS
+                                            + " when vellum.auth.provider includes local: " + localIterations);
+                        }
+                        if (localMaxLoginFailures < 0) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.local.max-login-failures must be >= 0: " + localMaxLoginFailures);
+                        }
+                        if (localMinPasswordLength < 0) {
+                            throw new IllegalArgumentException(
+                                    "vellum.auth.local.min-password-length must be >= 0: " + localMinPasswordLength);
+                        }
                     }
                 }
             }
 
+            /** The primary provider — the first tried, and the sole provider in a single-provider config. */
+            public Provider provider() {
+                return providers.get(0);
+            }
+
             /** The development default: authenticate against the in-memory {@code vellum.users} map. */
             public static Auth memory() {
-                return new Auth(Provider.MEMORY, null, null, null, null, null, null, 0, null, null, null,
+                return new Auth(List.of(Provider.MEMORY), null, null, null, null, null, null, 0, null, null, null,
                         0, 60, 0, null);
             }
         }
@@ -424,21 +434,32 @@ public final class ServerLauncher {
         }
 
         /**
-         * Resolves the {@link Auth} provider selection from {@code vellum.auth.provider} (default {@code memory})
-         * and, for {@code ldap}, the {@code vellum.auth.ldap.*} keys. An unrecognized provider name fails here
-         * with a clear message; the {@code ldap} keys are then validated by {@link Auth}.
+         * Resolves the {@link Auth} provider selection from {@code vellum.auth.provider} (default {@code memory}) and
+         * the per-provider {@code vellum.auth.*} keys. The value is an ordered, comma-separated chain — the first is
+         * the primary, the rest are tried in turn (e.g. {@code ldap,local} makes the local store a break-glass admin
+         * path behind the directory). An unrecognized provider name fails here with a clear message; each named
+         * provider's keys are then validated by {@link Auth}.
          */
         private static Auth parseAuth(com.humanfactor.emf.repository.config.Config cfg) {
             String raw = cfg.get(VellumConfigKeys.AUTH_PROVIDER, "memory").trim();
-            Auth.Provider provider = switch (raw.toLowerCase(java.util.Locale.ROOT)) {
-                case "memory" -> Auth.Provider.MEMORY;
-                case "ldap" -> Auth.Provider.LDAP;
-                case "oidc" -> Auth.Provider.OIDC;
-                case "local" -> Auth.Provider.LOCAL;
-                default -> throw new IllegalArgumentException(
-                        "unknown vellum.auth.provider '" + raw + "' (expected 'memory', 'ldap', 'oidc', or 'local')");
-            };
-            return new Auth(provider,
+            List<Auth.Provider> providers = new ArrayList<>();
+            for (String token : raw.split("\\s*,\\s*")) {
+                if (token.isBlank()) {
+                    continue;
+                }
+                providers.add(switch (token.toLowerCase(java.util.Locale.ROOT)) {
+                    case "memory" -> Auth.Provider.MEMORY;
+                    case "ldap" -> Auth.Provider.LDAP;
+                    case "oidc" -> Auth.Provider.OIDC;
+                    case "local" -> Auth.Provider.LOCAL;
+                    default -> throw new IllegalArgumentException("unknown vellum.auth.provider '" + token + "' in '"
+                            + raw + "' (expected a comma-separated list of 'memory', 'ldap', 'oidc', 'local')");
+                });
+            }
+            if (providers.isEmpty()) {
+                providers.add(Auth.Provider.MEMORY);
+            }
+            return new Auth(providers,
                     cfg.find(VellumConfigKeys.AUTH_LDAP_URL).orElse(null),
                     cfg.find(VellumConfigKeys.AUTH_LDAP_DN_PATTERN).orElse(null),
                     cfg.find(VellumConfigKeys.AUTH_OIDC_ISSUER).orElse(null),
@@ -593,9 +614,9 @@ public final class ServerLauncher {
         // its credential store resolves on every node like sessions and ACLs do. For local we build the
         // credential store + hasher once here so the same instances back both the login strategy and the
         // operator user-admin surface.
-        LocalComponents local = config.auth().provider() == Config.Auth.Provider.LOCAL
+        LocalComponents local = config.auth().providers().contains(Config.Auth.Provider.LOCAL)
                 ? localComponents(config.auth(), ds) : null;
-        AuthenticationStrategy auth = local != null ? local.strategy() : authenticationStrategy(config, ds);
+        AuthenticationStrategy auth = authenticationStrategy(config, ds, local);
         SessionManager sessions = ds != null
                 ? new SessionManager(auth, new JdbcSessionStore(ds))
                 : new SessionManager(auth);
@@ -841,8 +862,31 @@ public final class ServerLauncher {
      * {@link Config.Auth} was built.
      */
     static AuthenticationStrategy authenticationStrategy(Config config, DataSource ds) {
+        LocalComponents local = config.auth().providers().contains(Config.Auth.Provider.LOCAL)
+                ? localComponents(config.auth(), ds) : null;
+        return authenticationStrategy(config, ds, local);
+    }
+
+    /**
+     * As {@link #authenticationStrategy(Config, DataSource)} but reusing a {@link LocalComponents} the caller already
+     * built, so the {@code local} provider's credential store, hasher, one-time admin seed and Phase-3 protections are
+     * created once and shared with the operator user-admin surface (the production wiring needs both). A single
+     * configured provider yields its bare strategy; two or more yield a {@link ChainedAuthenticationStrategy} that
+     * tries them in order — the provider-precedence / break-glass chain.
+     */
+    static AuthenticationStrategy authenticationStrategy(Config config, DataSource ds, LocalComponents local) {
+        List<AuthenticationStrategy> chain = new ArrayList<>();
+        for (Config.Auth.Provider provider : config.auth().providers()) {
+            chain.add(buildStrategy(provider, config, ds, local));
+        }
+        return chain.size() == 1 ? chain.get(0) : new ChainedAuthenticationStrategy(chain);
+    }
+
+    /** Builds one provider's strategy; the {@code local} provider reuses {@code local}, building it on demand only if absent. */
+    private static AuthenticationStrategy buildStrategy(Config.Auth.Provider provider, Config config, DataSource ds,
+                                                        LocalComponents local) {
         Config.Auth auth = config.auth();
-        return switch (auth.provider()) {
+        return switch (provider) {
             case MEMORY -> {
                 InMemoryAuthenticationStrategy memory = new InMemoryAuthenticationStrategy();
                 config.users().forEach(memory::addUser);
@@ -854,7 +898,7 @@ public final class ServerLauncher {
                     auth.oidcIssuer(), auth.oidcAudience(), auth.oidcUsernameClaim(),
                     new HttpJwkSource(URI.create(auth.oidcJwksUri())),
                     System::currentTimeMillis, OIDC_CLOCK_SKEW_MILLIS);
-            case LOCAL -> localComponents(auth, ds).strategy();
+            case LOCAL -> (local != null ? local : localComponents(auth, ds)).strategy();
         };
     }
 

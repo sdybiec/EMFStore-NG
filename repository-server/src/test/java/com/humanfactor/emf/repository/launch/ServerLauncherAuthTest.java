@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.launch;
 import com.humanfactor.emf.repository.config.ConfigSource;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.AuthenticationStrategy;
+import com.humanfactor.emf.repository.security.ChainedAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.server.JwtBearerAuthenticationStrategy;
@@ -312,6 +313,31 @@ class ServerLauncherAuthTest {
         AuthenticationException locked = assertThrows(AuthenticationException.class,
                 () -> strategy.authenticate(new Credentials("root", "hunter2")));
         assertTrue(locked.getMessage().contains("locked"), locked.getMessage());
+    }
+
+    @Test
+    void providerChainFallsThroughToTheLocalBreakGlassAccount() {
+        // ldap,local is the canonical break-glass shape; memory,local exercises the same chain without a directory:
+        // a normal user authenticates via the primary (memory), while a local-only admin falls through to local.
+        ServerLauncher.Config config = config(Map.of(
+                "vellum.auth.provider", "memory,local",
+                "vellum.users", "alice:pw-alice",
+                "vellum.auth.local.pbkdf2-iterations", "10000",
+                "vellum.auth.local.bootstrap-username", "root",
+                "vellum.auth.local.bootstrap-password", "hunter2"));
+        assertEquals(java.util.List.of(
+                        ServerLauncher.Config.Auth.Provider.MEMORY, ServerLauncher.Config.Auth.Provider.LOCAL),
+                config.auth().providers());
+        assertEquals(ServerLauncher.Config.Auth.Provider.MEMORY, config.auth().provider()); // primary
+
+        AuthenticationStrategy strategy = ServerLauncher.authenticationStrategy(config);
+        assertInstanceOf(ChainedAuthenticationStrategy.class, strategy);
+        assertEquals("alice", strategy.authenticate(new Credentials("alice", "pw-alice"))); // primary (memory)
+        assertEquals("root", strategy.authenticate(new Credentials("root", "hunter2")));     // fallback (local)
+        assertThrows(AuthenticationException.class,
+                () -> strategy.authenticate(new Credentials("alice", "wrong")));            // neither provider accepts
+        assertThrows(AuthenticationException.class,
+                () -> strategy.authenticate(new Credentials("ghost", "whatever")));
     }
 
     @Test

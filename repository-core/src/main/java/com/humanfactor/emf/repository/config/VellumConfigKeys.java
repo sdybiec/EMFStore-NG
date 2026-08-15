@@ -105,7 +105,7 @@ public final class VellumConfigKeys {
             ConfigKey.optionalSecret(ADMIN_TLS_PASSWORD, "Admin-port TLS keystore password"),
             ConfigKey.optional(HESSIAN_TLS_KEYSTORE, null, "Hessian-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(HESSIAN_TLS_PASSWORD, "Hessian-port TLS keystore password"),
-            ConfigKey.optional(AUTH_PROVIDER, "memory", "Authentication provider: memory (the vellum.users map), ldap (bind against a directory), oidc (verify OIDC/JWT bearer tokens), or local (Vellum's own hashed username/password store)"),
+            ConfigKey.optional(AUTH_PROVIDER, "memory", "Authentication provider(s): memory (the vellum.users map), ldap (bind against a directory), oidc (verify OIDC/JWT bearer tokens), or local (Vellum's own hashed username/password store). A comma-separated list is an ordered fallback chain tried first-to-last — e.g. ldap,local makes the local store a break-glass admin path that still works when the directory rejects an account or is unreachable"),
             ConfigKey.optional(AUTH_LDAP_URL, null, "LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636)"),
             ConfigKey.optional(AUTH_LDAP_DN_PATTERN, null, "LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com)"),
             ConfigKey.optional(AUTH_OIDC_ISSUER, null, "OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum)"),
