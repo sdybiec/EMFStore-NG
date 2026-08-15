@@ -2,6 +2,7 @@ package com.vellum.workbench.app;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.vellum.workbench.ui.services.AutoUpdateService;
+import com.vellum.workbench.ui.services.JoinDiagnosticsAutoReveal;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
@@ -65,6 +66,10 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         // Ephemeral presence (ADR 0006 §10.5 / presence-websocket-channel.md, Phase 5): the "also here" awareness the
         // Model Explorer paints. Feature-probes the server (WebSocket, opt-in) and shows nothing unless it is offered.
         PresenceService.get().start();
+
+        // Surface the Join Diagnostics view the first time a declared feature-join misfires (ADR 0009 Tier A), so a
+        // mis-declared convergence is noticed. Reveals once per episode, without stealing focus.
+        JoinDiagnosticsAutoReveal.get().start();
 
         // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
         // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
@@ -133,6 +138,7 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         AutoUpdateService.get().shutdown(); // stop the SSE watchers before the workbench and its display go away
         SyncEngineService.get().stop();     // stop the connectivity heartbeat + outbox drain thread
         PresenceService.get().shutdown();   // close the presence WebSockets (withdraws the local user everywhere)
+        JoinDiagnosticsAutoReveal.get().shutdown(); // unsubscribe the misfire auto-reveal listener
         WorkspaceModel model = WorkbenchSession.workspaceModel();
         if (model != null && model.isLoaded()) {
             model.persist();
