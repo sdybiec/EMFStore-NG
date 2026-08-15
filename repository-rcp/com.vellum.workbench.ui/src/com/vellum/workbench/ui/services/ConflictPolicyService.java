@@ -3,10 +3,13 @@ package com.vellum.workbench.ui.services;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicyStore;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
+import com.humanfactor.emf.repository.clientkit.merge.RegisterJoin;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
@@ -35,12 +38,18 @@ public final class ConflictPolicyService {
     private static final String NODE_PATH = VellumPreferences.PLUGIN_ID + "/conflict";
     private static final String DEFAULT_KEY = "__default__";
 
+    /** Preference sub-node holding the feature-join declarations (ADR 0009 Tier A): key = feature name, value = kind. */
+    private static final String JOINS_NODE_PATH = VellumPreferences.PLUGIN_ID + "/conflict.joins";
+
     private final IEclipsePreferences node = InstanceScope.INSTANCE.getNode(NODE_PATH);
+    private final IEclipsePreferences joinsNode = InstanceScope.INSTANCE.getNode(JOINS_NODE_PATH);
     private final ConflictPolicyStore store;
     private final InMemoryMergeAuditLog auditLog = new InMemoryMergeAuditLog();
 
-    // The join-merged register features (ADR 0009 Tier A). Default none() — behaviour is unchanged until a caller
-    // registers joins; a joinable feature then converges by its semilattice ahead of the project's fixed policy side.
+    // The declared register joins (feature → kind), and the FeatureJoins built from them (ADR 0009 Tier A). Empty by
+    // default — behaviour is unchanged until the user declares a feature; a declared feature then converges by its
+    // semilattice ahead of the project's fixed policy side. Guarded by `this` on write; featureJoins read via volatile.
+    private final Map<String, RegisterJoin> joinDeclarations = new LinkedHashMap<>();
     private volatile FeatureJoins featureJoins = FeatureJoins.none();
 
     private ConflictPolicyService() {
@@ -55,6 +64,26 @@ public final class ConflictPolicyService {
         } catch (BackingStoreException cannotEnumerate) {
             // No persisted overrides readable — start from the default; the choices are recreated as the user sets them.
         }
+        loadFeatureJoins();
+    }
+
+    /** Loads the persisted feature-join declarations and builds the {@link FeatureJoins}; tolerant of unknown kinds. */
+    private void loadFeatureJoins() {
+        try {
+            for (String feature : joinsNode.keys()) {
+                RegisterJoin kind = RegisterJoin.parse(joinsNode.get(feature, null));
+                if (kind != null) {
+                    joinDeclarations.put(feature, kind);
+                }
+            }
+        } catch (BackingStoreException cannotEnumerate) {
+            // No persisted declarations readable — start with none; the user re-declares as needed.
+        }
+        rebuildFeatureJoins();
+    }
+
+    private void rebuildFeatureJoins() {
+        this.featureJoins = RegisterJoin.toFeatureJoins(joinDeclarations);
     }
 
     /** The underlying store, for a view that wants to subscribe to policy changes (the properties dialog). */
@@ -67,14 +96,41 @@ public final class ConflictPolicyService {
         return auditLog;
     }
 
-    /** The register features converged by a semilattice join ahead of any policy (ADR 0009 Tier A); default none(). */
+    /** The {@link FeatureJoins} built from the current declarations, applied ahead of any policy (ADR 0009 Tier A). */
     public FeatureJoins featureJoins() {
         return featureJoins;
     }
 
-    /** Registers the join-merged features applied to every automatic resolution. Pass {@link FeatureJoins#none()} to clear. */
-    public void setFeatureJoins(FeatureJoins featureJoins) {
-        this.featureJoins = java.util.Objects.requireNonNull(featureJoins, "featureJoins");
+    /** A snapshot of the declared feature&nbsp;→&nbsp;join-kind map (the source the preference page edits). */
+    public synchronized Map<String, RegisterJoin> featureJoinDeclarations() {
+        return new LinkedHashMap<>(joinDeclarations);
+    }
+
+    /**
+     * Replaces every feature-join declaration with {@code declarations}, rebuilds the {@link FeatureJoins} applied to
+     * automatic resolution, and persists the set. Called by the Conflicts preference page on OK. A declaration whose
+     * feature name is blank is ignored; persistence is best-effort (the in-memory set always takes effect this session).
+     */
+    public synchronized void applyFeatureJoinDeclarations(Map<String, RegisterJoin> declarations) {
+        joinDeclarations.clear();
+        declarations.forEach((feature, kind) -> {
+            if (feature != null && !feature.isBlank() && kind != null) {
+                joinDeclarations.put(feature.trim(), kind);
+            }
+        });
+        rebuildFeatureJoins();
+        persistFeatureJoins();
+    }
+
+    /** Best-effort persist of the whole declaration set: clear the node, then write each feature → kind. */
+    private void persistFeatureJoins() {
+        try {
+            joinsNode.clear();
+            joinDeclarations.forEach((feature, kind) -> joinsNode.put(feature, kind.name()));
+            joinsNode.flush();
+        } catch (RuntimeException | BackingStoreException cannotPersist) {
+            // The in-memory declarations still stand for this session; they just may not survive a restart.
+        }
     }
 
     /** The effective policy for a project (its override, else the workspace default). */

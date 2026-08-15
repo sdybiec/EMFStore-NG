@@ -2,8 +2,9 @@
 
 - **Status:** Tier A implemented in `repository-core` (`JoinSemilattice`, `JoinSemilattices`, `FeatureJoins`,
   `JoinMergePolicy` + `JoinMergePolicyTest`) and wired into the workbench's automatic-resolution path
-  (kit `PolicyMerge` composes it in front of the policy's fixed choice; RCP `ConflictPolicyService` supplies the
-  per-workspace `FeatureJoins`, default `none()`); Tiers B and C remain sketches
+  (kit `PolicyMerge` composes it in front of the policy's fixed choice; kit `RegisterJoin` is the persistable UI
+  vocabulary; RCP `ConflictPolicyService` persists per-workspace declarations and builds the `FeatureJoins`; the
+  **Vellum ▸ Conflicts** preference page declares them via a feature/convergence table). Tiers B and C remain sketches
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 1 — "the cheap
   CRDT slice, inside existing seams"), [ADR 0006](../adr/0006-offline-first-client-architecture.md) (the merge runtime)
 
