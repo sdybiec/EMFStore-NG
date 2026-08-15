@@ -440,6 +440,7 @@ Each area is backed by a passing test; cite these when reviewing, and treat them
 
 - [config-reference.md](config-reference.md) — the full `vellum.*` key catalogue and live-retuning surface.
 - [admin-control.md](admin-control.md) — the operator control surface the server-operator role gates.
+- [user-lifecycle.md](user-lifecycle.md) — runbook: provision, disable/enable, and deprovision users & passwords, per provider.
 - [deployment.md](deployment.md) — ports, TLS, the session header, and the Hessian security posture.
 - [ADR 0007](adr/0007-multi-factor-authentication.md) — MFA options (delegate for `oidc`/`ldap`, TOTP for `local`); proposed sketch.
 - **Spec §10** — the authoritative security model this document describes.

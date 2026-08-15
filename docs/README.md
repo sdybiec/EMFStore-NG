@@ -99,6 +99,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | Doc | What it covers |
 |---|---|
 | [admin-control.md](admin-control.md) | The audited admin control surface — API, CLI, UI |
+| [user-lifecycle.md](user-lifecycle.md) | Runbook: provision, disable/enable, and deprovision users & passwords (per provider) |
 | [campaigns.md](campaigns.md) | Fleet-wide administrative job orchestration |
 | [tenant-lifecycle.md](tenant-lifecycle.md) | Provision, suspend/resume, and deprovision tenants |
 | [governance.md](governance.md) | Audit WORM/retention, data residency, legal hold |
