@@ -17,6 +17,7 @@ class OpenApiSpecTest {
     // The route paths RepositoryHttpServer serves (path templates as they appear in the spec).
     private static final List<String> ROUTES = List.of(
             "/login",
+            "/logout",
             "/projects/{projectId}/share",
             "/projects/{projectId}/checkout",
             "/projects/{projectId}/checkoutVersion",

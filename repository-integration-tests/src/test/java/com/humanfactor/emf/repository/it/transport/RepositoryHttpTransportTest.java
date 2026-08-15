@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -210,6 +211,24 @@ class RepositoryHttpTransportTest {
         alice.commit("proj", Branch.DEFAULT, base, cp1, log); // advances the head
         ChangePackage cp2 = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "B")), log);
         assertThrows(CommitRejectedException.class, () -> alice.commit("proj", Branch.DEFAULT, base, cp2, log));
+    }
+
+    @Test
+    void logoutEndsTheServerSession() {
+        RepositoryHttpClient client = client();
+        client.login("alice", "pw-alice");
+        client.share("proj", bookProject(), log); // an authenticated call succeeds
+        String token = client.sessionId();
+
+        client.logout();
+        assertNull(client.sessionId()); // the client cleared its local token
+
+        // The server invalidated the token too: a fresh client presenting the old session id is rejected.
+        RepositoryHttpClient stale = client().useSession(token);
+        assertThrows(AuthenticationException.class, () -> stale.history("proj", Branch.DEFAULT));
+
+        assertTrue(audit.events().stream().anyMatch(e -> e.action().equals("logout") && e.actor().equals("alice")),
+                "logout should be audited under the user");
     }
 
     @Test

@@ -205,6 +205,27 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return sessionId;
     }
 
+    /**
+     * Ends the current server session ({@code POST /logout}) and clears the local token. Best-effort: a network blip
+     * or an already-expired session must not fail the caller's disconnect. Auto-reauthentication is disabled first, so
+     * a logout that races an expired session cannot transparently re-login and mint a fresh one.
+     */
+    public void logout() {
+        this.reauthUsername = null; // stop transparent re-auth before the call, so a 401 here does not re-login
+        this.reauthPassword = null;
+        String carried = sessionId;
+        if (carried == null) {
+            return; // no live session to end
+        }
+        try {
+            post("/logout", Map.of());
+        } catch (RuntimeException ignored) {
+            // best-effort — the session is being discarded regardless of the server's response
+        } finally {
+            this.sessionId = null;
+        }
+    }
+
     public VersionId share(String projectId, Project initial, LogMessage log) {
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
                 Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log)));

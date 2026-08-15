@@ -592,6 +592,9 @@ public final class RepositoryHttpServer {
         if (method.equals("POST") && p.length == 1 && p[0].equals("login")) {
             return login(body(ex));
         }
+        if (method.equals("POST") && p.length == 1 && p[0].equals("logout")) {
+            return logout(ex);
+        }
         if (blobs != null && p.length >= 1 && p[0].equals("blobs")) {
             sessions.resolve(requireSession(ex)); // blob access requires a live session (spec §14.6)
             if (method.equals("POST") && p.length == 1) {
@@ -831,6 +834,26 @@ public final class RepositoryHttpServer {
             recordAuth(locked ? "login-locked" : "login-failure", username, message);
             throw failed;
         }
+    }
+
+    /**
+     * Ends the caller's session ({@code POST /logout}): invalidates the presented session id server-side so the token
+     * cannot be reused, rather than leaving it to lapse by TTL. Idempotent — an already-expired or unknown session is
+     * a no-op — and audited under the session's owner when it still resolves.
+     */
+    private Object logout(ServerExchange ex) {
+        SessionId sid = requireSession(ex);
+        String username = null;
+        try {
+            username = sessions.resolve(sid).username(); // capture who for the audit trail before invalidating
+        } catch (RuntimeException alreadyGone) {
+            // the session already expired or never existed — logout is a no-op and there is no one to audit
+        }
+        sessions.logout(sid);
+        if (username != null) {
+            recordAuth("logout", username, null);
+        }
+        return Json.obj("ok", true);
     }
 
     /** Appends one authentication outcome to the audit trail, if an {@link AuditLog} is wired (see {@link #withAuditLog}). */

@@ -88,6 +88,24 @@ paths:
                   username: { type: string }
         "401": { $ref: '#/components/responses/Unauthorized' }
 
+  /logout:
+    post:
+      summary: End the current session
+      description: >
+        Invalidates the presented session id server-side so the token cannot be reused, rather than leaving it to
+        lapse by TTL. Idempotent — an already-expired or unknown session is a no-op.
+      parameters: [ { $ref: '#/components/parameters/Correlation' } ]
+      responses:
+        "200":
+          description: The session was ended (or was already gone).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
   /projects/{projectId}/share:
     post:
       summary: Share a new project (creates v0)
