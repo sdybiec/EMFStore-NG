@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +38,18 @@ class JsonLdModelMappingTest {
 
     private static Property refs(String predicate, boolean ordered, Value... values) {
         return new Property(predicate, ordered, List.of(values));
+    }
+
+    private static Property lits(String predicate, boolean ordered, Object... values) {
+        List<Value> vs = new ArrayList<>();
+        for (Object v : values) {
+            vs.add(new Literal(v));
+        }
+        return new Property(predicate, ordered, vs);
+    }
+
+    private static Property propNamed(Node node, String predicate) {
+        return node.properties().stream().filter(p -> p.predicate().equals(predicate)).findFirst().orElseThrow();
     }
 
     /** A small library: a Library that contains two books (@list) and cross-references a top-level curator. */
@@ -110,6 +123,37 @@ class JsonLdModelMappingTest {
         JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
         assertEquals(doc.canonical(), back.canonical());
         assertEquals(null, back.roots().get(0).type());
+    }
+
+    @Test
+    void roundTripsMultiValuedLiterals() {
+        // A book with an ordered @list of keywords and an unordered set of tags — both many-valued literal predicates.
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(node("urn:book:1", "Book",
+                lit("title", "EMF"),
+                lits("keywords", true, "ecore", "mof"),   // @list — order significant
+                lits("tags", false, "beta", "sample"))));  // set — order insignificant
+
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical());
+
+        Node book = back.roots().get(0);
+        Property keywords = propNamed(book, "keywords");
+        assertTrue(keywords.ordered(), "@list stays ordered");
+        assertEquals(List.of("ecore", "mof"),
+                keywords.values().stream().map(v -> ((Literal) v).value()).toList()); // order preserved
+        assertFalse(propNamed(book, "tags").ordered(), "a plain multi-literal stays an unordered set");
+        assertEquals("EMF", ((Literal) propNamed(book, "title").values().get(0)).value()); // single literal unaffected
+    }
+
+    @Test
+    void conflictPolicyOrdersaMultiValuedListLiteral() {
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(node("urn:book:1", "Book",
+                lits("keywords", true, "ecore", "mof"),
+                lits("tags", false, "beta", "sample"),
+                lit("title", "EMF"))));
+        FeatureConflictPolicy policy = mapper.conflictPolicy(doc);
+        assertTrue(policy.isOrdered("keywords"), "@list literal predicate is ordered");
+        assertFalse(policy.isOrdered("tags"), "a plain multi-literal predicate is unordered");
     }
 
     @Test

@@ -2,9 +2,10 @@
 
 - **Status:** Implemented in `repository-clientkit-jsonld` (`JsonLdDocument`, `JsonLdModelMapping` + round-trip
   `JsonLdModelMappingTest`). The concrete model differs slightly from the sketch below — a node carries a single
-  nullable `@type`, literals are single-valued, and containment is tracked per node (an owner) rather than per feature,
-  so a predicate may mix embedded and referenced children. v1 scope (single-valued literals, no language/datatype tag,
-  IRI-identified nodes) is noted in the class Javadoc.
+  nullable `@type`, and containment is tracked per node (an owner) rather than per feature, so a predicate may mix
+  embedded and referenced children. Literals are single- or many-valued (a many-valued literal maps to a many-valued
+  attribute, `@list`-ordered or set per adaptation #1). Remaining v1 scope (no language/datatype tag, IRI-identified
+  nodes, homogeneous predicates) is noted in the class Javadoc.
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 2 — "the intended
   second, non-EMF `ModelMapper`"), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the seam and the
   six-point structural contract this implements)

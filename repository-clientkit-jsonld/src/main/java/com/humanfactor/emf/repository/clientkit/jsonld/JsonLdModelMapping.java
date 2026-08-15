@@ -40,9 +40,12 @@ import java.util.Set;
  * {@link #conflictPolicy(JsonLdDocument)} derives a {@link FeatureConflictPolicy} that declares every reference
  * predicate unordered unless it appeared as an {@code @list} — the inverse of EMF's ordered-by-default.
  *
- * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream). A literal predicate is
- * single-valued and a datatype's language/type tag is not retained; a predicate is homogeneous (all literals, or all
- * node-valued). These are documented increments, not architectural limits.
+ * <p><b>Literals.</b> A literal predicate may be single- or many-valued: a single value maps to an attribute, several
+ * to a many-valued attribute (order preserved, and re-emitted as {@code @list} or a set per adaptation #1). A
+ * datatype's language/type tag is not retained.
+ *
+ * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream), and a predicate is
+ * homogeneous (all literals, or all node-valued). These are documented increments, not architectural limits.
  */
 public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
 
@@ -98,26 +101,41 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             if (property.values().isEmpty()) {
                 continue;
             }
-            if (property.values().get(0) instanceof Literal literal) {
-                element.setAttribute(property.predicate(), literal.value()); // single-valued literal (v1)
-                continue;
-            }
-            for (Value value : property.values()) {
-                if (value instanceof Ref ref) {
-                    element.references(property.predicate()).add(ModelElementId.fromString(ref.id()));
-                } else if (value instanceof Embedded embedded) {
-                    ModelElementId childId = writeNode(project, embedded.node(), id, property.predicate());
-                    element.references(property.predicate()).add(childId);
+            if (property.values().get(0) instanceof Literal) {
+                writeLiteralProperty(element, property); // one attribute value, or a many-valued attribute list
+            } else {
+                for (Value value : property.values()) {
+                    if (value instanceof Ref ref) {
+                        element.references(property.predicate()).add(ModelElementId.fromString(ref.id()));
+                    } else if (value instanceof Embedded embedded) {
+                        ModelElementId childId = writeNode(project, embedded.node(), id, property.predicate());
+                        element.references(property.predicate()).add(childId);
+                    }
                 }
             }
             if (property.ordered()) {
-                orderedFeatures.add(property.predicate());
+                orderedFeatures.add(property.predicate()); // remembered for @list, literal or reference
             }
         }
         if (!orderedFeatures.isEmpty()) {
             element.setAttribute(RK_ORDERED, String.join(" ", orderedFeatures));
         }
         return id;
+    }
+
+    /** A single literal → a single attribute; several literals → a many-valued attribute (spec §4.1), order preserved. */
+    private static void writeLiteralProperty(ModelElement element, Property property) {
+        List<Value> values = property.values();
+        if (values.size() == 1 && values.get(0) instanceof Literal only) {
+            element.setAttribute(property.predicate(), only.value());
+            return;
+        }
+        List<Object> multi = element.attributeValues(property.predicate());
+        for (Value value : values) {
+            if (value instanceof Literal literal) {
+                multi.add(literal.value());
+            }
+        }
     }
 
     // --- neutral Project -> framework model (checkout / open) ---------------------------------------------------
@@ -143,8 +161,19 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         List<Property> properties = new ArrayList<>();
         for (Map.Entry<String, Object> attribute : element.attributes().entrySet()) {
             if (!isReserved(attribute.getKey())) {
-                properties.add(new Property(attribute.getKey(), false, List.of(new Literal(attribute.getValue()))));
+                properties.add(new Property(attribute.getKey(), orderedFeatures.contains(attribute.getKey()),
+                        List.of(new Literal(attribute.getValue()))));
             }
+        }
+        for (Map.Entry<String, List<Object>> multi : element.allMultiAttributes().entrySet()) {
+            if (isReserved(multi.getKey())) {
+                continue;
+            }
+            List<Value> values = new ArrayList<>();
+            for (Object literal : multi.getValue()) {
+                values.add(new Literal(literal));
+            }
+            properties.add(new Property(multi.getKey(), orderedFeatures.contains(multi.getKey()), values));
         }
         for (Map.Entry<String, List<ModelElementId>> reference : element.allReferences().entrySet()) {
             String predicate = reference.getKey();
@@ -178,13 +207,13 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
      * so concurrent edits to an RDF-set predicate do not raise an ordering conflict.
      */
     public FeatureConflictPolicy conflictPolicy(JsonLdDocument model) {
-        Set<String> referencePredicates = new HashSet<>();
+        Set<String> manyValuedPredicates = new HashSet<>();
         Set<String> orderedPredicates = new HashSet<>();
         for (Node root : model.roots()) {
-            collectReferencePredicates(root, referencePredicates, orderedPredicates);
+            collectManyValuedPredicates(root, manyValuedPredicates, orderedPredicates);
         }
         FeatureConflictPolicy.Builder builder = FeatureConflictPolicy.builder();
-        for (String predicate : referencePredicates) {
+        for (String predicate : manyValuedPredicates) {
             if (orderedPredicates.contains(predicate)) {
                 builder.ordered(predicate);
             } else {
@@ -194,19 +223,24 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         return builder.build();
     }
 
-    private static void collectReferencePredicates(Node node, Set<String> referencePredicates,
-                                                   Set<String> orderedPredicates) {
+    // Every feature that can carry an ordering conflict — a reference predicate (any arity) or a many-valued literal —
+    // is declared, unordered unless it appeared as an @list. A single-valued literal has no ordering and is skipped.
+    private static void collectManyValuedPredicates(Node node, Set<String> manyValued, Set<String> ordered) {
         for (Property property : node.properties()) {
-            if (property.values().isEmpty() || property.values().get(0) instanceof Literal) {
+            if (property.values().isEmpty()) {
                 continue;
             }
-            referencePredicates.add(property.predicate());
+            boolean singleLiteral = property.values().size() == 1 && property.values().get(0) instanceof Literal;
+            if (singleLiteral) {
+                continue;
+            }
+            manyValued.add(property.predicate());
             if (property.ordered()) {
-                orderedPredicates.add(property.predicate());
+                ordered.add(property.predicate());
             }
             for (Value value : property.values()) {
                 if (value instanceof Embedded embedded) {
-                    collectReferencePredicates(embedded.node(), referencePredicates, orderedPredicates);
+                    collectManyValuedPredicates(embedded.node(), manyValued, ordered);
                 }
             }
         }
