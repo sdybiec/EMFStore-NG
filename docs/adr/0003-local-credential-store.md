@@ -63,7 +63,9 @@ Authentication verifies against a stored **verifier**, never a recoverable passw
   below the current target triggers a transparent **rehash-on-login** upgrade — raising the work factor or
   switching KDF needs no mass reset.
 - **Pepper from `SecretsProvider`.** An optional server-wide secret (`VELLUM_SECRET_*`), HMAC'd into the password
-  before the KDF and kept **out of the database**, so a stolen DB alone is not crackable.
+  before the KDF and kept **out of the database**, so a stolen DB alone is not crackable. The verifier records the
+  algorithm, iterations, and salt but **not** the pepper, so pepper rotation is a reset migration rather than a hot
+  swap — see the custody & rotation guidance below.
 - **Constant-time compare + dummy-hash for unknown users**, so "no such user" and "wrong password" are
   indistinguishable in result and timing — closing the enumeration and timing gaps the `memory` provider leaves
   open.
@@ -159,6 +161,12 @@ deployments. Migration promotes `vellum.users` entries into the store with a for
   makes raising it non-disruptive).
 - `Credentials.password()` being a `String` limits zeroing; a `char[]` verify path is preferred but is a small
   API ripple to weigh.
+- **Pepper rotation is disruptive by construction.** The verifier does not record which pepper produced it, so
+  changing (or adding/removing) the pepper invalidates every existing verifier, and there is no online re-pepper
+  (the server never holds the plaintext). Rotation therefore means a forced credential reset for all `local` users,
+  planned as a maintenance event — unlike the versioned tenant keyring (`VersionedPayloadCipher`), which rotates
+  data-at-rest keys gracefully. Custody and the reset procedure are documented in
+  [authentication-and-access-control.md](../authentication-and-access-control.md#pepper-custody--rotation-the-local-provider).
 
 ## References
 

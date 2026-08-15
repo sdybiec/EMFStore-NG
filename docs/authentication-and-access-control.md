@@ -120,7 +120,7 @@ The built-in node bootstrap is `ServerLauncher`, configured through the validate
 | `vellum.auth.oidc.jwks-uri` / `VELLUM_AUTH_OIDC_JWKS_URI` | — | JWKS URI whose RSA/EC/Ed25519 keys verify token signatures — **required** for `oidc`. |
 | `vellum.auth.oidc.username-claim` / `VELLUM_AUTH_OIDC_USERNAME_CLAIM` | `preferred_username` | Token claim taken as the principal (falls back to `sub`). |
 | `vellum.auth.local.pbkdf2-iterations` / `VELLUM_AUTH_LOCAL_PBKDF2_ITERATIONS` | `600000` | PBKDF2 work factor for the `local` provider (boot-validated against a safe floor). |
-| `vellum.auth.local.pepper` / `VELLUM_AUTH_LOCAL_PEPPER` | — | Optional server-wide pepper HMAC'd into `local` hashes — prefer `VELLUM_SECRET_*`; kept out of the datastore. |
+| `vellum.auth.local.pepper` / `VELLUM_AUTH_LOCAL_PEPPER` | — | Optional server-wide pepper HMAC'd into `local` hashes — prefer `VELLUM_SECRET_*`; kept out of the datastore. Rotating it (or adding/removing it) invalidates every existing `local` verifier — see [Pepper: custody & rotation](#pepper-custody--rotation-the-local-provider). |
 | `vellum.auth.local.bootstrap-username` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME` | — | With a bootstrap password, seeds this admin into the `local` store once when absent. |
 | `vellum.auth.local.bootstrap-password` / `VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD` | — | Bootstrap admin password — prefer `VELLUM_SECRET_*`; used only to seed a missing bootstrap user. |
 | `vellum.auth.local.max-login-failures` / `VELLUM_AUTH_LOCAL_MAX_LOGIN_FAILURES` | `0` | Failed logins before lockout with exponential backoff; `0` disables it. |
@@ -185,6 +185,51 @@ opaque-token (non-JWT) IdP, a bespoke scheme. Supply your own `AuthenticationStr
 (see [Extending](#extending-authentication-and-authorization)). All shipped providers live in `repository-server`,
 so the launcher selects them directly; a provider packaged in another module would register through its own SPI,
 as the Hessian transport does (ADR 0001).
+
+### Pepper: custody & rotation (the `local` provider)
+
+The optional **pepper** is a single server-wide secret HMAC'd into every `local` password hash. Its whole value is
+that it lives **outside the database**: a stolen DB (or a backup, or a read replica) without the pepper cannot be
+brute-forced offline, even against weak passwords. That property only holds if custody keeps the two apart.
+
+**Custody**
+- Source it through the `SecretsProvider` seam — **`VELLUM_SECRET_AUTH_LOCAL_PEPPER`** by default (env), or a
+  Vault/KMS binding — never as a plain `vellum.auth.local.pepper` value in a config file that could land in the
+  same backup, image, or repo as the data. `ServerLauncher` resolves the secret first and falls back to the plain
+  key only if it is unset.
+- Store it where the **database backups do not reach** — a different secret store, KMS, or sealed secret — so a
+  single leaked artifact never yields both halves. Treat it like a long-lived signing key: high-value, rarely
+  touched, access-audited.
+- It is held only in server memory and never written beside the verifier; the verifier string records the
+  algorithm, iteration count, and salt, but **not** the pepper (see below).
+
+**Rotation is a migration, not a hot swap.** Because the verifier does not record which pepper produced it, changing
+the pepper — or **adding** one to a previously unpeppered deployment, or **removing** one — makes **every existing
+`local` verifier fail to verify**: the HMAC under the new pepper cannot match a hash formed under the old. And there
+is **no online re-pepper**: the server never holds the plaintext password, so it cannot verify-with-old-then-rehash-
+with-new. (Rehash-on-login only upgrades the KDF *work factor*, which the verifier does record — not the pepper.)
+
+To rotate:
+1. Put the new pepper in the secret store and roll it out to every node (all nodes must agree, exactly as today —
+   a fleet with mixed peppers rejects logins on the odd node out).
+2. Force a credential reset for every `local` user — operator `resetPassword` (which also revokes the user's
+   sessions), or user re-enrolment. The new verifier is then formed under the new pepper.
+3. Until a given user's verifier is reset, that user **cannot log in**. Plan rotation as a maintenance event
+   (phased resets, a window, or a "reset on next visit" flow), not a rolling config change.
+
+**When you actually need to rotate.** The pepper guards against a DB-only leak, so:
+- **DB leaked, pepper intact** — no offline crack is possible; rotating the pepper is not required (rotate the
+  affected *passwords* if the plaintext hashes themselves are a concern).
+- **Pepper leaked, DB intact** — no immediate crack (an attacker needs both halves); rotate at leisure, but budget
+  the full reset above.
+- **Both leaked** — rotating the pepper alone buys nothing (the attacker already has both); a full password reset
+  is required regardless.
+
+This is deliberately simpler than the tenant data-at-rest keyring, which **is** versioned (`VersionedPayloadCipher`,
+generation-stamped) so ciphertext written under an old key still opens after rotation. The pepper guards one-way
+verifiers that cannot be re-encrypted without the plaintext, so graceful rollover would require embedding a
+pepper-id in the verifier and retaining old peppers for verification — an explicit non-goal today; the reset
+migration above is the supported path.
 
 ---
 

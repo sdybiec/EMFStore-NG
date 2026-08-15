@@ -113,7 +113,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(AUTH_OIDC_JWKS_URI, null, "JWKS URI whose RSA/EC/Ed25519 keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs)"),
             ConfigKey.optional(AUTH_OIDC_USERNAME_CLAIM, "preferred_username", "Token claim used as the principal under the oidc provider (falls back to sub)"),
             ConfigKey.optional(AUTH_LOCAL_PBKDF2_ITERATIONS, "600000", "PBKDF2 iteration count (work factor) for the local provider's password hashing"),
-            ConfigKey.optional(AUTH_LOCAL_PEPPER, null, "Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore"),
+            ConfigKey.optional(AUTH_LOCAL_PEPPER, null, "Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore. Rotating it (or adding/removing it) invalidates every existing local verifier — a reset migration, not a hot swap (see authentication-and-access-control.md)"),
             ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_USERNAME, null, "If set with a bootstrap password, seeds this admin user into the local store once when absent"),
             ConfigKey.optional(AUTH_LOCAL_BOOTSTRAP_PASSWORD, null, "Bootstrap admin password for the local provider (prefer VELLUM_SECRET_*); used only to seed a missing bootstrap user"),
             ConfigKey.optional(AUTH_LOCAL_MAX_LOGIN_FAILURES, "5", "Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout"),
