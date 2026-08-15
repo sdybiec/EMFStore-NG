@@ -192,6 +192,14 @@ Vellum provisions **nothing** here — it authenticates against an identity it d
 - **Session revocation is immediate and fleet-wide** for `local` mutations (reset, disable, delete, self-change) —
   credentials and sessions are shared over the datastore (`JdbcCredentialStore` / `JdbcSessionStore`), so a change
   on any node is honored on all of them.
+- **Ending a session vs. revoking sessions.** Two things end a session, both effective at once (not at TTL):
+  - *A user ending their own* — the workbench **Disconnect** action (or `POST /logout` on the **repository** port,
+    carrying the session's `X-Session-Id`) invalidates that one token server-side, so it can't be reused. It is
+    best-effort and idempotent (an already-expired token is a no-op), and audited as a `logout` event. This is not
+    a provider operation — it works whatever the auth provider, since it acts on the session, not the account.
+  - *An operator deprovisioning* — a reset, disable, or delete (steps 2 / 4 / 5) **revokes every** session the user
+    holds, whether or not they are online.
+  TTL expiry is only the fallback for a session abandoned without a logout (e.g. the client process crashed).
 - **Everything is audited.** Provisioning actions and login outcomes are queryable via `GET /admin/audit`.
 - **Break-glass accounts.** In an `ldap,local` chain, the `local` account is the break-glass path. Keep it
   provisioned and its password in your secret store, and rehearse step 3/step 2 — a stale break-glass password is
