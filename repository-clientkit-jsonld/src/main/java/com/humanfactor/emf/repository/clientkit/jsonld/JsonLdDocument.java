@@ -107,11 +107,28 @@ public final class JsonLdDocument {
         String canonical();
     }
 
-    /** A {@code {"@value":…}} datatype value. */
-    public record Literal(Object value) implements Value {
+    /**
+     * A {@code {"@value":…}} value, optionally carrying a {@code @type} datatype IRI <b>or</b> a {@code @language} tag
+     * (a JSON-LD literal has at most one). An untagged literal holds the native value (a string/number/boolean); a
+     * datatype- or language-tagged literal holds its lexical string value.
+     */
+    public record Literal(Object value, String datatype, String language) implements Value {
+
+        public Literal {
+            if (datatype != null && language != null) {
+                throw new IllegalArgumentException("a literal has at most one of @type / @language");
+            }
+        }
+
+        /** An untagged literal — a plain datatype value with no {@code @type} or {@code @language}. */
+        public Literal(Object value) {
+            this(value, null, null);
+        }
+
         @Override
         public String canonical() {
-            return "L(" + value + ")";
+            String tag = language != null ? "@" + language : (datatype != null ? "^^" + datatype : "");
+            return "L(" + value + tag + ")";
         }
     }
 

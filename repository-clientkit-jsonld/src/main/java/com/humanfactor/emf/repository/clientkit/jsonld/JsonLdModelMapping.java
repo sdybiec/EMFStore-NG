@@ -42,7 +42,9 @@ import java.util.Set;
  *
  * <p><b>Literals.</b> A literal predicate may be single- or many-valued: a single value maps to an attribute, several
  * to a many-valued attribute (order preserved, and re-emitted as {@code @list} or a set per adaptation #1). A
- * datatype's language/type tag is not retained.
+ * {@code @type} datatype IRI or an {@code @language} tag is retained per value — a tagged literal is encoded into one
+ * codec-safe, self-describing scalar (under the reserved {@code @vellum:lit:} prefix) so the tag survives storage and
+ * the binary codec; an untagged literal is stored as its native value.
  *
  * <p><b>v1 scope.</b> Nodes must be IRI-identified (blank nodes must be skolemized upstream), and a predicate is
  * homogeneous (all literals, or all node-valued). These are documented increments, not architectural limits.
@@ -127,15 +129,43 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private static void writeLiteralProperty(ModelElement element, Property property) {
         List<Value> values = property.values();
         if (values.size() == 1 && values.get(0) instanceof Literal only) {
-            element.setAttribute(property.predicate(), only.value());
+            element.setAttribute(property.predicate(), encodeLiteral(only));
             return;
         }
         List<Object> multi = element.attributeValues(property.predicate());
         for (Value value : values) {
             if (value instanceof Literal literal) {
-                multi.add(literal.value());
+                multi.add(encodeLiteral(literal));
             }
         }
+    }
+
+    // A tagged literal (@type or @language) is encoded into one codec-safe, self-describing string so per-value tags
+    // survive storage and the binary codec (which expects scalar attribute values); an untagged literal is stored as
+    // its native value. Format: "@vellum:lit:" + ('L'|'T') + ':' + tagLength + ':' + tag + lexicalValue.
+    private static final String LITERAL_ENVELOPE = RESERVED + "lit:";
+
+    private static Object encodeLiteral(Literal literal) {
+        if (literal.datatype() == null && literal.language() == null) {
+            return literal.value(); // untagged — store the native scalar as-is
+        }
+        char kind = literal.language() != null ? 'L' : 'T';
+        String tag = literal.language() != null ? literal.language() : literal.datatype();
+        return LITERAL_ENVELOPE + kind + ':' + tag.length() + ':' + tag + literal.value();
+    }
+
+    private static Literal decodeLiteral(Object stored) {
+        if (!(stored instanceof String s) || !s.startsWith(LITERAL_ENVELOPE)) {
+            return new Literal(stored); // native value, untagged
+        }
+        String rest = s.substring(LITERAL_ENVELOPE.length());
+        char kind = rest.charAt(0);                          // 'L' language, 'T' datatype
+        rest = rest.substring(2);                            // skip "L:" / "T:"
+        int colon = rest.indexOf(':');
+        int tagLength = Integer.parseInt(rest.substring(0, colon));
+        String tag = rest.substring(colon + 1, colon + 1 + tagLength);
+        String value = rest.substring(colon + 1 + tagLength);
+        return kind == 'L' ? new Literal(value, null, tag) : new Literal(value, tag, null);
     }
 
     // --- neutral Project -> framework model (checkout / open) ---------------------------------------------------
@@ -162,7 +192,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         for (Map.Entry<String, Object> attribute : element.attributes().entrySet()) {
             if (!isReserved(attribute.getKey())) {
                 properties.add(new Property(attribute.getKey(), orderedFeatures.contains(attribute.getKey()),
-                        List.of(new Literal(attribute.getValue()))));
+                        List.of(decodeLiteral(attribute.getValue()))));
             }
         }
         for (Map.Entry<String, List<Object>> multi : element.allMultiAttributes().entrySet()) {
@@ -171,7 +201,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
             }
             List<Value> values = new ArrayList<>();
             for (Object literal : multi.getValue()) {
-                values.add(new Literal(literal));
+                values.add(decodeLiteral(literal));
             }
             properties.add(new Property(multi.getKey(), orderedFeatures.contains(multi.getKey()), values));
         }

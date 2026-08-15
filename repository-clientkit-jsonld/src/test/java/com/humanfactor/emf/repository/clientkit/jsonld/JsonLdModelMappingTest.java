@@ -157,6 +157,37 @@ class JsonLdModelMappingTest {
     }
 
     @Test
+    void roundTripsLanguageAndDatatypeTaggedLiterals() {
+        // A single language-tagged title, and a many-valued predicate mixing a datatype-tagged and a plain literal.
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(node("urn:book:1", "Book",
+                new Property("title", false, List.of(new Literal("Le Rossignol", null, "fr"))),
+                new Property("identifiers", true, List.of(
+                        new Literal("42", "http://www.w3.org/2001/XMLSchema#integer", null),
+                        new Literal("plain"))))));
+
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical());
+
+        Node book = back.roots().get(0);
+        Literal title = (Literal) propNamed(book, "title").values().get(0);
+        assertEquals("Le Rossignol", title.value());
+        assertEquals("fr", title.language());
+        assertEquals(null, title.datatype());
+
+        List<Value> ids = propNamed(book, "identifiers").values();
+        Literal typed = (Literal) ids.get(0);
+        assertEquals("42", typed.value());
+        assertEquals("http://www.w3.org/2001/XMLSchema#integer", typed.datatype());
+        assertEquals(null, typed.language());
+        assertEquals(null, ((Literal) ids.get(1)).datatype()); // the plain literal stays untagged
+    }
+
+    @Test
+    void aLiteralHasAtMostOneOfTypeOrLanguage() {
+        assertThrows(IllegalArgumentException.class, () -> new Literal("x", "urn:dt", "en"));
+    }
+
+    @Test
     void toModelRejectsaProjectWithoutTheDocumentRoot() {
         assertThrows(IllegalArgumentException.class, () -> mapper.toModel(new InMemoryProject()));
     }
