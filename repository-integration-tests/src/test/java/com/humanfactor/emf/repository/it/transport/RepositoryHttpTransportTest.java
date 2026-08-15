@@ -2,7 +2,10 @@ package com.humanfactor.emf.repository.it.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.humanfactor.emf.repository.admin.audit.InMemoryAuditLog;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -61,6 +64,7 @@ class RepositoryHttpTransportTest {
     private SSLContext tls;
     private SessionManager sessions;
     private RepositoryHttpServer server;
+    private InMemoryAuditLog audit;
     private URI baseUri;
 
     @BeforeEach
@@ -74,7 +78,10 @@ class RepositoryHttpTransportTest {
         RepositoryService rs = new RepositoryService(new InMemoryPersistenceProvider());
         SecuredRepositoryService secured = new SecuredRepositoryService(rs, sessions, new AclAuthorizationStrategy());
 
-        server = new RepositoryHttpServer(secured, sessions, 0, tls).start(); // port 0 → ephemeral, TLS on
+        audit = new InMemoryAuditLog();
+        server = new RepositoryHttpServer(secured, sessions, 0, tls)
+                .withAuditLog(audit) // login outcomes are auditable (spec §13.5)
+                .start(); // port 0 → ephemeral, TLS on
         baseUri = URI.create("https://localhost:" + server.port());
     }
 
@@ -203,6 +210,21 @@ class RepositoryHttpTransportTest {
         alice.commit("proj", Branch.DEFAULT, base, cp1, log); // advances the head
         ChangePackage cp2 = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "B")), log);
         assertThrows(CommitRejectedException.class, () -> alice.commit("proj", Branch.DEFAULT, base, cp2, log));
+    }
+
+    @Test
+    void loginOutcomesAreAudited() {
+        client().login("alice", "pw-alice");                                  // success
+        assertThrows(AuthenticationException.class, () -> client().login("alice", "wrong")); // failure
+
+        List<AuditEvent> events = audit.events();
+        AuditEvent success = events.stream().filter(e -> e.action().equals("login-success")).findFirst().orElseThrow();
+        assertEquals("alice", success.actor());
+        assertEquals("alice", success.target());
+
+        AuditEvent failure = events.stream().filter(e -> e.action().equals("login-failure")).findFirst().orElseThrow();
+        assertEquals("alice", failure.actor()); // audited under the attempted username, even though it was rejected
+        assertTrue(events.stream().noneMatch(e -> e.action().equals("login-locked"))); // no throttle here → no lockout event
     }
 
     @Test

@@ -8,8 +8,10 @@ import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.health.ServerMetrics;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.observability.PrometheusExporter;
 import com.humanfactor.emf.repository.observability.RequestCounters;
@@ -120,6 +122,7 @@ public final class RepositoryHttpServer {
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
     private com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer; // null ⇒ no op-latency metrics
     private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
+    private AuditLog auditLog; // null ⇒ authentication outcomes (login success/failure/lockout) are not audited
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
@@ -213,6 +216,18 @@ public final class RepositoryHttpServer {
     /** Caps the size of a single streamed blob upload (DoS backstop). */
     public RepositoryHttpServer maxBlobBytes(long max) {
         this.maxBlobBytes = max;
+        return this;
+    }
+
+    /**
+     * Records authentication outcomes at {@code POST /login} to the same audit trail as privileged admin actions
+     * (spec §13.5) — {@code login-success}, {@code login-failure}, and {@code login-locked} (a throttle lockout),
+     * each stamped with the attempted username and the request's trace id. Wire the server-wide {@link AuditLog}
+     * here so an operator can see who authenticated, and spot failed-login or lockout bursts, in {@code GET
+     * /admin/audit}. Null (the default) leaves login unaudited.
+     */
+    public RepositoryHttpServer withAuditLog(AuditLog auditLog) {
+        this.auditLog = auditLog;
         return this;
     }
 
@@ -802,8 +817,35 @@ public final class RepositoryHttpServer {
     // ---- handlers --------------------------------------------------------------
 
     private Object login(Map<String, Object> body) {
-        Session s = sessions.login(new Credentials((String) body.get("username"), (String) body.get("password")));
-        return Json.obj("sessionId", s.id().value(), "username", s.username());
+        String username = (String) body.get("username");
+        try {
+            Session s = sessions.login(new Credentials(username, (String) body.get("password")));
+            recordAuth("login-success", username, null);
+            return Json.obj("sessionId", s.id().value(), "username", s.username());
+        } catch (AuthenticationException failed) {
+            // Audit the rejection — under the attempted username — before it becomes a 401. A throttle lockout is
+            // called out distinctly (it carries "locked" in its message, the convention the throttle established) so
+            // a lockout burst is greppable in the audit trail, not lost among ordinary bad-password failures.
+            String message = failed.getMessage();
+            boolean locked = message != null && message.contains("locked");
+            recordAuth(locked ? "login-locked" : "login-failure", username, message);
+            throw failed;
+        }
+    }
+
+    /** Appends one authentication outcome to the audit trail, if an {@link AuditLog} is wired (see {@link #withAuditLog}). */
+    private void recordAuth(String action, String username, String detail) {
+        if (auditLog != null) {
+            String actor = username == null ? "?" : username;
+            auditLog.record(new AuditEvent(actor, System.currentTimeMillis(), action, username, detail, currentTraceId()));
+        }
+    }
+
+    /** The W3C trace id of the current request (propagated by the client), or {@code null} outside a request. */
+    private static String currentTraceId() {
+        com.humanfactor.emf.repository.tracing.SpanContext span =
+                com.humanfactor.emf.repository.tracing.TraceContext.current();
+        return span == null ? null : span.traceId();
     }
 
     private Object share(SessionId sid, String projectId, Map<String, Object> body) {

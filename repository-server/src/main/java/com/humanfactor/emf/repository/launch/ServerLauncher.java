@@ -705,6 +705,7 @@ public final class ServerLauncher {
                                 tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
+        repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         if (!jetty) {
             repository.withWorkerThreads(config.workerThreads()); // the JDK server's worker pool; Jetty has its own
         }
