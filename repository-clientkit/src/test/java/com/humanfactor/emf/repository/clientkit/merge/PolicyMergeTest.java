@@ -13,11 +13,15 @@ import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.merge.Decision;
+import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.JoinSemilattices;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent;
 import com.humanfactor.emf.repository.merge.MergeChoice;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,6 +69,33 @@ class PolicyMergeTest {
         assertEquals(List.of("localA"), first.localElements());
         assertEquals(List.of("theirA"), first.incomingElements());
         assertEquals("ACCEPT_LOCAL", first.choice());
+    }
+
+    @Test
+    void aJoinMergedRegisterConvergesByJoinAheadOfTheFixedPolicySide() {
+        // KEEP_MINE would take local on every decision. But a max-register feature converges to the greater side —
+        // overriding the policy where the join applies — while a non-joinable decision still follows KEEP_MINE.
+        ModelElementId book = ModelElementId.fromString("book");
+        Decision register = new Decision(
+                List.of(new AttributeOperation(book, "rank", 2, 5)),
+                List.of(new AttributeOperation(book, "rank", 2, 9))); // max(5, 9) == 9 == incoming
+        Decision plain = MergeOps.decision("mineX", "theirX");        // Leaf ops — not joinable → policy side (local)
+
+        RecordingGateway gateway = new RecordingGateway();
+        gateway.inbox = new ConflictInbox(List.of(register, plain), List.of());
+        gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v9"));
+        InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
+
+        FeatureJoins joins = FeatureJoins.builder().join("rank", JoinSemilattices.<Integer>max()).build();
+        PolicyMerge.Result result = new PolicyMerge(audit, joins, () -> 1L)
+                .resolve(gateway, ConflictPolicy.KEEP_MINE, "v7");
+
+        assertTrue(result.isResolved());
+        // The register took the greater (incoming) side; the plain decision followed KEEP_MINE (local).
+        assertEquals(List.of(MergeChoice.ACCEPT_INCOMING, MergeChoice.ACCEPT_LOCAL), gateway.choices);
+        // ...and the audit records the side each decision actually kept — the join override captured truthfully.
+        assertEquals("ACCEPT_INCOMING", audit.events().get(0).conflicts().get(0).choice());
+        assertEquals("ACCEPT_LOCAL", audit.events().get(0).conflicts().get(1).choice());
     }
 
     @Test

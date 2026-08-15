@@ -1,7 +1,9 @@
 # Design sketch — the `JoinMergePolicy` seam (CvRDT-on-selected-features)
 
 - **Status:** Tier A implemented in `repository-core` (`JoinSemilattice`, `JoinSemilattices`, `FeatureJoins`,
-  `JoinMergePolicy` + `JoinMergePolicyTest`); Tiers B and C remain sketches
+  `JoinMergePolicy` + `JoinMergePolicyTest`) and wired into the workbench's automatic-resolution path
+  (kit `PolicyMerge` composes it in front of the policy's fixed choice; RCP `ConflictPolicyService` supplies the
+  per-workspace `FeatureJoins`, default `none()`); Tiers B and C remain sketches
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (phase 1 — "the cheap
   CRDT slice, inside existing seams"), [ADR 0006](../adr/0006-offline-first-client-architecture.md) (the merge runtime)
 

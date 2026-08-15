@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
 import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicyStore;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.function.BiConsumer;
@@ -38,6 +39,10 @@ public final class ConflictPolicyService {
     private final ConflictPolicyStore store;
     private final InMemoryMergeAuditLog auditLog = new InMemoryMergeAuditLog();
 
+    // The join-merged register features (ADR 0009 Tier A). Default none() — behaviour is unchanged until a caller
+    // registers joins; a joinable feature then converges by its semilattice ahead of the project's fixed policy side.
+    private volatile FeatureJoins featureJoins = FeatureJoins.none();
+
     private ConflictPolicyService() {
         ConflictPolicy loadedDefault = parse(node.get(DEFAULT_KEY, ConflictPolicy.ASK.name()), ConflictPolicy.ASK);
         this.store = new ConflictPolicyStore(loadedDefault);
@@ -60,6 +65,16 @@ public final class ConflictPolicyService {
     /** The client-side merge audit trail every automatic resolution appends to. */
     public InMemoryMergeAuditLog auditLog() {
         return auditLog;
+    }
+
+    /** The register features converged by a semilattice join ahead of any policy (ADR 0009 Tier A); default none(). */
+    public FeatureJoins featureJoins() {
+        return featureJoins;
+    }
+
+    /** Registers the join-merged features applied to every automatic resolution. Pass {@link FeatureJoins#none()} to clear. */
+    public void setFeatureJoins(FeatureJoins featureJoins) {
+        this.featureJoins = java.util.Objects.requireNonNull(featureJoins, "featureJoins");
     }
 
     /** The effective policy for a project (its override, else the workspace default). */
@@ -105,7 +120,7 @@ public final class ConflictPolicyService {
      * then opens the Merge Wizard. {@code fromVersion} is the base the sync started from, for the audit range.
      */
     public PolicyMerge.Result resolve(SyncGateway gateway, String projectId, String fromVersion) {
-        return new PolicyMerge(auditLog).resolve(gateway, policyFor(projectId), fromVersion);
+        return new PolicyMerge(auditLog, featureJoins).resolve(gateway, policyFor(projectId), fromVersion);
     }
 
     /** Best-effort persist of one key; a value the backing store rejects (e.g. an odd id) still holds in memory. */
