@@ -214,6 +214,18 @@ class RepositoryHttpTransportTest {
     }
 
     @Test
+    void shareRecordsAndReadsBackTheMetamodelId() {
+        RepositoryHttpClient client = client();
+        client.login("alice", "pw-alice");
+
+        client.share("withmm", bookProject(), log, "http://example.org/library"); // ADR 0008
+        assertEquals("http://example.org/library", client.metamodelOf("withmm"));
+
+        client.share("nomm", bookProject(), log); // legacy-style share, no metamodel
+        assertNull(client.metamodelOf("nomm"));
+    }
+
+    @Test
     void logoutEndsTheServerSession() {
         RepositoryHttpClient client = client();
         client.login("alice", "pw-alice");

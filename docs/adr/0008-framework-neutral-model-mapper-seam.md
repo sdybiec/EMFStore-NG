@@ -135,8 +135,11 @@ surface, and the framework keeps using its own native element API on its side of
    `EmfModelMapper` (`toProject` = share/commit, `toModel` = checkout/open, `metamodelId()` = nsURI), with a
    round-trip conformance test (`EmfModelMappingTest`). **Done.** (Wiring the workbench metamodel registry as a
    `ModelMapperResolver` folds into phase 4.)
-3. **Persist the id:** thread a metamodel id through share and `RemoteProjectDetails`; backfill/default for legacy
-   projects.
+3. **Persist the id:** a per-project metamodel id, stored on the `projects` table via `PersistenceProvider`
+   (`setMetamodel`/`metamodel`), written at share (`RepositoryHttpClient.share(..., metamodelId)` →
+   `POST /projects/{id}/share` with an optional `metamodel`) and read back via `GET /projects/{id}/metamodel`
+   (`client.metamodelOf`) into `RemoteProjectDetails.metamodelId`. Legacy projects carry `null` → the caller falls
+   back to prompting; no data migration needed. **Done.**
 4. **Retire the prompt:** `OpenVersionHandler` (and the open-model path) resolve the mapper from the stored id,
    keeping the prompt only when the id is absent or unresolved.
 

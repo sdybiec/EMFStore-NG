@@ -59,7 +59,9 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     private void init() {
-        exec("CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY)");
+        exec("CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY, metamodel VARCHAR)");
+        exec("ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"); // ADR 0008; for a pre-existing db
+
         exec("CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BLOB, "
                 + "PRIMARY KEY (project, id))");
         exec("CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
@@ -101,6 +103,31 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             insertBranch(c, projectId, root.branch(), root.id().value());
         } catch (SQLException e) {
             throw fail("createProject", e);
+        }
+    }
+
+    @Override
+    public void setMetamodel(String projectId, String metamodelId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE projects SET metamodel = ? WHERE id = ?")) {
+            ps.setString(1, metamodelId);
+            ps.setString(2, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setMetamodel", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> metamodel(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT metamodel FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getString(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("metamodel", e);
         }
     }
 

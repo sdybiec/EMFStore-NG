@@ -33,7 +33,9 @@ public final class VellumSchema {
             // V2: the additive column the history/audit projection (PROD-09) tails by; nullable, so this is a
             // zero-downtime add — old nodes ignore it, new nodes can populate and index it.
             Migration.sql(2, "add nullable versions.seq for the history projection",
-                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT"));
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT"),
+            Migration.sql(3, "add nullable projects.metamodel for the per-project metamodel id (ADR 0008)",
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new java.util.ArrayList<>(List.of(

@@ -55,6 +55,16 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
     }
 
     @Override
+    public void setMetamodel(String projectId, String metamodelId) {
+        delegate.setMetamodel(projectId, metamodelId);
+    }
+
+    @Override
+    public java.util.Optional<String> metamodel(String projectId) {
+        return delegate.metamodel(projectId);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         maybeFail(failWrites, "append");
         delegate.append(projectId, version);

@@ -56,6 +56,18 @@ class JdbcPersistenceProviderTest {
     }
 
     @Test
+    void recordsAndReadsBackTheProjectMetamodelId() {
+        engine.share("proj", initial(), log);
+        assertTrue(engine.provider().metamodel("proj").isEmpty()); // none recorded (exercises the V3 migration column)
+
+        engine.provider().setMetamodel("proj", "http://example.org/library");
+        assertEquals("http://example.org/library", engine.provider().metamodel("proj").orElse(null));
+
+        engine.provider().setMetamodel("proj", null); // clear
+        assertTrue(engine.provider().metamodel("proj").isEmpty());
+    }
+
+    @Test
     void reencodeMigratesLegacyBlobsToTheBinaryFormat() throws Exception {
         // A store seeded by the previous default codec (Java serialization).
         JdbcDataSource ds = new JdbcDataSource();

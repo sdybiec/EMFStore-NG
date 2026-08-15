@@ -55,6 +55,11 @@ public final class VersioningEngine {
         this.snapshotPolicy = snapshotPolicy;
     }
 
+    /** The backing store — used by the service to persist per-project metadata (e.g. the metamodel id, ADR 0008). */
+    public PersistenceProvider provider() {
+        return provider;
+    }
+
     /** Shares a project: creates its history with v0 (always snapshotted). */
     public Version share(String projectId, Project initial, LogMessage log) {
         if (provider.hasProject(projectId)) {

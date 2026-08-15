@@ -136,7 +136,21 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     /** Shares a project, returning the created root version (v0). */
     public Version share(String projectId, Project initial, LogMessage log) {
-        return engine.share(projectId, initial, log);
+        return share(projectId, initial, log, null);
+    }
+
+    /** Shares a project and records its metamodel id (ADR 0008); {@code null} leaves it unrecorded. */
+    public Version share(String projectId, Project initial, LogMessage log, String metamodelId) {
+        Version root = engine.share(projectId, initial, log);
+        if (metamodelId != null) {
+            engine.provider().setMetamodel(projectId, metamodelId);
+        }
+        return root;
+    }
+
+    /** The project's recorded metamodel id (ADR 0008), or empty for a legacy project shared without one. */
+    public java.util.Optional<String> metamodel(String projectId) {
+        return engine.provider().metamodel(projectId);
     }
 
     /** Checks out the head of the default branch. */

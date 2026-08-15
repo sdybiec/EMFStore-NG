@@ -15,6 +15,10 @@ import java.util.Map;
  * and {@code headMessage} come from the head version's history entry (empty when the history is unavailable), and
  * {@code grants} is the project ACL, which a non-administrator may not be permitted to read (then empty). This
  * lets the dialog degrade gracefully instead of failing.
+ *
+ * <p>{@code metamodelId} is the canonical id of the metamodel the project conforms to (ADR 0008), recorded at share
+ * time — {@code null} for a project shared before it was recorded (a legacy project), where the workbench falls back
+ * to prompting.
  */
 public record RemoteProjectDetails(
         String projectId,
@@ -22,7 +26,14 @@ public record RemoteProjectDetails(
         String headAuthor,
         String headMessage,
         List<String> branches,
-        Map<String, Role> grants) {
+        Map<String, Role> grants,
+        String metamodelId) {
+
+    /** Backward-compatible construction for a project whose metamodel id is unknown (legacy, or not fetched). */
+    public RemoteProjectDetails(String projectId, VersionId head, String headAuthor, String headMessage,
+                                List<String> branches, Map<String, Role> grants) {
+        this(projectId, head, headAuthor, headMessage, branches, grants, null);
+    }
 
     /** The number of branches the project has on the server. */
     public int branchCount() {

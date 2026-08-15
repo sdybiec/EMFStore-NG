@@ -338,10 +338,21 @@ public final class SecuredRepositoryService {
 
     /** Shares a project; the authenticated caller becomes its ADMIN (spec §6.1). */
     public Version share(SessionId sid, String projectId, Project initial, LogMessage log) {
+        return share(sid, projectId, initial, log, null);
+    }
+
+    /** As {@link #share(SessionId, String, Project, LogMessage)}, also recording the project's metamodel id (ADR 0008). */
+    public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId) {
         Session session = sessions.resolve(sid); // must be authenticated
-        Version root = delegate.share(projectId, initial, log);
+        Version root = delegate.share(projectId, initial, log, metamodelId);
         authorization.grantOwner(projectId, session.username());
         return root;
+    }
+
+    /** The project's recorded metamodel id (ADR 0008), or empty for a legacy project; requires READ. */
+    public java.util.Optional<String> metamodel(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.metamodel(projectId);
     }
 
     public CheckoutResult checkout(SessionId sid, String projectId) {

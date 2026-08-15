@@ -128,6 +128,16 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void setMetamodel(String projectId, String metamodelId) {
+        delegate.setMetamodel(projectId, metamodelId);
+    }
+
+    @Override
+    public java.util.Optional<String> metamodel(String projectId) {
+        return delegate.metamodel(projectId);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         delegate.append(projectId, version);
     }

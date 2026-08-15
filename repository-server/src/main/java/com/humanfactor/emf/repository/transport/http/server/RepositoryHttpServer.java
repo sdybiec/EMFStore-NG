@@ -651,6 +651,12 @@ public final class RepositoryHttpServer {
                         return Json.obj("version", head.value());
                     }
                     break;
+                case "metamodel":
+                    if (method.equals("GET")) {
+                        // The project's recorded metamodel id (ADR 0008), or null for a legacy project.
+                        return Json.obj("metamodel", server.metamodel(sid, projectId).orElse(null));
+                    }
+                    break;
                 case "commit":
                     if (method.equals("POST")) {
                         return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
@@ -873,7 +879,8 @@ public final class RepositoryHttpServer {
 
     private Object share(SessionId sid, String projectId, Map<String, Object> body) {
         Version v = server.share(sid, projectId,
-                WireCodec.decodeProject(body.get("initial")), WireCodec.decodeLog(body.get("log")));
+                WireCodec.decodeProject(body.get("initial")), WireCodec.decodeLog(body.get("log")),
+                (String) body.get("metamodel")); // optional metamodel id (ADR 0008); null for a plain share
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 

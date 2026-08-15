@@ -109,6 +109,10 @@ paths:
   /projects/{projectId}/share:
     post:
       summary: Share a new project (creates v0)
+      description: >
+        The JSON body carries the initial project and the log message, and MAY carry an optional "metamodel" —
+        the canonical id of the metamodel the project conforms to (ADR 0008), recorded so checkout/open can resolve
+        the mapper without prompting.
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { $ref: '#/components/parameters/Correlation' }
@@ -167,6 +171,20 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { version: { type: string } } }
+
+  /projects/{projectId}/metamodel:
+    get:
+      summary: The project's metamodel id
+      description: The canonical id of the metamodel the project conforms to (ADR 0008), or null for a legacy project.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The metamodel id (nullable).
+          content:
+            application/json:
+              schema: { type: object, properties: { metamodel: { type: string, nullable: true } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
 
   /projects/{projectId}/commit:
     post:

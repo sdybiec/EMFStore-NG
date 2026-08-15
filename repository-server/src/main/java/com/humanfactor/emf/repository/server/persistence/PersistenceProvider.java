@@ -62,4 +62,17 @@ public interface PersistenceProvider {
 
     /** Advances a branch's head (persisted through the provider). */
     void setBranchHead(String projectId, String branchName, VersionId head);
+
+    /**
+     * Records the project's metamodel identifier (ADR 0008) — the canonical id of the schema its model conforms to
+     * (EMF: an {@code EPackage} nsURI) — set at share time so checkout/open can resolve the mapper without prompting.
+     * {@code null} clears it. Default: a no-op, for providers that do not persist project metadata.
+     */
+    default void setMetamodel(String projectId, String metamodelId) {
+    }
+
+    /** The project's recorded metamodel identifier (ADR 0008), or empty when none was recorded (legacy projects). */
+    default java.util.Optional<String> metamodel(String projectId) {
+        return java.util.Optional.empty();
+    }
 }

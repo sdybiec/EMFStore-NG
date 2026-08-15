@@ -64,7 +64,14 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
         } catch (RuntimeException notPermitted) {
             grants = Map.of(); // a non-administrator may not read the ACL; role simply shows as unknown
         }
-        return new RemoteProjectDetails(projectId, head, author, message, client.branches(projectId), grants);
+        String metamodelId = null;
+        try {
+            metamodelId = client.metamodelOf(projectId); // ADR 0008; null for a legacy project or an older server
+        } catch (RuntimeException unavailable) {
+            // best-effort — leave the metamodel id unknown, exactly as for a legacy project
+        }
+        return new RemoteProjectDetails(projectId, head, author, message, client.branches(projectId), grants,
+                metamodelId);
     }
 
     /** Reads the ACL directly (lighter than {@link #details}); a caller who cannot read it gets {@code null}. */

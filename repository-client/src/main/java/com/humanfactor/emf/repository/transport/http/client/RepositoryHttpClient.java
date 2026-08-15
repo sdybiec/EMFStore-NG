@@ -227,9 +227,20 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     public VersionId share(String projectId, Project initial, LogMessage log) {
+        return share(projectId, initial, log, null);
+    }
+
+    /** Shares a project, recording its metamodel id (ADR 0008); {@code null} shares without one. */
+    public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId) {
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
-                Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log)));
+                Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log),
+                        "metamodel", metamodelId));
         return VersionId.of((String) resp.get("version"));
+    }
+
+    /** The project's recorded metamodel id (ADR 0008), or {@code null} for a legacy project shared without one. */
+    public String metamodelOf(String projectId) {
+        return (String) get("/projects/" + seg(projectId) + "/metamodel").get("metamodel");
     }
 
     public CheckoutResult checkout(String projectId, String branch) {

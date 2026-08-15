@@ -37,7 +37,7 @@ class SchemaMigratorTest {
         int applied = migrator.migrate();
 
         assertEquals(VellumSchema.MIGRATIONS.size(), applied);
-        assertEquals(2, migrator.currentVersion());
+        assertEquals(3, migrator.currentVersion());
         for (String table : SchemaMigrator.tables()) {
             assertTrue(tableExists(table), "missing table: " + table);
         }
@@ -48,9 +48,9 @@ class SchemaMigratorTest {
     @Test
     void migrationIsIdempotent() {
         SchemaMigrator migrator = new SchemaMigrator(ds);
-        assertEquals(2, migrator.migrate()); // v1 + v2
+        assertEquals(3, migrator.migrate()); // v1 + v2 + v3
         assertEquals(0, migrator.migrate()); // nothing left to apply
-        assertEquals(2, migrator.currentVersion());
+        assertEquals(3, migrator.currentVersion());
     }
 
     @Test
@@ -60,16 +60,16 @@ class SchemaMigratorTest {
         assertEquals(1, v1Only.migrate());
         assertEquals(1, v1Only.currentVersion());
 
-        // ...then a newer build with V1+V2 applies just the additive V2.
+        // ...then a newer build with V1+V2+V3 applies just the additive V2 and V3.
         SchemaMigrator full = new SchemaMigrator(ds);
-        assertEquals(1, full.migrate());
-        assertEquals(2, full.currentVersion());
+        assertEquals(2, full.migrate());
+        assertEquals(3, full.currentVersion());
         assertTrue(columnExists("versions", "seq"));
     }
 
     @Test
     void aSchemaNewerThanTheBuildIsRefused() {
-        new SchemaMigrator(ds).migrate(); // schema at v2
+        new SchemaMigrator(ds).migrate(); // schema at v3
 
         // An older build that only knows up to v1 must refuse to run against the v2 store.
         SchemaMigrator olderBuild = new SchemaMigrator(ds, List.of(VellumSchema.MIGRATIONS.get(0)));
@@ -89,7 +89,7 @@ class SchemaMigratorTest {
         // A store creates its table via CREATE TABLE IF NOT EXISTS; migrate must not choke on it.
         new JdbcPersistenceProvider(ds); // creates projects/versions/branches
         SchemaMigrator migrator = new SchemaMigrator(ds);
-        assertEquals(2, migrator.migrate()); // still records both versions, DDL is idempotent
+        assertEquals(3, migrator.migrate()); // still records every version, DDL is idempotent
         migrator.verify();
     }
 

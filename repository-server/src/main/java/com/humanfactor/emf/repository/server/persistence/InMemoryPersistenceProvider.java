@@ -22,6 +22,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     }
 
     private final Map<String, Store> projects = new LinkedHashMap<>();
+    private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
 
     private Store store(String projectId) {
         Store s = projects.get(projectId);
@@ -67,6 +68,21 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public void deleteProject(String projectId) {
         projects.remove(projectId);
+        metamodels.remove(projectId);
+    }
+
+    @Override
+    public void setMetamodel(String projectId, String metamodelId) {
+        if (metamodelId == null) {
+            metamodels.remove(projectId);
+        } else {
+            metamodels.put(projectId, metamodelId);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> metamodel(String projectId) {
+        return java.util.Optional.ofNullable(metamodels.get(projectId));
     }
 
     @Override
