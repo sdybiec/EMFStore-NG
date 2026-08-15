@@ -15,9 +15,16 @@ import com.humanfactor.emf.repository.version.Version;
 
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.server.codec.VersionCodec;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,6 +96,72 @@ class StoreBackupTest {
 
         assertEquals("http://example.org/library", restored.metamodel("lib").orElse(null));
         assertTrue(restored.metamodel("plain").isEmpty());
+    }
+
+    @Test
+    void restoresaLegacyFormatOneArchiveThatPredatesTheMetamodelId() {
+        // A genuine format-1 archive (no trailing metamodel field) must still restore: history and branches come
+        // back, and the project simply carries no metamodel id — the legacy prompt fallback. verify() accepts it too.
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        Version v0 = svc.share("lib", bookProject(), log);
+        Version v1 = svc.commit("lib", Branch.DEFAULT, v0.id(), retitle("EMF"), log);
+        svc.createBranch("lib", v1.id(), "feature");
+
+        byte[] legacy = formatOneArchive(source, new BinaryVersionCodec());
+        StoreBackup backup = new StoreBackup(new BinaryVersionCodec());
+
+        assertTrue(backup.verify(new ByteArrayInputStream(legacy)).ok());
+
+        InMemoryPersistenceProvider restored = new InMemoryPersistenceProvider();
+        backup.restore(new ByteArrayInputStream(legacy), restored);
+
+        RepositoryService restoredSvc = new RepositoryService(restored);
+        assertEquals(v1.id(), restoredSvc.headOf("lib", Branch.DEFAULT));
+        assertEquals("EMF", restoredSvc.checkout("lib", Branch.DEFAULT).project().element(book).getAttribute("title"));
+        assertEquals(2, restoredSvc.getHistory("lib", Branch.DEFAULT).size());
+        assertEquals(v1.id(), restored.branch("lib", "feature").head());
+        assertTrue(restored.metamodel("lib").isEmpty()); // no id in a format-1 archive
+    }
+
+    /**
+     * Hand-writes a format-<b>1</b> archive of {@code store} — the layout {@link StoreBackup} produced before
+     * ADR&nbsp;0008 added the trailing metamodel id (version byte {@code 1}, and no per-project metamodel field). The
+     * production writer no longer emits format 1, so building the fixture by hand is the only way to exercise the
+     * reader's backward-compatibility path against a real legacy stream.
+     */
+    private static byte[] formatOneArchive(InMemoryPersistenceProvider store, VersionCodec codec) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeByte('V');
+            d.writeByte('B');
+            d.writeByte(1); // FORMAT_VERSION 1 — predates the metamodel id
+            List<String> ids = store.projectIds();
+            d.writeInt(ids.size());
+            for (String projectId : ids) {
+                d.writeUTF(projectId);
+                List<Version> versions = new ArrayList<>(store.versions(projectId));
+                versions.sort(Comparator.comparingInt(Version::sequence));
+                d.writeInt(versions.size());
+                for (Version v : versions) {
+                    byte[] enc = codec.encode(projectId, v);
+                    d.writeInt(enc.length);
+                    d.write(enc);
+                }
+                List<Branch> branches = store.branches(projectId);
+                d.writeInt(branches.size());
+                for (Branch b : branches) {
+                    d.writeUTF(b.name());
+                    d.writeUTF(b.head().value());
+                }
+                // No metamodel field — that trailing record is exactly what format 2 added.
+            }
+            d.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException("failed to build the format-1 fixture", e);
+        }
+        return bytes.toByteArray();
     }
 
     @Test
