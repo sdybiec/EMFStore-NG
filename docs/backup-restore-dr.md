@@ -9,7 +9,7 @@ and the drilled key-DR path — with the RPO/RTO targets.
 
 | Layer | Tool | Captured? |
 |---|---|---|
-| Durable history — versions + branch heads | [`server/persistence/StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
+| Durable history — versions + branch heads + per-project metamodel id | [`server/persistence/StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
 | Tenant keys (all generations) | key **escrow** ([`crypto/EscrowVault`](../src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
 | Coordination tables — locks, commit tokens, cumulative quota counters | — | **no** (rebuilt / reset on restore) |
 

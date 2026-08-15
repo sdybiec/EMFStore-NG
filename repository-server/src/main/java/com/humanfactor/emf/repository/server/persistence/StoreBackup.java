@@ -35,16 +35,23 @@ import java.util.List;
  * deletion irreversible.
  *
  * <p><b>What is and isn't captured.</b> The archive captures the append-only durable history (versions +
- * branch heads) — the data. It does <i>not</i> capture the fleet-coordination tables (locks, commit tokens,
- * cumulative quota counters): those are operational state a restored node rebuilds or starts fresh on. A
- * restore therefore resets idempotency-token dedup and cumulative quota usage — an accepted RPO caveat
- * documented in the runbook.
+ * branch heads) and each project's metamodel id (ADR 0008) — the data. It does <i>not</i> capture the
+ * fleet-coordination tables (locks, commit tokens, cumulative quota counters): those are operational state a
+ * restored node rebuilds or starts fresh on. A restore therefore resets idempotency-token dedup and cumulative
+ * quota usage — an accepted RPO caveat documented in the runbook.
+ *
+ * <p><b>Format compatibility.</b> Archive format 2 appends a nullable metamodel id after each project's branch
+ * records; format-1 archives (which predate the id) still restore, with the id left unset — the workbench then
+ * falls back to prompting, exactly as it did before the id was persisted.
  */
 public final class StoreBackup {
 
     private static final byte MAGIC_0 = 'V';
     private static final byte MAGIC_1 = 'B';
-    private static final byte FORMAT_VERSION = 1;
+    // Format 2 (ADR 0008) appends a nullable per-project metamodel id after the branch records. Format 1 archives
+    // (no id) still restore — readHeader accepts both, and the id-bearing reads are guarded on the format version.
+    private static final byte FORMAT_VERSION = 2;
+    private static final byte FORMAT_WITH_METAMODEL = 2;
 
     private final VersionCodec codec;
 
@@ -88,6 +95,9 @@ public final class StoreBackup {
                     d.writeUTF(b.name());
                     d.writeUTF(b.head().value());
                 }
+
+                // Format 2: the project's metamodel id (ADR 0008), nullable — a present flag then the id.
+                writeNullableUtf(d, store.metamodel(projectId).orElse(null));
             }
             d.flush();
         } catch (IOException e) {
@@ -104,7 +114,7 @@ public final class StoreBackup {
     public void restore(InputStream in, PersistenceProvider into) {
         DataInputStream d = new DataInputStream(new BufferedInputStream(in));
         try {
-            readHeader(d);
+            byte format = readHeader(d);
             int projectCount = d.readInt();
             for (int i = 0; i < projectCount; i++) {
                 String projectId = d.readUTF();
@@ -127,6 +137,13 @@ public final class StoreBackup {
                         into.setBranchHead(projectId, name, head);
                     }
                 }
+                // Format 2: restore the project's metamodel id (ADR 0008). Absent in format-1 archives → left unset.
+                if (format >= FORMAT_WITH_METAMODEL) {
+                    String metamodel = readNullableUtf(d);
+                    if (metamodel != null) {
+                        into.setMetamodel(projectId, metamodel);
+                    }
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException("restore failed", e);
@@ -145,7 +162,7 @@ public final class StoreBackup {
         List<IntegrityProblem> problems = new ArrayList<>();
         DataInputStream d = new DataInputStream(new BufferedInputStream(in));
         try {
-            readHeader(d);
+            byte format = readHeader(d);
             int projectCount = d.readInt();
             for (int i = 0; i < projectCount; i++) {
                 String projectId = d.readUTF();
@@ -169,6 +186,10 @@ public final class StoreBackup {
                     d.readUTF();
                     d.readUTF();
                 }
+                // Format 2: skip the trailing metamodel id (structural only — nothing to verify about it).
+                if (format >= FORMAT_WITH_METAMODEL) {
+                    readNullableUtf(d);
+                }
                 problems.addAll(IntegrityVerifier.checkChain(projectId, decoded));
             }
         } catch (IOException e) {
@@ -177,16 +198,31 @@ public final class StoreBackup {
         return new IntegrityReport(List.copyOf(problems));
     }
 
-    private static void readHeader(DataInputStream d) throws IOException {
+    /** Reads and validates the archive header, returning the format version (1 or 2) so id-bearing reads can guard on it. */
+    private static byte readHeader(DataInputStream d) throws IOException {
         byte m0 = d.readByte();
         byte m1 = d.readByte();
         byte ver = d.readByte();
         if (m0 != MAGIC_0 || m1 != MAGIC_1) {
             throw new PersistenceException("not a Vellum store archive (bad magic)");
         }
-        if (ver != FORMAT_VERSION) {
+        if (ver < 1 || ver > FORMAT_VERSION) {
             throw new PersistenceException("unsupported archive format version: " + ver);
         }
+        return ver;
+    }
+
+    /** Writes a nullable string as a present flag followed by the value (when present) — {@code writeUTF} can't take null. */
+    private static void writeNullableUtf(DataOutputStream d, String value) throws IOException {
+        d.writeBoolean(value != null);
+        if (value != null) {
+            d.writeUTF(value);
+        }
+    }
+
+    /** Reads a nullable string written by {@link #writeNullableUtf}; {@code null} when the present flag is false. */
+    private static String readNullableUtf(DataInputStream d) throws IOException {
+        return d.readBoolean() ? d.readUTF() : null;
     }
 
     private List<Version> readVersions(DataInputStream d, String projectId) throws IOException {

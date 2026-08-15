@@ -71,6 +71,27 @@ class StoreBackupTest {
     }
 
     @Test
+    void backupCarriesTheProjectMetamodelIdAcrossRestore() {
+        // ADR 0008: the metamodel id recorded at share time must survive backup/restore, so a restored project
+        // still opens with no prompt. A project with no id restores with none (the legacy fallback path).
+        InMemoryPersistenceProvider source = new InMemoryPersistenceProvider();
+        RepositoryService svc = new RepositoryService(source);
+        svc.share("lib", bookProject(), log);
+        source.setMetamodel("lib", "http://example.org/library");
+        svc.share("plain", bookProject(), log); // no metamodel id recorded
+
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
+        StoreBackup backup = new StoreBackup(new BinaryVersionCodec());
+        backup.backup(source, archive);
+
+        InMemoryPersistenceProvider restored = new InMemoryPersistenceProvider();
+        backup.restore(new ByteArrayInputStream(archive.toByteArray()), restored);
+
+        assertEquals("http://example.org/library", restored.metamodel("lib").orElse(null));
+        assertTrue(restored.metamodel("plain").isEmpty());
+    }
+
+    @Test
     void restoreRebuildsForwardChildLinks() {
         // append() must relink each parent's next() list on restore, so getChanges (which walks forward)
         // works on the restored store exactly as on the original.
