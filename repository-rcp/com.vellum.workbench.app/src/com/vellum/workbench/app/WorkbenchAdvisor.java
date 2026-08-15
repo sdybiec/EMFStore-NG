@@ -98,6 +98,9 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         if (host == null || host.isBlank() || password == null) {
             return; // nothing remembered to reconnect with
         }
+        if (!com.vellum.workbench.ui.session.PlaintextConnectionGuard.permitUnattended(host, tls)) {
+            return; // plaintext policy refuses sending the password in cleartext to a remote host, unattended
+        }
         org.eclipse.core.runtime.jobs.Job job = org.eclipse.core.runtime.jobs.Job.create("Reconnecting to Vellum",
                 monitor -> {
                     try {

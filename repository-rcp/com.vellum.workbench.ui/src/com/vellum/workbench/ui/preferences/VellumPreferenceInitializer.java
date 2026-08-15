@@ -23,6 +23,7 @@ public final class VellumPreferenceInitializer extends org.eclipse.core.runtime.
         store.setDefault(VellumPreferences.CONNECT_TIMEOUT_MS, 10_000);
         store.setDefault(VellumPreferences.AUTO_RECONNECT, false);
         store.setDefault(VellumPreferences.REMEMBER_PASSWORD, false);
+        store.setDefault(VellumPreferences.CONNECT_PLAINTEXT_POLICY, VellumPreferences.PLAINTEXT_WARN);
 
         // Real-time & Sync
         store.setDefault(VellumPreferences.REALTIME_ENABLED, true);

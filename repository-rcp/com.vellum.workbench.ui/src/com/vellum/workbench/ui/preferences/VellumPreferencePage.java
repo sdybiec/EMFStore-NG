@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.preferences;
 import org.eclipse.jface.preference.BooleanFieldEditor;
 import org.eclipse.jface.preference.FieldEditorPreferencePage;
 import org.eclipse.jface.preference.IntegerFieldEditor;
+import org.eclipse.jface.preference.RadioGroupFieldEditor;
 import org.eclipse.jface.preference.StringFieldEditor;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
@@ -44,5 +45,13 @@ public final class VellumPreferencePage extends FieldEditorPreferencePage implem
                 VellumPreferences.AUTO_RECONNECT, "&Reconnect to the last server on start-up", getFieldEditorParent()));
         addField(new BooleanFieldEditor(VellumPreferences.REMEMBER_PASSWORD,
                 "Remember my pass&word (stored in the platform's secure storage)", getFieldEditorParent()));
+        addField(new RadioGroupFieldEditor(VellumPreferences.CONNECT_PLAINTEXT_POLICY,
+                "Sending your password over an unencrypted (non-TLS) connection to a remote host:", 1,
+                new String[][] {
+                    {"War&n before connecting", VellumPreferences.PLAINTEXT_WARN},
+                    {"Re&fuse to connect", VellumPreferences.PLAINTEXT_REFUSE},
+                    {"A&llow silently", VellumPreferences.PLAINTEXT_SILENT},
+                },
+                getFieldEditorParent(), true));
     }
 }

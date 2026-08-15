@@ -32,6 +32,15 @@ public final class VellumPreferences {
     public static final String AUTO_RECONNECT = "vellum.connect.autoReconnectOnStartup";
     /** Opt-in to remember the connection password in the platform's encrypted secure storage (never this store). */
     public static final String REMEMBER_PASSWORD = "vellum.connect.rememberPassword";
+    /**
+     * What to do when a connect would send the password in cleartext — i.e. non-TLS to a non-loopback host (spec §13):
+     * {@link #PLAINTEXT_SILENT} allow without comment, {@link #PLAINTEXT_WARN} confirm first (the default),
+     * {@link #PLAINTEXT_REFUSE} block it. A loopback host (Local Vellum) and any TLS connection are always allowed.
+     */
+    public static final String CONNECT_PLAINTEXT_POLICY = "vellum.connect.plaintextPolicy";
+    public static final String PLAINTEXT_SILENT = "silent";
+    public static final String PLAINTEXT_WARN = "warn";
+    public static final String PLAINTEXT_REFUSE = "refuse";
 
     // ---- Real-time & Sync ----
     /** Whether realtime auto-update is on; the persisted source of truth for the toggle and {@code AutoUpdateService}. */
@@ -105,6 +114,9 @@ public final class VellumPreferences {
     public static boolean isAutoReconnect() { return STORE.getBoolean(AUTO_RECONNECT); }
 
     public static boolean isRememberPassword() { return STORE.getBoolean(REMEMBER_PASSWORD); }
+
+    /** The cleartext-password policy: {@link #PLAINTEXT_SILENT}, {@link #PLAINTEXT_WARN}, or {@link #PLAINTEXT_REFUSE}. */
+    public static String getPlaintextPolicy() { return STORE.getString(CONNECT_PLAINTEXT_POLICY); }
 
     public static boolean isRealtimeEnabled() { return STORE.getBoolean(REALTIME_ENABLED); }
 

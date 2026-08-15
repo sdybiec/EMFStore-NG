@@ -3,6 +3,7 @@ package com.vellum.workbench.ui.handlers;
 import com.vellum.workbench.ui.dialogs.ConnectDialog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
+import com.vellum.workbench.ui.session.PlaintextConnectionGuard;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -28,6 +29,10 @@ public final class ConnectHandler extends AbstractHandler {
         Shell shell = HandlerUtil.getActiveShell(event);
         ConnectDialog dialog = new ConnectDialog(shell);
         if (dialog.open() != Window.OK) {
+            return null;
+        }
+        // Refuse or confirm sending the password in cleartext to a remote host, per the user's plaintext policy.
+        if (!PlaintextConnectionGuard.permitInteractive(shell, dialog.host(), dialog.tls())) {
             return null;
         }
         try {
