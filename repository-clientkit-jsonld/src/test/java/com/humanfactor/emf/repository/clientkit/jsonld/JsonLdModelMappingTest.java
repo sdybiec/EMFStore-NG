@@ -1,0 +1,119 @@
+package com.humanfactor.emf.repository.clientkit.jsonld;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Embedded;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Literal;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Node;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Property;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Ref;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Value;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Round-trip conformance for the JSON-LD {@link ModelMapper} implementation (ADR 0009 phase 2). */
+class JsonLdModelMappingTest {
+
+    private static final String CTX = "http://example.org/library";
+    private final JsonLdModelMapping mapper = new JsonLdModelMapping(CTX);
+
+    // --- fixtures -----------------------------------------------------------------------------------------------
+
+    private static Node node(String id, String type, Property... props) {
+        return new Node(id, type, List.of(props));
+    }
+
+    private static Property lit(String predicate, Object value) {
+        return new Property(predicate, false, List.of(new Literal(value)));
+    }
+
+    private static Property refs(String predicate, boolean ordered, Value... values) {
+        return new Property(predicate, ordered, List.of(values));
+    }
+
+    /** A small library: a Library that contains two books (@list) and cross-references a top-level curator. */
+    private JsonLdDocument library() {
+        Node book1 = node("urn:book:1", "Book", lit("title", "EMF"));
+        Node book2 = node("urn:book:2", "Book", lit("title", "CRDTs"));
+        Node curator = node("urn:person:1", "Person", lit("name", "Ada"));
+        Node library = node("urn:lib:1", "Library",
+                refs("books", true, new Embedded(book1), new Embedded(book2)),  // ordered containment
+                refs("curator", false, new Ref("urn:person:1")));               // cross-reference to a root
+        return new JsonLdDocument(CTX, List.of(library, curator));
+    }
+
+    // --- the law and the contract points ------------------------------------------------------------------------
+
+    @Test
+    void metamodelIdIsTheContextIri() {
+        assertEquals(CTX, mapper.metamodelId());
+    }
+
+    @Test
+    void toProjectExposesIdentityTypeAttributesAndReferences() {
+        Project project = mapper.toProject(library());
+        assertEquals("Book", project.element(ModelElementId.fromString("urn:book:1")).type()); // @type -> type name
+        assertEquals("EMF", project.element(ModelElementId.fromString("urn:book:1")).getAttribute("title")); // literal
+        // The library references its two books by their ids, in @list order.
+        List<ModelElementId> books = project.element(ModelElementId.fromString("urn:lib:1")).references("books");
+        assertEquals(List.of(ModelElementId.fromString("urn:book:1"), ModelElementId.fromString("urn:book:2")), books);
+    }
+
+    @Test
+    void roundTripsThroughTheNeutralProject() {
+        JsonLdDocument doc = library();
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical(), "toModel(toProject(d)) equals d");
+    }
+
+    @Test
+    void preservesTheEmbedVsReferenceSplit() {
+        JsonLdDocument back = mapper.toModel(mapper.toProject(library()));
+        Node library = back.roots().stream().filter(n -> n.id().equals("urn:lib:1")).findFirst().orElseThrow();
+        // books is embedded (containment); curator is a bare reference.
+        Property books = library.properties().stream().filter(p -> p.predicate().equals("books")).findFirst().orElseThrow();
+        Property curator = library.properties().stream().filter(p -> p.predicate().equals("curator")).findFirst().orElseThrow();
+        assertTrue(books.values().get(0) instanceof Embedded, "an embedded child round-trips as containment");
+        assertTrue(curator.values().get(0) instanceof Ref, "a bare @id round-trips as a cross-reference");
+    }
+
+    @Test
+    void preservesListOrderingAndSetness() {
+        JsonLdDocument back = mapper.toModel(mapper.toProject(library()));
+        Node library = back.roots().stream().filter(n -> n.id().equals("urn:lib:1")).findFirst().orElseThrow();
+        Property books = library.properties().stream().filter(p -> p.predicate().equals("books")).findFirst().orElseThrow();
+        Property curator = library.properties().stream().filter(p -> p.predicate().equals("curator")).findFirst().orElseThrow();
+        assertTrue(books.ordered(), "@list stays ordered");
+        assertFalse(curator.ordered(), "a plain reference stays an unordered set");
+        assertEquals(List.of("urn:book:1", "urn:book:2"),
+                books.values().stream().map(v -> ((Embedded) v).node().id()).toList()); // order preserved
+    }
+
+    @Test
+    void conflictPolicyDefaultsReferencePredicatesUnorderedExceptList() {
+        FeatureConflictPolicy policy = mapper.conflictPolicy(library());
+        assertTrue(policy.isOrdered("books"), "@list predicate is ordered");
+        assertFalse(policy.isOrdered("curator"), "a plain reference predicate is unordered (RDF set)");
+    }
+
+    @Test
+    void supportsanUntypedNode() {
+        JsonLdDocument doc = new JsonLdDocument(CTX, List.of(node("urn:x:1", null, lit("label", "anon"))));
+        JsonLdDocument back = mapper.toModel(mapper.toProject(doc));
+        assertEquals(doc.canonical(), back.canonical());
+        assertEquals(null, back.roots().get(0).type());
+    }
+
+    @Test
+    void toModelRejectsaProjectWithoutTheDocumentRoot() {
+        assertThrows(IllegalArgumentException.class, () -> mapper.toModel(new InMemoryProject()));
+    }
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-clientkit-jsonld</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (client-kit JSON-LD layer)</name>
+  <description>The opt-in JSON-LD layer of the offline client-kit (ADR 0009): the framework-neutral ModelMapper's second,
+    non-EMF implementation. Projects a JSON-LD document (expanded/nested form) to and from the repository's neutral
+    Project — @id as identity, @type as the element type, @context as the persisted metamodel id, embedding as
+    containment, @list as an ordered feature — proving the ModelMapper seam is genuinely framework-agnostic. Depends
+    only on repository-clientkit (hence the client tier, never the server); it binds no JSON-LD parsing library, so
+    turning JSON text into a JsonLdDocument (expansion, blank-node skolemization) is upstream and out of scope.</description>
+
+  <dependencies>
+    <!-- The JSON-LD layer builds over the offline client-kit (which brings repository-client + repository-core). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+</project>

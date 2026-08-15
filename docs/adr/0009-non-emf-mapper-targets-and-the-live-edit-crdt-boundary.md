@@ -196,7 +196,10 @@ authorizes, smallest first:
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in
-   [jsonld-model-mapper-seam.md](../design/jsonld-model-mapper-seam.md).
+   [jsonld-model-mapper-seam.md](../design/jsonld-model-mapper-seam.md). **DONE** — built in `repository-clientkit-jsonld`
+   (`JsonLdDocument` + `JsonLdModelMapping`, round-trip TCK), the seam's first non-EMF proof. (JSON text ↔
+   `JsonLdDocument` expansion, and the plain-JSON `JsonBinding` from
+   [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md), remain follow-ups.)
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 
