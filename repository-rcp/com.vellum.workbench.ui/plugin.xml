@@ -45,6 +45,9 @@
             id="com.vellum.workbench.ui.reconnect"
             name="Reconnect"/>
       <command
+            id="com.vellum.workbench.ui.changePassword"
+            name="Change Password…"/>
+      <command
             id="com.vellum.workbench.ui.checkout"
             name="Checkout"/>
       <command
@@ -162,6 +165,13 @@
       <handler
             commandId="com.vellum.workbench.ui.reconnect"
             class="com.vellum.workbench.ui.handlers.ReconnectHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.isConnected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.changePassword"
+            class="com.vellum.workbench.ui.handlers.ChangePasswordHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
          </enabledWhen>
@@ -413,6 +423,10 @@
          <command
                commandId="com.vellum.workbench.ui.reconnect"
                label="Reconnect"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.changePassword"
+               label="Change Password…"
                style="push"/>
          <command
                commandId="com.vellum.workbench.ui.checkout"
