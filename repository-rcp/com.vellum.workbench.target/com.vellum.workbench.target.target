@@ -67,7 +67,10 @@
         slf4j-api is listed so repository-core's (mandatory) org.slf4j import resolves; it is already an OSGi
         bundle, so missingManifest="generate" leaves it untouched and only the plain client jars get wrapped.
       -->
-      <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
+      <!-- includeAllPlatforms must match across all InstallableUnit locations (Tycho requirement); the
+           platform location below needs "true" for cross-platform product materialization, so this one is too.
+           SWTBot bundles are pure Java (no native fragments), so this is a no-op for content here. -->
+      <location includeAllPlatforms="true" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <!-- SWTBot for the M11 UI test tier. The "eclipse" finder (SWTWorkbenchBot) Require-Bundles
               org.eclipse.ui.ide, which is why the IDE tier — and the org.eclipse.ui* split — is structurally
               present in this target; see the split-package firewall note in the header. -->
