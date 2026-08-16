@@ -1,32 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?pde version="3.5"?>
 
-<product name="Vellum Workbench" uid="com.vellum.workbench.app.product"
-         id="com.vellum.workbench.app.product"
-         application="com.vellum.workbench.app.application"
-         version="0.1.0.qualifier" type="features" includeLaunchers="true">
+<product name="Vellum Workbench" uid="com.vellum.workbench.app.product" id="com.vellum.workbench.app.product" application="com.vellum.workbench.app.application" version="0.1.0.qualifier" type="features" includeLaunchers="true" autoIncludeRequirements="true">
 
-   <configIni use="default"/>
+   <configIni use="default">
+   </configIni>
 
-   <!-- Heap and stack are sized for materializing large model snapshots. A checked-out project's durable snapshot
-        is Java-serialized, so opening it needs a peak of ~2x the model's steady-state size (the ObjectInputStream
-        handle table) and the read recurses by object-graph depth. Measured ceiling on 1 GB was ~300k elements
-        before OutOfMemoryError; 2 GB roughly doubles that headroom, and -Xss4m gives the deserialize recursion room
-        for deeper models. The real fix is a streaming snapshot format; this raises the ceiling until then. -->
    <launcherArgs>
-      <programArgs>-consoleLog</programArgs>
+      <programArgs>-consoleLog
+      </programArgs>
       <vmArgs>-Dosgi.instance.area.default=@user.home/.vellum-workbench/workspace
               -Dosgi.requiredJavaVersion=17
-              -Xms512m -Xmx2048m -Xss4m</vmArgs>
+              -Xms512m -Xmx2048m -Xss4m
+      </vmArgs>
    </launcherArgs>
 
-   <launcher name="vellum-workbench"/>
+   <launcher name="vellum-workbench">
+      <win useIco="false">
+         <bmp/>
+      </win>
+   </launcher>
 
    <vm>
       <linux include="true">org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17</linux>
       <macos include="true">org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17</macos>
       <windows include="true">org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17</windows>
    </vm>
+
+   <plugins>
+   </plugins>
 
    <features>
       <feature id="com.vellum.workbench.feature" version="0.1.0.qualifier"/>
@@ -36,10 +38,10 @@
    </features>
 
    <configurations>
-      <plugin id="org.eclipse.core.runtime" autoStart="true" startLevel="0"/>
-      <plugin id="org.eclipse.equinox.common" autoStart="true" startLevel="2"/>
-      <plugin id="org.eclipse.equinox.ds" autoStart="true" startLevel="2"/>
-      <plugin id="org.eclipse.ui" autoStart="true" startLevel="4"/>
+      <plugin id="org.eclipse.core.runtime" autoStart="true" startLevel="0" />
+      <plugin id="org.eclipse.equinox.common" autoStart="true" startLevel="2" />
+      <plugin id="org.eclipse.equinox.ds" autoStart="true" startLevel="2" />
+      <plugin id="org.eclipse.ui" autoStart="true" startLevel="4" />
    </configurations>
 
 </product>
