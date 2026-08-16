@@ -5,7 +5,7 @@ Bundle-SymbolicName: com.vellum.workbench.ui;singleton:=true
 Bundle-Version: 0.1.0.qualifier
 Automatic-Module-Name: com.vellum.workbench.ui
 Bundle-Vendor: Human Factor
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.ui,
  com.humanfactor.emf.repository-clientkit

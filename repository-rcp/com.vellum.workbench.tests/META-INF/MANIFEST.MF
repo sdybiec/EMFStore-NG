@@ -4,7 +4,7 @@ Bundle-Name: Vellum Workbench UI Tests
 Bundle-SymbolicName: com.vellum.workbench.tests;singleton:=true
 Bundle-Version: 0.1.0.qualifier
 Bundle-Vendor: Human Factor
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.ui,
  org.junit,

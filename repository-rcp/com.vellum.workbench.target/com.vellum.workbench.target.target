@@ -36,13 +36,18 @@
      Require-Bundle: org.eclipse.ui — naming the one bundle is the disambiguator, the sanctioned ADR 0010 exception.
      Every other org.eclipse.ui.* package has a single exporter and stays on Import-Package.
 
-     A note on curation limits, learned from a Tycho resolve. An earlier pass dropped org.eclipse.platform.feature.group
-     as a redundant umbrella and tried to name just org.eclipse.ui.views (for the one platform-tier package the
-     workbench imports, org.eclipse.ui.views.properties in emf's ReflectiveModelEditor). The resolve rejected it:
-     org.eclipse.ui.views.properties had no exporter — the standalone IU did not materialize in Tycho's planner — and
-     the emf bundle failed to resolve. So platform.feature.group is RETAINED: it reliably provides the property-sheet
-     package and the broader platform surface dev/app/tests need. The genuine curation win was folding the redundant
-     eclipse/updates/4.37 location into releases/2025-09 (Eclipse 2025-09 == platform 4.37). The split it carries is
+     A note on curation limits and the Java 21 execution environment, both learned from a Tycho resolve. An earlier
+     pass dropped org.eclipse.platform.feature.group as a redundant umbrella and tried to name just org.eclipse.ui.views
+     (for the one platform-tier package the workbench imports, org.eclipse.ui.views.properties in emf's
+     ReflectiveModelEditor). The resolve rejected it: org.eclipse.ui.views.properties had no exporter — the standalone
+     IU did not materialize in Tycho's planner — and the emf bundle failed to resolve. So platform.feature.group is
+     RETAINED: it reliably provides the property-sheet package and the broader platform surface dev/app/tests need.
+     Retaining it forces the execution environment to JavaSE-21 (set in repository-rcp/pom.xml): this platform (2025-09
+     / 4.37) ships org.apache.lucene.analysis-common 10.2.2 under org.eclipse.help.base with a hard osgi.ee JavaSE-21
+     requirement, so under JavaSE-17 the whole platform feature is unresolvable. Build the RCP tree with a JDK 21; the
+     plain-Maven SDK stays release 17 (its 17 bytecode loads on a 21 runtime, wrapped unchanged). The genuine curation
+     win was folding the redundant eclipse/updates/4.37 location into releases/2025-09 (Eclipse 2025-09 == platform
+     4.37). The split platform.feature.group carries is
      handled by the Require-Bundle exception above, not by trying to exclude the IDE tier (SWTBot needs it regardless).
    -->
    <locations>

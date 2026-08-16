@@ -81,7 +81,12 @@
                   <version>0.1.0-SNAPSHOT</version>
                 </artifact>
               </target>
-              <executionEnvironment>JavaSE-17</executionEnvironment>
+              <!-- JavaSE-21: the pinned Eclipse 2025-09 (4.37) platform ships org.apache.lucene.analysis-common
+                   10.2.2 (via org.eclipse.help.base, under org.eclipse.platform.feature.group) with a hard
+                   osgi.ee JavaSE-21 requirement, so the resolution context must offer Java 21 or the target will
+                   not resolve. Build the RCP tree with a JDK 21. The plain-Maven SDK stays release 17 (17 bytecode
+                   loads on a 21 runtime; Tycho wraps those jars unchanged). -->
+              <executionEnvironment>JavaSE-21</executionEnvironment>
               <environments>
                 <environment><os>linux</os><ws>gtk</ws><arch>x86_64</arch></environment>
                 <environment><os>win32</os><ws>win32</ws><arch>x86_64</arch></environment>

@@ -249,6 +249,16 @@ smallest first:
    to prove co-installability, and the split it carries is handled by the `Require-Bundle: org.eclipse.ui` exception,
    not by excluding the IDE tier (SWTBot needs it regardless). The `ui` bundle compiled cleanly in the same resolve,
    confirming that exception against a real target.
+
+   **Retaining the umbrella forced the execution environment to JavaSE-21 — a second resolve made that call for us.**
+   The pinned 2025-09 / 4.37 platform ships `org.apache.lucene.analysis-common 10.2.2` (via `org.eclipse.help.base`,
+   under `org.eclipse.platform.feature.group`) with a hard `osgi.ee JavaSE-21` requirement, so under the original
+   `JavaSE-17` context the whole platform feature was unresolvable (`requires 'osgi.ee; JavaSE 21' but it could not be
+   found`). With the umbrella retained, the target's `executionEnvironment` (in `repository-rcp/pom.xml`) and the
+   workbench bundle BREEs move to `JavaSE-21`, and the RCP tree builds with a JDK 21; the plain-Maven SDK stays
+   `release 17` (17 bytecode loads on a 21 runtime, wrapped unchanged), so only the RCP build JDK and CI move. This is
+   the cost of a full-platform RCP app on a modern Eclipse release, and cheaper than shrink-wrapping a bespoke IU set
+   the next platform bump would re-break.
 4. **CI guard — DONE.** The `rcp-resolve` workflow (`.github/workflows/rcp-resolve.yml`) gates every push and PR with
    two stages. First a fast, offline **manifest-hygiene lint** (`repository-rcp/tools/check-split-packages.py`) that
    encodes this ADR's invariant directly — no split-trio package may appear in any `Import-Package`, a bundle whose

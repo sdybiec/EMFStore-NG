@@ -43,11 +43,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # JDK 21: the RCP target's execution environment is JavaSE-21 (the pinned Eclipse platform's
+      # Help/Lucene chain requires it), so the Tycho resolve must run on a JDK 21. The plain-Maven SDK
+      # built in the next step stays release 17 and compiles fine under JDK 21.
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: maven
 
       # The .target's Maven location wraps the Vellum SDK client jars (core / client / clientkit /
