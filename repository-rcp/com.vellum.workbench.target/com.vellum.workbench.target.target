@@ -34,7 +34,11 @@
      are present, importing those three packages BY PACKAGE is ambiguous (JDT: "accessible from more than one module:
      org.eclipse.ui.ide, org.eclipse.ui.workbench"). The workbench bundles therefore consume exactly those three via
      Require-Bundle: org.eclipse.ui — naming the one bundle is the disambiguator, the sanctioned ADR 0010 exception.
-     Every other org.eclipse.ui.* package has a single exporter and stays on Import-Package.
+     Most other org.eclipse.ui.* packages have a single exporter and stay on Import-Package. The one further exception
+     is org.eclipse.ui.views.properties (emf's property-sheet page): its API `uses` the split org.eclipse.ui.part
+     (IPropertySheetPage extends IPage), so a by-package import cannot be wired consistently across the split — a Tycho
+     resolve reports it "Unresolved requirement" even with a provider present. emf takes it via
+     Require-Bundle: org.eclipse.ui.views, whose own view of org.eclipse.ui.part is the workbench's, matching emf's.
 
      A note on curation limits and the Java 21 execution environment, both learned from a Tycho resolve. An earlier
      pass dropped org.eclipse.platform.feature.group as a redundant umbrella and tried to name just org.eclipse.ui.views

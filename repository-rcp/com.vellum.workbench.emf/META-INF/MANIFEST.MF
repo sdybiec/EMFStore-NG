@@ -8,6 +8,7 @@ Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.ui,
+ org.eclipse.ui.views,
  com.vellum.workbench.ui,
  com.humanfactor.emf.repository-clientkit
 Import-Package: com.humanfactor.emf.repository.api,
@@ -44,5 +45,4 @@ Import-Package: com.humanfactor.emf.repository.api,
  org.eclipse.swt.widgets,
  org.eclipse.ui.handlers,
  org.eclipse.ui.progress,
- org.eclipse.ui.views.properties,
  org.osgi.framework

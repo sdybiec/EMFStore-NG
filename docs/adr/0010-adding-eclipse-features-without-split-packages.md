@@ -226,10 +226,19 @@ smallest first:
    (`Require-Bundle: org.eclipse.ui`, the workbench) is the disambiguator, exactly the coupling `Import-Package` cannot
    express. The fix, applied to all four bundles: `org.eclipse.ui` added to `Require-Bundle`; the split trio removed from
    `Import-Package` (only the packages each bundle uses — `ui`/`emf` all three, `dev` `ui`+`part`, `app` `ui`). Every
-   *other* `org.eclipse.ui.*` package (`handlers`, `services`, `plugin`, `preferences`, `actions`, `application`,
-   `commands`, `progress`, `views.properties`) stays on `Import-Package`: each has a single exporter and JDT bound it
-   without complaint. Note this is the mirror image of the failure Require-Bundle usually causes — here `Require-Bundle`
-   *resolves* a split that blanket `Import-Package` *exposed*. **This split is structural, so the exception is permanent —
+   *other* single-exporter `org.eclipse.ui.*` package (`handlers`, `services`, `plugin`, `preferences`, `actions`,
+   `application`, `commands`, `progress`) stays on `Import-Package`. Note this is the mirror image of the failure
+   Require-Bundle usually causes — here `Require-Bundle` *resolves* a split that blanket `Import-Package` *exposed*.
+
+   One more package needed the same treatment for a subtler reason, and only a Tycho resolve exposed it:
+   `org.eclipse.ui.views.properties` (emf's property-sheet page). It has a single exporter, so the IDE's JDT compiler
+   bound it by `Import-Package` without complaint — but its API `uses` the split `org.eclipse.ui.part`
+   (`IPropertySheetPage extends IPage`), and Tycho's OSGi resolver, which enforces `uses` constraints JDT ignores,
+   could not wire a by-package import consistently across that split (`Unresolved requirement: Import-Package:
+   org.eclipse.ui.views.properties`, with the resolver's "trying harder by keeping uses information" retry as the
+   tell). `emf` takes it via `Require-Bundle: org.eclipse.ui.views` instead — that bundle's own view of
+   `org.eclipse.ui.part` is the workbench's, matching `emf`'s. The general rule: a package that *uses* a split package
+   inherits the split's ambiguity, so it follows the same Require-Bundle exception. **This split is structural, so the exception is permanent —
    phase 3 confirmed it and corrected an earlier guess.** No workbench code uses `org.eclipse.ui.ide`, but the M11 UI-test
    bundle (`com.vellum.workbench.tests`) uses `org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot`, whose bundle
    `Require-Bundle`s `org.eclipse.ui.ide` — so the IDE tier is legitimately in the target and cannot be curated away. Both
