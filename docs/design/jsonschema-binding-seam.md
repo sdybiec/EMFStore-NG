@@ -11,9 +11,14 @@
   unwrapping, so it recognizes the shape rather than being configured field-by-field, and independently supplies all
   three answers), and its reverse `JsonApiLower` lowers a document back to a JSON:API compound document (composed
   `type/id` split, attribute/relationship reconstruction, `data`/`included` split, containment flattened into
-  `included`) — so JSON:API round-trips (JSON:API → Project → JSON:API). `SchemaAnnotationBinding` / `PositionalBinding`
-  sources remain follow-ups; positional identity is provided today by minting a blank id per un-ided object (skolemized
-  by the mapper).
+  `included`) — so JSON:API round-trips (JSON:API → Project → JSON:API). The `SchemaAnnotationBinding` source is also
+  built: it reads an `x-vellum-*` vocabulary (`x-vellum-id`, `x-vellum-type`, `x-vellum-ref`, `x-vellum-containment`,
+  plus a schema-level `x-vellum-type` string for a constant type) out of an annotated JSON Schema and answers the same
+  `JsonBinding` seam `ExplicitBinding` does — the house-JSON path where the schema *is* the binding declaration and no
+  data changes. It is name-keyed (the whole schema tree is scanned once); per-`JsonPath`-position keying (a name that is
+  an id here and an attribute there, `$ref` resolution) is the refinement the seam leaves open. `PositionalBinding`
+  remains the one follow-up source; positional identity is provided today by minting a blank id per un-ided object
+  (skolemized by the mapper).
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),
   [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) (the identity-first sibling this converges toward),
