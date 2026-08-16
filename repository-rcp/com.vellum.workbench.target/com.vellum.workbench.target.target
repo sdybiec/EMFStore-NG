@@ -75,7 +75,12 @@
          <unit id="org.eclipse.swtbot.eclipse.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.swtbot.feature.group" version="0.0.0"/>
       </location>
-      <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
+      <!-- includeAllPlatforms="true": the product materializes for all four environments declared in
+           repository-rcp/pom.xml (linux/gtk, win32, macosx/cocoa x86_64 and aarch64), so the per-platform SWT
+           and org.eclipse.equinox.launcher.* native fragments for EVERY environment must be in the target, not
+           just the build host's. With "false" the p2 director fails to install the non-host products (e.g.
+           "org.eclipse.equinox.launcher.cocoa.macosx aarch64 could not be found"). -->
+      <location includeAllPlatforms="true" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <repository location="https://download.eclipse.org/releases/2025-09"/>
          <unit id="org.eclipse.rcp.feature.group" version="0.0.0"/>
          <!-- org.eclipse.platform.feature.group: the IDE-tier platform. Required, not redundant — a Tycho
