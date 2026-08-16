@@ -9,8 +9,11 @@
   arrays preserved). The **JSON:API** profile source is also built — `JsonApi` (a dedicated lifter, not a field-role
   `JsonBinding`: the profile's fixed `data`/`included`/`attributes`/`relationships` scaffolding needs structural
   unwrapping, so it recognizes the shape rather than being configured field-by-field, and independently supplies all
-  three answers). `SchemaAnnotationBinding` / `PositionalBinding` sources remain follow-ups; positional identity is
-  provided today by minting a blank id per un-ided object (skolemized by the mapper).
+  three answers), and its reverse `JsonApiLower` lowers a document back to a JSON:API compound document (composed
+  `type/id` split, attribute/relationship reconstruction, `data`/`included` split, containment flattened into
+  `included`) — so JSON:API round-trips (JSON:API → Project → JSON:API). `SchemaAnnotationBinding` / `PositionalBinding`
+  sources remain follow-ups; positional identity is provided today by minting a blank id per un-ided object (skolemized
+  by the mapper).
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),
   [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) (the identity-first sibling this converges toward),
