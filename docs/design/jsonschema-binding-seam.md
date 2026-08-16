@@ -16,9 +16,13 @@
   plus a schema-level `x-vellum-type` string for a constant type) out of an annotated JSON Schema and answers the same
   `JsonBinding` seam `ExplicitBinding` does — the house-JSON path where the schema *is* the binding declaration and no
   data changes. It is name-keyed (the whole schema tree is scanned once); per-`JsonPath`-position keying (a name that is
-  an id here and an attribute there, `$ref` resolution) is the refinement the seam leaves open. `PositionalBinding`
-  remains the one follow-up source; positional identity is provided today by minting a blank id per un-ided object
-  (skolemized by the mapper).
+  an id here and an attribute there, `$ref` resolution) is the refinement the seam leaves open. The `PositionalBinding`
+  source completes the layered chain: the always-answers, low-fidelity fallback for JSON that can be neither annotated
+  nor recognized as a profile nor hand-bound — it privileges no field (assigned blank identity for every object, all
+  nesting as containment, every scalar as an attribute, nothing as a reference, every node untyped). Like `JsonApi` it
+  is a value-inspecting lifter, not a field-role binding, because those decisions read the values the declarative seam
+  never sees. All four sketched binding sources (`ExplicitBinding`, `SchemaAnnotationBinding`, `JsonApi`,
+  `PositionalBinding`) are now built.
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),
   [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) (the identity-first sibling this converges toward),
