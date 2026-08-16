@@ -16,7 +16,9 @@
      would surface unsatisfiable Import-Package constraints on the server-only migration/partition packages.
 
      Resolving the Maven location needs those artifacts in the local Maven repository; build them once with
-     `mvn -q -pl repository-clientkit-emf -am install` from the repository root (this pulls core + client + clientkit).
+     `mvn -q -pl repository-clientkit-emf,repository-clientkit-samples -am install` from the repository root (this
+     pulls core + client + clientkit + clientkit-emf + clientkit-samples — every non-external artifact this location
+     wraps; emodel / partitioning / slf4j-api are fetched from the configured Maven repositories during the resolve).
      In the IDE this location requires the PDE "m2e Maven target" support (bundle org.eclipse.m2e.pde.target,
      shipped with the Eclipse IDE for RCP/Committers); reload the target after installing the artifacts.
 
