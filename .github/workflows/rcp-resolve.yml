@@ -19,7 +19,9 @@ name: rcp-resolve
 
 on:
   push:
-    branches: [main]
+    # The repo's default/trunk branch is the working branch below; main is kept for when a
+    # conventional mainline exists. Both trigger the resolve on push.
+    branches: [main, claude/emf-repository-spec-g0h856]
   pull_request:
   workflow_dispatch:
 
