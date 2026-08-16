@@ -1,5 +1,9 @@
 package com.vellum.workbench.tests;
 
+import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
+import org.eclipse.ui.IWorkbench;
+import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.WorkbenchException;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -11,9 +15,10 @@ import static org.junit.Assert.assertNotNull;
  * views: the Change-Package Inspector, the Sync Trace, and the Server Status. Switching to it must open all three.
  * Restores the Modeling perspective afterwards so the shared workbench is left as the other test classes expect.
  *
- * <p>Perspectives are activated by <b>id</b> (not label): {@code perspectiveById} resolves the descriptor from the
- * registry and opens it even when it is not already among the window's open perspectives — activating a not-yet-open
- * perspective by label trips an SWTBot lookup that indexes an empty open-perspective list.
+ * <p>The perspective is opened through {@link IWorkbench#showPerspective} on the UI thread, not via SWTBot's
+ * {@code perspectiveByLabel}/{@code perspectiveById}: both of those route through an SWTBot helper that indexes the
+ * window's open-perspective list and throws {@code IndexOutOfBoundsException} when it is momentarily empty (as it is
+ * right after the previous test class resets the workbench). The platform API opens the perspective directly by id.
  */
 public class DeveloperPerspectiveTest extends WorkbenchBotTest {
 
@@ -22,12 +27,23 @@ public class DeveloperPerspectiveTest extends WorkbenchBotTest {
 
     @BeforeClass
     public static void openDeveloperPerspective() {
-        bot.perspectiveById(DEVELOPER_PERSPECTIVE_ID).activate();
+        showPerspective(DEVELOPER_PERSPECTIVE_ID);
     }
 
     @AfterClass
     public static void restoreModelingPerspective() {
-        bot.perspectiveById(MODELING_PERSPECTIVE_ID).activate();
+        showPerspective(MODELING_PERSPECTIVE_ID);
+    }
+
+    private static void showPerspective(String perspectiveId) {
+        UIThreadRunnable.syncExec(() -> {
+            IWorkbench workbench = PlatformUI.getWorkbench();
+            try {
+                workbench.showPerspective(perspectiveId, workbench.getActiveWorkbenchWindow());
+            } catch (WorkbenchException e) {
+                throw new IllegalStateException("Could not open perspective " + perspectiveId, e);
+            }
+        });
     }
 
     @Test
