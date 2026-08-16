@@ -7,15 +7,19 @@ Automatic-Module-Name: com.vellum.workbench.dev
 Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Bundle-ActivationPolicy: lazy
-Require-Bundle: org.eclipse.core.runtime,
- org.eclipse.swt,
- org.eclipse.jface,
- org.eclipse.ui,
- com.vellum.workbench.ui,
+Require-Bundle: com.vellum.workbench.ui,
  com.humanfactor.emf.repository-clientkit
 Import-Package: com.humanfactor.emf.repository.api.admin,
  com.humanfactor.emf.repository.change,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.operation,
  com.humanfactor.emf.repository.transport.http.client,
- com.humanfactor.emf.repository.version
+ com.humanfactor.emf.repository.version,
+ org.eclipse.jface.dialogs,
+ org.eclipse.jface.viewers,
+ org.eclipse.jface.window,
+ org.eclipse.swt,
+ org.eclipse.swt.layout,
+ org.eclipse.swt.widgets,
+ org.eclipse.ui,
+ org.eclipse.ui.part

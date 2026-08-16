@@ -187,6 +187,19 @@ smallest first:
    logging path and let `app` shed its now-unused `Import-Package: org.osgi.framework`. Bundles that still use
    `org.eclipse.core.runtime` for non-logging APIs (`emf`'s content-type registry and `Platform.getStateLocation`;
    `app`'s `Platform`/`URIUtil`) keep that `Require-Bundle` — trimming it is the migration part, not the logging part.
+
+   **`Require-Bundle` → `Import-Package` migration — DONE (pending a Tycho resolve).** Every `org.eclipse.*` platform
+   `Require-Bundle` across the four bundles (`ui`, `app`, `emf`, `dev`) is converted to `Import-Package` of the exact
+   packages each bundle uses; the only `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
+   `com.humanfactor.emf.repository-clientkit`) — single-owner graphs that are not split-package sources, the sanctioned
+   exception. Method: enumerate each bundle's `org.eclipse.*` imports, then hunt the implicit dependencies static
+   `import` analysis misses — functional-interface SAMs used via lambda (`org.eclipse.swt.events` for `addModifyListener`
+   in `ui`; `org.eclipse.jface.operation`'s `IRunnableWithProgress` in `emf`) and types named only through a method
+   chain (`org.eclipse.ui.progress`'s `IProgressService` in `emf`). Unused platform requires were dropped outright
+   (`ui`/`dev` no longer touch `org.eclipse.core.runtime`). **This is authored, not compiled — the RCP tree is
+   Tycho-only and does not build in the headless reactor — so it MUST be validated by a Tycho resolve on a dev/CI
+   machine before it ships;** the implicit-dependency hunt is thorough but a resolve is the only complete check, which
+   is exactly what phase 4 automates.
 3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
    `.target` file's header, so the firewall is documented where it is enforced.
 4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
