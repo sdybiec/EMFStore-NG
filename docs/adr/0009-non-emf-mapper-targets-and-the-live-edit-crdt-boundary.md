@@ -158,8 +158,9 @@ the architecture** for live collaboration.
 - **JSON-LD change capture still bifurcates.** Edited through a JSON-LD-aware/SHACL/form editor that emits operations,
   fidelity is high; ingested as edited `.jsonld` files, operations are snapshot-diffed — *sound* (matched by `@id`) but
   coarser than live EMF editing. The mapper is easy; a **change-capturing editor** is the real work for high fidelity —
-  now delivered as `JsonLdEditor` (see phase 2), so the operation-emitting side of the bifurcation exists; the
-  snapshot-differ for out-of-band `.jsonld` files is the remaining (lower-fidelity) half.
+  now delivered as `JsonLdEditor` (see phase 2), and the lower-fidelity half — the snapshot-differ for out-of-band
+  `.jsonld` files — is delivered as `JsonLdSnapshotDiffer`, so **both sides of the bifurcation now exist**: high
+  fidelity when edited through the editor, sound-but-coarser (`@id`-matched) when a file is ingested.
 - **The RDF adaptations are real design, not zero-cost.** Defaulting predicates to unordered and synthesizing a
   containment spine are decisions a naive mapper would get wrong; they must be part of the JSON-LD mapper's contract,
   not an afterthought.
@@ -222,8 +223,13 @@ authorizes, smallest first:
    (`setTaggedLiteral`/`addTaggedLiteral`/`removeTaggedLiteral`/`appendMixedTaggedLiteral` — the tag rides in the
    mapper's self-describing literal envelope, so a tagged value stores and reads back through the ordinary literal
    operations with no new operation kind). The editor's edit surface is now **complete** across the mapper's
-   representations; this whole follow-up is **DONE**. The one remaining lower-priority increment is an out-of-band
-   `.jsonld`-file snapshot-differ (the coarser, no-live-editor ingestion path).
+   representations. The **out-of-band snapshot differ** (`JsonLdSnapshotDiffer`) is also built — the coarser,
+   no-live-editor ingestion path: it projects a before/after `JsonLdDocument` pair and diffs the two `Project`s
+   element-by-element keyed by `@id` (sound because identity-matched, not positional), reconstructing the operations
+   for a file edited outside Vellum. Coarser by design (a changed many-valued feature is remove-all-then-add-all, a
+   `@type` change is a replace), but correct — applying the diff to the before-snapshot reproduces the after exactly,
+   and `ChangePackage.canonize()` compacts it. **Both halves of the JSON-LD change-capture bifurcation now exist**, so
+   this follow-up is fully **DONE**.
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 
