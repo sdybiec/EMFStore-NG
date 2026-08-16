@@ -50,6 +50,12 @@ public final class JoinMergePolicy implements HeadlessMergePolicy {
         return registerChoice(decision).orElseGet(() -> fallback.decide(decision));
     }
 
+    @Override
+    public MergeResolution resolve(Decision decision) {
+        // Delegate through resolve (not decide) so a downstream synthesizing (Tier C) policy keeps its richer resolution.
+        return registerChoice(decision).map(MergeResolution::of).orElseGet(() -> fallback.resolve(decision));
+    }
+
     /** A side-choice when the decision is one joinable single-valued register whose join selects a side; else empty. */
     private Optional<MergeChoice> registerChoice(Decision decision) {
         return RegisterConflict.from(decision).flatMap(register ->

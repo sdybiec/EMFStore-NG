@@ -185,7 +185,7 @@ the architecture** for live collaboration.
 None committed by this ADR — it records direction and a boundary. The concrete, independently-shippable follow-ups it
 authorizes, smallest first:
 
-1. **`JoinMergePolicy` (CvRDT-on-selected-features). — Tiers A + B DONE.** A merge policy that resolves a designated feature
+1. **`JoinMergePolicy` (CvRDT-on-selected-features). — Tiers A + B + C DONE.** A merge policy that resolves a designated feature
    by a supplied semilattice join, over the existing `FeatureConflictPolicy` / merge-policy seams. No core change.
    Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md). Delivered end-to-end for the register
    joins (max/min/boolean-or/-and):
@@ -208,8 +208,17 @@ authorizes, smallest first:
    through a `RegisterConflict` helper, and a missing-metadata declaration is surfaced to an `UnavailableListener`
    (mirroring Tier A's misfire hook). Tie-breaks are configurable (default: keep the committed incoming); true
    cross-client tie commutativity would need a totally-ordered tiebreak key (a Tier-B refinement). Tier **C**
-   (value-synthesizing joins: OR-set, PN-counter, RGA — need a `Merge(synthesized-ops)` resolution in `Merger`) remains
-   the one open tier.
+   (value-synthesizing joins: OR-set, PN-counter, RGA) is **DONE** too, resolving the blocker the ADR named — the
+   binary `MergeChoice` cannot express a *third* value. `MergeResolution` (choice **or** synthesized operations) is the
+   richer resolution; `HeadlessMergePolicy.resolve(...)` defaults to wrapping `decide(...)` so every existing policy is
+   unchanged, and the `Merger` applies any synthesized operations on top of the incoming base and adds them to the new
+   pending list. `SynthesizingMergePolicy` (over the same `FeatureJoins`) claims a register only when the join yields a
+   value that is neither operand, emitting an `AttributeOperation` that moves the incoming value to the join; a
+   side-selecting join is left to Tier A. The three tiers compose over one registry —
+   `new JoinMergePolicy(joins, new TimeBasedLwwPolicy(lww, new SynthesizingMergePolicy(joins, fallback)))` — because
+   every decorator now delegates through `resolve(...)`, preserving synthesis downstream. **All three
+   `JoinMergePolicy` tiers are complete**; the only remaining ADR 0009 item is architecture E (the live-edit CRDT
+   layer), scoped to its own future ADR.
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in

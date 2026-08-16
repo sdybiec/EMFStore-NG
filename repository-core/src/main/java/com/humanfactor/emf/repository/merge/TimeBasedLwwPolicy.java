@@ -69,6 +69,12 @@ public final class TimeBasedLwwPolicy implements HeadlessMergePolicy {
         return lastWriterChoice(decision).orElseGet(() -> fallback.decide(decision));
     }
 
+    @Override
+    public MergeResolution resolve(Decision decision) {
+        // Delegate through resolve (not decide) so a downstream synthesizing (Tier C) policy keeps its richer resolution.
+        return lastWriterChoice(decision).map(MergeResolution::of).orElseGet(() -> fallback.resolve(decision));
+    }
+
     /** The later writer's side when this is a declared-LWW register with commit times on both sides; else empty. */
     private Optional<MergeChoice> lastWriterChoice(Decision decision) {
         return RegisterConflict.from(decision).flatMap(register -> {

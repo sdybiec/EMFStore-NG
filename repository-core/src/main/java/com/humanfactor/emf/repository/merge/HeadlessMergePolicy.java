@@ -16,4 +16,14 @@ public interface HeadlessMergePolicy {
      * {@link MergeAbortedException} to abort the whole merge.
      */
     MergeChoice decide(Decision decision);
+
+    /**
+     * Resolves a decision, optionally <em>synthesizing</em> operations rather than keeping a side (ADR 0009 Tier C).
+     * The default wraps {@link #decide} as a choice-only {@link MergeResolution}, so a binary policy needs no change; a
+     * value-synthesizing policy ({@link SynthesizingMergePolicy}) overrides this to return
+     * {@link MergeResolution#synthesize}. May throw {@link MergeAbortedException} to abort the whole merge.
+     */
+    default MergeResolution resolve(Decision decision) {
+        return MergeResolution.of(decide(decision));
+    }
 }

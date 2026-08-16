@@ -65,11 +65,14 @@ public final class Merger {
 
         // Phase 1: resolve decisions (may abort without touching the workspace).
         Set<AbstractOperation> rejected = identitySet();
+        List<AbstractOperation> synthesized = new ArrayList<>();
         try {
             for (Decision decision : decisions) {
-                if (policy.decide(decision) == MergeChoice.ACCEPT_INCOMING) {
+                MergeResolution resolution = policy.resolve(decision);
+                if (resolution.choice() == MergeChoice.ACCEPT_INCOMING) {
                     rejected.addAll(decision.localOperations());
                 }
+                synthesized.addAll(resolution.synthesizedOperations()); // Tier C: applied on top of the incoming base
             }
         } catch (MergeAbortedException aborted) {
             return MergeResult.aborted(decisions);
@@ -83,7 +86,7 @@ public final class Merger {
             }
         }
 
-        // Phase 2: rerecord — rewind local, apply incoming, re-apply kept local.
+        // Phase 2: rerecord — rewind local, apply incoming, re-apply kept local, then any synthesized (Tier C) ops.
         for (int i = local.size() - 1; i >= 0; i--) {
             local.get(i).reverse().apply(workspace);
         }
@@ -93,7 +96,14 @@ public final class Merger {
         for (AbstractOperation op : kept) {
             op.apply(workspace);
         }
-        return MergeResult.merged(decisions, kept);
+        for (AbstractOperation op : synthesized) {
+            op.apply(workspace);
+        }
+
+        // The new pending list is the kept local delta plus the synthesized merge operations.
+        List<AbstractOperation> mergedPending = new ArrayList<>(kept);
+        mergedPending.addAll(synthesized);
+        return MergeResult.merged(decisions, mergedPending);
     }
 
     /** Groups hard conflicts into decisions (connected components of the conflict graph), stamped with commit times. */
