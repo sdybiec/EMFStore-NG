@@ -94,7 +94,9 @@ must be recovered by snapshot diff (arrays/moves being the ambiguous case). The 
 Vellum's reason to beat a text VCS — then degrades to text-diff quality. **Accepted only conditionally** (identity
 supplied), **rejected as a general "ingest any JSON" target.** The condition is met by declaring in the *schema* what
 the data omits — identity, type, and the reference/containment split — through a `JsonBinding` seam; the options and
-the resolver chains are worked out in [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md).
+the resolver chains are worked out in [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md), and the seam
+is **built** in `repository-clientkit-jsonld` (`JsonBinding` + `ExplicitBinding` + `JsonLift`, lifting plain JSON into a
+`JsonLdDocument` and reusing the JSON-LD mapper).
 
 **B. JSON-LD (RDF).** JSON-LD is a serialization of RDF, which is *identity-first*, and that single property clears
 the gate: **`@id`** → stable global IRI (making even out-of-band snapshot diffs *sound*, matched by id with no

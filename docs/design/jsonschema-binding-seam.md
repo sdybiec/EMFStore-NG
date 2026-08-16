@@ -1,6 +1,12 @@
 # Design sketch — making plain JSON Schema first-class (the `JsonBinding` seam)
 
-- **Status:** Sketch (not implemented)
+- **Status:** Implemented in `repository-clientkit-jsonld` (package `…clientkit.jsonld.json`): `JsonBinding` (the three
+  answers, keyed by `JsonPath`), `ExplicitBinding` (builder-configured, the house-JSON source), and `JsonLift` — which
+  lifts a plain-JSON tree into a `JsonLdDocument` and reuses `JsonLdModelMapping` to reach a `Project`. This realizes
+  the "converges on a thin JSON-LD" thesis directly. The sketch below anticipated a standalone `JsonModelMapping`; the
+  built form instead lifts-then-reuses, so nothing about the neutral round-trip is re-implemented. `JsonApiBinding` /
+  `SchemaAnnotationBinding` / `PositionalBinding` and the reverse (Project → plain JSON) lowering remain follow-ups;
+  positional identity is provided today by minting a blank id per un-ided object (skolemized by the mapper).
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),
   [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) (the identity-first sibling this converges toward),
