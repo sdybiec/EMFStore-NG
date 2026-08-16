@@ -37,7 +37,8 @@
    <!-- Bundled evaluation content: the Gutenberg Library sample + its headless provisioner (Load Example action). -->
    <plugin id="com.humanfactor.emf.repository-clientkit-samples" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
-   <!-- The SLF4J API repository-core compiles against (a real OSGi bundle in the target, left unwrapped). -->
-   <plugin id="org.slf4j" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- The SLF4J API repository-core compiles against (a real OSGi bundle in the target, left unwrapped).
+        Its Bundle-SymbolicName is slf4j.api (not org.slf4j — that is the exported package, not the bundle id). -->
+   <plugin id="slf4j.api" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
 </feature>
