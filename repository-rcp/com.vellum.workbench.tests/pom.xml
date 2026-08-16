@@ -23,6 +23,41 @@
 
   <build>
     <plugins>
+      <!--
+        Pin the test runtime to a real JDK 21. tycho-surefire launches the Vellum product in a forked JVM to run
+        the SWTBot tests; because every workbench bundle now declares Bundle-RequiredExecutionEnvironment JavaSE-21,
+        that fork MUST be a Java 21 JVM or the bundles fail to resolve at launch ("Bundle com.vellum.workbench.tests
+        is not found"). Compilation is unaffected — Tycho's ECJ compiles against the JavaSE-21 execution-environment
+        profile even on an older Maven JVM — so this toolchain only governs the run.
+
+        Requires a JDK 21 entry in ~/.m2/toolchains.xml, e.g.:
+          <toolchain>
+            <type>jdk</type>
+            <provides><version>21</version></provides>
+            <configuration><jdkHome>/path/to/jdk-21</jdkHome></configuration>
+          </toolchain>
+        Without it this module fails fast at the toolchain goal ("Cannot find matching toolchain") — deliberately,
+        so a Java 21 test runtime is guaranteed rather than silently falling back to whatever ran Maven.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-toolchains-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>toolchain</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <toolchains>
+            <jdk>
+              <version>21</version>
+            </jdk>
+          </toolchains>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.eclipse.tycho</groupId>
         <artifactId>tycho-surefire-plugin</artifactId>
