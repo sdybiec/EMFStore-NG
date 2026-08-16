@@ -218,9 +218,12 @@ authorizes, smallest first:
    `MultiAttribute`/`MAttributeMove` operations, with scalar↔list migration and `@vellum:ordered` upkeep so a
    JSON-array attribute round-trips), and **mixed literal/node predicates** (`appendMixedLiteral`/`appendMixedReference`/
    `removeMixedAt`, maintaining the mapper's `@vellum:shape:` interleaving string, with scalar↔list migration and a
-   delegate-to-plain-edit path when only one kind is present). This whole follow-up is **DONE**; the remaining
-   lower-priority increments are the editor's last advanced case (tagged language/datatype literals) and an out-of-band
-   `.jsonld`-file snapshot-differ.
+   delegate-to-plain-edit path when only one kind is present), and **tagged language/datatype literals**
+   (`setTaggedLiteral`/`addTaggedLiteral`/`removeTaggedLiteral`/`appendMixedTaggedLiteral` — the tag rides in the
+   mapper's self-describing literal envelope, so a tagged value stores and reads back through the ordinary literal
+   operations with no new operation kind). The editor's edit surface is now **complete** across the mapper's
+   representations; this whole follow-up is **DONE**. The one remaining lower-priority increment is an out-of-band
+   `.jsonld`-file snapshot-differ (the coarser, no-live-editor ingestion path).
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 

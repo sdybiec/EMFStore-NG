@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.clientkit.jsonld;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -288,6 +289,78 @@ class JsonLdEditorTest {
 
         assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
                 "mixed-predicate construction and trimming reproduce exactly through the operation stream");
+    }
+
+    // --- tagged (language / datatype) literals -------------------------------------------------------------------
+
+    private static final String XSD_DATE = "http://www.w3.org/2001/XMLSchema#date";
+
+    @Test
+    void setTaggedLiteralCarriesaLanguageOrDatatypeTag() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setTaggedLiteral("urn:person:1", "name", new Literal("Ada", null, "en"));
+        editor.setTaggedLiteral("urn:book:1", "published", new Literal("2026-08-16", XSD_DATE, null));
+
+        Literal name = (Literal) propNamed(rootById(editor.document(), "urn:person:1"), "name").values().get(0);
+        assertEquals("Ada", name.value());
+        assertEquals("en", name.language());
+        assertNull(name.datatype());
+
+        Literal published = (Literal) propNamed(rootById(editor.document(), "urn:book:1"), "published").values().get(0);
+        assertEquals("2026-08-16", published.value());
+        assertEquals(XSD_DATE, published.datatype());
+        assertNull(published.language());
+    }
+
+    @Test
+    void addTaggedLiteralBuildsaManyValuedAttributeOfTaggedLiterals() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addTaggedLiteral("urn:book:1", "altTitle", new Literal("EMF", null, "en"));
+        editor.addTaggedLiteral("urn:book:1", "altTitle", new Literal("EMF", null, "fr"));
+
+        List<Literal> alts = propNamed(rootById(editor.document(), "urn:book:1"), "altTitle").values()
+                .stream().map(Literal.class::cast).toList();
+        assertEquals(List.of("en", "fr"), alts.stream().map(Literal::language).toList());
+    }
+
+    @Test
+    void removeTaggedLiteralMatchesOntheTag() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addTaggedLiteral("urn:book:1", "altTitle", new Literal("EMF", null, "en"));
+        editor.addTaggedLiteral("urn:book:1", "altTitle", new Literal("EMF", null, "fr"));
+        editor.removeTaggedLiteral("urn:book:1", "altTitle", new Literal("EMF", null, "en")); // same text, different tag
+
+        List<Literal> alts = propNamed(rootById(editor.document(), "urn:book:1"), "altTitle").values()
+                .stream().map(Literal.class::cast).toList();
+        assertEquals(List.of("fr"), alts.stream().map(Literal::language).toList(), "the en-tagged value is gone, fr stays");
+    }
+
+    @Test
+    void appendMixedTaggedLiteralInterleavesaTaggedLiteralWithaReference() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.appendMixedTaggedLiteral("urn:book:1", "notes", new Literal("brouillon", null, "fr"));
+        editor.appendMixedReference("urn:book:1", "notes", "urn:person:1");
+
+        List<Value> notes = propNamed(rootById(editor.document(), "urn:book:1"), "notes").values();
+        assertEquals("brouillon", ((Literal) notes.get(0)).value());
+        assertEquals("fr", ((Literal) notes.get(0)).language());
+        assertEquals("urn:person:1", ((Ref) notes.get(1)).id());
+    }
+
+    @Test
+    void taggedLiteralEditsReplayExactly() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setTaggedLiteral("urn:person:1", "name", new Literal("Ada", null, "en"));
+        editor.addTaggedLiteral("urn:book:1", "published", new Literal("2026-08-16", XSD_DATE, null));
+        editor.appendMixedTaggedLiteral("urn:book:1", "notes", new Literal("brouillon", null, "fr"));
+        editor.appendMixedReference("urn:book:1", "notes", "urn:person:1");
+
+        ChangePackage changes = editor.changePackage(log());
+        Project replay = mapper.toProject(baseline());
+        changes.apply(replay);
+
+        assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
+                "tagged literals store and read back through the ordinary operation stream");
     }
 
     // --- the correctness proof: captured operations reproduce the edits exactly ----------------------------------

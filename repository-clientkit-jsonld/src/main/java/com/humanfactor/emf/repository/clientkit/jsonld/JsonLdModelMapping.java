@@ -197,7 +197,9 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     // its native value. Format: "@vellum:lit:" + ('L'|'T') + ':' + tagLength + ':' + tag + lexicalValue.
     private static final String LITERAL_ENVELOPE = RESERVED + "lit:";
 
-    private static Object encodeLiteral(Literal literal) {
+    // Package-private: the editor encodes a tagged literal to the same envelope so a tagged value stores and reads back
+    // through the ordinary literal path (an untagged literal is returned as its native scalar).
+    static Object encodeLiteral(Literal literal) {
         if (literal.datatype() == null && literal.language() == null) {
             return literal.value(); // untagged — store the native scalar as-is
         }

@@ -54,9 +54,13 @@ import java.util.Set;
  *       present; with just one kind these delegate to the plain literal/reference edits.</li>
  *   <li>{@link #remove} — delete a node and its owned containment subtree, detaching it from its owner.</li>
  * </ul>
- * Values within a single many-valued predicate are assumed <b>distinct</b> — the operation model removes by value —
- * matching the rest of the multi-valued surface. Tagged (language/datatype) literals are still outside this editing
- * surface — such documents round-trip through {@link JsonLdModelMapping}; the editor does not yet emit those operations.
+ * A {@code Tagged} variant of each literal edit ({@link #setTaggedLiteral}, {@link #addTaggedLiteral},
+ * {@link #removeTaggedLiteral}, {@link #appendMixedTaggedLiteral}) takes a {@link JsonLdDocument.Literal} carrying a
+ * {@code @language} or {@code @type} tag; the tag is encoded into the mapper's self-describing literal envelope, so a
+ * tagged value stores and reads back through the ordinary literal path with no extra operation kind.
+ *
+ * <p>Values within a single many-valued predicate are assumed <b>distinct</b> — the operation model removes by value —
+ * matching the rest of the multi-valued surface.
  *
  * <p>Not thread-safe; drive it from one editing thread, as a UI edit loop would. Composite/command grouping is a
  * {@code ProjectSpace} concern layered above, not modeled here.
@@ -169,6 +173,24 @@ public final class JsonLdEditor {
     }
 
     /**
+     * Sets a single-valued attribute to a tagged literal (a {@code @language}- or {@code @type}-tagged
+     * {@link JsonLdDocument.Literal}); an untagged literal behaves exactly like {@link #setLiteral}.
+     */
+    public void setTaggedLiteral(String nodeId, String predicate, JsonLdDocument.Literal literal) {
+        setLiteral(nodeId, predicate, JsonLdModelMapping.encodeLiteral(literal));
+    }
+
+    /** Adds a tagged literal to a many-valued (ordered) attribute; see {@link #addLiteral}. */
+    public void addTaggedLiteral(String nodeId, String predicate, JsonLdDocument.Literal literal) {
+        addLiteral(nodeId, predicate, JsonLdModelMapping.encodeLiteral(literal));
+    }
+
+    /** Removes a tagged literal from a many-valued attribute (or clears a scalar of that value); see {@link #removeLiteral}. */
+    public void removeTaggedLiteral(String nodeId, String predicate, JsonLdDocument.Literal literal) {
+        removeLiteral(nodeId, predicate, JsonLdModelMapping.encodeLiteral(literal));
+    }
+
+    /**
      * Appends a literal to a mixed predicate (one that interleaves literals and node values). If the predicate has no
      * node values yet, this is just a many-valued attribute append ({@link #addLiteral}); otherwise the literal joins
      * the list, the {@code @vellum:shape:} string gains an {@code L}, and the predicate is ordered.
@@ -187,6 +209,11 @@ public final class JsonLdEditor {
         recorded.add(new MultiAttributeOperation(element.id(), predicate, true, values.size(), List.of(value)));
         values.add(value);
         addOrdered(element, predicate);
+    }
+
+    /** Appends a tagged literal to a mixed predicate; the tag rides in the literal envelope. See {@link #appendMixedLiteral}. */
+    public void appendMixedTaggedLiteral(String nodeId, String predicate, JsonLdDocument.Literal literal) {
+        appendMixedLiteral(nodeId, predicate, JsonLdModelMapping.encodeLiteral(literal));
     }
 
     /**
