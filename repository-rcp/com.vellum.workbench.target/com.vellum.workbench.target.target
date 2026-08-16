@@ -104,6 +104,11 @@
          <unit id="org.eclipse.emf.codegen.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.codegen.ecore.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.common.feature.group" version="2.36.0.v20250629-1403"/>
+         <!-- JUnit 4 + Hamcrest for the SWTBot UI-test bundle (com.vellum.workbench.tests), which
+              Require-Bundles org.junit and org.hamcrest.core by their classic Orbit bundle names. Neither is
+              pulled into the target in a form that satisfies those exact bundle ids, so request them explicitly. -->
+         <unit id="org.junit" version="0.0.0"/>
+         <unit id="org.hamcrest.core" version="0.0.0"/>
       </location>
       <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
          <dependencies>
