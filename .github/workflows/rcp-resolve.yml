@@ -17,16 +17,29 @@
 #                       is what proves the resolve.
 name: rcp-resolve
 
+# Trigger policy is cost-aware (the Tycho resolve downloads p2 repos, compiles every bundle, and
+# materializes the product — minutes per run). During active local iteration a developer already
+# runs `mvn -Ptycho ... verify` by hand, so CI does NOT repeat the expensive resolve on every push:
+#   - push  -> fast manifest-lint only (seconds), and only when RCP files change;
+#   - PR / manual dispatch -> full lint + Tycho resolve, the authoritative pre-merge gate.
+# concurrency cancels a superseded in-flight run when you push again in quick succession.
 on:
   push:
     # The repo's default/trunk branch is the working branch below; main is kept for when a
-    # conventional mainline exists. Both trigger the resolve on push.
+    # conventional mainline exists.
     branches: [main, claude/emf-repository-spec-g0h856]
+    paths:
+      - 'repository-rcp/**'
+      - '.github/workflows/rcp-resolve.yml'
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: rcp-resolve-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   manifest-lint:
@@ -36,8 +49,10 @@ jobs:
       - name: Split-package / manifest-hygiene lint
         run: python3 repository-rcp/tools/check-split-packages.py
 
+  # Expensive: skipped on push (run it locally during iteration), runs on PR and manual dispatch.
   tycho-resolve:
     needs: manifest-lint
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
