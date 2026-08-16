@@ -22,27 +22,28 @@
      In the IDE this location requires the PDE "m2e Maven target" support (bundle org.eclipse.m2e.pde.target,
      shipped with the Eclipse IDE for RCP/Committers); reload the target after installing the artifacts.
 
-     Split-package firewall (ADR 0010). Consume Eclipse platform packages by Import-Package, and keep this closure
-     MINIMAL and EXPLICIT — request individual IUs (bundles / small features), never the org.eclipse.platform
-     umbrella feature — so no feature silently widens the closure and drags in a second exporter of a package.
+     Split-package firewall (ADR 0010). Consume Eclipse platform packages by Import-Package; add capability as
+     specific IUs and exclude the known *.compatibility* offenders, so no feature silently widens the closure with a
+     second exporter of a package that a bundle then imports ambiguously.
 
      One split is STRUCTURAL and cannot be curated away: the platform ships org.eclipse.ui, org.eclipse.ui.part and
      org.eclipse.ui.dialogs split across org.eclipse.ui.workbench (RCP tier) and org.eclipse.ui.ide (IDE tier), and
-     org.eclipse.ui.ide is legitimately in this target because the M11 UI-test bundle (com.vellum.workbench.tests)
-     uses org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot, whose bundle Require-Bundles org.eclipse.ui.ide. Because
-     both exporters are present, importing those three packages BY PACKAGE is ambiguous (JDT: "accessible from more
-     than one module: org.eclipse.ui.ide, org.eclipse.ui.workbench"). The workbench bundles therefore consume exactly
-     those three via Require-Bundle: org.eclipse.ui — naming the one bundle is the disambiguator, the sanctioned
-     ADR 0010 exception. Every other org.eclipse.ui.* package has a single exporter and stays on Import-Package.
+     org.eclipse.ui.ide is in this target for two independent reasons — the M11 UI-test bundle
+     (com.vellum.workbench.tests) uses org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot, whose bundle Require-Bundles
+     org.eclipse.ui.ide, AND org.eclipse.platform.feature.group (below) carries the IDE tier. Because both exporters
+     are present, importing those three packages BY PACKAGE is ambiguous (JDT: "accessible from more than one module:
+     org.eclipse.ui.ide, org.eclipse.ui.workbench"). The workbench bundles therefore consume exactly those three via
+     Require-Bundle: org.eclipse.ui — naming the one bundle is the disambiguator, the sanctioned ADR 0010 exception.
+     Every other org.eclipse.ui.* package has a single exporter and stays on Import-Package.
 
-     Consequently this target requests NO org.eclipse.platform.feature.group: it is the IDE-tier umbrella, it is not
-     in the shipped product (the .product ships org.eclipse.rcp + the EMF features only), and the one platform-tier
-     package the workbench actually imports — org.eclipse.ui.views.properties, used by emf's ReflectiveModelEditor —
-     is pulled in as the explicit minimal IU org.eclipse.ui.views (which does NOT depend on org.eclipse.ui.ide, so it
-     adds no split). The org.eclipse.ui.ide the SWTBot finder needs still resolves transitively from the 2025-09
-     release repository (Eclipse 2025-09 == platform 4.37, so the former separate eclipse/updates/4.37 location was
-     redundant and has been removed). If a future feature must add IDE-tier bundles, exclude the *.compatibility*
-     variants and prefer minimal IUs to keep this firewall intact.
+     A note on curation limits, learned from a Tycho resolve. An earlier pass dropped org.eclipse.platform.feature.group
+     as a redundant umbrella and tried to name just org.eclipse.ui.views (for the one platform-tier package the
+     workbench imports, org.eclipse.ui.views.properties in emf's ReflectiveModelEditor). The resolve rejected it:
+     org.eclipse.ui.views.properties had no exporter — the standalone IU did not materialize in Tycho's planner — and
+     the emf bundle failed to resolve. So platform.feature.group is RETAINED: it reliably provides the property-sheet
+     package and the broader platform surface dev/app/tests need. The genuine curation win was folding the redundant
+     eclipse/updates/4.37 location into releases/2025-09 (Eclipse 2025-09 == platform 4.37). The split it carries is
+     handled by the Require-Bundle exception above, not by trying to exclude the IDE tier (SWTBot needs it regardless).
    -->
    <locations>
       <!--
@@ -68,11 +69,13 @@
       <location includeAllPlatforms="false" includeConfigurePhase="true" includeMode="planner" includeSource="true" type="InstallableUnit">
          <repository location="https://download.eclipse.org/releases/2025-09"/>
          <unit id="org.eclipse.rcp.feature.group" version="0.0.0"/>
-         <!-- org.eclipse.ui.views: the sole platform-tier package the workbench imports
-              (org.eclipse.ui.views.properties, used by emf's ReflectiveModelEditor). Named as a minimal IU
-              instead of pulling the org.eclipse.platform umbrella (ADR 0010 phase 3 target curation); it does
-              NOT depend on org.eclipse.ui.ide, so it introduces no split package. -->
-         <unit id="org.eclipse.ui.views" version="0.0.0"/>
+         <!-- org.eclipse.platform.feature.group: the IDE-tier platform. Required, not redundant — a Tycho
+              resolve proved it: it uniquely provides org.eclipse.ui.views.properties (emf's ReflectiveModelEditor)
+              and the broader platform surface dev/app/tests need, and a standalone org.eclipse.ui.views IU did NOT
+              resolve in Tycho's planner. It also carries org.eclipse.ui.ide, but that tier is already present via
+              the SWTBot eclipse finder, so this adds no new split — the org.eclipse.ui* split is handled by the
+              Require-Bundle: org.eclipse.ui exception in the workbench manifests (see the header note). -->
+         <unit id="org.eclipse.platform.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.equinox.executable.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.ecore.feature.group" version="0.0.0"/>
          <unit id="org.eclipse.emf.edit.ui.feature.group" version="0.0.0"/>

@@ -234,17 +234,21 @@ smallest first:
    bundle (`com.vellum.workbench.tests`) uses `org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot`, whose bundle
    `Require-Bundle`s `org.eclipse.ui.ide` — so the IDE tier is legitimately in the target and cannot be curated away. Both
    exporters of the trio are always present; `Require-Bundle: org.eclipse.ui` is the standing answer, not a stopgap.
-3. **Curate the target's excludes — DONE.** The `.target` header now documents the split-package firewall, the
-   minimal-IU convention, and the `*.compatibility*` exclusion rule where it is enforced. The concrete curation: the
-   redundant `org.eclipse.platform.feature.group` umbrella (and its separate `eclipse/updates/4.37` location — Eclipse
-   2025-09 *is* platform 4.37, so the release repo already served it) was **removed**, and the one platform-tier package
-   the workbench imports — `org.eclipse.ui.views.properties` (emf's `ReflectiveModelEditor`) — is now pulled by the
-   explicit minimal IU `org.eclipse.ui.views`, which carries no dependency on `org.eclipse.ui.ide` and so adds no split.
-   The target closure now matches the shipped product (`org.eclipse.rcp` + the EMF features; no IDE umbrella). What this
-   curation did *not* do — and cannot — is remove `org.eclipse.ui.ide`: the SWTBot `eclipse` finder needs it (see the
-   split-package note above), so it resolves transitively from the 2025-09 repo and the `org.eclipse.ui` `Require-Bundle`
-   exception stays. *(Authored, not resolve-tested here — the RCP tree is Tycho-only; validate with a target resolve,
-   which phase 4 automates.)*
+3. **Curate the target's excludes — DONE (bounded by a resolve).** The `.target` header now documents the split-package
+   firewall, the IU convention, and the `*.compatibility*` exclusion rule where it is enforced. The genuine curation
+   win: fold the redundant `eclipse/updates/4.37` location into `releases/2025-09` (Eclipse 2025-09 *is* platform 4.37,
+   so one release repo serves both), leaving two repositories (2025-09 + SWTBot) instead of three.
+   **A first pass overreached and a Tycho resolve corrected it — the phase-4 guard working as designed.** That pass also
+   dropped `org.eclipse.platform.feature.group` as a "redundant umbrella" and named just `org.eclipse.ui.views` for the
+   one platform-tier package the workbench imports (`org.eclipse.ui.views.properties`, emf's `ReflectiveModelEditor`).
+   The resolve rejected it: `org.eclipse.ui.views.properties` had **no exporter** — the standalone IU did not
+   materialize in Tycho's planner — and the `emf` bundle failed to resolve (`Unresolved requirement: Import-Package:
+   org.eclipse.ui.views.properties`). So `org.eclipse.platform.feature.group` is **retained**: it reliably provides the
+   property-sheet package and the broader platform surface `dev`/`app`/`tests` also need. The lesson refines this ADR:
+   target curation is real but bounded — you cannot always shrink an umbrella to a hand-picked IU set without a resolve
+   to prove co-installability, and the split it carries is handled by the `Require-Bundle: org.eclipse.ui` exception,
+   not by excluding the IDE tier (SWTBot needs it regardless). The `ui` bundle compiled cleanly in the same resolve,
+   confirming that exception against a real target.
 4. **CI guard — DONE.** The `rcp-resolve` workflow (`.github/workflows/rcp-resolve.yml`) gates every push and PR with
    two stages. First a fast, offline **manifest-hygiene lint** (`repository-rcp/tools/check-split-packages.py`) that
    encodes this ADR's invariant directly — no split-trio package may appear in any `Import-Package`, a bundle whose
