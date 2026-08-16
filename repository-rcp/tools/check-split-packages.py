@@ -9,17 +9,17 @@ resolve (only a resolve catches transitive-supertype and method-chain deps); it 
 Checks, per bundle (ui, app, emf, dev, tests):
   1. Header well-formedness  — Import-Package / Require-Bundle unfold cleanly, no empty tokens
      (a stray trailing comma or blank continuation line).
-  2. Split-package invariant — the platform ships org.eclipse.ui, org.eclipse.ui.part and
-     org.eclipse.ui.dialogs split across org.eclipse.ui.workbench and org.eclipse.ui.ide, and
-     both are in the target (SWTBot's eclipse finder needs ui.ide). So NONE of those three may
-     appear in Import-Package; a bundle whose source uses them MUST name org.eclipse.ui in
-     Require-Bundle instead. (ADR 0010.)
+  2. Split-package invariant — the platform ships several org.eclipse.ui* packages (org.eclipse.ui,
+     org.eclipse.ui.part, org.eclipse.ui.dialogs, org.eclipse.ui.actions) split across
+     org.eclipse.ui.workbench and org.eclipse.ui.ide, and both are in the target (SWTBot's eclipse
+     finder needs ui.ide). So NONE of them may appear in Import-Package; a bundle whose source uses
+     them MUST name org.eclipse.ui in Require-Bundle instead. (ADR 0010.)
   3. Import coverage         — every org.eclipse.* / org.osgi.* package a bundle's source imports
      is either listed in its Import-Package or provided by a Require-Bundle entry (a bundle's
      symbolic name prefixes the packages it exports, e.g. Require-Bundle: org.eclipse.swtbot.
      swt.finder covers org.eclipse.swtbot.swt.finder.widgets, and Require-Bundle: org.eclipse.ui
-     covers the split trio). Catches a dropped direct import. Transitive/supertype deps are out of
-     scope here — that is the Tycho resolve's job.
+     covers the split packages). Catches a dropped direct import. Transitive/supertype deps are out
+     of scope here — that is the Tycho resolve's job.
 
 Exit non-zero on any violation. Intended to run in CI (see .github/workflows/rcp-resolve.yml)
 and to be runnable by hand: `python3 repository-rcp/tools/check-split-packages.py`.
@@ -32,9 +32,16 @@ import sys
 
 # Packages the Eclipse platform ships split across org.eclipse.ui.workbench and org.eclipse.ui.ide.
 # Both exporters are always present in the target, so these must be consumed by Require-Bundle
-# (naming the one bundle), never by Import-Package. See ADR 0010.
-SPLIT_TRIO = {"org.eclipse.ui", "org.eclipse.ui.part", "org.eclipse.ui.dialogs"}
-SPLIT_OWNER_BUNDLE = "org.eclipse.ui"  # the workbench bundle that disambiguates the trio
+# (naming the one bundle), never by Import-Package. See ADR 0010. This set is empirical: each entry
+# was confirmed by a Tycho resolve failing on it (org.eclipse.ui.actions — ActionFactory in the
+# workbench, IDE actions like BuildAction in org.eclipse.ui.ide — was the fourth to surface).
+SPLIT_PACKAGES = {
+    "org.eclipse.ui",
+    "org.eclipse.ui.part",
+    "org.eclipse.ui.dialogs",
+    "org.eclipse.ui.actions",
+}
+SPLIT_OWNER_BUNDLE = "org.eclipse.ui"  # the workbench bundle that disambiguates these packages
 
 RCP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLES = [
@@ -119,19 +126,19 @@ def check_bundle(bundle: str) -> list[str]:
     if req_empty:
         errs.append(f"{bundle}: Require-Bundle has an empty token (stray trailing comma?)")
 
-    # 2. Split-package invariant: no trio package in Import-Package.
-    for pkg in sorted(import_set & SPLIT_TRIO):
+    # 2. Split-package invariant: no split package in Import-Package.
+    for pkg in sorted(import_set & SPLIT_PACKAGES):
         errs.append(
             f"{bundle}: '{pkg}' is a platform split package (workbench+ide) and must NOT be in "
             f"Import-Package; consume it via Require-Bundle: {SPLIT_OWNER_BUNDLE} (ADR 0010)."
         )
 
     used = source_packages(bundle_dir)
-    uses_trio = used & SPLIT_TRIO
+    uses_trio = used & SPLIT_PACKAGES
     if uses_trio and SPLIT_OWNER_BUNDLE not in require_set:
         errs.append(
             f"{bundle}: source uses split package(s) {sorted(uses_trio)} but Require-Bundle does "
-            f"not name '{SPLIT_OWNER_BUNDLE}'; add it so the trio resolves unambiguously (ADR 0010)."
+            f"not name '{SPLIT_OWNER_BUNDLE}'; add it so the split packages resolve unambiguously (ADR 0010)."
         )
 
     # 3. Import coverage for non-split platform packages. A package is covered if it is imported
@@ -140,7 +147,7 @@ def check_bundle(bundle: str) -> list[str]:
         return any(pkg == r or pkg.startswith(r + ".") for r in require_set)
 
     for pkg in sorted(used):
-        if pkg in SPLIT_TRIO:
+        if pkg in SPLIT_PACKAGES:
             continue  # governed by the Require-Bundle check above
         if pkg not in import_set and not provided_by_require(pkg):
             errs.append(

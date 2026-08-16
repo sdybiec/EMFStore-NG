@@ -224,8 +224,11 @@ smallest first:
    This is the case ADR 0001's SPI discipline and this ADR's own exception clause exist for: a package the platform ships
    split, with both exporters in the target, is a **genuine `Require-Bundle` exception** — naming the one bundle
    (`Require-Bundle: org.eclipse.ui`, the workbench) is the disambiguator, exactly the coupling `Import-Package` cannot
-   express. The fix, applied to all four bundles: `org.eclipse.ui` added to `Require-Bundle`; the split trio removed from
-   `Import-Package` (only the packages each bundle uses — `ui`/`emf` all three, `dev` `ui`+`part`, `app` `ui`). Every
+   express. The fix, applied to all four bundles: `org.eclipse.ui` added to `Require-Bundle`; the split packages removed
+   from `Import-Package` (only the ones each bundle uses). The split set is empirical — each entry was confirmed by a
+   Tycho resolve failing on it — and grew to four: `org.eclipse.ui`, `org.eclipse.ui.part`, `org.eclipse.ui.dialogs`,
+   and `org.eclipse.ui.actions` (`ActionFactory` in the workbench, IDE actions like `BuildAction` in `org.eclipse.ui.ide`;
+   this one only surfaced when the `app` bundle reached the compiler). Every
    *other* single-exporter `org.eclipse.ui.*` package (`handlers`, `services`, `plugin`, `preferences`, `actions`,
    `application`, `commands`, `progress`) stays on `Import-Package`. Note this is the mirror image of the failure
    Require-Bundle usually causes — here `Require-Bundle` *resolves* a split that blanket `Import-Package` *exposed*.
