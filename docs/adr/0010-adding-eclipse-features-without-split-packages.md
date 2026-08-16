@@ -190,9 +190,9 @@ smallest first:
 
    **`Require-Bundle` → `Import-Package` migration — DONE, validated by a Tycho resolve.** Every `org.eclipse.*`
    platform `Require-Bundle` across the four bundles (`ui`, `app`, `emf`, `dev`) is converted to `Import-Package` of the
-   exact packages each bundle uses; the only `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
-   `com.humanfactor.emf.repository-clientkit`) — single-owner graphs that are not split-package sources, the sanctioned
-   exception. Method: enumerate each bundle's `org.eclipse.*` imports, then hunt the implicit dependencies static
+   exact packages each bundle uses; the `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
+   `com.humanfactor.emf.repository-clientkit`) plus one platform exception, `org.eclipse.ui` — see the split-package note
+   below. Method: enumerate each bundle's `org.eclipse.*` imports, then hunt the implicit dependencies static
    `import` analysis misses — functional-interface SAMs used via lambda (`org.eclipse.swt.events` for `addModifyListener`
    in `ui`; `org.eclipse.jface.operation`'s `IRunnableWithProgress` in `emf`) and types named only through a method
    chain (`org.eclipse.ui.progress`'s `IProgressService` in `emf`).
@@ -208,8 +208,35 @@ smallest first:
    the RCP tree is Tycho-only and does not build in the headless reactor, so an authored manifest MUST be validated by a
    Tycho resolve — the implicit-dependency hunt is thorough but a resolve is the only complete check, which is exactly
    what phase 4 automates.
+
+   **Split-package correction — `org.eclipse.ui` stays on `Require-Bundle` by exception.** A second resolve pass surfaced
+   the sharpest limit of the Import-Package-first rule, and it refines this ADR's thesis. The rule "consume platform
+   packages by `Import-Package`" is split-safe **only when the target platform has a single exporter of that package.**
+   Three packages violate that precondition: the Eclipse platform *itself* ships `org.eclipse.ui`, `org.eclipse.ui.part`,
+   and `org.eclipse.ui.dialogs` **split across two bundles** — `org.eclipse.ui.workbench` (RCP tier) and
+   `org.eclipse.ui.ide` (IDE tier). Our target pulls both, via `org.eclipse.rcp.feature.group` and
+   `org.eclipse.platform.feature.group` respectively (e.g. `FileEditorInput` lives in package `org.eclipse.ui.part` but
+   bundle `org.eclipse.ui.ide`). Importing those three *by package* is therefore ambiguous, and JDT's module graph reports
+   `The package org.eclipse.ui is accessible from more than one module: org.eclipse.ui.ide, org.eclipse.ui.workbench` —
+   then refuses to bind **any** type in them, cascading into "`ViewPart` cannot be resolved," "`createPartControl` must
+   override," "hierarchy inconsistent," and every `getSite()`-undefined error across all `ViewPart` subclasses.
+
+   This is the case ADR 0001's SPI discipline and this ADR's own exception clause exist for: a package the platform ships
+   split, with both exporters in the target, is a **genuine `Require-Bundle` exception** — naming the one bundle
+   (`Require-Bundle: org.eclipse.ui`, the workbench) is the disambiguator, exactly the coupling `Import-Package` cannot
+   express. The fix, applied to all four bundles: `org.eclipse.ui` added to `Require-Bundle`; the split trio removed from
+   `Import-Package` (only the packages each bundle uses — `ui`/`emf` all three, `dev` `ui`+`part`, `app` `ui`). Every
+   *other* `org.eclipse.ui.*` package (`handlers`, `services`, `plugin`, `preferences`, `actions`, `application`,
+   `commands`, `progress`, `views.properties`) stays on `Import-Package`: each has a single exporter and JDT bound it
+   without complaint. Note this is the mirror image of the failure Require-Bundle usually causes — here `Require-Bundle`
+   *resolves* a split that blanket `Import-Package` *exposed*. The cleaner long-term firewall is phase 3: nothing on the
+   client path uses `org.eclipse.ui.ide` (one Javadoc mention), so curating the target to exclude the IDE tier would
+   restore a single exporter and let even these three return to `Import-Package`.
 3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
-   `.target` file's header, so the firewall is documented where it is enforced.
+   `.target` file's header, so the firewall is documented where it is enforced. **Candidate:** drop
+   `org.eclipse.platform.feature.group` (unused IDE tier; source of the `org.eclipse.ui*` split) in favor of the specific
+   platform IUs the client actually needs, which would let the phase-2 `org.eclipse.ui` `Require-Bundle` exception revert
+   to `Import-Package`.
 4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
    imports a split package, so a regression is caught at build time, not at product launch.
 
