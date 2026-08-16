@@ -65,10 +65,10 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     public static final ModelElementId DOCUMENT_ROOT = ModelElementId.fromString(RESERVED + "document-root");
 
     private static final String DOCUMENT_TYPE = RESERVED + "Document";
-    private static final String CONTAINS = RESERVED + "contains";      // the root's containment feature
+    static final String CONTAINS = RESERVED + "contains";      // the root's containment feature (shared with JsonLdEditor)
     private static final String UNTYPED = RESERVED + "untyped";        // element type for a node with no @type
-    private static final String RK_OWNER = RESERVED + "owner";         // id of the element that embedded this node
-    private static final String RK_OWNER_FEATURE = RESERVED + "ownerFeature"; // the predicate it was embedded under
+    static final String RK_OWNER = RESERVED + "owner";         // id of the element that embedded this node
+    static final String RK_OWNER_FEATURE = RESERVED + "ownerFeature"; // the predicate it was embedded under
     private static final String RK_ORDERED = RESERVED + "ordered";     // space-joined @list reference predicates
     private static final String SHAPE_PREFIX = RESERVED + "shape:";     // per mixed predicate: 'L'/'N' value order
 
@@ -251,8 +251,8 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         }
         // Pure many-valued literals (skip a predicate that is mixed — reconstructed below).
         for (Map.Entry<String, List<Object>> multi : element.allMultiAttributes().entrySet()) {
-            if (isReserved(multi.getKey()) || shapes.containsKey(multi.getKey())) {
-                continue;
+            if (isReserved(multi.getKey()) || shapes.containsKey(multi.getKey()) || multi.getValue().isEmpty()) {
+                continue; // an emptied many-valued feature is absent, symmetric with toProject skipping empties
             }
             List<Value> values = new ArrayList<>();
             for (Object literal : multi.getValue()) {
@@ -263,8 +263,8 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         // Pure node-valued predicates (skip a predicate that is mixed — reconstructed below).
         for (Map.Entry<String, List<ModelElementId>> reference : element.allReferences().entrySet()) {
             String predicate = reference.getKey();
-            if (isReserved(predicate) || shapes.containsKey(predicate)) {
-                continue;
+            if (isReserved(predicate) || shapes.containsKey(predicate) || reference.getValue().isEmpty()) {
+                continue; // an emptied reference feature is absent, symmetric with toProject skipping empties
             }
             List<Value> values = new ArrayList<>();
             for (ModelElementId childId : reference.getValue()) {
@@ -373,6 +373,42 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
 
     private static boolean isReserved(String feature) {
         return feature.startsWith(RESERVED);
+    }
+
+    // --- shared with JsonLdEditor (the change-capturing editor) --------------------------------------------------
+
+    /** True when a predicate/type name is an internal {@code @vellum:*} feature the editor must not touch. */
+    static boolean isReservedFeature(String feature) {
+        return isReserved(feature);
+    }
+
+    /** JSON {@code @id} → the id stored in the Project (skolemizing a blank node), for the editor. */
+    static ModelElementId storedId(String jsonId) {
+        return ModelElementId.fromString(toIri(jsonId));
+    }
+
+    /** Stored id → JSON {@code @id} (de-skolemizing a blank node), for the editor. */
+    static String jsonId(ModelElementId storedId) {
+        return fromIri(storedId.value());
+    }
+
+    /**
+     * Builds the element subtree for {@code node} embedded under {@code ownerId} via {@code ownerFeature} — using the
+     * exact same encoding as {@link #toProject} (skolemized ids, {@code RK_OWNER}/{@code RK_OWNER_FEATURE} back-pointers,
+     * literal/reference/containment split) — and returns every created element, the node's own element first. Used by
+     * {@link JsonLdEditor} to record a create as an operation rather than re-deriving the encoding.
+     */
+    List<ModelElement> writeSubtree(Node node, ModelElementId ownerId, String ownerFeature) {
+        InMemoryProject scratch = new InMemoryProject();
+        ModelElementId rootId = writeNode(scratch, node, ownerId, ownerFeature);
+        List<ModelElement> elements = new ArrayList<>();
+        elements.add(scratch.element(rootId)); // the node's own element first
+        for (ModelElementId id : scratch.elementIds()) {
+            if (!id.equals(rootId)) {
+                elements.add(scratch.element(id)); // embedded descendants
+            }
+        }
+        return elements;
     }
 
     private static Set<String> split(Object spaceJoined) {

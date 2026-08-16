@@ -1,0 +1,180 @@
+package com.humanfactor.emf.repository.clientkit.jsonld;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Embedded;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Literal;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Node;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Property;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Ref;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Value;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The change-capturing JSON-LD editor (ADR 0009): each JSON-LD edit emits the exact operation for it, and applying the
+ * captured operations to a fresh baseline reproduces the edited document — high fidelity, not a snapshot diff.
+ */
+class JsonLdEditorTest {
+
+    private static final String SCHEMA = "http://example.org/library";
+    private final JsonLdModelMapping mapper = new JsonLdModelMapping(SCHEMA);
+
+    // --- fixture builders ----------------------------------------------------------------------------------------
+
+    private static Property p(String predicate, Value... values) {
+        return new Property(predicate, false, List.of(values));
+    }
+
+    private static Node node(String id, String type, Property... properties) {
+        return new Node(id, type, List.of(properties));
+    }
+
+    /** A book with a title, a cross-reference author, and one embedded chapter; plus the author node as a root. */
+    private JsonLdDocument baseline() {
+        Node chapter = node("urn:ch:1", "Chapter", p("heading", new Literal("Intro")));
+        Node book = node("urn:book:1", "Book",
+                p("title", new Literal("EMF")),
+                p("author", new Ref("urn:person:1")),
+                p("chapters", new Embedded(chapter)));
+        Node ada = node("urn:person:1", "Person", p("name", new Literal("Ada")));
+        return new JsonLdDocument(SCHEMA, List.of(book, ada));
+    }
+
+    private static Node rootById(JsonLdDocument doc, String id) {
+        return doc.roots().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    private static Property propNamed(Node node, String predicate) {
+        return node.properties().stream().filter(pr -> pr.predicate().equals(predicate)).findFirst().orElseThrow();
+    }
+
+    private static LogMessage log() {
+        return new LogMessage("scott", Instant.parse("2026-08-16T00:00:00Z"), "edit");
+    }
+
+    // --- per-edit capture ----------------------------------------------------------------------------------------
+
+    @Test
+    void setLiteralEmitsOneAttributeOperationAndUpdatesTheDocument() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setLiteral("urn:book:1", "title", "EMF, 2nd ed.");
+
+        assertEquals(1, editor.operationCount(), "one logical edit -> one operation (not a whole-document diff)");
+        assertInstanceOf(AttributeOperation.class, editor.operations().get(0));
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("EMF, 2nd ed.", ((Literal) propNamed(book, "title").values().get(0)).value());
+    }
+
+    @Test
+    void setReferenceEmitsaSingleReferenceOperation() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setReference("urn:book:1", "author", "urn:person:2");
+
+        assertInstanceOf(SingleReferenceOperation.class, editor.operations().get(0));
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("urn:person:2", ((Ref) propNamed(book, "author").values().get(0)).id());
+    }
+
+    @Test
+    void addAndRemoveReferenceEmitMultiReferenceOperations() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addReference("urn:book:1", "related", "urn:person:1");
+        editor.addReference("urn:book:1", "related", "urn:person:2");
+        editor.removeReference("urn:book:1", "related", "urn:person:1");
+
+        assertEquals(3, editor.operationCount());
+        assertTrue(editor.operations().stream().allMatch(op -> op instanceof MultiReferenceOperation));
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals(List.of("urn:person:2"),
+                propNamed(book, "related").values().stream().map(v -> ((Ref) v).id()).toList());
+    }
+
+    @Test
+    void addChildCreatesaContainedNodeAndRecordsCreatePlusEdge() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        String id = editor.addChild("urn:book:1", "chapters",
+                node("urn:ch:2", "Chapter", p("heading", new Literal("Core"))));
+
+        assertEquals("urn:ch:2", id);
+        assertEquals(2, editor.operationCount(), "a create + a containment-edge add");
+        assertInstanceOf(CreateDeleteOperation.class, editor.operations().get(0));
+        assertInstanceOf(MultiReferenceOperation.class, editor.operations().get(1));
+        Node book = rootById(editor.document(), "urn:book:1");
+        List<String> chapterHeadings = propNamed(book, "chapters").values().stream()
+                .map(v -> ((Literal) propNamed(((Embedded) v).node(), "heading").values().get(0)).value())
+                .map(String.class::cast).sorted().toList();
+        assertEquals(List.of("Core", "Intro"), chapterHeadings);
+    }
+
+    @Test
+    void removeDeletesTheNodeAndDetachesItFromtheOwner() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.remove("urn:ch:1");
+
+        // a detach (MultiReference remove on the owner) + a delete (CreateDelete).
+        assertEquals(2, editor.operationCount());
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertTrue(book.properties().stream().noneMatch(pr -> pr.predicate().equals("chapters")),
+                "the sole chapter was removed, so the containment property is gone");
+    }
+
+    @Test
+    void reservedFeaturesAndNodesCannotBeEdited() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        assertThrows(IllegalArgumentException.class, () -> editor.setLiteral("urn:book:1", "@vellum:owner", "x"));
+        assertThrows(IllegalArgumentException.class, () -> editor.setLiteral("@vellum:document-root", "p", "x"));
+    }
+
+    // --- the correctness proof: captured operations reproduce the edits exactly ----------------------------------
+
+    @Test
+    void aBatchOfEditsReplaysOntoaFreshBaselineToTheIdenticalDocument() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+
+        editor.addRoot(node("urn:person:2", "Person", p("name", new Literal("Ed"))));
+        editor.setLiteral("urn:book:1", "title", "EMF, 2nd ed.");
+        editor.setReference("urn:book:1", "author", "urn:person:2");
+        editor.addReference("urn:book:1", "related", "urn:person:1");
+        editor.addReference("urn:book:1", "related", "urn:person:2");
+        editor.addChild("urn:book:1", "chapters", node("urn:ch:2", "Chapter", p("heading", new Literal("Core"))));
+        editor.remove("urn:ch:1");
+
+        ChangePackage changes = editor.changePackage(log());
+
+        // Replay the captured operations onto a fresh projection of the same baseline...
+        Project replay = mapper.toProject(baseline());
+        changes.apply(replay);
+
+        // ...and the result must equal the live edited document, order-insensitively (the canonical form).
+        assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
+                "the captured operations reproduce the edited state exactly — high-fidelity capture, not a diff");
+    }
+
+    @Test
+    void theReversedChangePackageUndoesTheEditsBackToTheBaseline() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setLiteral("urn:book:1", "title", "EMF, 2nd ed.");
+        editor.addChild("urn:book:1", "chapters", node("urn:ch:2", "Chapter", p("heading", new Literal("Core"))));
+        ChangePackage changes = editor.changePackage(log());
+
+        Project project = mapper.toProject(baseline());
+        changes.apply(project);
+        changes.reverse().apply(project); // undo
+
+        assertEquals(mapper.toModel(mapper.toProject(baseline())).canonical(), mapper.toModel(project).canonical(),
+                "applying then reversing the change package returns to the baseline");
+    }
+}

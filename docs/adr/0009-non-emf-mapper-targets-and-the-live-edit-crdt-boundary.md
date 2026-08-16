@@ -157,7 +157,9 @@ the architecture** for live collaboration.
 **Costs / risks**
 - **JSON-LD change capture still bifurcates.** Edited through a JSON-LD-aware/SHACL/form editor that emits operations,
   fidelity is high; ingested as edited `.jsonld` files, operations are snapshot-diffed — *sound* (matched by `@id`) but
-  coarser than live EMF editing. The mapper is easy; a **change-capturing editor** is the real work for high fidelity.
+  coarser than live EMF editing. The mapper is easy; a **change-capturing editor** is the real work for high fidelity —
+  now delivered as `JsonLdEditor` (see phase 2), so the operation-emitting side of the bifurcation exists; the
+  snapshot-differ for out-of-band `.jsonld` files is the remaining (lower-fidelity) half.
 - **The RDF adaptations are real design, not zero-cost.** Defaulting predicates to unordered and synthesizing a
   containment spine are decisions a naive mapper would get wrong; they must be part of the JSON-LD mapper's contract,
   not an afterthought.
@@ -206,8 +208,14 @@ authorizes, smallest first:
    a `JsonLdDocument`** (`JsonLdExpander`, `@context`/`@graph`/`@list`) is also built, as is the **plain-JSON
    `JsonBinding`** from [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md) — all four binding sources
    (`ExplicitBinding`, `SchemaAnnotationBinding`, `JsonApi`, `PositionalBinding`), with `JsonLift`/`JsonLower` and the
-   JSON:API `JsonApi`/`JsonApiLower` giving plain-JSON and JSON:API round-trips. This whole follow-up is **DONE**; a
-   change-capturing (operation-emitting) JSON/JSON-LD editor remains the open high-fidelity work.
+   JSON:API `JsonApi`/`JsonApiLower` giving plain-JSON and JSON:API round-trips. The **change-capturing editor**
+   (`JsonLdEditor`) is also built: JSON-LD-shaped edits (set/clear a literal or single reference, add/remove a
+   many-valued reference, add a contained child or root, remove a node + its subtree) each mutate a live `Project` and
+   record the exact Vellum operation in one step — the JSON-LD analogue of EMF's `NotificationChangeRecorder` /
+   `ApiChangeRecorder`. A replay test proves the captured operations, applied to a fresh baseline, reproduce the edited
+   document exactly, so the fine-grained change capture is preserved rather than degraded to snapshot-diff quality. This
+   whole follow-up is **DONE**; broadening the editor's surface (multi-valued attributes, mixed predicates, tagged
+   literals, reorders) and an out-of-band `.jsonld`-file snapshot-differ are the remaining lower-priority increments.
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 
