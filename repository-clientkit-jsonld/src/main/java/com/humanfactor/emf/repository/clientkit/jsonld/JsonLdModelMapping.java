@@ -312,7 +312,8 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         return shapes;
     }
 
-    private static String shapeKey(String predicate) {
+    /** The reserved attribute name holding the {@code L}/{@code N} interleaving shape for a mixed predicate (shared with JsonLdEditor). */
+    static String shapeKey(String predicate) {
         return SHAPE_PREFIX + predicate;
     }
 

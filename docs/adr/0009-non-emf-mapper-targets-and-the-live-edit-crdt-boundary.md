@@ -216,9 +216,11 @@ authorizes, smallest first:
    document exactly, so the fine-grained change capture is preserved rather than degraded to snapshot-diff quality. The
    editor's surface now also covers **many-valued attributes** (`addLiteral`/`removeLiteral`/`moveLiteral` →
    `MultiAttribute`/`MAttributeMove` operations, with scalar↔list migration and `@vellum:ordered` upkeep so a
-   JSON-array attribute round-trips). This whole follow-up is **DONE**; the remaining lower-priority increments are the
-   editor's few advanced cases (mixed literal/node predicates, tagged literals) and an out-of-band `.jsonld`-file
-   snapshot-differ.
+   JSON-array attribute round-trips), and **mixed literal/node predicates** (`appendMixedLiteral`/`appendMixedReference`/
+   `removeMixedAt`, maintaining the mapper's `@vellum:shape:` interleaving string, with scalar↔list migration and a
+   delegate-to-plain-edit path when only one kind is present). This whole follow-up is **DONE**; the remaining
+   lower-priority increments are the editor's last advanced case (tagged language/datatype literals) and an out-of-band
+   `.jsonld`-file snapshot-differ.
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 

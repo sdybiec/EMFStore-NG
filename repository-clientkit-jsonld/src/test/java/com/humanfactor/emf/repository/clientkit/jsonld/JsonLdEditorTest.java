@@ -206,6 +206,90 @@ class JsonLdEditorTest {
         assertFalse(propNamed(book, "keywords").ordered(), "a single scalar is unordered again");
     }
 
+    // --- mixed literal/node predicates ---------------------------------------------------------------------------
+
+    /** The kind of each value in a predicate's interleaving: 'L' for a literal, 'N' for a node value (ref/embedded). */
+    private static String shapeOf(Node node, String predicate) {
+        StringBuilder shape = new StringBuilder();
+        for (Value v : propNamed(node, predicate).values()) {
+            shape.append(v instanceof Literal ? 'L' : 'N');
+        }
+        return shape.toString();
+    }
+
+    @Test
+    void appendsInterleavedLiteralsAndReferencesUnderOnePredicate() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        // build "notes" = [ literal, ref, literal ] under a single predicate.
+        editor.appendMixedLiteral("urn:book:1", "notes", "draft");
+        editor.appendMixedReference("urn:book:1", "notes", "urn:person:1");
+        editor.appendMixedLiteral("urn:book:1", "notes", "review");
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("LNL", shapeOf(book, "notes"), "the literal/node interleaving is preserved");
+        List<Value> notes = propNamed(book, "notes").values();
+        assertEquals("draft", ((Literal) notes.get(0)).value());
+        assertEquals("urn:person:1", ((Ref) notes.get(1)).id());
+        assertEquals("review", ((Literal) notes.get(2)).value());
+    }
+
+    @Test
+    void appendingaReferenceToaScalarLiteralTurnsItMixed() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        // "title" starts as a single scalar literal "EMF"; appending a node value makes it a mixed [literal, ref].
+        editor.appendMixedReference("urn:book:1", "title", "urn:person:1");
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("LN", shapeOf(book, "title"));
+        assertEquals("EMF", ((Literal) propNamed(book, "title").values().get(0)).value());
+        assertEquals("urn:person:1", ((Ref) propNamed(book, "title").values().get(1)).id());
+    }
+
+    @Test
+    void singleKindAppendsDelegateToThePlainEdits() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.appendMixedLiteral("urn:book:1", "kw", "a");   // no node values -> a plain many-valued attribute
+        editor.appendMixedReference("urn:book:1", "rel", "urn:person:1"); // no literals -> a plain reference set
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("L", shapeOf(book, "kw"));
+        assertEquals("N", shapeOf(book, "rel"));
+        // neither carries a mixed shape: they read back as a pure attribute / pure reference.
+        assertTrue(propNamed(book, "kw").values().get(0) instanceof Literal);
+        assertTrue(propNamed(book, "rel").values().get(0) instanceof Ref);
+    }
+
+    @Test
+    void removeMixedAtDropsTheValueAtaPositionAndFixesTheShape() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.appendMixedLiteral("urn:book:1", "notes", "draft");
+        editor.appendMixedReference("urn:book:1", "notes", "urn:person:1");
+        editor.appendMixedLiteral("urn:book:1", "notes", "review");
+        editor.removeMixedAt("urn:book:1", "notes", 1); // remove the ref in the middle
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals("LL", shapeOf(book, "notes"));
+        assertEquals(List.of("draft", "review"),
+                propNamed(book, "notes").values().stream().map(v -> ((Literal) v).value()).toList());
+    }
+
+    @Test
+    void mixedPredicateEditsReplayExactly() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.appendMixedReference("urn:book:1", "title", "urn:person:1"); // scalar -> mixed [literal, ref]
+        editor.appendMixedLiteral("urn:book:1", "notes", "draft");
+        editor.appendMixedReference("urn:book:1", "notes", "urn:person:1");
+        editor.appendMixedLiteral("urn:book:1", "notes", "review");
+        editor.removeMixedAt("urn:book:1", "notes", 0);
+
+        ChangePackage changes = editor.changePackage(log());
+        Project replay = mapper.toProject(baseline());
+        changes.apply(replay);
+
+        assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
+                "mixed-predicate construction and trimming reproduce exactly through the operation stream");
+    }
+
     // --- the correctness proof: captured operations reproduce the edits exactly ----------------------------------
 
     @Test

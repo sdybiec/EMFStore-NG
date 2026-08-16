@@ -48,11 +48,15 @@ import java.util.Set;
  *       needed.</li>
  *   <li>{@link #addChild} / {@link #addRoot} — create a contained node (a subtree) under an owner predicate, or under
  *       the document root; encoded through the mapper so containment ownership matches {@code toProject} exactly.</li>
+ *   <li>{@link #appendMixedLiteral} / {@link #appendMixedReference} / {@link #removeMixedAt} — build and trim a
+ *       <em>mixed</em> predicate that interleaves literals and node values under one predicate, maintaining the
+ *       mapper's {@code @vellum:shape:} interleaving string. A predicate becomes mixed only when both kinds are
+ *       present; with just one kind these delegate to the plain literal/reference edits.</li>
  *   <li>{@link #remove} — delete a node and its owned containment subtree, detaching it from its owner.</li>
  * </ul>
- * Mixed literal/node predicates and tagged (language/datatype) literals are outside this editing surface — such
- * documents still round-trip through {@link JsonLdModelMapping}; the editor simply does not yet emit those specific
- * operations.
+ * Values within a single many-valued predicate are assumed <b>distinct</b> — the operation model removes by value —
+ * matching the rest of the multi-valued surface. Tagged (language/datatype) literals are still outside this editing
+ * surface — such documents round-trip through {@link JsonLdModelMapping}; the editor does not yet emit those operations.
  *
  * <p>Not thread-safe; drive it from one editing thread, as a UI edit loop would. Composite/command grouping is a
  * {@code ProjectSpace} concern layered above, not modeled here.
@@ -123,13 +127,7 @@ public final class JsonLdEditor {
         requireDataPredicate(predicate);
         Objects.requireNonNull(value, "value");
         ModelElement element = require(nodeId);
-        Object scalar = element.getAttribute(predicate);
-        if (scalar != null) { // migrate the single scalar into the list first, so the predicate lives in one storage
-            element.setAttribute(predicate, null);
-            recorded.add(new AttributeOperation(element.id(), predicate, scalar, null));
-            element.attributeValues(predicate).add(0, scalar);
-            recorded.add(new MultiAttributeOperation(element.id(), predicate, true, 0, List.of(scalar)));
-        }
+        migrateScalarToList(element, predicate); // so the predicate lives in one storage, not both
         List<Object> values = element.attributeValues(predicate);
         int index = values.size();
         values.add(value);
@@ -168,6 +166,82 @@ public final class JsonLdEditor {
         int i = Math.min(Math.max(newIndex, 0), values.size());
         values.add(i, value);
         recorded.add(new MAttributeMoveOperation(element.id(), predicate, value, oldIndex, i));
+    }
+
+    /**
+     * Appends a literal to a mixed predicate (one that interleaves literals and node values). If the predicate has no
+     * node values yet, this is just a many-valued attribute append ({@link #addLiteral}); otherwise the literal joins
+     * the list, the {@code @vellum:shape:} string gains an {@code L}, and the predicate is ordered.
+     */
+    public void appendMixedLiteral(String nodeId, String predicate, Object value) {
+        requireDataPredicate(predicate);
+        Objects.requireNonNull(value, "value");
+        ModelElement element = require(nodeId);
+        if (element.references(predicate).isEmpty()) {
+            addLiteral(nodeId, predicate, value); // no node values -> a plain many-valued attribute
+            return;
+        }
+        migrateScalarToList(element, predicate); // a mixed predicate keeps its literals in the list
+        appendShapeChar(element, predicate, 'L'); // record the shape from the pre-append counts, then append
+        List<Object> values = element.attributeValues(predicate);
+        recorded.add(new MultiAttributeOperation(element.id(), predicate, true, values.size(), List.of(value)));
+        values.add(value);
+        addOrdered(element, predicate);
+    }
+
+    /**
+     * Appends a node cross-reference to a mixed predicate. If the predicate has no literals yet, this is just a plain
+     * (unordered) reference add ({@link #addReference}); otherwise the reference joins the list, the
+     * {@code @vellum:shape:} string gains an {@code N}, and the predicate is ordered.
+     */
+    public void appendMixedReference(String nodeId, String predicate, String targetId) {
+        requireDataPredicate(predicate);
+        ModelElement element = require(nodeId);
+        if (!hasLiterals(element, predicate)) {
+            addReference(nodeId, predicate, targetId); // no literals -> a plain reference set
+            return;
+        }
+        migrateScalarToList(element, predicate);
+        appendShapeChar(element, predicate, 'N');
+        ModelElementId target = JsonLdModelMapping.storedId(targetId);
+        List<ModelElementId> refs = element.references(predicate);
+        recorded.add(new MultiReferenceOperation(element.id(), predicate, true, refs.size(), List.of(target)));
+        refs.add(target);
+        addOrdered(element, predicate);
+    }
+
+    /**
+     * Removes the value at interleaved {@code position} from a mixed predicate, updating the {@code @vellum:shape:}
+     * string. A no-op when the predicate is not mixed or {@code position} is out of range.
+     */
+    public void removeMixedAt(String nodeId, String predicate, int position) {
+        requireDataPredicate(predicate);
+        ModelElement element = require(nodeId);
+        String shapeAttr = JsonLdModelMapping.shapeKey(predicate);
+        if (!(element.getAttribute(shapeAttr) instanceof String shape)
+                || position < 0 || position >= shape.length()) {
+            return;
+        }
+        char kind = shape.charAt(position);
+        int subIndex = 0;
+        for (int i = 0; i < position; i++) {
+            if (shape.charAt(i) == kind) {
+                subIndex++;
+            }
+        }
+        if (kind == 'L') {
+            Object value = element.attributeValues(predicate).get(subIndex);
+            element.attributeValues(predicate).remove(value); // by value: values are distinct within a predicate
+            recorded.add(new MultiAttributeOperation(element.id(), predicate, false, subIndex, List.of(value)));
+        } else {
+            ModelElementId value = element.references(predicate).get(subIndex);
+            element.references(predicate).remove(value);
+            recorded.add(new MultiReferenceOperation(element.id(), predicate, false, subIndex, List.of(value)));
+        }
+        String updated = shape.substring(0, position) + shape.substring(position + 1);
+        Object newShape = updated.isEmpty() ? null : updated; // clear the shape when the predicate empties
+        element.setAttribute(shapeAttr, newShape);
+        recorded.add(new AttributeOperation(element.id(), shapeAttr, shape, newShape));
     }
 
     /** Sets (or clears, with {@code null}) a single-valued cross-reference, recording the previous target. */
@@ -298,6 +372,37 @@ public final class JsonLdEditor {
             ordered.addAll(Arrays.asList(s.split(" ")));
         }
         return ordered;
+    }
+
+    /** Migrates a single scalar attribute into the many-valued list (at index 0), so a predicate lives in one storage. */
+    private void migrateScalarToList(ModelElement element, String predicate) {
+        Object scalar = element.getAttribute(predicate);
+        if (scalar != null) {
+            element.setAttribute(predicate, null);
+            recorded.add(new AttributeOperation(element.id(), predicate, scalar, null));
+            element.attributeValues(predicate).add(0, scalar);
+            recorded.add(new MultiAttributeOperation(element.id(), predicate, true, 0, List.of(scalar)));
+        }
+    }
+
+    private static boolean hasLiterals(ModelElement element, String predicate) {
+        return element.getAttribute(predicate) != null || !element.attributeValues(predicate).isEmpty();
+    }
+
+    /** Extends the mixed-predicate shape by one {@code L}/{@code N}, from the pre-append counts, recording the change. */
+    private void appendShapeChar(ModelElement element, String predicate, char kind) {
+        String shapeAttr = JsonLdModelMapping.shapeKey(predicate);
+        Object oldShape = element.getAttribute(shapeAttr);
+        String base = oldShape instanceof String s ? s : synthesizeShape(element, predicate);
+        String updated = base + kind;
+        element.setAttribute(shapeAttr, updated);
+        recorded.add(new AttributeOperation(element.id(), shapeAttr, oldShape, updated));
+    }
+
+    /** The shape a homogeneous predicate implies: its literals ({@code L}) followed by its node values ({@code N}). */
+    private static String synthesizeShape(ModelElement element, String predicate) {
+        return "L".repeat(element.attributeValues(predicate).size())
+                + "N".repeat(element.references(predicate).size());
     }
 
     /** Removes {@code id} from its recorded owner's containment list, recording the detach. */
