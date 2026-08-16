@@ -155,12 +155,13 @@ the architecture** for live collaboration.
   can be delivered before committing to the full live-edit layer.
 
 **Costs / risks**
-- **JSON-LD change capture still bifurcates.** Edited through a JSON-LD-aware/SHACL/form editor that emits operations,
-  fidelity is high; ingested as edited `.jsonld` files, operations are snapshot-diffed — *sound* (matched by `@id`) but
-  coarser than live EMF editing. The mapper is easy; a **change-capturing editor** is the real work for high fidelity —
-  now delivered as `JsonLdEditor` (see phase 2), and the lower-fidelity half — the snapshot-differ for out-of-band
-  `.jsonld` files — is delivered as `JsonLdSnapshotDiffer`, so **both sides of the bifurcation now exist**: high
-  fidelity when edited through the editor, sound-but-coarser (`@id`-matched) when a file is ingested.
+- **JSON-LD change capture bifurcates by design — both paths are now built (was the open risk; now resolved).** The
+  cost this bullet flagged was that high-fidelity capture needs a real editor while file ingestion falls back to a
+  snapshot diff. Both are delivered: `JsonLdEditor` emits precise operations as edits happen (the mapper is easy; the
+  editor was the real work), and `JsonLdSnapshotDiffer` reconstructs operations from a before/after pair for files
+  edited out-of-band — *sound* because `@id`-matched, coarser by design. The remaining distinction is inherent, not a
+  gap: editing through Vellum is high fidelity, ingesting an externally-edited file is sound-but-coarser. Nothing about
+  the JSON-LD change-capture story is outstanding.
 - **The RDF adaptations are real design, not zero-cost.** Defaulting predicates to unordered and synthesizing a
   containment spine are decisions a naive mapper would get wrong; they must be part of the JSON-LD mapper's contract,
   not an afterthought.
