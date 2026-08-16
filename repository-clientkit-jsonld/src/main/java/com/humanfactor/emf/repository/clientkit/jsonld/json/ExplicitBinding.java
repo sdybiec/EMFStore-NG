@@ -22,11 +22,16 @@ public final class ExplicitBinding implements JsonBinding {
     private final String metamodelId;
     private final Map<String, Field> byName;
     private final String typeConstant;
+    private final String idField;
+    private final String typeField;
 
-    private ExplicitBinding(String metamodelId, Map<String, Field> byName, String typeConstant) {
+    private ExplicitBinding(String metamodelId, Map<String, Field> byName, String typeConstant,
+                            String idField, String typeField) {
         this.metamodelId = metamodelId;
         this.byName = byName;
         this.typeConstant = typeConstant;
+        this.idField = idField;
+        this.typeField = typeField;
     }
 
     public static Builder builder(String metamodelId) {
@@ -48,11 +53,23 @@ public final class ExplicitBinding implements JsonBinding {
         return typeConstant;
     }
 
+    @Override
+    public String idField(JsonPath at) {
+        return idField;
+    }
+
+    @Override
+    public String typeField(JsonPath at) {
+        return typeField;
+    }
+
     /** Declarative builder; an unlisted field defaults to {@link Kind#ATTRIBUTE}. */
     public static final class Builder {
         private final String metamodelId;
         private final Map<String, Field> byName = new HashMap<>();
         private String typeConstant;
+        private String idField;
+        private String typeField;
 
         private Builder(String metamodelId) {
             this.metamodelId = Objects.requireNonNull(metamodelId, "metamodelId");
@@ -61,12 +78,14 @@ public final class ExplicitBinding implements JsonBinding {
         /** The field whose value is each object's stable id. */
         public Builder id(String field) {
             byName.put(field, Field.of(Kind.ID));
+            this.idField = field;
             return this;
         }
 
         /** The field whose value is each object's type name (a tagged-union discriminator). */
         public Builder typeField(String field) {
             byName.put(field, Field.of(Kind.TYPE));
+            this.typeField = field;
             return this;
         }
 
@@ -89,7 +108,7 @@ public final class ExplicitBinding implements JsonBinding {
         }
 
         public ExplicitBinding build() {
-            return new ExplicitBinding(metamodelId, Map.copyOf(byName), typeConstant);
+            return new ExplicitBinding(metamodelId, Map.copyOf(byName), typeConstant, idField, typeField);
         }
     }
 }

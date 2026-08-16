@@ -4,8 +4,9 @@
   answers, keyed by `JsonPath`), `ExplicitBinding` (builder-configured, the house-JSON source), and `JsonLift` — which
   lifts a plain-JSON tree into a `JsonLdDocument` and reuses `JsonLdModelMapping` to reach a `Project`. This realizes
   the "converges on a thin JSON-LD" thesis directly. The sketch below anticipated a standalone `JsonModelMapping`; the
-  built form instead lifts-then-reuses, so nothing about the neutral round-trip is re-implemented. `JsonApiBinding` /
-  `SchemaAnnotationBinding` / `PositionalBinding` and the reverse (Project → plain JSON) lowering remain follow-ups;
+  built form instead lifts-then-reuses, so nothing about the neutral round-trip is re-implemented. The reverse is
+  `JsonLower`, so plain JSON round-trips (JSON → Project → JSON; identity/type written back into the bound fields,
+  arrays preserved). `JsonApiBinding` / `SchemaAnnotationBinding` / `PositionalBinding` sources remain follow-ups;
   positional identity is provided today by minting a blank id per un-ided object (skolemized by the mapper).
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),

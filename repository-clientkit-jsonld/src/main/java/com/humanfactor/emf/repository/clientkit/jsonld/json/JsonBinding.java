@@ -25,6 +25,16 @@ public interface JsonBinding {
         return null;
     }
 
+    /** The field name identity is written into when lowering back to JSON, or {@code null} to omit it (positional). */
+    default String idField(JsonPath at) {
+        return null;
+    }
+
+    /** The field name the type is written into when lowering back to JSON, or {@code null} to omit it. */
+    default String typeField(JsonPath at) {
+        return null;
+    }
+
     /** The role a JSON field plays in the model. */
     enum Kind {
         /** The field's value is the object's stable identity (its {@code @id}). */
