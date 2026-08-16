@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.actions.RemoteRoles;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -44,6 +45,10 @@ import org.eclipse.ui.services.IEvaluationService;
 public final class ModelRepositoriesView extends ViewPart {
 
     public static final String ID = "com.vellum.workbench.ui.modelRepositories";
+
+    // A transient listing failure on connect is logged to the platform log (ADR 0010, via the OSGi Log Service);
+    // the user can reconnect once the server is reachable.
+    private static final PlatformLog LOG = PlatformLog.forClass(ModelRepositoriesView.class);
 
     private TreeViewer viewer;
     private ModelRepositoriesModel model;
@@ -159,8 +164,7 @@ public final class ModelRepositoriesView extends ViewPart {
             setInput(rootFor(session));
             resolveRolesAsync();
         } catch (RuntimeException listingUnavailable) {
-            System.getLogger(ModelRepositoriesView.class.getName()).log(System.Logger.Level.WARNING,
-                    () -> "Model Repositories listing unavailable for " + session.connection().server().id(),
+            LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
                     listingUnavailable);
             setInput(rootFor(session)); // the server node with whatever the model last held (empty on first bind)
         }

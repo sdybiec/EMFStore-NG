@@ -167,9 +167,14 @@ conflicts rather than remove them.
 None committed by this ADR — it records the posture. The concrete, independently-shippable follow-ups it authorizes,
 smallest first:
 
-1. **Prove the pattern on logging.** Add a `PlatformLog` adapter over `org.osgi.service.log.LogService` (Import-Package
-   + DS) and route the workbench's background diagnostics through it, retiring the `System.Logger` workaround where
-   platform logging is wanted. One bundle, no `Require-Bundle` added.
+1. **Prove the pattern on logging. — DONE.** `com.vellum.workbench.ui.logging.PlatformLog` adapts the OSGi
+   `org.osgi.service.log` Log Service, added to the `ui` bundle by `Import-Package` (`org.osgi.service.log`,
+   `org.osgi.framework`) with **no `Require-Bundle`** — the concrete proof of the pattern. The `ui` bundle's three
+   `System.Logger` call sites (`WorkspaceContentProvider`, `ConflictPolicyService`, `ModelRepositoriesView`) now log
+   through it. Two deliberate refinements of the sketch: the workbench has no Declarative Services, so the
+   `LoggerFactory` is resolved via `FrameworkUtil` rather than DS (still pure `Import-Package`); and it degrades to
+   `System.Logger` when no log service is present, so a call is always safe. Rolling the same conversion across
+   `app` / `emf` / `dev` is folded into phase 2.
 2. **Convert one bundle to `Import-Package`.** Migrate `com.vellum.workbench.ui` (dropping the redundant
    `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list, then roll the same
    conversion across `app` / `emf` / `dev`.

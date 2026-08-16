@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
 import com.humanfactor.emf.repository.merge.JoinMergePolicy;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -59,9 +60,9 @@ public final class ConflictPolicyService {
     private volatile FeatureJoins featureJoins = FeatureJoins.none();
 
     // A declared join that throws (a mis-declared kind for the feature's value type) is delegated safely; this surfaces
-    // it so the broken declaration is discoverable. Uses System.Logger (routed to the platform log by Equinox), matching
-    // the bundle's background-logging convention, and dedupes per (feature, cause-type) so a merge storm can't spam.
-    private static final System.Logger LOG = System.getLogger(ConflictPolicyService.class.getName());
+    // it so the broken declaration is discoverable. Logs to the platform log through PlatformLog (ADR 0010; the OSGi Log
+    // Service, imported by package), and dedupes per (feature, cause-type) so a merge storm can't spam.
+    private static final PlatformLog LOG = PlatformLog.forClass(ConflictPolicyService.class);
     private final Set<String> loggedJoinMisfires = ConcurrentHashMap.newKeySet();
     private final JoinMisfireLog joinMisfires = new JoinMisfireLog();
     private final List<Runnable> misfireListeners = new CopyOnWriteArrayList<>();
@@ -69,8 +70,7 @@ public final class ConflictPolicyService {
         joinMisfires.record(feature, localValue, incomingValue, cause);   // for the Join Diagnostics view
         misfireListeners.forEach(Runnable::run);                          // notified off the UI thread; listeners marshal
         if (loggedJoinMisfires.add(feature + "|" + cause.getClass().getName())) {
-            LOG.log(System.Logger.Level.WARNING,
-                    "Feature-join declaration for \"" + feature + "\" misfired and was skipped; the conflict fell back "
+            LOG.warn("Feature-join declaration for \"" + feature + "\" misfired and was skipped; the conflict fell back "
                             + "to the configured policy. Values of type " + typeName(localValue) + " and "
                             + typeName(incomingValue) + " are not compatible with the declared convergence: " + cause,
                     cause);
