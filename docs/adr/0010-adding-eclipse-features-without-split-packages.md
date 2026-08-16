@@ -188,18 +188,26 @@ smallest first:
    `org.eclipse.core.runtime` for non-logging APIs (`emf`'s content-type registry and `Platform.getStateLocation`;
    `app`'s `Platform`/`URIUtil`) keep that `Require-Bundle` — trimming it is the migration part, not the logging part.
 
-   **`Require-Bundle` → `Import-Package` migration — DONE (pending a Tycho resolve).** Every `org.eclipse.*` platform
-   `Require-Bundle` across the four bundles (`ui`, `app`, `emf`, `dev`) is converted to `Import-Package` of the exact
-   packages each bundle uses; the only `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
+   **`Require-Bundle` → `Import-Package` migration — DONE, validated by a Tycho resolve.** Every `org.eclipse.*`
+   platform `Require-Bundle` across the four bundles (`ui`, `app`, `emf`, `dev`) is converted to `Import-Package` of the
+   exact packages each bundle uses; the only `Require-Bundle`s left are our own bundles (`com.vellum.workbench.ui`,
    `com.humanfactor.emf.repository-clientkit`) — single-owner graphs that are not split-package sources, the sanctioned
    exception. Method: enumerate each bundle's `org.eclipse.*` imports, then hunt the implicit dependencies static
    `import` analysis misses — functional-interface SAMs used via lambda (`org.eclipse.swt.events` for `addModifyListener`
    in `ui`; `org.eclipse.jface.operation`'s `IRunnableWithProgress` in `emf`) and types named only through a method
-   chain (`org.eclipse.ui.progress`'s `IProgressService` in `emf`). Unused platform requires were dropped outright
-   (`ui`/`dev` no longer touch `org.eclipse.core.runtime`). **This is authored, not compiled — the RCP tree is
-   Tycho-only and does not build in the headless reactor — so it MUST be validated by a Tycho resolve on a dev/CI
-   machine before it ships;** the implicit-dependency hunt is thorough but a resolve is the only complete check, which
-   is exactly what phase 4 automates.
+   chain (`org.eclipse.ui.progress`'s `IProgressService` in `emf`).
+
+   **A PDE/Tycho resolve confirmed the lesson that static analysis is insufficient.** The first migration pass had
+   dropped `org.eclipse.core.runtime` from `ui`/`dev` as "unused," but the resolve failed: `IAdaptable` is a *transitive
+   supertype* of every view class (`ViewPart` → `IWorkbenchPart` → `IAdaptable`), so dropping `core.runtime` broke the
+   whole `ViewPart` hierarchy and cascaded into `emf`'s casts/`instanceof` against `ui`'s view subclasses. Four implicit
+   deps only a resolve surfaces were added back as explicit `Import-Package`s: `org.eclipse.core.runtime` (`IAdaptable`
+   supertype) in `ui` and `dev`; `org.eclipse.swt.graphics` (`Device.isDisposed()`) in `dev`; `org.eclipse.jface.preference`
+   (`IPreferenceStore.getBoolean` via a preferences accessor) and `org.eclipse.osgi.service.datalocation` (`Location`, the
+   return type of `Platform.getInstanceLocation()`/`getInstallLocation()`) in `app`. Confirming the ADR's own warning:
+   the RCP tree is Tycho-only and does not build in the headless reactor, so an authored manifest MUST be validated by a
+   Tycho resolve — the implicit-dependency hunt is thorough but a resolve is the only complete check, which is exactly
+   what phase 4 automates.
 3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
    `.target` file's header, so the firewall is documented where it is enforced.
 4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
