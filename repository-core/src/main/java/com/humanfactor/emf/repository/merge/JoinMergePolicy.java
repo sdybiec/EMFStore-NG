@@ -1,9 +1,5 @@
 package com.humanfactor.emf.repository.merge;
 
-import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.operation.AttributeOperation;
-
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -56,47 +52,28 @@ public final class JoinMergePolicy implements HeadlessMergePolicy {
 
     /** A side-choice when the decision is one joinable single-valued register whose join selects a side; else empty. */
     private Optional<MergeChoice> registerChoice(Decision decision) {
-        Optional<AttributeOperation> local = soleAttributeWrite(decision.localOperations());
-        Optional<AttributeOperation> incoming = soleAttributeWrite(decision.incomingOperations());
-        if (local.isEmpty() || incoming.isEmpty()) {
-            return Optional.empty(); // not a clean 1:1 register write — leave it to the fallback
-        }
-        AttributeOperation l = local.get();
-        AttributeOperation i = incoming.get();
-        if (!l.featureName().equals(i.featureName()) || !l.modelElementId().equals(i.modelElementId())) {
-            return Optional.empty(); // different targets — not a single register decision
-        }
-        Object lv = l.newValue();
-        Object iv = i.newValue();
-        if (lv == null || iv == null) {
-            return Optional.empty(); // a join needs two values — a clear is not a register write
-        }
-        return joins.joinFor(l.featureName()).flatMap(join -> {
-            Object merged;
-            try {
-                merged = join.join(lv, iv);
-            } catch (RuntimeException joinFailed) {
-                // A mis-declared join over incompatible values (e.g. a max over incomparable types → ClassCastException).
-                // Surface it for diagnosis, then never let it abort the merge: fall through to the policy/wizard, which
-                // resolves the collision safely.
-                onMisfire.onMisfire(l.featureName(), lv, iv, joinFailed);
-                return Optional.empty();
-            }
-            if (iv.equals(merged)) {
-                return Optional.of(MergeChoice.ACCEPT_INCOMING);
-            }
-            if (lv.equals(merged)) {
-                return Optional.of(MergeChoice.ACCEPT_LOCAL);
-            }
-            return Optional.empty(); // join is a third value (a value-synthesizing CRDT) — out of Tier-A reach; delegate
-        });
+        return RegisterConflict.from(decision).flatMap(register ->
+                joins.joinFor(register.feature()).flatMap(join -> joinChoice(register, join)));
     }
 
-    /** The one attribute write in {@code ops} when that is all it is, else empty (a register decision is 1:1). */
-    private static Optional<AttributeOperation> soleAttributeWrite(List<AbstractOperation> ops) {
-        if (ops.size() != 1 || !(ops.get(0) instanceof AttributeOperation a)) {
+    /** The side the join selects for one register conflict, or empty (delegate) when it selects neither or throws. */
+    private Optional<MergeChoice> joinChoice(RegisterConflict register, JoinSemilattice<Object> join) {
+        Object merged;
+        try {
+            merged = join.join(register.localValue(), register.incomingValue());
+        } catch (RuntimeException joinFailed) {
+            // A mis-declared join over incompatible values (e.g. a max over incomparable types → ClassCastException).
+            // Surface it for diagnosis, then never let it abort the merge: fall through to the policy/wizard, which
+            // resolves the collision safely.
+            onMisfire.onMisfire(register.feature(), register.localValue(), register.incomingValue(), joinFailed);
             return Optional.empty();
         }
-        return Optional.of(a);
+        if (register.incomingValue().equals(merged)) {
+            return Optional.of(MergeChoice.ACCEPT_INCOMING);
+        }
+        if (register.localValue().equals(merged)) {
+            return Optional.of(MergeChoice.ACCEPT_LOCAL);
+        }
+        return Optional.empty(); // join is a third value (a value-synthesizing CRDT) — out of Tier-A reach; delegate
     }
 }

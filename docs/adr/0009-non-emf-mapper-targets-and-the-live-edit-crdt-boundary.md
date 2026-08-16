@@ -185,7 +185,7 @@ the architecture** for live collaboration.
 None committed by this ADR — it records direction and a boundary. The concrete, independently-shippable follow-ups it
 authorizes, smallest first:
 
-1. **`JoinMergePolicy` (CvRDT-on-selected-features). — Tier A DONE.** A merge policy that resolves a designated feature
+1. **`JoinMergePolicy` (CvRDT-on-selected-features). — Tiers A + B DONE.** A merge policy that resolves a designated feature
    by a supplied semilattice join, over the existing `FeatureConflictPolicy` / merge-policy seams. No core change.
    Sketched in [join-merge-policy-seam.md](../design/join-merge-policy-seam.md). Delivered end-to-end for the register
    joins (max/min/boolean-or/-and):
@@ -200,8 +200,16 @@ authorizes, smallest first:
      through a `MisfireListener` → the `System.Logger` warning, the kit `JoinMisfireLog`, and the **Join Diagnostics**
      view (auto-activated on the first misfire).
 
-   Tiers **B** (time-based LWW — needs commit metadata on `Decision`) and **C** (value-synthesizing joins: OR-set,
-   PN-counter, RGA — need a `Merge(synthesized-ops)` resolution in `Merger`) remain follow-ups.
+   Tier **B** (time-based LWW) is **DONE**: `Decision` now carries optional per-side commit metadata (the timestamps
+   the ADR flagged as the blocker), `Merger.merge(...)` has an overload that stamps decisions with the local/incoming
+   commit times, and `TimeBasedLwwPolicy` (declared via `LwwFeatures`, the sibling of `FeatureJoins`) keeps the later
+   writer for a declared single-valued register — a `HeadlessMergePolicy` decorator that composes ahead of / behind Tier
+   A (`new JoinMergePolicy(joins, new TimeBasedLwwPolicy(lww, fallback))`). Tier A's register-extraction is shared
+   through a `RegisterConflict` helper, and a missing-metadata declaration is surfaced to an `UnavailableListener`
+   (mirroring Tier A's misfire hook). Tie-breaks are configurable (default: keep the committed incoming); true
+   cross-client tie commutativity would need a totally-ordered tiebreak key (a Tier-B refinement). Tier **C**
+   (value-synthesizing joins: OR-set, PN-counter, RGA — need a `Merge(synthesized-ops)` resolution in `Merger`) remains
+   the one open tier.
 2. **`ModelMapper<JsonLdDocument>` in a new opt-in kit layer** (mirroring `repository-clientkit-emf`): `@id` → identity,
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in

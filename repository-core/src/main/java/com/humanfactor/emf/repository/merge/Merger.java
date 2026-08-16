@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,8 +48,20 @@ public final class Merger {
 
     public MergeResult merge(Project workspace, List<AbstractOperation> local,
                              List<AbstractOperation> incoming, HeadlessMergePolicy policy) {
+        return merge(workspace, local, incoming, policy, null, null);
+    }
+
+    /**
+     * As {@link #merge(Project, List, List, HeadlessMergePolicy)}, stamping every decision with the two sides' commit
+     * times — when the local edits and the incoming version were authored — so a {@link TimeBasedLwwPolicy} (ADR 0009
+     * Tier B) can keep the later writer. The two times apply to the whole local/incoming batch (per-operation commit
+     * metadata is a future refinement); pass {@code null} for either to leave that side's metadata unset.
+     */
+    public MergeResult merge(Project workspace, List<AbstractOperation> local,
+                             List<AbstractOperation> incoming, HeadlessMergePolicy policy,
+                             Instant localCommitTime, Instant incomingCommitTime) {
         ConflictResult conflicts = detector.detect(incoming, local);
-        List<Decision> decisions = buildDecisions(conflicts, local);
+        List<Decision> decisions = buildDecisions(conflicts, local, localCommitTime, incomingCommitTime);
 
         // Phase 1: resolve decisions (may abort without touching the workspace).
         Set<AbstractOperation> rejected = identitySet();
@@ -83,8 +96,9 @@ public final class Merger {
         return MergeResult.merged(decisions, kept);
     }
 
-    /** Groups hard conflicts into decisions (connected components of the conflict graph). */
-    private List<Decision> buildDecisions(ConflictResult conflicts, List<AbstractOperation> local) {
+    /** Groups hard conflicts into decisions (connected components of the conflict graph), stamped with commit times. */
+    private List<Decision> buildDecisions(ConflictResult conflicts, List<AbstractOperation> local,
+                                          Instant localCommitTime, Instant incomingCommitTime) {
         Set<AbstractOperation> localSet = identitySet();
         localSet.addAll(local);
 
@@ -116,7 +130,7 @@ public final class Merger {
                         }
                     }
                 }
-                decisions.add(new Decision(localOps, incomingOps));
+                decisions.add(new Decision(localOps, incomingOps, localCommitTime, incomingCommitTime));
             }
         }
         return decisions;
