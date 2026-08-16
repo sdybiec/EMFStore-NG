@@ -213,9 +213,12 @@ authorizes, smallest first:
    many-valued reference, add a contained child or root, remove a node + its subtree) each mutate a live `Project` and
    record the exact Vellum operation in one step — the JSON-LD analogue of EMF's `NotificationChangeRecorder` /
    `ApiChangeRecorder`. A replay test proves the captured operations, applied to a fresh baseline, reproduce the edited
-   document exactly, so the fine-grained change capture is preserved rather than degraded to snapshot-diff quality. This
-   whole follow-up is **DONE**; broadening the editor's surface (multi-valued attributes, mixed predicates, tagged
-   literals, reorders) and an out-of-band `.jsonld`-file snapshot-differ are the remaining lower-priority increments.
+   document exactly, so the fine-grained change capture is preserved rather than degraded to snapshot-diff quality. The
+   editor's surface now also covers **many-valued attributes** (`addLiteral`/`removeLiteral`/`moveLiteral` →
+   `MultiAttribute`/`MAttributeMove` operations, with scalar↔list migration and `@vellum:ordered` upkeep so a
+   JSON-array attribute round-trips). This whole follow-up is **DONE**; the remaining lower-priority increments are the
+   editor's few advanced cases (mixed literal/node predicates, tagged literals) and an out-of-band `.jsonld`-file
+   snapshot-differ.
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 

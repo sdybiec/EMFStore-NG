@@ -8,13 +8,18 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The <b>change-capturing JSON-LD editor</b> (ADR 0009) — the high-fidelity counterpart to snapshot-diffing an
@@ -33,6 +38,10 @@ import java.util.Objects;
  * does). Predicates are the JSON-LD predicates; the internal {@code @vellum:*} features are rejected.
  * <ul>
  *   <li>{@link #setLiteral} — set/replace/clear a single-valued datatype attribute.</li>
+ *   <li>{@link #addLiteral} / {@link #removeLiteral} / {@link #moveLiteral} — add/remove/reorder a value of a
+ *       many-valued datatype attribute. JSON arrays are ordered, so a many-valued attribute is ordered
+ *       (tracked in the mapper's {@code @vellum:ordered} feature); the first {@code addLiteral} migrates an existing
+ *       single scalar into the list so a predicate never lives in both storages at once.</li>
  *   <li>{@link #setReference} — set/replace/clear a single-valued cross-reference.</li>
  *   <li>{@link #addReference} / {@link #removeReference} — add/remove a value of a many-valued cross-reference. JSON-LD
  *       references are unordered sets (the mapper's RDF-set default, adaptation #1), so no ordering bookkeeping is
@@ -41,9 +50,9 @@ import java.util.Objects;
  *       the document root; encoded through the mapper so containment ownership matches {@code toProject} exactly.</li>
  *   <li>{@link #remove} — delete a node and its owned containment subtree, detaching it from its owner.</li>
  * </ul>
- * Multi-valued <em>attributes</em>, mixed literal/node predicates, tagged (language/datatype) literals, and reorders
- * are outside this v1 editing surface — such documents still round-trip through {@link JsonLdModelMapping}; the editor
- * simply does not yet emit those specific operations.
+ * Mixed literal/node predicates and tagged (language/datatype) literals are outside this editing surface — such
+ * documents still round-trip through {@link JsonLdModelMapping}; the editor simply does not yet emit those specific
+ * operations.
  *
  * <p>Not thread-safe; drive it from one editing thread, as a UI edit loop would. Composite/command grouping is a
  * {@code ProjectSpace} concern layered above, not modeled here.
@@ -96,13 +105,69 @@ public final class JsonLdEditor {
 
     // --- edits ---------------------------------------------------------------------------------------------------
 
-    /** Sets (or clears, with {@code null}) a single-valued datatype attribute, recording the previous value. */
+    /**
+     * Sets (or clears, with {@code null}) a single-valued datatype attribute, recording the previous value. If the
+     * predicate is currently many-valued, its list is cleared first, so a single set replaces the whole attribute.
+     */
     public void setLiteral(String nodeId, String predicate, Object value) {
         requireDataPredicate(predicate);
         ModelElement element = require(nodeId);
+        clearManyValued(element, predicate); // a single set replaces any many-valued representation (no dual storage)
         Object old = element.getAttribute(predicate);
         element.setAttribute(predicate, value);
         recorded.add(new AttributeOperation(element.id(), predicate, old, value));
+    }
+
+    /** Adds a value to a many-valued (ordered) datatype attribute, migrating an existing single scalar into the list. */
+    public void addLiteral(String nodeId, String predicate, Object value) {
+        requireDataPredicate(predicate);
+        Objects.requireNonNull(value, "value");
+        ModelElement element = require(nodeId);
+        Object scalar = element.getAttribute(predicate);
+        if (scalar != null) { // migrate the single scalar into the list first, so the predicate lives in one storage
+            element.setAttribute(predicate, null);
+            recorded.add(new AttributeOperation(element.id(), predicate, scalar, null));
+            element.attributeValues(predicate).add(0, scalar);
+            recorded.add(new MultiAttributeOperation(element.id(), predicate, true, 0, List.of(scalar)));
+        }
+        List<Object> values = element.attributeValues(predicate);
+        int index = values.size();
+        values.add(value);
+        recorded.add(new MultiAttributeOperation(element.id(), predicate, true, index, List.of(value)));
+        addOrdered(element, predicate); // JSON arrays are ordered
+    }
+
+    /** Removes a value from a many-valued attribute (or clears a single scalar of that value); a no-op if absent. */
+    public void removeLiteral(String nodeId, String predicate, Object value) {
+        requireDataPredicate(predicate);
+        Objects.requireNonNull(value, "value");
+        ModelElement element = require(nodeId);
+        List<Object> values = element.attributeValues(predicate);
+        int index = values.indexOf(value);
+        if (index >= 0) {
+            values.remove(index);
+            recorded.add(new MultiAttributeOperation(element.id(), predicate, false, index, List.of(value)));
+            return;
+        }
+        if (Objects.equals(element.getAttribute(predicate), value)) { // fall back to a single scalar of the same value
+            element.setAttribute(predicate, null);
+            recorded.add(new AttributeOperation(element.id(), predicate, value, null));
+        }
+    }
+
+    /** Moves a value within a many-valued (ordered) attribute, recording the move; a no-op if the value is absent. */
+    public void moveLiteral(String nodeId, String predicate, Object value, int newIndex) {
+        requireDataPredicate(predicate);
+        ModelElement element = require(nodeId);
+        List<Object> values = element.attributeValues(predicate);
+        int oldIndex = values.indexOf(value);
+        if (oldIndex < 0) {
+            return;
+        }
+        values.remove(oldIndex);
+        int i = Math.min(Math.max(newIndex, 0), values.size());
+        values.add(i, value);
+        recorded.add(new MAttributeMoveOperation(element.id(), predicate, value, oldIndex, i));
     }
 
     /** Sets (or clears, with {@code null}) a single-valued cross-reference, recording the previous target. */
@@ -192,6 +257,47 @@ public final class JsonLdEditor {
         ref.add(childId);
         recorded.add(new MultiReferenceOperation(owner.id(), feature, true, index, List.of(childId)));
         return JsonLdModelMapping.jsonId(childId);
+    }
+
+    /** Clears any many-valued representation of {@code predicate} (its list and its ordered flag), recording it. */
+    private void clearManyValued(ModelElement element, String predicate) {
+        List<Object> values = element.attributeValues(predicate);
+        if (!values.isEmpty()) {
+            List<Object> removed = new ArrayList<>(values);
+            values.clear();
+            recorded.add(new MultiAttributeOperation(element.id(), predicate, false, 0, removed));
+        }
+        removeOrdered(element, predicate);
+    }
+
+    /** Records {@code predicate} in the mapper's {@code @vellum:ordered} feature (add-only), so it round-trips as a list. */
+    private void addOrdered(ModelElement element, String predicate) {
+        Object raw = element.getAttribute(JsonLdModelMapping.RK_ORDERED);
+        Set<String> ordered = orderedSet(raw);
+        if (ordered.add(predicate)) {
+            String updated = String.join(" ", ordered);
+            element.setAttribute(JsonLdModelMapping.RK_ORDERED, updated);
+            recorded.add(new AttributeOperation(element.id(), JsonLdModelMapping.RK_ORDERED, raw, updated));
+        }
+    }
+
+    /** Drops {@code predicate} from the {@code @vellum:ordered} feature (clearing the feature when it empties). */
+    private void removeOrdered(ModelElement element, String predicate) {
+        Object raw = element.getAttribute(JsonLdModelMapping.RK_ORDERED);
+        Set<String> ordered = orderedSet(raw);
+        if (ordered.remove(predicate)) {
+            String updated = ordered.isEmpty() ? null : String.join(" ", ordered);
+            element.setAttribute(JsonLdModelMapping.RK_ORDERED, updated); // null clears the feature
+            recorded.add(new AttributeOperation(element.id(), JsonLdModelMapping.RK_ORDERED, raw, updated));
+        }
+    }
+
+    private static Set<String> orderedSet(Object raw) {
+        Set<String> ordered = new LinkedHashSet<>();
+        if (raw instanceof String s && !s.isBlank()) {
+            ordered.addAll(Arrays.asList(s.split(" ")));
+        }
+        return ordered;
     }
 
     /** Removes {@code id} from its recorded owner's containment list, recording the detach. */

@@ -69,7 +69,7 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     private static final String UNTYPED = RESERVED + "untyped";        // element type for a node with no @type
     static final String RK_OWNER = RESERVED + "owner";         // id of the element that embedded this node
     static final String RK_OWNER_FEATURE = RESERVED + "ownerFeature"; // the predicate it was embedded under
-    private static final String RK_ORDERED = RESERVED + "ordered";     // space-joined @list reference predicates
+    static final String RK_ORDERED = RESERVED + "ordered";     // space-joined @list predicates (shared with JsonLdEditor)
     private static final String SHAPE_PREFIX = RESERVED + "shape:";     // per mixed predicate: 'L'/'N' value order
 
     // A blank node (@id "_:label") has no stable identity, so it is skolemized to a deterministic, reversible Skolem

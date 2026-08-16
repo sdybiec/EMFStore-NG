@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.jsonld;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,8 @@ import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Value;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
@@ -138,6 +141,71 @@ class JsonLdEditorTest {
         assertThrows(IllegalArgumentException.class, () -> editor.setLiteral("@vellum:document-root", "p", "x"));
     }
 
+    // --- many-valued attributes ----------------------------------------------------------------------------------
+
+    private static List<Object> literalsOf(Node node, String predicate) {
+        return propNamed(node, predicate).values().stream().map(v -> ((Literal) v).value()).toList();
+    }
+
+    @Test
+    void addLiteralBuildsanOrderedManyValuedAttribute() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addLiteral("urn:book:1", "keywords", "ecore");
+        editor.addLiteral("urn:book:1", "keywords", "mof");
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertTrue(propNamed(book, "keywords").ordered(), "a JSON array attribute is ordered");
+        assertEquals(List.of("ecore", "mof"), literalsOf(book, "keywords"));
+        assertTrue(editor.operations().stream().anyMatch(op -> op instanceof MultiAttributeOperation));
+    }
+
+    @Test
+    void addLiteralMigratesanExistingSingleScalarIntoTheList() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addLiteral("urn:book:1", "title", "2nd ed."); // title started as a single scalar "EMF"
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals(List.of("EMF", "2nd ed."), literalsOf(book, "title"), "the scalar migrates in ahead of the new value");
+        assertTrue(propNamed(book, "title").ordered(), "the migrated attribute becomes an ordered array");
+    }
+
+    @Test
+    void removeLiteralDropsFromtheListOrClearsaScalar() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addLiteral("urn:book:1", "keywords", "a");
+        editor.addLiteral("urn:book:1", "keywords", "b");
+        editor.removeLiteral("urn:book:1", "keywords", "a");          // from the many-valued list
+        editor.removeLiteral("urn:book:1", "title", "EMF");           // a single scalar of that value
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals(List.of("b"), literalsOf(book, "keywords"));
+        assertTrue(book.properties().stream().noneMatch(p -> p.predicate().equals("title")), "the scalar was cleared");
+    }
+
+    @Test
+    void moveLiteralReordersWithinTheAttribute() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addLiteral("urn:book:1", "keywords", "a");
+        editor.addLiteral("urn:book:1", "keywords", "b");
+        editor.addLiteral("urn:book:1", "keywords", "c");
+        editor.moveLiteral("urn:book:1", "keywords", "c", 0);
+
+        assertInstanceOf(MAttributeMoveOperation.class, editor.operations().get(editor.operationCount() - 1));
+        assertEquals(List.of("c", "a", "b"), literalsOf(rootById(editor.document(), "urn:book:1"), "keywords"));
+    }
+
+    @Test
+    void setLiteralResetsaManyValuedAttributeBackToaSingleScalar() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.addLiteral("urn:book:1", "keywords", "a");
+        editor.addLiteral("urn:book:1", "keywords", "b");
+        editor.setLiteral("urn:book:1", "keywords", "only"); // must clear the list, not leave dual storage
+
+        Node book = rootById(editor.document(), "urn:book:1");
+        assertEquals(List.of("only"), literalsOf(book, "keywords"));
+        assertFalse(propNamed(book, "keywords").ordered(), "a single scalar is unordered again");
+    }
+
     // --- the correctness proof: captured operations reproduce the edits exactly ----------------------------------
 
     @Test
@@ -161,6 +229,24 @@ class JsonLdEditorTest {
         // ...and the result must equal the live edited document, order-insensitively (the canonical form).
         assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
                 "the captured operations reproduce the edited state exactly — high-fidelity capture, not a diff");
+    }
+
+    @Test
+    void manyValuedAttributeEditsAlsoReplayExactly() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+
+        editor.addLiteral("urn:book:1", "keywords", "ecore");
+        editor.addLiteral("urn:book:1", "keywords", "mof");
+        editor.addLiteral("urn:book:1", "title", "2nd ed."); // scalar -> list migration
+        editor.moveLiteral("urn:book:1", "keywords", "mof", 0);
+        editor.removeLiteral("urn:book:1", "keywords", "ecore");
+
+        ChangePackage changes = editor.changePackage(log());
+        Project replay = mapper.toProject(baseline());
+        changes.apply(replay);
+
+        assertEquals(editor.document().canonical(), mapper.toModel(replay).canonical(),
+                "migration + add + move + remove on many-valued attributes all reproduce exactly");
     }
 
     @Test
