@@ -1,0 +1,67 @@
+# RCP split-package / resolve guard (ADR 0010 phase 4).
+#
+# The workbench RCP tree (repository-rcp) is Tycho-only: it does not build in the default offline
+# Maven reactor, so split packages, dropped imports, and transitive-supertype breaks are invisible
+# to `mvn verify` and only surface in a developer's IDE or at product launch. This workflow makes a
+# real Tycho resolve the gate:
+#
+#   1. manifest-lint  — a fast, offline check (no network, no Maven) that encodes ADR 0010's
+#                       split-package invariant: none of the platform-split trio (org.eclipse.ui,
+#                       .part, .dialogs) may be taken by Import-Package, and every imported platform
+#                       package is provided. Seconds; fails first with a readable message.
+#   2. tycho-resolve  — the authoritative check: resolve the pinned .target and compile every
+#                       workbench bundle with Tycho. This is the ONLY complete check — it catches
+#                       the split ("accessible from more than one module"), transitive supertypes
+#                       (IAdaptable via ViewPart), and method-chain return types that static
+#                       analysis cannot see. UI tests are skipped (they need a display); compiling
+#                       is what proves the resolve.
+name: rcp-resolve
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Split-package / manifest-hygiene lint
+        run: python3 repository-rcp/tools/check-split-packages.py
+
+  tycho-resolve:
+    needs: manifest-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # The .target's Maven location wraps the Vellum SDK client jars (core / client / clientkit /
+      # clientkit-emf / clientkit-samples) from the local repository, so they must be installed
+      # before Tycho resolves. -am builds their reactor dependencies; the external emodel /
+      # partitioning / slf4j-api artifacts the target also wraps are pulled from the configured
+      # Maven repositories during the resolve.
+      - name: Install Vellum SDK jars into the local repository
+        run: >
+          mvn -B -e -ntp -DskipTests
+          -pl repository-clientkit-emf,repository-clientkit-samples -am
+          install
+
+      # The guard itself: resolve the target platform and compile every eclipse-plugin (and the
+      # feature / product / test-plugin) under the tycho profile. A split package, an unresolved
+      # import, or a broken supertype hierarchy fails this step. -DskipTests skips the SWTBot UI
+      # tests (which require a display); the compile is the resolve assertion.
+      - name: Tycho resolve + compile (split-package / import guard)
+        run: mvn -B -e -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml verify

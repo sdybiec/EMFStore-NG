@@ -245,13 +245,23 @@ smallest first:
    split-package note above), so it resolves transitively from the 2025-09 repo and the `org.eclipse.ui` `Require-Bundle`
    exception stays. *(Authored, not resolve-tested here — the RCP tree is Tycho-only; validate with a target resolve,
    which phase 4 automates.)*
-4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
-   imports a split package, so a regression is caught at build time, not at product launch.
+4. **CI guard — DONE.** The `rcp-resolve` workflow (`.github/workflows/rcp-resolve.yml`) gates every push and PR with
+   two stages. First a fast, offline **manifest-hygiene lint** (`repository-rcp/tools/check-split-packages.py`) that
+   encodes this ADR's invariant directly — no split-trio package may appear in any `Import-Package`, a bundle whose
+   source uses the trio must name `org.eclipse.ui` in `Require-Bundle`, and every imported platform package is provided
+   — so the common regression fails in seconds with a readable message (the bnd `-split-package:=error` spirit, runnable
+   by hand). Then the authoritative stage: a **Tycho resolve + compile** of the whole `-Ptycho` reactor against the
+   pinned `.target`, which is the only complete check — it catches the split (`accessible from more than one module`),
+   the transitive supertype (`IAdaptable` via `ViewPart`), and method-chain return types that no static pass can see.
+   The UI tests are skipped (they need a display); compiling every bundle is the resolve assertion. This closes the loop
+   the phases-1–3 notes kept deferring to "validate with a resolve": that resolve now runs in CI on every change.
 
 ## References
 
 - Manifests (the asymmetry): `repository-rcp/com.vellum.workbench.{ui,app,emf}/META-INF/MANIFEST.MF`
 - Target platform (the firewall): `repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target`
 - Feature composition: `repository-rcp/com.vellum.workbench.feature/feature.xml`
+- CI resolve guard (phase 4): `.github/workflows/rcp-resolve.yml`
+- Manifest-hygiene lint (phase 4): `repository-rcp/tools/check-split-packages.py`
 - Current logging workaround: `repository-rcp/com.vellum.workbench.ui/src/com/vellum/workbench/ui/ModelRepositoriesView.java`
 - Seam discipline this extends: [ADR 0001](0001-repository-module-split.md)

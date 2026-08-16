@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Fast, offline manifest-hygiene lint for the Vellum Workbench RCP bundles (ADR 0010 phase 4).
+
+This is the cheap first line of the split-package firewall: it encodes the ADR 0010 rules as
+deterministic assertions that run with no Eclipse target platform and no network, so the most
+common regressions fail in seconds with a readable message. It does NOT replace the Tycho
+resolve (only a resolve catches transitive-supertype and method-chain deps); it runs before it.
+
+Checks, per bundle (ui, app, emf, dev, tests):
+  1. Header well-formedness  — Import-Package / Require-Bundle unfold cleanly, no empty tokens
+     (a stray trailing comma or blank continuation line).
+  2. Split-package invariant — the platform ships org.eclipse.ui, org.eclipse.ui.part and
+     org.eclipse.ui.dialogs split across org.eclipse.ui.workbench and org.eclipse.ui.ide, and
+     both are in the target (SWTBot's eclipse finder needs ui.ide). So NONE of those three may
+     appear in Import-Package; a bundle whose source uses them MUST name org.eclipse.ui in
+     Require-Bundle instead. (ADR 0010.)
+  3. Import coverage         — every org.eclipse.* / org.osgi.* package a bundle's source imports
+     is either listed in its Import-Package or provided by a Require-Bundle entry (a bundle's
+     symbolic name prefixes the packages it exports, e.g. Require-Bundle: org.eclipse.swtbot.
+     swt.finder covers org.eclipse.swtbot.swt.finder.widgets, and Require-Bundle: org.eclipse.ui
+     covers the split trio). Catches a dropped direct import. Transitive/supertype deps are out of
+     scope here — that is the Tycho resolve's job.
+
+Exit non-zero on any violation. Intended to run in CI (see .github/workflows/rcp-resolve.yml)
+and to be runnable by hand: `python3 repository-rcp/tools/check-split-packages.py`.
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+
+# Packages the Eclipse platform ships split across org.eclipse.ui.workbench and org.eclipse.ui.ide.
+# Both exporters are always present in the target, so these must be consumed by Require-Bundle
+# (naming the one bundle), never by Import-Package. See ADR 0010.
+SPLIT_TRIO = {"org.eclipse.ui", "org.eclipse.ui.part", "org.eclipse.ui.dialogs"}
+SPLIT_OWNER_BUNDLE = "org.eclipse.ui"  # the workbench bundle that disambiguates the trio
+
+RCP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUNDLES = [
+    "com.vellum.workbench.ui",
+    "com.vellum.workbench.app",
+    "com.vellum.workbench.emf",
+    "com.vellum.workbench.dev",
+    "com.vellum.workbench.tests",
+]
+
+IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?((?:org\.eclipse|org\.osgi)\.[A-Za-z0-9_.]+)\s*;")
+TYPE_TAIL_RE = re.compile(r"(\.[A-Z][A-Za-z0-9_]*)+$")
+
+
+def unfold(path: str) -> list[str]:
+    """Unfold an OSGi/RFC822 manifest: a line beginning with a space continues the previous one."""
+    out: list[str] = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh.read().split("\n"):
+            if line[:1] == " " and out:
+                out[-1] += line[1:]
+            else:
+                out.append(line)
+    return out
+
+
+def header_values(lines: list[str], header: str) -> str:
+    for ln in lines:
+        if ln.startswith(header + ":"):
+            return ln[len(header) + 1:]
+    return ""
+
+
+def parse_list(raw: str) -> tuple[list[str], list[str]]:
+    """Return (packages, empty_tokens). Package = text before the first ';' of each comma item."""
+    pkgs, empties = [], []
+    for part in raw.split(","):
+        pkg = part.strip().split(";")[0].strip()
+        if pkg:
+            pkgs.append(pkg)
+        elif part.strip() == "" and raw.strip():
+            empties.append(part)
+    return pkgs, empties
+
+
+def source_packages(bundle_dir: str) -> set[str]:
+    """Distinct org.eclipse.* / org.osgi.* packages imported by the bundle's Java sources."""
+    pkgs: set[str] = set()
+    src = os.path.join(bundle_dir, "src")
+    for root, _dirs, files in os.walk(src):
+        for name in files:
+            if not name.endswith(".java"):
+                continue
+            with open(os.path.join(root, name), encoding="utf-8") as fh:
+                for line in fh:
+                    m = IMPORT_RE.match(line.strip())
+                    if not m:
+                        continue
+                    fqn = m.group(1)
+                    pkg = TYPE_TAIL_RE.sub("", fqn)  # strip trailing .Type[.Nested] segments
+                    if pkg:
+                        pkgs.add(pkg)
+    return pkgs
+
+
+def check_bundle(bundle: str) -> list[str]:
+    bundle_dir = os.path.join(RCP_ROOT, bundle)
+    mf = os.path.join(bundle_dir, "META-INF", "MANIFEST.MF")
+    if not os.path.isfile(mf):
+        return [f"{bundle}: MANIFEST.MF not found at {mf}"]
+
+    lines = unfold(mf)
+    imports, imp_empty = parse_list(header_values(lines, "Import-Package"))
+    requires, req_empty = parse_list(header_values(lines, "Require-Bundle"))
+    import_set = set(imports)
+    require_set = set(requires)
+    errs: list[str] = []
+
+    # 1. Header well-formedness.
+    if imp_empty:
+        errs.append(f"{bundle}: Import-Package has an empty token (stray trailing comma?)")
+    if req_empty:
+        errs.append(f"{bundle}: Require-Bundle has an empty token (stray trailing comma?)")
+
+    # 2. Split-package invariant: no trio package in Import-Package.
+    for pkg in sorted(import_set & SPLIT_TRIO):
+        errs.append(
+            f"{bundle}: '{pkg}' is a platform split package (workbench+ide) and must NOT be in "
+            f"Import-Package; consume it via Require-Bundle: {SPLIT_OWNER_BUNDLE} (ADR 0010)."
+        )
+
+    used = source_packages(bundle_dir)
+    uses_trio = used & SPLIT_TRIO
+    if uses_trio and SPLIT_OWNER_BUNDLE not in require_set:
+        errs.append(
+            f"{bundle}: source uses split package(s) {sorted(uses_trio)} but Require-Bundle does "
+            f"not name '{SPLIT_OWNER_BUNDLE}'; add it so the trio resolves unambiguously (ADR 0010)."
+        )
+
+    # 3. Import coverage for non-split platform packages. A package is covered if it is imported
+    #    by name, or provided by a required bundle (its symbolic name prefixes the package).
+    def provided_by_require(pkg: str) -> bool:
+        return any(pkg == r or pkg.startswith(r + ".") for r in require_set)
+
+    for pkg in sorted(used):
+        if pkg in SPLIT_TRIO:
+            continue  # governed by the Require-Bundle check above
+        if pkg not in import_set and not provided_by_require(pkg):
+            errs.append(
+                f"{bundle}: source imports '{pkg}' but it is neither in Import-Package nor provided "
+                f"by a Require-Bundle (a Tycho resolve may still surface transitive deps this lint "
+                f"cannot see)."
+            )
+    return errs
+
+
+def main() -> int:
+    all_errs: list[str] = []
+    for bundle in BUNDLES:
+        all_errs.extend(check_bundle(bundle))
+    if all_errs:
+        print("Split-package / manifest-hygiene lint FAILED:\n", file=sys.stderr)
+        for e in all_errs:
+            print(f"  ✗ {e}", file=sys.stderr)
+        print(
+            "\nSee docs/adr/0010-adding-eclipse-features-without-split-packages.md.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Split-package / manifest-hygiene lint OK ({len(BUNDLES)} bundles checked).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
