@@ -229,14 +229,22 @@ smallest first:
    *other* `org.eclipse.ui.*` package (`handlers`, `services`, `plugin`, `preferences`, `actions`, `application`,
    `commands`, `progress`, `views.properties`) stays on `Import-Package`: each has a single exporter and JDT bound it
    without complaint. Note this is the mirror image of the failure Require-Bundle usually causes — here `Require-Bundle`
-   *resolves* a split that blanket `Import-Package` *exposed*. The cleaner long-term firewall is phase 3: nothing on the
-   client path uses `org.eclipse.ui.ide` (one Javadoc mention), so curating the target to exclude the IDE tier would
-   restore a single exporter and let even these three return to `Import-Package`.
-3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
-   `.target` file's header, so the firewall is documented where it is enforced. **Candidate:** drop
-   `org.eclipse.platform.feature.group` (unused IDE tier; source of the `org.eclipse.ui*` split) in favor of the specific
-   platform IUs the client actually needs, which would let the phase-2 `org.eclipse.ui` `Require-Bundle` exception revert
-   to `Import-Package`.
+   *resolves* a split that blanket `Import-Package` *exposed*. **This split is structural, so the exception is permanent —
+   phase 3 confirmed it and corrected an earlier guess.** No workbench code uses `org.eclipse.ui.ide`, but the M11 UI-test
+   bundle (`com.vellum.workbench.tests`) uses `org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot`, whose bundle
+   `Require-Bundle`s `org.eclipse.ui.ide` — so the IDE tier is legitimately in the target and cannot be curated away. Both
+   exporters of the trio are always present; `Require-Bundle: org.eclipse.ui` is the standing answer, not a stopgap.
+3. **Curate the target's excludes — DONE.** The `.target` header now documents the split-package firewall, the
+   minimal-IU convention, and the `*.compatibility*` exclusion rule where it is enforced. The concrete curation: the
+   redundant `org.eclipse.platform.feature.group` umbrella (and its separate `eclipse/updates/4.37` location — Eclipse
+   2025-09 *is* platform 4.37, so the release repo already served it) was **removed**, and the one platform-tier package
+   the workbench imports — `org.eclipse.ui.views.properties` (emf's `ReflectiveModelEditor`) — is now pulled by the
+   explicit minimal IU `org.eclipse.ui.views`, which carries no dependency on `org.eclipse.ui.ide` and so adds no split.
+   The target closure now matches the shipped product (`org.eclipse.rcp` + the EMF features; no IDE umbrella). What this
+   curation did *not* do — and cannot — is remove `org.eclipse.ui.ide`: the SWTBot `eclipse` finder needs it (see the
+   split-package note above), so it resolves transitively from the 2025-09 repo and the `org.eclipse.ui` `Require-Bundle`
+   exception stays. *(Authored, not resolve-tested here — the RCP tree is Tycho-only; validate with a target resolve,
+   which phase 4 automates.)*
 4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
    imports a split package, so a regression is caught at build time, not at product launch.
 
