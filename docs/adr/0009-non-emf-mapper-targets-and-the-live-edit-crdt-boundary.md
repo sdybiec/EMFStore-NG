@@ -95,8 +95,11 @@ Vellum's reason to beat a text VCS — then degrades to text-diff quality. **Acc
 supplied), **rejected as a general "ingest any JSON" target.** The condition is met by declaring in the *schema* what
 the data omits — identity, type, and the reference/containment split — through a `JsonBinding` seam; the options and
 the resolver chains are worked out in [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md), and the seam
-is **built** in `repository-clientkit-jsonld` (`JsonBinding` + `ExplicitBinding` + `JsonLift`, lifting plain JSON into a
-`JsonLdDocument` and reusing the JSON-LD mapper).
+is **built** in `repository-clientkit-jsonld` (package `…clientkit.jsonld.json`), with **all four sketched binding
+sources delivered**: `ExplicitBinding` (hand-configured), `SchemaAnnotationBinding` (an `x-vellum-*` vocabulary read
+from an annotated JSON Schema), `JsonApi` (the JSON:API profile), and `PositionalBinding` (the always-answers,
+low-fidelity fallback). `JsonLift` lifts plain JSON into a `JsonLdDocument` and reuses the JSON-LD mapper; `JsonLower`
+and `JsonApiLower` lower back, so plain JSON and JSON:API round-trip (JSON to `Project` to JSON).
 
 **B. JSON-LD (RDF).** JSON-LD is a serialization of RDF, which is *identity-first*, and that single property clears
 the gate: **`@id`** → stable global IRI (making even out-of-band snapshot diffs *sound*, matched by id with no
@@ -199,9 +202,12 @@ authorizes, smallest first:
    `@type` → type, `@context`/ontology IRI → `metamodelId`, predicates default-unordered with `@list` → ordered, a
    synthesized containment spine, and the ADR 0008 round-trip conformance test. Sketched in
    [jsonld-model-mapper-seam.md](../design/jsonld-model-mapper-seam.md). **DONE** — built in `repository-clientkit-jsonld`
-   (`JsonLdDocument` + `JsonLdModelMapping`, round-trip TCK), the seam's first non-EMF proof. (JSON text ↔
-   `JsonLdDocument` expansion, and the plain-JSON `JsonBinding` from
-   [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md), remain follow-ups.)
+   (`JsonLdDocument` + `JsonLdModelMapping`, round-trip TCK), the seam's first non-EMF proof. **JSON-text expansion into
+   a `JsonLdDocument`** (`JsonLdExpander`, `@context`/`@graph`/`@list`) is also built, as is the **plain-JSON
+   `JsonBinding`** from [jsonschema-binding-seam.md](../design/jsonschema-binding-seam.md) — all four binding sources
+   (`ExplicitBinding`, `SchemaAnnotationBinding`, `JsonApi`, `PositionalBinding`), with `JsonLift`/`JsonLower` and the
+   JSON:API `JsonApi`/`JsonApiLower` giving plain-JSON and JSON:API round-trips. This whole follow-up is **DONE**; a
+   change-capturing (operation-emitting) JSON/JSON-LD editor remains the open high-fidelity work.
 3. **Live-edit CRDT layer over the presence channel (architecture E).** The large, additive build — scoped in its own
    ADR when prioritized.
 
