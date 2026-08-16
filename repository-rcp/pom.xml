@@ -87,11 +87,15 @@
                    not resolve. Build the RCP tree with a JDK 21. The plain-Maven SDK stays release 17 (17 bytecode
                    loads on a 21 runtime; Tycho wraps those jars unchanged). -->
               <executionEnvironment>JavaSE-21</executionEnvironment>
+              <!-- macosx/cocoa/aarch64 is intentionally omitted: the pinned platform's
+                   org.eclipse.equinox.executable feature does not supply an aarch64 macOS launcher fragment
+                   (org.eclipse.equinox.launcher.cocoa.macosx aarch64), so materialize-products cannot assemble
+                   that product. The other three build; Apple Silicon runs the x86_64 product under Rosetta. To
+                   restore it, add the aarch64 macOS launcher IU to the target, then re-add the environment here. -->
               <environments>
                 <environment><os>linux</os><ws>gtk</ws><arch>x86_64</arch></environment>
                 <environment><os>win32</os><ws>win32</ws><arch>x86_64</arch></environment>
                 <environment><os>macosx</os><ws>cocoa</ws><arch>x86_64</arch></environment>
-                <environment><os>macosx</os><ws>cocoa</ws><arch>aarch64</arch></environment>
               </environments>
             </configuration>
           </plugin>
