@@ -106,8 +106,11 @@
                label="Export Model…"
                style="push"/>
       </menuContribution>
+      <!-- The EMF onboarding actions live on the Vellum menu's "admin" group (declared by
+           VellumActionBarAdvisor.createVellumMenu, commented "M2 metamodels"), not the File menu, so all the
+           workbench's model actions sit under one coherent menu. -->
       <menuContribution
-            locationURI="menu:file?after=additions">
+            locationURI="menu:com.vellum.workbench.menu?after=admin">
          <command
                commandId="com.vellum.workbench.emf.importModel"
                label="Import Model…"
