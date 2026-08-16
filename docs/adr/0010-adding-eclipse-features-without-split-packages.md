@@ -1,0 +1,187 @@
+# ADR 0010 — Adding Eclipse platform features to the Workbench without split packages
+
+- **Status:** Proposed
+- **Date:** 2026-08-16
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0001](0001-repository-module-split.md) (the client/server module split and the SPI-seam discipline
+  this extends to the platform boundary),
+  [ADR 0004](0004-offline-client-kit.md) / [ADR 0005](0005-client-kit-emf-layer.md) (the SWT-free view-models the
+  workbench consumes as bnd-wrapped bundles),
+  [vellum-rcp-index.md](../design/vellum-rcp-index.md) (the RCP application and its packaging),
+  `repository-rcp/com.vellum.workbench.target/*.target` (the pinned target platform this ADR curates)
+
+---
+
+## Context
+
+The Vellum Workbench is an Eclipse RCP application (`repository-rcp`) built with Tycho over a pinned target platform.
+Twice now, adding a *base* Eclipse platform feature has run aground on **split-package** errors, and the fallout is
+concrete: the workbench cannot take advantage of ordinary platform facilities — the motivating one is **platform
+logging** — and instead routes background diagnostics through the JDK `System.Logger`
+([`ModelRepositoriesView`](../../repository-rcp/com.vellum.workbench.ui/src/com/vellum/workbench/ui/ModelRepositoriesView.java)
+uses `System.getLogger(...)`, which Equinox forwards to the OSGi log) to sidestep the platform-logging stack entirely.
+That works, but it is a workaround standing in for a decision, and the underlying fragility blocks every future feature,
+not just logging.
+
+The cause is an **asymmetry in how the workbench takes its two kinds of dependency**, visible directly in the bundle
+manifests:
+
+- **The Vellum SDK is consumed by *package*.** The plain-Maven jars (`repository-core` / `repository-client` /
+  `repository-clientkit` / `repository-clientkit-emf`) are bnd-wrapped into OSGi bundles by the target's Maven
+  location (`missingManifest="generate"`), and the workbench bundles pull them in with **`Import-Package`**
+  (`com.humanfactor.emf.repository.merge`, `.model`, `.operation`, …). This is the split-package-safe model, and it
+  already works in both the PDE target editor and the Tycho CLI.
+- **The Eclipse platform is consumed by *bundle*.** Every workbench manifest does
+  `Require-Bundle: org.eclipse.core.runtime, org.eclipse.ui, org.eclipse.jface, org.eclipse.swt, …`. This is the
+  split-package-*prone* model.
+
+The Eclipse platform ships **split packages by design** — one package exported from several bundles (the
+`org.eclipse.core.runtime` compatibility surface spread across `equinox.common` + `core.runtime` + `core.jobs` +
+`equinox.registry`; the `org.eclipse.ui` / `ui.workbench` overlap; `jface.text` / `org.eclipse.text`). `Require-Bundle`
+imports a required bundle's **entire** export signature, re-exports included, so adding one feature can introduce a
+*second* provider of a package the graph was already seeing. OSGi tolerates many such splits unevenly; the PDE/bnd
+analyzer flags them; and where the same artifacts land on the JVM **module path** the split becomes a hard JPMS error.
+
+Two failure surfaces share this one root cause, and conflating them has muddied past diagnosis:
+
+1. **OSGi/PDE split package.** Equinox runs on the classpath and resolves `Require-Bundle` ordering, but resolution
+   turns non-deterministic and the analyzer complains. Most of the historical pain is here.
+2. **True JPMS split package.** A fatal JVM error ("package `P` in both module `A` and `B`"), which fires only when
+   artifacts sit on `--module-path` as named/automatic modules — the plain-Maven reactor and some `tycho-surefire`
+   configurations, not the Equinox runtime itself. The SDK jars carry no `Automatic-Module-Name` today, so they are
+   filename-derived automatic modules *if* something puts them on the module path.
+
+So the asymmetry *is* the problem: the SDK side is clean because it is imported by package; the Eclipse side is fragile
+because it is required by bundle, and a new feature widens the `Require-Bundle` closure until two exporters of one
+package collide. There is also a small existing inconsistency that points at the fix —
+[`com.vellum.workbench.ui`](../../repository-rcp/com.vellum.workbench.ui/META-INF/MANIFEST.MF) both `Require-Bundle`s
+`com.humanfactor.emf.repository-clientkit` *and* `Import-Package`s the SDK packages; the `Require-Bundle` half is
+redundant.
+
+## Decision
+
+Adopt an **Import-Package-first** posture for the workbench, backed by three reinforcing practices, **without changing
+the SDK side** (which is already package-oriented):
+
+1. **Consume Eclipse platform packages by `Import-Package`, not `Require-Bundle`.** Convert the workbench manifests so
+   platform APIs are taken by package; keep `Require-Bundle` only by *exception*, for the few APIs that genuinely need
+   it (extension-registry contributions keyed by bundle, `Bundle-Localization`, buddy classloading).
+2. **Treat the pinned target platform as the firewall.** Add new capability as **minimal individual bundles (IUs)**,
+   not umbrella `*.feature.group`s; exclude the known split-package offenders (`org.eclipse.*.compatibility*`); keep
+   the closure explicit so no feature silently widens it.
+3. **Quarantine unavoidable bundle-coupled platform code behind one thin platform-services bundle.** Where a feature
+   truly needs `Require-Bundle`, one workbench bundle owns that coupling and re-exposes a small Vellum-owned interface;
+   the rest of the workbench keeps its clean `Import-Package` graph. This is ADR 0001's SPI-seam discipline applied to
+   the platform boundary.
+
+And as a standing guardrail: **keep the Equinox runtime on the classpath** (the unnamed module), so splits stay an OSGi
+resolution concern Equinox handles rather than a fatal JVM error, and never push wrapped bundles onto `--module-path`
+in the product launcher or `tycho-surefire`.
+
+For the motivating case, **platform logging is delivered via the OSGi `LogService`** (`org.osgi.service.log`, consumed
+by `Import-Package` + Declarative Services) behind a small `PlatformLog` adapter — real platform logging with no
+`Require-Bundle: org.eclipse.core.runtime` and no graph widening.
+
+## Options considered
+
+### A. Stay minimal — the status quo (route around the platform)
+
+Keep `System.Logger`, avoid features that pull split-prone bundles, live with the reduced platform surface (no Problems
+view, no Error Log view). **Rejected as the steady state:** it is a per-feature workaround, not a policy; each new
+platform want re-litigates the same problem, and the product is permanently poorer than a normal RCP app for no
+architectural gain. Retained only as the fallback when a specific feature cannot be imported cleanly.
+
+### B. `Import-Package` for the Eclipse platform (the chosen core lever)
+
+Take exactly the packages used, from whichever bundle provides them; a second provider of an *unused* split package
+never enters the graph, and a bundle can no longer accidentally re-export one. Matches how the SDK is already consumed,
+and satisfies **both** failure surfaces at once because it aligns with OSGi best practice *and* JPMS's
+package-ownership rule. **Chosen.** Trade-off: more verbose manifests (bnd/PDE generate the header), and a residue of
+APIs that still need `Require-Bundle` — handled by exception, not by default.
+
+### C. Target-platform curation (chosen, complementary)
+
+Add minimal IUs rather than feature groups; `includeDependencyDepth="none"` (as the Maven SDK location already uses)
+with transitive bundles added deliberately; exclude `*.compatibility*` fragments. **Chosen** as the firewall that keeps
+a split from ever entering the resolve. Trade-off: manual curation; missing bundles surface at resolve time rather than
+runtime (a feature, not a bug — it is reviewable).
+
+### D. Platform-services adapter bundle (chosen for the residue)
+
+One bundle owns the heavy `Require-Bundle` platform bits and re-exposes a Vellum interface; the split-package blast
+radius is contained to it. **Chosen** for the exception cases. Trade-off: one adapter per bundle-coupled feature, and a
+layer of indirection — the same trade Vellum already makes for `System.Logger` and its SPI seams.
+
+### E. OSGi services over bundle-coupled platform APIs (chosen for logging; a pattern beyond it)
+
+`LogService` via `Import-Package` + Declarative Services gives platform logging with no `core.runtime` `Require-Bundle`;
+the same "wire by contract, not by bundle" idea generalizes to other services. **Chosen** as the concrete logging
+recipe. Trade-off: `LogService` is lower-level than ILog's Eclipse ergonomics — pair it with the D adapter
+(`PlatformLog`) when ILog conventions are wanted.
+
+### F. Launch/test module model (chosen as a guardrail)
+
+Pin the Equinox runtime to the classpath; reserve `--module-path` for genuinely modular subsystems (CLI/server);
+add `Automatic-Module-Name` to the SDK jars only where modular consumption is intended, keeping RCP consumption
+classpath-based. **Chosen** as the guardrail that makes true JPMS splits structurally impossible in the RCP tier.
+Trade-off: the RCP tier forgoes JVM-level strong encapsulation — acceptable, since Equinox provides its own.
+
+### G. Full modularization — ship the workbench as JPMS modules
+
+Add `module-info.java` throughout and run on the module path. **Rejected:** Eclipse/Equinox is not a JPMS runtime; this
+fights the platform, offers no benefit the OSGi module layer does not already give, and would multiply split-package
+conflicts rather than remove them.
+
+## Consequences
+
+**Positive**
+- **New platform features stop being crises.** Import-by-package plus a curated target means adding a feature is a
+  reviewed, local change, not a graph-wide resolution gamble — the workbench can finally take ordinary platform
+  facilities (logging first).
+- **One rule fixes both failure surfaces.** `Import-Package` satisfies the OSGi analyzer and JPMS's package-ownership
+  rule together, so the "is this OSGi or JPMS?" ambiguity stops mattering for the fix.
+- **The platform boundary gains the same discipline as the rest of Vellum.** A `PlatformLog`-style adapter over
+  `LogService` is the SPI-seam pattern (ADR 0001) reaching the Eclipse edge; coupling is contained, not spread.
+- **Reproducibility is preserved.** The target stays pinned and every added bundle is explicit, so the PDE target and
+  the Tycho CLI keep resolving identically.
+
+**Costs / risks**
+- **Manifest verbosity and migration effort.** Converting `Require-Bundle` to `Import-Package` across the bundles is
+  mechanical but touches every manifest; the exception list (registry/localization/buddy) must be found, not assumed.
+- **Curation discipline is ongoing.** The firewall only holds if new features keep being added as minimal IUs; an
+  umbrella feature group slipped in later re-opens the door.
+- **`LogService` is not ILog.** Teams wanting Eclipse logging conventions need the adapter; a bare `LogService` is
+  coarser.
+- **The split packages are upstream and unfixable.** This ADR avoids *importing* them; it cannot remove them from the
+  platform, so the discipline is permanent, not a one-time cleanup.
+
+**Neutral / watch-items**
+- **Decide per occurrence which surface an error is.** A future split may be the PDE analyzer flagging an OSGi split or
+  a real module-path collision; the guardrail (F) should make the latter rare, and knowing which one you have tells you
+  whether to fix the manifest (B) or the launch model (F).
+- **CI parity.** A split that appears only in the IDE target or only in the Tycho CLI is the nastiest trap; the
+  existing Maven-location wrap already aligns them and must stay that way as bundles are added.
+
+## Implementation phases
+
+None committed by this ADR — it records the posture. The concrete, independently-shippable follow-ups it authorizes,
+smallest first:
+
+1. **Prove the pattern on logging.** Add a `PlatformLog` adapter over `org.osgi.service.log.LogService` (Import-Package
+   + DS) and route the workbench's background diagnostics through it, retiring the `System.Logger` workaround where
+   platform logging is wanted. One bundle, no `Require-Bundle` added.
+2. **Convert one bundle to `Import-Package`.** Migrate `com.vellum.workbench.ui` (dropping the redundant
+   `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list, then roll the same
+   conversion across `app` / `emf` / `dev`.
+3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
+   `.target` file's header, so the firewall is documented where it is enforced.
+4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle
+   imports a split package, so a regression is caught at build time, not at product launch.
+
+## References
+
+- Manifests (the asymmetry): `repository-rcp/com.vellum.workbench.{ui,app,emf}/META-INF/MANIFEST.MF`
+- Target platform (the firewall): `repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target`
+- Feature composition: `repository-rcp/com.vellum.workbench.feature/feature.xml`
+- Current logging workaround: `repository-rcp/com.vellum.workbench.ui/src/com/vellum/workbench/ui/ModelRepositoriesView.java`
+- Seam discipline this extends: [ADR 0001](0001-repository-module-split.md)

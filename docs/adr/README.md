@@ -15,3 +15,5 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0006](0006-offline-first-client-architecture.md) | Offline-first runtime architecture for the Vellum Workbench (connectivity monitor, client session state machine, sync engine, sync-status badges) | Proposed |
 | [0007](0007-multi-factor-authentication.md) | Multi-factor authentication (MFA) options — delegate for external providers, TOTP for `local` | Proposed (options sketch) |
 | [0008](0008-framework-neutral-model-mapper-seam.md) | Framework-neutral model core and the `ModelMapper` seam (+ persist a metamodel id per project) | Proposed |
+| [0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) | Non-EMF mapper targets (JSON-LD / JSON) and the live-edit / CRDT boundary | Accepted |
+| [0010](0010-adding-eclipse-features-without-split-packages.md) | Adding Eclipse platform features to the Workbench without split packages | Proposed |
