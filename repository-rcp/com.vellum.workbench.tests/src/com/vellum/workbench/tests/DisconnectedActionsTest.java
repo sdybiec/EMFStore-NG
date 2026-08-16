@@ -1,35 +1,27 @@
 package com.vellum.workbench.tests;
 
-import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.junit.Test;
 
+import static org.junit.Assert.assertFalse;
+
 /**
- * With no server connection (the harness starts disconnected), the sync actions guard rather than fail: invoking
- * Commit or Update from the Vellum menu opens an information dialog telling the user to connect first (M5 handlers'
- * {@code session == null} guard). Drives the guard end-to-end through the real menu → handler → dialog path without a
- * server. Each test dismisses its dialog so the next one starts clean.
+ * With no server connection (the harness starts disconnected), the server-sync actions guard by <b>enablement</b>:
+ * Commit and Update on the Vellum menu are disabled until a session exists. Their handlers declare
+ * {@code enabledWhen} = {@code isConnected AND onServerProjectSelected} in {@code com.vellum.workbench.ui/plugin.xml},
+ * so disconnected (and with nothing selected) the menu items are greyed out rather than clickable. This drives that
+ * guard through the real menu → command-enablement path without a server.
  */
 public class DisconnectedActionsTest extends WorkbenchBotTest {
 
     @Test
-    public void commitWithoutAConnectionAsksToConnect() {
-        assertGuards("Commit…", "Commit");
+    public void commitIsDisabledWithoutAConnection() {
+        assertFalse("Commit… must be disabled when disconnected",
+                bot.menu(VELLUM_MENU).menu("Commit…").isEnabled());
     }
 
     @Test
-    public void updateWithoutAConnectionAsksToConnect() {
-        assertGuards("Update…", "Update");
-    }
-
-    /** Invoke {@code menuItem} on the Vellum menu and assert it opens a "connect first" info dialog titled {@code title}. */
-    private void assertGuards(String menuItem, String title) {
-        bot.menu(VELLUM_MENU).menu(menuItem).click();
-        SWTBotShell dialog = bot.shell(title);
-        try {
-            dialog.activate();
-            dialog.bot().label("Connect to a server first."); // throws (fails) if the guard message is absent
-        } finally {
-            dialog.bot().button("OK").click(); // dismiss so the modal does not leak into the next test
-        }
+    public void updateIsDisabledWithoutAConnection() {
+        assertFalse("Update… must be disabled when disconnected",
+                bot.menu(VELLUM_MENU).menu("Update…").isEnabled());
     }
 }
