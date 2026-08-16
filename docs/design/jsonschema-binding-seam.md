@@ -6,8 +6,11 @@
   the "converges on a thin JSON-LD" thesis directly. The sketch below anticipated a standalone `JsonModelMapping`; the
   built form instead lifts-then-reuses, so nothing about the neutral round-trip is re-implemented. The reverse is
   `JsonLower`, so plain JSON round-trips (JSON → Project → JSON; identity/type written back into the bound fields,
-  arrays preserved). `JsonApiBinding` / `SchemaAnnotationBinding` / `PositionalBinding` sources remain follow-ups;
-  positional identity is provided today by minting a blank id per un-ided object (skolemized by the mapper).
+  arrays preserved). The **JSON:API** profile source is also built — `JsonApi` (a dedicated lifter, not a field-role
+  `JsonBinding`: the profile's fixed `data`/`included`/`attributes`/`relationships` scaffolding needs structural
+  unwrapping, so it recognizes the shape rather than being configured field-by-field, and independently supplies all
+  three answers). `SchemaAnnotationBinding` / `PositionalBinding` sources remain follow-ups; positional identity is
+  provided today by minting a blank id per un-ided object (skolemized by the mapper).
 - **Related:** [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (option A — plain JSON +
   Schema was *conditional*; this is how the condition is met),
   [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) (the identity-first sibling this converges toward),
