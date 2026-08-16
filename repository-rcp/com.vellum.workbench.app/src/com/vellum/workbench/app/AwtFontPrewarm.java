@@ -1,5 +1,6 @@
 package com.vellum.workbench.app;
 
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.awt.GraphicsEnvironment;
 
 /**
@@ -27,7 +28,7 @@ import java.awt.GraphicsEnvironment;
  */
 final class AwtFontPrewarm {
 
-    private static final System.Logger LOG = System.getLogger(AwtFontPrewarm.class.getName());
+    private static final PlatformLog LOG = PlatformLog.forClass(AwtFontPrewarm.class); // ADR 0010: OSGi Log Service
 
     private AwtFontPrewarm() {
     }
@@ -58,15 +59,13 @@ final class AwtFontPrewarm {
             String[] families = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
             long ms = (System.nanoTime() - startNanos) / 1_000_000;
             int count = families == null ? 0 : families.length;
-            LOG.log(System.Logger.Level.INFO,
-                    () -> "[vellum] AWT font families pre-warmed off the UI thread: " + count + " families in " + ms
+            LOG.info(() -> "[vellum] AWT font families pre-warmed off the UI thread: " + count + " families in " + ms
                             + " ms (SVG icon rendering will not stall the UI thread on the first paint)");
         } catch (Throwable warmupFailed) {
             // A warm-up must never affect startup. If font enumeration fails here, JSVG will simply do it lazily the
             // way it did before — no worse than not warming at all. Record it and move on.
             try {
-                LOG.log(System.Logger.Level.WARNING,
-                        () -> "[vellum] AWT font pre-warm failed (harmless — fonts will load lazily on first render)",
+                LOG.warn(() -> "[vellum] AWT font pre-warm failed (harmless — fonts will load lazily on first render)",
                         warmupFailed);
             } catch (Throwable ignored) {
                 // never let logging the warm-up failure throw

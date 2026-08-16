@@ -1,20 +1,16 @@
 package com.vellum.workbench.emf;
 
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkUtil;
 
 /**
  * Registers a dynamic {@code .ecore} metamodel (M2; drill-down {@code vellum-rcp-emf-onboarding.md} §2): picks an
@@ -24,6 +20,8 @@ import org.osgi.framework.FrameworkUtil;
  * still registered for this session and a warning is logged (no error dialog). Reports the namespace URIs registered.
  */
 public final class RegisterMetamodelHandler extends AbstractHandler {
+
+    private static final PlatformLog LOG = PlatformLog.forClass(RegisterMetamodelHandler.class); // ADR 0010: OSGi Log Service
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -44,7 +42,7 @@ public final class RegisterMetamodelHandler extends AbstractHandler {
         } catch (UncheckedIOException copyFailed) {
             // The metamodel loaded fine but could not be copied into the workspace — register the original for this
             // session only and log it, rather than failing the registration the user asked for.
-            logWarning("Registered '" + picked + "' for this session only — could not copy it into the workspace: "
+            LOG.warn("Registered '" + picked + "' for this session only — could not copy it into the workspace: "
                     + copyFailed.getMessage());
             toLoad = source;
         } catch (RuntimeException invalid) {
@@ -62,12 +60,5 @@ public final class RegisterMetamodelHandler extends AbstractHandler {
                     "Could not load " + picked + ".\n\n" + failed.getMessage());
         }
         return null;
-    }
-
-    private static void logWarning(String message) {
-        Bundle bundle = FrameworkUtil.getBundle(RegisterMetamodelHandler.class);
-        if (bundle != null) {
-            Platform.getLog(bundle).log(new Status(IStatus.WARNING, bundle.getSymbolicName(), message));
-        }
     }
 }

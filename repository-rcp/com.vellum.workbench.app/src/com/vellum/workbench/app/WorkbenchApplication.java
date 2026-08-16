@@ -1,5 +1,6 @@
 package com.vellum.workbench.app;
 
+import com.vellum.workbench.ui.logging.PlatformLog;
 import org.eclipse.equinox.app.IApplication;
 import org.eclipse.equinox.app.IApplicationContext;
 import org.eclipse.swt.widgets.Display;
@@ -12,9 +13,9 @@ import org.eclipse.ui.PlatformUI;
  */
 public final class WorkbenchApplication implements IApplication {
 
-    // Routes through Equinox to the platform .log. A JDK type (no OSGi import), so it dodges the
-    // org.eclipse.core.runtime split-package that rejects Eclipse's ILog/Status on the JPMS module path.
-    private static final System.Logger LOG = System.getLogger(WorkbenchApplication.class.getName());
+    // Logs to the platform .log through the OSGi Log Service (ADR 0010), taken by Import-Package — no Require-Bundle on
+    // org.eclipse.core.runtime, whose ILog/Status package is split across Equinox bundles and rejected on the module path.
+    private static final PlatformLog LOG = PlatformLog.forClass(WorkbenchApplication.class);
 
     @Override
     public Object start(IApplicationContext context) {
@@ -57,8 +58,7 @@ public final class WorkbenchApplication implements IApplication {
                 System.err.println("[vellum] Uncaught " + error.getClass().getName()
                         + " on thread \"" + thread.getName() + "\"");
                 error.printStackTrace(System.err);
-                LOG.log(System.Logger.Level.ERROR,
-                        () -> "Uncaught exception on thread \"" + thread.getName() + "\"", error);
+                LOG.error(() -> "Uncaught exception on thread \"" + thread.getName() + "\"", error);
             } catch (Throwable loggingFailed) {
                 // A handler that throws would replace the real crash with a useless one — never let that happen.
             } finally {

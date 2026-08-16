@@ -177,7 +177,16 @@ smallest first:
    `app` / `emf` / `dev` is folded into phase 2.
 2. **Convert one bundle to `Import-Package`.** Migrate `com.vellum.workbench.ui` (dropping the redundant
    `Require-Bundle: com.humanfactor.emf.repository-clientkit`), establish the exception list, then roll the same
-   conversion across `app` / `emf` / `dev`.
+   conversion across `app` / `emf` / `dev`. *(The `PlatformLog` logging roll-out across these bundles is **done** — see
+   below; the `Require-Bundle` → `Import-Package` migration of their platform deps is the remaining part.)*
+
+   **Logging roll-out — DONE.** Every `System.Logger` and every `Platform.getLog(...).log(new Status(...))` call in the
+   workbench now goes through `PlatformLog`: `app` (`WorkbenchApplication`, `AwtFontPrewarm`, `UiFreezeWatchdog`,
+   `StartLocalServerHandler`, `LocalServerReaper`) and `emf` (`MetamodelStartup`, `TreeProfiler`,
+   `RegisterMetamodelHandler`); `dev` had none. This removed the direct `ILog`/`IStatus` coupling from the `emf`
+   logging path and let `app` shed its now-unused `Import-Package: org.osgi.framework`. Bundles that still use
+   `org.eclipse.core.runtime` for non-logging APIs (`emf`'s content-type registry and `Platform.getStateLocation`;
+   `app`'s `Platform`/`URIUtil`) keep that `Require-Bundle` — trimming it is the migration part, not the logging part.
 3. **Curate the target's excludes.** Record the `*.compatibility*` exclusions and the minimal-IU convention in the
    `.target` file's header, so the firewall is documented where it is enforced.
 4. **CI guard.** A headless check (bnd `-split-package:=error`, or a resolve assertion) that fails the build if a bundle

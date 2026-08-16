@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.clientkit.server.LocalServerRegistry;
 import com.humanfactor.emf.repository.clientkit.server.OrphanPolicy;
 import com.humanfactor.emf.repository.clientkit.server.ReadinessProbe;
 import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -17,11 +18,6 @@ import java.util.OptionalLong;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.Status;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkUtil;
 
 /**
  * Reclaims a bundled Local Vellum that outlived a previous workbench session (drill-down
@@ -33,6 +29,8 @@ import org.osgi.framework.FrameworkUtil;
  * the {@code VELLUM_INSTANCE_TOKEN} echo (§A.10.9) is a later hardening.
  */
 final class LocalServerReaper {
+
+    private static final PlatformLog LOG = PlatformLog.forClass(LocalServerReaper.class); // ADR 0010: OSGi Log Service
 
     void reconcile() {
         if (LocalServer.isBusy()) {
@@ -49,7 +47,7 @@ final class LocalServerReaper {
         switch (OrphanPolicy.decide(record, pidAlive, identity)) {
             case STALE -> {
                 registry.delete();
-                log(IStatus.INFO, "Cleared a stale Local Vellum record (pid " + record.pid() + ").");
+                LOG.info("Cleared a stale Local Vellum record (pid " + record.pid() + ").");
             }
             case REAP -> reap(record);
             case ADOPT -> adopt(record);
@@ -68,7 +66,7 @@ final class LocalServerReaper {
     private void reap(LocalServerRecord record) {
         ProcessHandle.of(record.pid()).ifPresent(LocalServerReaper::stop);
         ChildProcessServerLauncher.registry().delete();
-        log(IStatus.INFO, "Reaped an orphaned Local Vellum from a previous session (pid " + record.pid() + ").");
+        LOG.info("Reaped an orphaned Local Vellum from a previous session (pid " + record.pid() + ").");
     }
 
     private void adopt(LocalServerRecord record) {
@@ -89,10 +87,10 @@ final class LocalServerReaper {
             RepositorySession session =
                     RepositoryConnector.connect("localhost", record.repositoryPort(), false, "admin", "admin");
             WorkbenchSession.setRepositorySession(session);
-            log(IStatus.INFO, "Adopted a persistent Local Vellum from a previous session (pid " + record.pid()
+            LOG.info("Adopted a persistent Local Vellum from a previous session (pid " + record.pid()
                     + ", port " + record.repositoryPort() + ").");
         } catch (RuntimeException failed) {
-            log(IStatus.WARNING, "Adopted the previous Local Vellum process (pid " + record.pid()
+            LOG.warn("Adopted the previous Local Vellum process (pid " + record.pid()
                     + ") but could not reconnect: " + failed.getMessage());
         }
     }
@@ -107,13 +105,6 @@ final class LocalServerReaper {
             handle.destroyForcibly();
         } catch (ExecutionException | TimeoutException stuck) {
             handle.destroyForcibly();
-        }
-    }
-
-    private static void log(int severity, String message) {
-        Bundle bundle = FrameworkUtil.getBundle(LocalServerReaper.class);
-        if (bundle != null) {
-            Platform.getLog(bundle).log(new Status(severity, bundle.getSymbolicName(), message));
         }
     }
 

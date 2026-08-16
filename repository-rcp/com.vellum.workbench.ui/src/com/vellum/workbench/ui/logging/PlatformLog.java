@@ -69,10 +69,34 @@ public final class PlatformLog {
         }
     }
 
+    /** The message is built only when INFO is enabled. */
+    public void info(Supplier<String> message) {
+        Logger logger = logger();
+        if (logger != null) {
+            if (logger.isInfoEnabled()) {
+                logger.info(LITERAL, message.get());
+            }
+        } else {
+            System.getLogger(name).log(System.Logger.Level.INFO, message);
+        }
+    }
+
     public void warn(String message) {
         Logger logger = logger();
         if (logger != null) {
             logger.warn(LITERAL, message);
+        } else {
+            System.getLogger(name).log(System.Logger.Level.WARNING, message);
+        }
+    }
+
+    /** The message is built only when WARNING is enabled. */
+    public void warn(Supplier<String> message) {
+        Logger logger = logger();
+        if (logger != null) {
+            if (logger.isWarnEnabled()) {
+                logger.warn(LITERAL, message.get());
+            }
         } else {
             System.getLogger(name).log(System.Logger.Level.WARNING, message);
         }
@@ -103,6 +127,18 @@ public final class PlatformLog {
         Logger logger = logger();
         if (logger != null) {
             logger.error(LITERAL, message);
+        } else {
+            System.getLogger(name).log(System.Logger.Level.ERROR, message);
+        }
+    }
+
+    /** The message is built only when ERROR is enabled. */
+    public void error(Supplier<String> message) {
+        Logger logger = logger();
+        if (logger != null) {
+            if (logger.isErrorEnabled()) {
+                logger.error(LITERAL, message.get());
+            }
         } else {
             System.getLogger(name).log(System.Logger.Level.ERROR, message);
         }

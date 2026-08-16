@@ -1,5 +1,6 @@
 package com.vellum.workbench.app;
 
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.management.LockInfo;
@@ -30,7 +31,7 @@ import org.eclipse.swt.widgets.Display;
  */
 final class UiFreezeWatchdog {
 
-    private static final System.Logger LOG = System.getLogger(UiFreezeWatchdog.class.getName());
+    private static final PlatformLog LOG = PlatformLog.forClass(UiFreezeWatchdog.class); // ADR 0010: OSGi Log Service
     private static final long POLL_MS = 1_000;      // how often a ping is posted / the stall is re-measured
     private static final long STALL_MS = 8_000;     // a UI thread unresponsive this long is treated as frozen
     private static final long REDUMP_MS = 20_000;   // while still frozen, dump again this often (proves it is stuck)
@@ -94,7 +95,7 @@ final class UiFreezeWatchdog {
         // stderr first and unconditionally — it survives even when the platform log or the disk cannot be written.
         System.err.println(report);
         try {
-            LOG.log(System.Logger.Level.ERROR, () -> report);
+            LOG.error(() -> report);
         } catch (RuntimeException loggingFailed) {
             // never let logging the freeze throw
         }

@@ -1,13 +1,9 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.TimingStats;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.Status;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkUtil;
 
 /**
  * Opt-in timing instrumentation for the reflective editor's tree hot path — the callbacks the virtualized tree makes
@@ -26,6 +22,7 @@ final class TreeProfiler {
     private static final boolean ENABLED = Boolean.getBoolean("vellum.tree.profile");
     private static final int FLUSH_EVERY = 100;
     private static final Map<String, TimingStats> STATS = new ConcurrentHashMap<>();
+    private static final PlatformLog LOG = PlatformLog.forClass(TreeProfiler.class); // ADR 0010: OSGi Log Service
 
     private TreeProfiler() {
     }
@@ -40,15 +37,8 @@ final class TreeProfiler {
         TimingStats stats = STATS.computeIfAbsent(op, key -> new TimingStats());
         stats.record(elapsedNanos);
         if (stats.count() >= FLUSH_EVERY) {
-            log(stats.summary(op));
+            LOG.info(stats.summary(op));
             stats.reset();
-        }
-    }
-
-    private static void log(String message) {
-        Bundle bundle = FrameworkUtil.getBundle(TreeProfiler.class);
-        if (bundle != null) {
-            Platform.getLog(bundle).log(new Status(IStatus.INFO, bundle.getSymbolicName(), message));
         }
     }
 }

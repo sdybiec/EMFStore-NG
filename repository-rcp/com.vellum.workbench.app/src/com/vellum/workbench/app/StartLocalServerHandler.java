@@ -4,22 +4,18 @@ import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerConfig;
 import com.humanfactor.emf.repository.clientkit.server.LocalServerController;
 import com.humanfactor.emf.repository.clientkit.server.ReadinessProbe;
+import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.handlers.HandlerUtil;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkUtil;
 
 /**
  * The Start Local Vellum action (M3; drill-down {@code vellum-rcp-local-server-and-acl.md}, Part A): spins up the
@@ -29,6 +25,8 @@ import org.osgi.framework.FrameworkUtil;
  * {@link RepositorySession} exactly as the Connect flow does, lighting up the repository/history views.
  */
 public final class StartLocalServerHandler extends AbstractHandler {
+
+    private static final PlatformLog LOG = PlatformLog.forClass(StartLocalServerHandler.class); // ADR 0010: OSGi Log Service
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -65,7 +63,7 @@ public final class StartLocalServerHandler extends AbstractHandler {
                 controller.stop();
                 LocalServer.clearStarting(); // re-enable Start; the launch failed
                 String detail = describe(failed); // include the cause chain — the actionable message is the cause
-                logError("Could not start Local Vellum: " + detail, failed); // also to the workspace .log
+                LOG.error("Could not start Local Vellum: " + detail, failed); // also to the workspace .log
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
                         "Could not start Local Vellum.\n\n" + detail));
                 return;
@@ -73,7 +71,7 @@ public final class StartLocalServerHandler extends AbstractHandler {
             if (!ready) {
                 LocalServer.clearStarting(); // re-enable Start; the launch did not become ready
                 String logPath = ChildProcessServerLauncher.serverLogPath().toString();
-                logError("Local Vellum did not become ready in time. See " + logPath, null);
+                LOG.error("Local Vellum did not become ready in time. See " + logPath);
                 report(() -> MessageDialog.openError(activeShell(), "Local Vellum",
                         "Local Vellum started but did not become ready in time.\n\n"
                                 + "Check the server log for the cause:\n" + logPath));
@@ -121,14 +119,6 @@ public final class StartLocalServerHandler extends AbstractHandler {
             current = current.getCause();
         }
         return text.toString();
-    }
-
-    /** Record a start-up failure in the workbench's {@code .log} so it is diagnosable after the dialog is dismissed. */
-    private static void logError(String message, Throwable error) {
-        Bundle bundle = FrameworkUtil.getBundle(StartLocalServerHandler.class);
-        if (bundle != null) {
-            Platform.getLog(bundle).log(new Status(IStatus.ERROR, bundle.getSymbolicName(), message, error));
-        }
     }
 
     private static void report(Runnable onUi) {
