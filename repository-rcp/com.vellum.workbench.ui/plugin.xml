@@ -81,6 +81,9 @@
             id="com.vellum.workbench.ui.projectProperties"
             name="Project Properties…"/>
       <command
+            id="com.vellum.workbench.ui.remotePermissions"
+            name="Permissions…"/>
+      <command
             id="com.vellum.workbench.ui.newProject"
             name="New Project…"/>
       <command
@@ -257,6 +260,16 @@
             <and>
                <reference definitionId="com.vellum.workbench.isConnected"/>
                <reference definitionId="com.vellum.workbench.remoteProjectReadable"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.remotePermissions"
+            class="com.vellum.workbench.ui.handlers.ShowRemotePermissionsHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
             </and>
          </enabledWhen>
       </handler>
@@ -488,6 +501,10 @@
          <command
                commandId="com.vellum.workbench.ui.projectProperties"
                label="Project Properties…"
+               style="push"/>
+         <command
+               commandId="com.vellum.workbench.ui.remotePermissions"
+               label="Permissions…"
                style="push"/>
          <separator
                name="create"

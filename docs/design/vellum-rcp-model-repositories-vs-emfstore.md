@@ -7,9 +7,10 @@
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
   §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots), #2 (per-node connect
-  + session-aware handlers), and #3 (saved-servers registry) are now prototyped** — the view renders one root per
-  server, commands act on the selected project's owning server, and servers persist as saved definitions that stay
-  listed after Disconnect (re-connectable) with an Add-via-Connect / per-node Connect / Remove Server lifecycle (§9.1–§9.3).
+  + session-aware handlers), #3 (saved-servers registry), and #4 (Permissions from the project row) are now
+  prototyped** — the view renders one root per server, commands act on the selected project's owning server, servers
+  persist as saved definitions that stay listed after Disconnect (re-connectable) with an Add-via-Connect / per-node
+  Connect / Remove Server lifecycle, and a Permissions… command scopes the M8 ACL view to a remote project (§9.1–§9.4).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -261,20 +262,35 @@ re-Connect. A saved definition also persists across restarts by virtue of the pr
 startup is manual (there is a separate auto-reconnect preference for the last server). `RemoteRoles` is still keyed by
 bare `projectId`, and the remove guard is host-scoped (conservative for two servers sharing a host).
 
-### 9.4 Remaining items (not yet started)
+### 9.4 Permissions from the project row (P4) — **prototyped**
 
-4. **Manage Permissions from the project row (P2).** ACL editing already exists (`PermissionsView` + `AclGateway` with the
-   last-admin invariant). Add a **Permissions…** command to the repositories popup for `RemoteProjectEntry` (admin-gated),
-   opening the existing view scoped to that project — parity with EMFStore's Manage Users/Groups *entry point* without
-   duplicating the admin UI.
+The M8 ACL surface (`PermissionsView` + `AclGateway`, with the last-admin invariant) already existed but was reachable
+only from Model Explorer workspace nodes. A **Permissions…** command on the Model Repositories popup now scopes it to
+the selected **remote** project — parity with EMFStore's per-project Manage Users/Groups entry point, reusing the view
+rather than a second admin surface:
 
-5. **Export / Import project history (P3).** Server-side projection work, admin-gated. Valuable for backup/migration and
+- `PermissionsView.showProject(projectId, session)` binds by **projectId on a specific server session** — so the target
+  need not be checked out locally, and the ACL is read on the project's **owning** server (P2 session-awareness), not
+  merely the active connection.
+- `ShowRemotePermissionsHandler` resolves the selected `RemoteProjectEntry` and its owning session
+  (`Checkouts.sessionFor`), opens the view, and scopes it. The command is **admin-gated** (`remoteProjectAdmin`).
+
+![The Permissions view opened from the Model Repositories view, scoped to the shared remote project and listing the grant alice → ADMIN with Grant / Change Role / Revoke actions.](images/model-repositories-permissions.png)
+
+*Permissions… on a remote project row opens the M8 ACL view scoped to it — `RemotePermissionsLiveTest`.*
+
+`RemotePermissionsLiveTest` shares a project (making the caller its ADMIN), selects its remote row, waits for the ADMIN
+role to resolve (the gate), runs the command, and confirms the Permissions view lists the admin grant.
+
+### 9.5 Remaining items (not yet started)
+
+5. **Export / Import project history.** Server-side projection work, admin-gated. Valuable for backup/migration and
    for seeding demos; depends on a history-export endpoint (see [history-audit-projection.md](history-audit-projection.md)).
 
-6. **Certificate / keystore management (P3).** Only meaningful once self-signed/pinned TLS is a supported deployment mode.
+6. **Certificate / keystore management.** Only meaningful once self-signed/pinned TLS is a supported deployment mode.
    Until then the TLS toggle + plaintext guard cover the common cases; revisit with the packaging/security track.
 
-7. **Register EPackage / dynamic metamodels (P4, likely won't-do).** Vellum's metamodel story (ADR 0008, per-project
+7. **Register EPackage / dynamic metamodels (likely won't-do).** Vellum's metamodel story (ADR 0008, per-project
    metamodel id) differs from EMFStore's dynamic-EPackage registration; port only if dynamic models become a goal.
 
 Deliberately **not** recommended for this view: double-click-to-checkout (both products omit it; keep checkout explicit),

@@ -176,21 +176,32 @@ public final class PermissionsView extends ViewPart {
         return null;
     }
 
-    /** (Re)binds the view to {@code project}'s ACL, building the model from the connected session. */
-    /** Bind the permissions table to {@code project} explicitly — used by the Model Explorer's Permissions action. */
+    /** Bind the permissions table to {@code project} explicitly (Model Explorer's Permissions action) — active session. */
     public void showProject(ProjectNode project) {
         showFor(project);
     }
 
+    /**
+     * Bind the permissions table to {@code projectId} on a specific server {@code session} — used by the Model
+     * Repositories view's Permissions action (P4), where the selected remote project may not be checked out locally and
+     * belongs to a specific server root (P2 session-awareness) rather than the active connection.
+     */
+    public void showProject(String projectId, RepositorySession session) {
+        showFor(projectId, session);
+    }
+
     private void showFor(ProjectNode project) {
+        showFor(project == null ? null : project.projectId(), WorkbenchSession.repositorySession());
+    }
+
+    private void showFor(String projectId, RepositorySession session) {
         detachModel();
-        RepositorySession session = WorkbenchSession.repositorySession();
-        if (project == null || session == null) {
-            projectId = null;
+        if (projectId == null || session == null) {
+            this.projectId = null;
             setInput(List.of());
             return;
         }
-        projectId = project.projectId();
+        this.projectId = projectId;
         model = new PermissionsModel(new HttpAclGateway(session.client()), projectId);
         model.addChangeListener(changeListener);
         try {
