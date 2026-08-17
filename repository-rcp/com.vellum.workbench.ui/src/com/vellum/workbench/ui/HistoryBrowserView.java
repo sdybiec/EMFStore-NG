@@ -2,6 +2,7 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
+import com.humanfactor.emf.repository.clientkit.history.HistoryGraphLayout;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
@@ -29,9 +30,13 @@ import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.TreeViewerColumn;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Tree;
+import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.ISelectionListener;
 import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.IWorkbenchPart;
@@ -52,9 +57,13 @@ public final class HistoryBrowserView extends ViewPart {
 
     public static final String ID = "com.vellum.workbench.ui.historyBrowser";
 
+    private static final int BRANCH_COLUMN = 1; // the Branches column index — owner-drawn as the version graph
+
     private TreeViewer viewer;
     private ChangeTreeLabelProvider changeLabels; // renders the operation/element child rows (element-aware)
     private Image versionIcon;                     // the commit icon shown on a version row
+    private HistoryGraphPainter graphPainter;      // paints the version graph in the Branches column
+    private HistoryGraphLayout graphLayout;        // the current rows' graph geometry (rebuilt on every input)
     private HistoryModel history;
     private ProjectNode boundProject; // the project the browser is currently showing history for, or null
     private ModelElementId elementScope;  // when set, only versions that touch this element are shown (§8)
@@ -77,15 +86,60 @@ public final class HistoryBrowserView extends ViewPart {
         viewer.setContentProvider(new HistoryTreeContentProvider(this::operationsOf));
 
         changesColumn();
-        column("Branches", 120, row -> row.entry().branch());
+        graphColumn();       // "Branches" — owner-drawn version graph (Phase 2)
         column("Commit Message", 300, row -> row.entry().message());
         column("Author", 120, row -> row.entry().author());
         column("Tags", 140, row -> row.entry().isTagged() ? String.join(", ", row.entry().tags()) : "");
+
+        // The version graph is painted directly in the Branches column cell (its label provider draws no text).
+        graphPainter = new HistoryGraphPainter(tree.getDisplay());
+        tree.addListener(SWT.PaintItem, this::paintGraph);
+        tree.addListener(SWT.MeasureItem, this::measureGraph);
 
         getSite().getPage().addSelectionListener(selectionListener);
         showFor(currentSelection());
         createContextMenu();
         getSite().setSelectionProvider(viewer);
+    }
+
+    /** The "Branches" column: text-free (its label provider yields ""), painted as the version graph in {@link #paintGraph}. */
+    private void graphColumn() {
+        TreeViewerColumn col = new TreeViewerColumn(viewer, SWT.NONE);
+        col.getColumn().setText("Branches");
+        col.getColumn().setWidth(150);
+        col.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                return ""; // the graph (lanes, dots, edges, branch label) is owner-drawn
+            }
+        });
+    }
+
+    /** Paints one row of the version graph into the Branches cell; child (operation) rows leave it blank. */
+    private void paintGraph(Event event) {
+        if (event.index != BRANCH_COLUMN || graphLayout == null || graphPainter == null) {
+            return;
+        }
+        if (!(event.item instanceof TreeItem item) || !(item.getData() instanceof HistoryRow row)) {
+            return;
+        }
+        HistoryGraphLayout.GraphNode node = graphLayout.nodeFor(row.entry().id());
+        if (node == null) {
+            return;
+        }
+        Rectangle cell = item.getBounds(BRANCH_COLUMN);
+        graphPainter.paint(event.gc, cell, node, graphLayout.laneCount(), row.entry().branch());
+    }
+
+    /** Reserves row height for the commit dot and a sensible width for the lanes + branch label. */
+    private void measureGraph(Event event) {
+        if (event.index != BRANCH_COLUMN) {
+            return;
+        }
+        event.height = Math.max(event.height, 20);
+        if (graphLayout != null) {
+            event.width = Math.max(event.width, HistoryGraphPainter.lanesWidth(graphLayout.laneCount()) + 80);
+        }
     }
 
     /** The version's own change set — the operations shown under its row. Fetched lazily by the content provider. */
@@ -316,6 +370,7 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     private void setInput(List<HistoryRow> rows) {
+        graphLayout = HistoryGraphLayout.of(rows); // rebuild the graph geometry for the new row set
         if (viewer != null && !viewer.getControl().isDisposed()) {
             viewer.setInput(rows);
         }

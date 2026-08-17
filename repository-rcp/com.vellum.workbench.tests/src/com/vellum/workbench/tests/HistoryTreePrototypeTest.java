@@ -99,15 +99,19 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         assertTrue("the project is shared (has server history)",
                 workspace.project(projectId).orElseThrow().state().isOnServer());
 
-        // 1b. Commit an edit so there is a version with a non-empty change package to expand — v0 (the shared root)
-        //     is an empty baseline, so a rename of the library gives v1 a real, expandable change set.
+        // 1b. Commit a few edits so there is a real version graph to draw (v0, the shared root, is an empty baseline).
+        //     Each rename of the library gives the next version a real, expandable change set.
         ProjectSpace space = workspace.project(projectId).orElseThrow().open();
         ModelElementId libraryId = elementOfType(space.project(), "Library");
         assertNotNull("the shared model has a Library element", libraryId);
-        space.record(new AttributeOperation(libraryId, "name", "History Tree Library", "Fixed Orders for April"));
         SyncGateway sync = new ControllerSyncGateway(session.client(), space);
-        new CommitViewModel(projectId, sync).commit("alice", "Fixed Orders for April");
-        assertTrue("the edit committed (no pending operations remain)", !space.hasPendingOperations());
+        String[] names = {"History Tree Library", "Fixed Orders for March", "Fixed Orders for April",
+                "Added Invoice for Thunderbird"};
+        for (int i = 1; i < names.length; i++) {
+            space.record(new AttributeOperation(libraryId, "name", names[i - 1], names[i]));
+            new CommitViewModel(projectId, sync).commit("alice", names[i]);
+        }
+        assertTrue("the edits committed (no pending operations remain)", !space.hasPendingOperations());
 
         // 2. Bring the History Browser to the front and bind it by selecting the shared project in the Model Explorer.
         SWTBotView historyView = bot.viewById(HISTORY_BROWSER_ID);
@@ -117,12 +121,14 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         SWTBotTree explorerTree = explorer.bot().tree();
         projectRow(explorerTree, projectId).select();
 
-        // 3. The History Browser is now a tree of version rows. Expand each; the committed version discloses its
-        //    change package — the individual operations, element-aware and kind-iconed (the empty baseline has none).
+        // 3. The browser shows the version graph (dots + connecting lane, Phase 2). Screenshot it collapsed…
         historyView.show();
         SWTBotTree historyTree = historyView.bot().tree();
-        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 2,
-                "the two versions (baseline + commit) did not appear in the History Browser"));
+        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= names.length,
+                "the committed versions (baseline + " + (names.length - 1) + " commits) did not all appear"));
+        SWTUtils.captureScreenshot("target/screenshots/history-graph.png");
+
+        // …then expand each version into its change package (Phase 1) and screenshot that.
         for (SWTBotTreeItem versionRow : historyTree.getAllItems()) {
             versionRow.expand();
         }

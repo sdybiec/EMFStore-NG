@@ -1,10 +1,12 @@
 # Vellum Workbench — Drill-down: Tree-based History Browser (change expansion + version graph)
 
-- **Status:** **Phase 1 prototyped** — the History Browser is now a lazy `TreeViewer` whose version rows expand into
-  their change package (reusing the commit/update change tree), with columns Changes / Branches / Commit Message /
-  Author / Tags. Phases 2 (owner-drawn version-graph column) and 3 (scale/polish) remain as designed below.
-  Implemented in `com.vellum.workbench.ui.HistoryBrowserView` + `HistoryTreeContentProvider`, over the reusable
-  `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
+- **Status:** **Phases 1 & 2 prototyped.** The History Browser is a lazy `TreeViewer` whose version rows expand into
+  their change package (Phase 1, reusing the commit/update change tree), and the **Branches column is now the
+  owner-drawn version graph** (Phase 2) — lanes, commit dots, parent/merge edges — over a pure, unit-tested
+  `HistoryGraphLayout` in the kit, painted by a thin `SWT.PaintItem` handler. Phase 3 (scale/polish: name
+  resolution, pass-through lanes on child rows, pagination) remains as designed below. Implemented in
+  `HistoryBrowserView` + `HistoryTreeContentProvider` + `HistoryGraphPainter` (RCP) over
+  `clientkit.history.HistoryGraphLayout` (kit) and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
 - **Parent:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (M7). That note designs the data,
   markers, lanes, compare, and element-scope; this one is strictly the **flat-table → tree** view-layer change.
 - **Grounded in (current code):**
