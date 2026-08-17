@@ -87,7 +87,7 @@ public final class HistoryBrowserView extends ViewPart {
 
         changesColumn();
         graphColumn();       // "Branches" — owner-drawn version graph (Phase 2)
-        column("Commit Message", 300, row -> row.entry().message());
+        commitMessageColumn();
         column("Author", 120, row -> row.entry().author());
         column("Tags", 140, row -> row.entry().isTagged() ? String.join(", ", row.entry().tags()) : "");
 
@@ -115,20 +115,46 @@ public final class HistoryBrowserView extends ViewPart {
         });
     }
 
-    /** Paints one row of the version graph into the Branches cell; child (operation) rows leave it blank. */
+    /**
+     * Paints one row of the version graph into the Branches cell. A version row draws its dot and edges; the Local
+     * revision row draws its hollow local node; a change (operation) child row draws the pass-through lanes of the
+     * version it belongs to, so the history line stays continuous through an expanded change package.
+     */
     private void paintGraph(Event event) {
-        if (event.index != BRANCH_COLUMN || graphLayout == null || graphPainter == null) {
+        if (event.index != BRANCH_COLUMN || graphLayout == null || graphPainter == null
+                || !(event.item instanceof TreeItem item)) {
             return;
         }
-        if (!(event.item instanceof TreeItem item) || !(item.getData() instanceof HistoryRow row)) {
+        Object data = item.getData();
+        if (data instanceof HistoryRow row) {
+            HistoryGraphLayout.GraphNode node = graphLayout.nodeFor(row.entry().id());
+            if (node != null) {
+                graphPainter.paint(event.gc, item.getBounds(BRANCH_COLUMN), node, graphLayout.laneCount(),
+                        row.entry().branch());
+            }
             return;
         }
-        HistoryGraphLayout.GraphNode node = graphLayout.nodeFor(row.entry().id());
-        if (node == null) {
+        if (data instanceof LocalRevisionRow) {
+            graphPainter.paintLocal(event.gc, item.getBounds(BRANCH_COLUMN));
             return;
         }
-        Rectangle cell = item.getBounds(BRANCH_COLUMN);
-        graphPainter.paint(event.gc, cell, node, graphLayout.laneCount(), row.entry().branch());
+        // A change child row: continue the enclosing version's pass-through lanes so the line does not break.
+        HistoryGraphLayout.GraphNode enclosing = enclosingVersionNode(item);
+        if (enclosing != null) {
+            graphPainter.paintPassThrough(event.gc, item.getBounds(BRANCH_COLUMN), enclosing);
+        }
+    }
+
+    /** Walks up from a change row to the version it expands from, and returns that version's graph node (or null). */
+    private HistoryGraphLayout.GraphNode enclosingVersionNode(TreeItem item) {
+        TreeItem parent = item.getParentItem();
+        while (parent != null && !(parent.getData() instanceof HistoryRow)) {
+            parent = parent.getParentItem();
+        }
+        if (parent != null && parent.getData() instanceof HistoryRow row) {
+            return graphLayout.nodeFor(row.entry().id());
+        }
+        return null;
     }
 
     /** Reserves row height for the commit dot and a sensible width for the lanes + branch label. */
@@ -202,12 +228,19 @@ public final class HistoryBrowserView extends ViewPart {
         col.setLabelProvider(new ColumnLabelProvider() {
             @Override
             public String getText(Object element) {
-                return element instanceof HistoryRow row ? versionLabel(row) : changeLabels.getText(element);
+                if (element instanceof HistoryRow row) {
+                    return versionLabel(row);
+                }
+                if (element instanceof LocalRevisionRow) {
+                    return "Local revision";
+                }
+                return changeLabels.getText(element);
             }
 
             @Override
             public Image getImage(Object element) {
-                return element instanceof HistoryRow ? versionIcon : changeLabels.getImage(element);
+                return element instanceof HistoryRow || element instanceof LocalRevisionRow
+                        ? versionIcon : changeLabels.getImage(element);
             }
         });
     }
@@ -221,6 +254,22 @@ public final class HistoryBrowserView extends ViewPart {
             @Override
             public String getText(Object element) {
                 return element instanceof HistoryRow row ? text.apply(row) : "";
+            }
+        });
+    }
+
+    /** The Commit Message column: the version's message, or a hint for the uncommitted Local revision row. */
+    private void commitMessageColumn() {
+        TreeViewerColumn col = new TreeViewerColumn(viewer, SWT.NONE);
+        col.getColumn().setText("Commit Message");
+        col.getColumn().setWidth(300);
+        col.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                if (element instanceof HistoryRow row) {
+                    return row.entry().message();
+                }
+                return element instanceof LocalRevisionRow ? "(uncommitted changes)" : "";
             }
         });
     }
@@ -262,28 +311,26 @@ public final class HistoryBrowserView extends ViewPart {
         elementScopeLabel = null;
         boundProject = null;
         RepositorySession session = WorkbenchSession.repositorySession();
-        if (project == null || session == null) {
-            applyRows();
-            return;
+        if (project != null && session != null) {
+            HistoryGateway gateway = session.history();
+            try {
+                // The base version comes from the durable handle, NOT project.open(): showFor runs on the UI thread
+                // for every selection that lands on a project, and opening the project space here would materialize
+                // the whole model's snapshot (replaying its pending log) on the UI thread — seconds of freeze for a
+                // large model, just to read one VersionId. The handle carries the checked-out base version already;
+                // use the live space only when it happens to be open (then it is free and exact).
+                VersionId base = project.isOpen() ? project.open().baseVersion() : project.handle().baseVersion();
+                history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base);
+                history.addChangeListener(changeListener);
+                history.refresh();
+                boundProject = project;
+            } catch (RuntimeException failed) {
+                // A project with no server history (e.g. never shared) simply shows no history rather than an error.
+                history = null;
+            }
         }
-        HistoryGateway gateway = session.history();
-        try {
-            // The base version comes from the durable handle, NOT project.open(): showFor runs on the UI thread for
-            // every selection that lands on a project, and opening the project space here would materialize the whole
-            // model's snapshot (replaying its pending log) on the UI thread — seconds of freeze for a large model,
-            // just to read one VersionId. The handle carries the checked-out base version already; use the live space
-            // only when it happens to be open (then it is free and exact).
-            VersionId base = project.isOpen() ? project.open().baseVersion() : project.handle().baseVersion();
-            history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base);
-            history.addChangeListener(changeListener);
-            history.refresh();
-            boundProject = project;
-            applyRows();
-        } catch (RuntimeException failed) {
-            // A project with no server history (e.g. never shared) simply shows no history rather than an error.
-            history = null;
-            applyRows();
-        }
+        bindChangeLabels(); // resolve change-row names from the (now) bound project's model, if it is open
+        applyRows();
     }
 
     /** The project whose history is currently shown, or {@code null} — the id an Open-Version action checks out from. */
@@ -370,9 +417,41 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     private void setInput(List<HistoryRow> rows) {
-        graphLayout = HistoryGraphLayout.of(rows); // rebuild the graph geometry for the new row set
+        graphLayout = HistoryGraphLayout.of(rows); // rebuild the graph geometry for the committed versions
+        // Prepend the synthetic Local revision row when the bound project is open with uncommitted changes (Phase 3).
+        List<Object> roots = new java.util.ArrayList<>(rows.size() + 1);
+        LocalRevisionRow local = localRevision();
+        if (local != null) {
+            roots.add(local);
+        }
+        roots.addAll(rows);
         if (viewer != null && !viewer.getControl().isDisposed()) {
-            viewer.setInput(rows);
+            viewer.setInput(roots);
+        }
+    }
+
+    /** The uncommitted pending changes as a Local revision row, or {@code null} when there are none (or none visible). */
+    private LocalRevisionRow localRevision() {
+        // Only when the space is already open — showFor deliberately never materializes it just to read state.
+        if (boundProject == null || !boundProject.isOpen() || elementScope != null) {
+            return null;
+        }
+        var space = boundProject.open();
+        return space.hasPendingOperations() ? new LocalRevisionRow(space.pendingOperations()) : null;
+    }
+
+    /** Rebinds the change-row labels to resolve element names from the open project's model, else by id (Phase 3). */
+    private void bindChangeLabels() {
+        NameResolver base = boundProject != null && boundProject.isOpen()
+                ? NameResolver.forProject(boundProject.open().project())
+                : NameResolver.byId();
+        ChangeTreeLabelProvider previous = changeLabels;
+        changeLabels = new ChangeTreeLabelProvider(base);
+        if (previous != null) {
+            previous.dispose();
+        }
+        if (viewer != null && !viewer.getControl().isDisposed()) {
+            viewer.refresh();
         }
     }
 

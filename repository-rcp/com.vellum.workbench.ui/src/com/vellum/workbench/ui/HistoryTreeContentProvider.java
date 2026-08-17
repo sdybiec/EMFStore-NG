@@ -77,6 +77,9 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         if (node instanceof HistoryRow row) {
             return operations(row).size();
         }
+        if (node instanceof LocalRevisionRow local) {
+            return local.pending().size();
+        }
         if (node instanceof List<?> list) {
             return list.size();
         }
@@ -87,6 +90,9 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
     private int estimatedChildCount(Object node) {
         if (node instanceof HistoryRow row) {
             return row.entry().operations();
+        }
+        if (node instanceof LocalRevisionRow local) {
+            return local.pending().size();
         }
         if (node instanceof List<?> list) {
             return list.size();
@@ -100,6 +106,10 @@ final class HistoryTreeContentProvider implements ILazyTreeContentProvider {
         }
         if (parent instanceof HistoryRow row) {
             List<AbstractOperation> ops = operations(row);
+            return index >= 0 && index < ops.size() ? ops.get(index) : null;
+        }
+        if (parent instanceof LocalRevisionRow local) {
+            List<AbstractOperation> ops = local.pending();
             return index >= 0 && index < ops.size() ? ops.get(index) : null;
         }
         return ChangeNodes.childAt(parent, index);

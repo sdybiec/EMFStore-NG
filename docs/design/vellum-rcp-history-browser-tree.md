@@ -1,11 +1,13 @@
 # Vellum Workbench — Drill-down: Tree-based History Browser (change expansion + version graph)
 
-- **Status:** **Phases 1 & 2 prototyped.** The History Browser is a lazy `TreeViewer` whose version rows expand into
-  their change package (Phase 1, reusing the commit/update change tree), and the **Branches column is now the
-  owner-drawn version graph** (Phase 2) — lanes, commit dots, parent/merge edges — over a pure, unit-tested
-  `HistoryGraphLayout` in the kit, painted by a thin `SWT.PaintItem` handler. Phase 3 (scale/polish: name
-  resolution, pass-through lanes on child rows, pagination) remains as designed below. Implemented in
-  `HistoryBrowserView` + `HistoryTreeContentProvider` + `HistoryGraphPainter` (RCP) over
+- **Status:** **Phases 1–3 prototyped.** The History Browser is a lazy `TreeViewer` whose version rows expand into
+  their change package (Phase 1, reusing the commit/update change tree); the **Branches column is the owner-drawn
+  version graph** (Phase 2) — lanes, commit dots, parent/merge edges — over a pure, unit-tested `HistoryGraphLayout`
+  in the kit; and Phase 3 adds the **polish**: change-row element **names** resolved from the open project's model,
+  **pass-through lanes** drawn on expanded change rows so the history line stays continuous, a synthetic **Local
+  revision** row (the uncommitted pending changes, expandable) atop the graph, and **merge edges drawn dashed**.
+  Only **windowed pagination** is deferred (it needs the server-side projection). Implemented in
+  `HistoryBrowserView` + `HistoryTreeContentProvider` + `HistoryGraphPainter` + `LocalRevisionRow` (RCP) over
   `clientkit.history.HistoryGraphLayout` (kit) and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
 - **Parent:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (M7). That note designs the data,
   markers, lanes, compare, and element-scope; this one is strictly the **flat-table → tree** view-layer change.

@@ -1,5 +1,6 @@
 package com.vellum.workbench.tests;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -111,7 +112,9 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
             space.record(new AttributeOperation(libraryId, "name", names[i - 1], names[i]));
             new CommitViewModel(projectId, sync).commit("alice", names[i]);
         }
-        assertTrue("the edits committed (no pending operations remain)", !space.hasPendingOperations());
+        // Leave one uncommitted edit so the synthetic Local revision row (Phase 3) appears on top.
+        space.record(new AttributeOperation(libraryId, "name", names[names.length - 1], "Uncommitted working change"));
+        assertTrue("there is a pending (uncommitted) change", space.hasPendingOperations());
 
         // 2. Bring the History Browser to the front and bind it by selecting the shared project in the Model Explorer.
         SWTBotView historyView = bot.viewById(HISTORY_BROWSER_ID);
@@ -121,11 +124,12 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         SWTBotTree explorerTree = explorer.bot().tree();
         projectRow(explorerTree, projectId).select();
 
-        // 3. The browser shows the version graph (dots + connecting lane, Phase 2). Screenshot it collapsed…
+        // 3. The browser shows the Local revision row (Phase 3) atop the version graph (Phase 2). Screenshot collapsed…
         historyView.show();
         SWTBotTree historyTree = historyView.bot().tree();
-        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= names.length,
-                "the committed versions (baseline + " + (names.length - 1) + " commits) did not all appear"));
+        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= names.length + 1,
+                "the Local revision row + committed versions did not all appear"));
+        assertEquals("Local revision", historyTree.getAllItems()[0].getText());
         SWTUtils.captureScreenshot("target/screenshots/history-graph.png");
 
         // …then expand each version into its change package (Phase 1) and screenshot that.
