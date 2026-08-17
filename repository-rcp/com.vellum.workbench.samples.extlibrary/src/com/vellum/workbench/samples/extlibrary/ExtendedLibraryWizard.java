@@ -12,6 +12,9 @@ public final class ExtendedLibraryWizard extends Wizard {
 
     private final ExtendedLibraryWizardPage page = new ExtendedLibraryWizardPage();
 
+    /** Snapshot captured in {@link #performFinish()} while the page's widgets are still alive; see {@link #parameters()}. */
+    private GeneratorParameters captured;
+
     public ExtendedLibraryWizard() {
         setWindowTitle("Generate Extended Library");
     }
@@ -21,14 +24,20 @@ public final class ExtendedLibraryWizard extends Wizard {
         addPage(page);
     }
 
-    /** The parameters entered on the page; valid once {@link #performFinish()} has returned {@code true}. */
+    /**
+     * The parameters entered on the page; valid once {@link #performFinish()} has returned {@code true}. Returns the
+     * snapshot captured at Finish, <em>not</em> a live widget read: the caller reads this after the dialog has closed,
+     * by which point the page's controls are disposed (reading them would throw {@code SWTException: Widget is disposed}).
+     */
     public GeneratorParameters parameters() {
-        return page.currentParameters();
+        return captured;
     }
 
     @Override
     public boolean performFinish() {
-        // Finish is enabled only while the page validates, so currentParameters() is non-null here.
-        return page.currentParameters() != null;
+        // Read the page's widgets here, while they are still alive, and cache the result for parameters().
+        // Finish is enabled only while the page validates, so currentParameters() is non-null.
+        captured = page.currentParameters();
+        return captured != null;
     }
 }
