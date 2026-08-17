@@ -53,6 +53,8 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 
 **Notes:** [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) — the SVG-icon startup freeze
 (JSVG font enumeration on the UI thread) and the AWT font pre-warm that fixes it, with the verification matrix.
+[vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) — options & considerations for turning the
+M7 History Browser's flat table into a **tree** (change-package expansion + an owner-drawn version-graph column).
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated

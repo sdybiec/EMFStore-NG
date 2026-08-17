@@ -9,6 +9,8 @@
   open-version** (§9) wired — the History Browser's *Open Version (Read-Only)* materializes the selected version via
   `checkoutVersion` and shows it in the reflective editor with no change recorder. **M7 complete.**
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.6, M7)
+- **See also:** [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) — options & considerations
+  for turning the current flat table into a **tree** (change-package expansion + an owner-drawn version-graph column).
 - **Grounded in:** `version/{Version,VersionId,Branch}.java`, `change/{ChangePackage,LogMessage}.java`,
   `transport/VersionSummary.java`, `client/…/RepositoryHttpClient.{history,branches,getChanges,checkoutVersion,
   headOf}`, `server/SecuredRepositoryService.{getHistory,getBranches}`,
