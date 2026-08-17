@@ -340,7 +340,14 @@ self-hosted server — the Vellum counterpart to EMFStore's certificate manager:
 
 `CertificateTrustGatingTest` (integration) proves it actually **gates TLS**: a self-signed HTTPS server is rejected by
 default and connects only after its certificate is imported (and is rejected again after removal);
-`CertificatesPreferenceLiveTest` (RCP) drives the preference page over the managed truststore.
+`CertificatesPreferenceLiveTest` (RCP) drives the preference page over the managed truststore; and
+`CertificateTrustLiveTest` (RCP) drives the whole thing through the **live** view — connecting to a self-signed HTTPS
+server via the real `RepositoryConnector` fails before the certificate is imported and succeeds after, at which point
+the secured server root appears in the Model Repositories view.
+
+![The live Model Repositories view connected over TLS to a self-signed HTTPS server: the root localhost:34071 lists its checked-out tls-scenario project, "Online" — the connection succeeded only after the server's certificate was imported into the managed truststore.](images/model-repositories-tls-trusted.png)
+
+*Certificate trust gating in the live view — the self-signed HTTPS server connects (and its root appears) only after its certificate is imported (`CertificateTrustLiveTest`).*
 
 **Deferred:** no **per-server certificate alias** (EMFStore binds a specific alias to a server) — the managed
 truststore is workbench-wide; and no in-page X.509 detail view or default-certificate concept. The truststore is a
