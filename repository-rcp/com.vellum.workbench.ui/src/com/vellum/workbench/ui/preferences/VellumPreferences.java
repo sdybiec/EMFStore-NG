@@ -41,6 +41,11 @@ public final class VellumPreferences {
     public static final String PLAINTEXT_SILENT = "silent";
     public static final String PLAINTEXT_WARN = "warn";
     public static final String PLAINTEXT_REFUSE = "refuse";
+    /**
+     * Internal state (no page): the persisted saved-servers registry (P3), one tab-delimited server per line. Written
+     * only through {@link com.vellum.workbench.ui.session.SavedServerRegistry}; carries no secret (see SavedServer).
+     */
+    public static final String SAVED_SERVERS = "vellum.servers.saved";
 
     // ---- Real-time & Sync ----
     /** Whether realtime auto-update is on; the persisted source of truth for the toggle and {@code AutoUpdateService}. */
@@ -145,6 +150,12 @@ public final class VellumPreferences {
             STORE.setValue(CHANGE_LAST_FILTER, text == null ? "" : text);
         }
     }
+
+    /** The raw encoded saved-servers registry; parsed by {@code SavedServerRegistry}. Empty when none are saved. */
+    public static String getSavedServersCsv() { return STORE.getString(SAVED_SERVERS); }
+
+    /** Persists the raw encoded saved-servers registry (written only by {@code SavedServerRegistry}). */
+    public static void setSavedServersCsv(String encoded) { STORE.setValue(SAVED_SERVERS, encoded == null ? "" : encoded); }
 
     public static String getLocalHttpProvider() { return STORE.getString(LOCAL_HTTP_PROVIDER); }
 

@@ -6,9 +6,10 @@
   server → remote-projects tree — with history, permissions, and workspace editing delegated to other views. They
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
-  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots) and #2 (per-node
-  connect + session-aware handlers) are now prototyped** — the view renders one root per connected server, commands act
-  on the selected project's owning server, and each root has a Disconnect Server action (§9.1, §9.2).
+  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots), #2 (per-node connect
+  + session-aware handlers), and #3 (saved-servers registry) are now prototyped** — the view renders one root per
+  server, commands act on the selected project's owning server, and servers persist as saved definitions that stay
+  listed after Disconnect (re-connectable) with an Add-via-Connect / per-node Connect / Remove Server lifecycle (§9.1–§9.3).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -228,14 +229,39 @@ With more than one root, "the active session" is no longer a safe default for a 
 `MultiServerRootsLiveTest` now also asserts each server's project resolves to its own session, and drives the real
 Disconnect Server command on one root to confirm only that server drops.
 
-**Deferred:** per-node **Login/Reconnect** of a *logged-out* server needs a persisted server definition to re-log-in
-against — that is the saved-servers registry (#3), not yet built; today a root is a live session, so "disconnect"
-removes it entirely rather than parking it logged-out. With handlers now entry-resolved, keying `RemoteRoles` by
-`(serverId, projectId)` is the remaining collision cleanup (still bare `projectId`).
+Per-node **Login/Reconnect** of a *logged-out* server — the one deferral above — is delivered by **§9.3**. With handlers
+now entry-resolved, keying `RemoteRoles` by `(serverId, projectId)` is the remaining collision cleanup (still bare
+`projectId`).
 
-3. **Server registry management (P2).** Add Server… / Edit Server… / Remove Server… on the (new) server roots — a small
-   wizard over the saved-servers registry. Removal blocked while a local checkout still references the server (EMFStore's
-   guard). No certificate manager yet (see #6).
+### 9.3 Saved-servers registry (P3) — **prototyped**
+
+Server roots are no longer just live sessions; they are **persisted definitions** that outlive a connection:
+
+- **`SavedServer` + `SavedServerRegistry`.** A `SavedServer(host, port, tls, user)` — no secret — is persisted to the
+  workbench preference store (a tab-delimited line per server, written only through `VellumPreferences`). The registry
+  CRUDs them (`all`/`find`/`upsert`/`remove`) and fires listeners so the view rebinds on a change.
+- **Union roots.** `ModelRepositoriesView` now builds roots from the **union** of saved servers and live sessions,
+  keyed by `host:port`: a saved server with a live session is a **connected** root that lists its projects; a saved
+  server with no session is a **disconnected** root, still shown and labelled `(not connected)`.
+- **Lifecycle.** **Connect…** (global) now *saves* the server as it connects (Add-via-Connect). **Disconnect Server**
+  drops the live session but **keeps** the saved root (it becomes disconnected, not gone). **Connect** (per-node, on a
+  disconnected root) re-connects from the stored coordinates via a prefilled dialog — only the password is needed.
+  **Remove Server…** forgets the definition, **blocked while a local project is still checked out from that server**
+  (`Checkouts.checkedOutFrom`, EMFStore's remove guard).
+
+![The Model Repositories view with a saved-but-disconnected server root "localhost:41613 (not connected)" above a connected "localhost:42003" listing its checked-out project — a server persists as a re-connectable definition after Disconnect.](images/model-repositories-saved-servers.png)
+
+*A saved, disconnected server root (top) alongside a connected one — `MultiServerRootsLiveTest` disconnects one server and confirms its definition persists, then removes it.*
+
+`MultiServerRootsLiveTest` drives the real Disconnect Server command (root stays, now `(not connected)`, definition
+persists), asserts the checkout guard blocks removal, and removes the saved server (its root disappears).
+
+**Deferred:** **Edit Server…** (change a saved server's coordinates in place) is not built — today you Remove and
+re-Connect. A saved definition also persists across restarts by virtue of the preference store, but reconnect on
+startup is manual (there is a separate auto-reconnect preference for the last server). `RemoteRoles` is still keyed by
+bare `projectId`, and the remove guard is host-scoped (conservative for two servers sharing a host).
+
+### 9.4 Remaining items (not yet started)
 
 4. **Manage Permissions from the project row (P2).** ACL editing already exists (`PermissionsView` + `AclGateway` with the
    last-admin invariant). Add a **Permissions…** command to the repositories popup for `RemoteProjectEntry` (admin-gated),

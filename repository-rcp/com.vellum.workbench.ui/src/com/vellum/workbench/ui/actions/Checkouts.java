@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.actions;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.ModelRepositoriesView;
@@ -50,6 +51,24 @@ final public class Checkouts {
     public static RepositorySession sessionFor(ExecutionEvent event) {
         RepositorySession owner = ModelRepositoriesView.sessionFor(selectedEntry(event));
         return owner != null ? owner : WorkbenchSession.repositorySession();
+    }
+
+    /**
+     * Whether any workspace project was checked out from the server at {@code host} — the Remove-Server guard (P3).
+     * Origin is tracked per {@code ServerRef} (host-scoped), so this is conservative for two servers sharing a host:
+     * it reports {@code true} while any checkout from that host exists.
+     */
+    public static boolean checkedOutFrom(WorkspaceModel workspace, String host) {
+        if (workspace == null || host == null) {
+            return false;
+        }
+        for (ProjectNode node : workspace.projects()) {
+            ServerRef origin = node.handle().origin();
+            if (origin != null && host.equals(origin.serverId())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

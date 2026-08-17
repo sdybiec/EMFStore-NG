@@ -1,5 +1,6 @@
 package com.vellum.workbench.ui;
 
+import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
@@ -8,6 +9,8 @@ import com.vellum.workbench.ui.actions.RemoteRoles;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SavedServer;
+import com.vellum.workbench.ui.session.SavedServerRegistry;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,10 +61,17 @@ public final class ModelRepositoriesView extends ViewPart {
     private Image serverImage;
     private Image projectImage;
     private final Runnable sessionListener = this::onSessionChangedAsync;
+    private final Runnable registryListener = this::onSessionChangedAsync;
     private final Runnable modelListener = this::refreshRowsAsync;
 
-    /** A connected server bound into the tree: its session (for the root label) and its listing model. */
-    private record Bound(RepositorySession session, ModelRepositoriesModel model) {
+    /**
+     * A server bound into the tree. A <b>connected</b> root has a live {@code session} and a listing {@code model}; a
+     * <b>saved-but-disconnected</b> root (P3) has {@code session}/{@code model} null and only its {@link SavedServer}.
+     */
+    private record Bound(SavedServer saved, RepositorySession session, ModelRepositoriesModel model) {
+        boolean connected() {
+            return session != null;
+        }
     }
 
     @Override
@@ -77,6 +87,7 @@ public final class ModelRepositoriesView extends ViewPart {
 
         bindSession();
         WorkbenchSession.addSessionListener(sessionListener);
+        SavedServerRegistry.addListener(registryListener);
         createContextMenu();
         getSite().setSelectionProvider(viewer);
     }
@@ -149,33 +160,73 @@ public final class ModelRepositoriesView extends ViewPart {
         getSite().registerContextMenu(menuManager, viewer);
     }
 
-    /** (Re)binds the view to the currently connected servers; called on startup and whenever the session set changes. */
+    /**
+     * (Re)binds the view to the saved servers and live sessions; called on startup and whenever the session set or the
+     * saved-servers registry changes. Roots are the <b>union</b> of {@link SavedServerRegistry saved servers} and live
+     * sessions (P3): a saved server with a live session is a <b>connected</b> root that lists its projects; a saved
+     * server with no session is a <b>disconnected</b> root (still shown, re-connectable); a live session not yet saved
+     * (defensive — Connect saves one) is shown connected.
+     */
     private void bindSession() {
         detachModels();
         RemoteRoles.clear(); // roles are per-connection; drop them and re-resolve for whatever we bind to now
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         List<RepositorySession> sessions = WorkbenchSession.repositorySessions();
-        if (workspace == null || sessions.isEmpty()) {
+        if (workspace == null) {
             setInput(null);
             return;
         }
-        // Build one bound (session, model) per connected server. A per-server listing failure is contained: that
-        // server's root renders empty (a stale/unreachable server never blanks the others), the failure is logged, and
-        // a later refresh replaces the empty rows once it is reachable.
+
+        // Index live sessions by host:port so each saved server can pick up its connection.
+        java.util.Map<String, RepositorySession> live = new java.util.LinkedHashMap<>();
         for (RepositorySession session : sessions) {
-            ModelRepositoriesModel model = new ModelRepositoriesModel(
-                    session.connection(), session.repositories(), workspace);
-            model.addChangeListener(modelListener);
-            try {
-                model.refresh();
-            } catch (RuntimeException listingUnavailable) {
-                LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
-                        listingUnavailable);
-            }
-            bound.add(new Bound(session, model));
+            live.put(keyOf(session), session);
         }
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (SavedServer saved : SavedServerRegistry.all()) {
+            seen.add(saved.key());
+            bind(saved, live.get(saved.key()), workspace);
+        }
+        // Any live session without a saved definition (should not happen once Connect saves one) still gets a root.
+        for (RepositorySession session : sessions) {
+            if (seen.add(keyOf(session))) {
+                bind(savedOf(session), session, workspace);
+            }
+        }
+
         setInput(currentRoots());
         resolveRolesAsync();
+    }
+
+    /** Binds one server: a listing model when connected, or a bare saved-server root when disconnected. */
+    private void bind(SavedServer saved, RepositorySession session, WorkspaceModel workspace) {
+        if (session == null) {
+            bound.add(new Bound(saved, null, null));
+            return;
+        }
+        // A per-server listing failure is contained: that server's root renders empty (a stale/unreachable server
+        // never blanks the others), the failure is logged, and a later refresh replaces the empty rows.
+        ModelRepositoriesModel model = new ModelRepositoriesModel(
+                session.connection(), session.repositories(), workspace);
+        model.addChangeListener(modelListener);
+        try {
+            model.refresh();
+        } catch (RuntimeException listingUnavailable) {
+            LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
+                    listingUnavailable);
+        }
+        bound.add(new Bound(saved, session, model));
+    }
+
+    private static String keyOf(RepositorySession session) {
+        ServerInfo server = session.connection().server();
+        return server.host() + ":" + server.port();
+    }
+
+    private static SavedServer savedOf(RepositorySession session) {
+        ServerInfo server = session.connection().server();
+        return new SavedServer(server.host(), server.port(), server.protocol() == Protocol.HTTPS, "");
     }
 
     /**
@@ -190,6 +241,9 @@ public final class ModelRepositoriesView extends ViewPart {
         }
         Thread resolver = new Thread(() -> {
             for (Bound b : current) {
+                if (!b.connected()) {
+                    continue;
+                }
                 for (RemoteProjectEntry entry : b.model().entries()) {
                     try {
                         RemoteRoles.put(entry.projectId(), b.model().roleOf(entry.projectId()));
@@ -213,18 +267,22 @@ public final class ModelRepositoriesView extends ViewPart {
 
     private void detachModels() {
         for (Bound b : bound) {
-            b.model().removeChangeListener(modelListener);
+            if (b.model() != null) {
+                b.model().removeChangeListener(modelListener);
+            }
         }
         bound.clear();
     }
 
-    /** Refreshes every bound server; safe to call from the {@code refresh} action. */
+    /** Refreshes every connected server; safe to call from the {@code refresh} action. */
     public void refresh() {
         if (bound.isEmpty()) {
             return;
         }
         for (Bound b : bound) {
-            b.model().refresh();
+            if (b.connected()) {
+                b.model().refresh();
+            }
         }
         setInput(currentRoots());
     }
@@ -253,20 +311,21 @@ public final class ModelRepositoriesView extends ViewPart {
         });
     }
 
-    /** Builds one server root node per bound server, from its listed rows and its connection's server identity. */
+    /** Builds one server root node per bound server: connected roots list their projects, disconnected roots are bare. */
     private List<RepositoryServerNode> currentRoots() {
         List<RepositoryServerNode> roots = new ArrayList<>(bound.size());
         for (Bound b : bound) {
-            roots.add(new RepositoryServerNode(
-                    b.session(), serverLabel(b.session().connection().server()), b.model().entries()));
+            String label = b.connected() ? b.saved().label() : b.saved().label() + "  (not connected)";
+            List<RemoteProjectEntry> projects = b.connected() ? b.model().entries() : List.of();
+            roots.add(new RepositoryServerNode(b.saved(), b.session(), label, projects));
         }
         return roots;
     }
 
-    /** The session of the server that lists {@code entry}, or {@code null} if this view does not hold it. */
+    /** The session of the connected server that lists {@code entry}, or {@code null} if this view does not hold it. */
     private RepositorySession sessionOwning(RemoteProjectEntry entry) {
         for (Bound b : bound) {
-            if (b.model().entries().contains(entry)) {
+            if (b.connected() && b.model().entries().contains(entry)) {
                 return b.session();
             }
         }
@@ -296,16 +355,6 @@ public final class ModelRepositoriesView extends ViewPart {
             }
         }
         return null;
-    }
-
-    /**
-     * The server root label: {@code host:port} (the port disambiguates two roots on the same host — e.g. two local
-     * servers), plus, when the configured server name differs from the host, {@code [name]}.
-     */
-    private static String serverLabel(ServerInfo server) {
-        String base = server.host() + ":" + server.port();
-        String id = server.id();
-        return id != null && !id.isBlank() && !id.equals(server.host()) ? base + " [" + id + "]" : base;
     }
 
     private void onSessionChangedAsync() {
@@ -360,6 +409,7 @@ public final class ModelRepositoriesView extends ViewPart {
     @Override
     public void dispose() {
         WorkbenchSession.removeSessionListener(sessionListener);
+        SavedServerRegistry.removeListener(registryListener);
         RemoteRoles.clear();
         detachModels();
         if (serverImage != null) {

@@ -51,6 +51,12 @@
             id="com.vellum.workbench.ui.disconnectServer"
             name="Disconnect Server"/>
       <command
+            id="com.vellum.workbench.ui.connectServer"
+            name="Connect"/>
+      <command
+            id="com.vellum.workbench.ui.removeServer"
+            name="Remove Server…"/>
+      <command
             id="com.vellum.workbench.ui.reconnect"
             name="Reconnect"/>
       <command
@@ -172,6 +178,20 @@
       <handler
             commandId="com.vellum.workbench.ui.disconnectServer"
             class="com.vellum.workbench.ui.handlers.DisconnectServerHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.connectServer"
+            class="com.vellum.workbench.ui.handlers.ConnectServerHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.removeServer"
+            class="com.vellum.workbench.ui.handlers.RemoveServerHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
          </enabledWhen>
@@ -491,8 +511,24 @@
                name="server"
                visible="true"/>
          <command
+               commandId="com.vellum.workbench.ui.connectServer"
+               label="Connect"
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.serverNodeDisconnected"/>
+            </visibleWhen>
+         </command>
+         <command
                commandId="com.vellum.workbench.ui.disconnectServer"
                label="Disconnect Server"
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.serverNodeConnected"/>
+            </visibleWhen>
+         </command>
+         <command
+               commandId="com.vellum.workbench.ui.removeServer"
+               label="Remove Server…"
                style="push">
             <visibleWhen checkEnabled="false">
                <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
@@ -744,6 +780,14 @@
             namespace="com.vellum.workbench.ui"
             properties="onServer"
             class="com.vellum.workbench.ui.testers.ProjectStateTester"/>
+      <!-- Registered on java.lang.Object for the same reason: 'serverConnected' is evaluated against arbitrary
+           selections and returns false for any receiver that is not a server root node (P3). -->
+      <propertyTester
+            id="com.vellum.workbench.ui.serverNodeTester"
+            type="java.lang.Object"
+            namespace="com.vellum.workbench.ui"
+            properties="serverConnected"
+            class="com.vellum.workbench.ui.testers.ServerNodeTester"/>
    </extension>
 
    <extension
@@ -776,11 +820,33 @@
             </iterate>
          </with>
       </definition>
-      <!-- A server root node is selected in the Model Repositories tree — gates the per-node Disconnect Server (P2). -->
+      <!-- A server root node is selected in the Model Repositories tree — gates the per-node server actions (P2/P3). -->
       <definition id="com.vellum.workbench.serverNodeSelected">
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.vellum.workbench.ui.session.RepositoryServerNode"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A CONNECTED server root — gates Disconnect Server (P3). -->
+      <definition id="com.vellum.workbench.serverNodeConnected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.session.RepositoryServerNode"/>
+                  <test property="com.vellum.workbench.ui.serverConnected" value="true"/>
+               </and>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A saved-but-DISCONNECTED server root — gates per-node Connect (P3). -->
+      <definition id="com.vellum.workbench.serverNodeDisconnected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.session.RepositoryServerNode"/>
+                  <test property="com.vellum.workbench.ui.serverConnected" value="false"/>
+               </and>
             </iterate>
          </with>
       </definition>

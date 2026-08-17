@@ -51,6 +51,25 @@ public final class ConnectDialog extends TitleAreaDialog {
         }
     }
 
+    /**
+     * Prefills the dialog with a specific server's coordinates (P3 per-node Connect) rather than the last-used server
+     * from preferences — used to re-connect a saved-but-disconnected server root without re-typing its address.
+     */
+    public ConnectDialog(Shell parentShell, String host, int port, boolean tls, String user) {
+        this(parentShell);
+        this.host = host;
+        this.port = port;
+        this.tls = tls;
+        this.user = user;
+        this.password = "";
+        if (VellumPreferences.isRememberPassword()) {
+            String remembered = EquinoxSecureCredentialStore.get().loadPassword(host, port, user);
+            if (remembered != null) {
+                this.password = remembered;
+            }
+        }
+    }
+
     @Override
     protected void configureShell(Shell shell) {
         super.configureShell(shell);

@@ -6,6 +6,8 @@ import com.vellum.workbench.ui.session.EquinoxSecureCredentialStore;
 import com.vellum.workbench.ui.session.PlaintextConnectionGuard;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SavedServer;
+import com.vellum.workbench.ui.session.SavedServerRegistry;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
@@ -27,13 +29,22 @@ public final class ConnectHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        ConnectDialog dialog = new ConnectDialog(shell);
+        connectFrom(shell, new ConnectDialog(shell));
+        return null;
+    }
+
+    /**
+     * Opens the given (possibly prefilled) connect dialog and, on OK, logs in, publishes the session as a new server
+     * root (P1), and saves the server to the registry (P3) so it stays listed and can be re-connected. Shared by the
+     * global Connect and the per-node Connect ({@link ConnectServerHandler}).
+     */
+    static void connectFrom(Shell shell, ConnectDialog dialog) {
         if (dialog.open() != Window.OK) {
-            return null;
+            return;
         }
         // Refuse or confirm sending the password in cleartext to a remote host, per the user's plaintext policy.
         if (!PlaintextConnectionGuard.permitInteractive(shell, dialog.host(), dialog.tls())) {
-            return null;
+            return;
         }
         try {
             RepositorySession session = RepositoryConnector.connect(
@@ -41,6 +52,8 @@ public final class ConnectHandler extends AbstractHandler {
             // Append this server as an additional root (P1 multi-server) rather than replacing the current one, so
             // connecting to a second server keeps the first. The newly connected server becomes the active session.
             WorkbenchSession.addRepositorySession(session);
+            // Save the server definition (P3) so its root survives Disconnect and restarts and can be re-connected.
+            SavedServerRegistry.upsert(new SavedServer(dialog.host(), dialog.port(), dialog.tls(), dialog.user()));
             // Only remember a password that actually logged in, and only when the user opted in; otherwise forget it.
             EquinoxSecureCredentialStore credentials = EquinoxSecureCredentialStore.get();
             if (VellumPreferences.isRememberPassword()) {
@@ -53,6 +66,5 @@ public final class ConnectHandler extends AbstractHandler {
                     "Could not connect to " + dialog.host() + ":" + dialog.port()
                             + " as " + dialog.user() + ".\n\n" + failed.getMessage());
         }
-        return null;
     }
 }

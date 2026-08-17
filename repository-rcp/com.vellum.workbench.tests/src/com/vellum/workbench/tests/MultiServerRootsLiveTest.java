@@ -16,9 +16,12 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.vellum.workbench.ui.ModelRepositoriesView;
+import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.SavedServer;
+import com.vellum.workbench.ui.session.SavedServerRegistry;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.function.BooleanSupplier;
 import org.eclipse.emf.common.util.URI;
@@ -55,7 +58,14 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
     @After
     public void tearDown() {
         UIThreadRunnable.syncExec((VoidResult) () -> {
-            WorkbenchSession.setRepositorySession(null); // clears the whole registry
+            WorkbenchSession.setRepositorySession(null); // clears the live-session registry
+            // Clear the persisted saved-servers so this test's servers do not leak into later tests' views.
+            if (serverA != null) {
+                SavedServerRegistry.remove("localhost", serverA.port());
+            }
+            if (serverB != null) {
+                SavedServerRegistry.remove("localhost", serverB.port());
+            }
             org.eclipse.ui.IWorkbenchWindow window = org.eclipse.ui.PlatformUI.getWorkbench()
                     .getActiveWorkbenchWindow();
             if (window != null) {
@@ -89,8 +99,10 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         shareTo(sessionA, workspace, projectA);
         shareTo(sessionB, workspace, projectB);
 
-        // 3. Register both sessions as roots (P1 multi-server) — the view rebinds on each publish.
+        // 3. Register both servers the way ConnectHandler does: save the definition (P3) and publish the session (P1).
         UIThreadRunnable.syncExec((VoidResult) () -> {
+            SavedServerRegistry.upsert(new SavedServer("localhost", serverA.port(), false, "alice"));
+            SavedServerRegistry.upsert(new SavedServer("localhost", serverB.port(), false, "alice"));
             WorkbenchSession.addRepositorySession(sessionA);
             WorkbenchSession.addRepositorySession(sessionB);
         });
@@ -122,16 +134,29 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         assertTrue("server B's project resolves to session B",
                 ModelRepositoriesView.sessionFor(selectedEntry()) == sessionB);
 
-        // 6. Per-node Disconnect (P2): disconnecting server A's root drops only that session — server B's root remains.
-        //    Exercises the real DisconnectServerHandler + serverNodeSelected expression via the command service.
+        // 6. Per-node Disconnect (P2/P3): disconnecting server A drops its session but KEEPS its saved root — the root
+        //    stays, now labelled "(not connected)". Exercises the real DisconnectServerHandler via the command service.
         rootItem(tree, labelA).select();
         repositories.setFocus();
         UIThreadRunnable.syncExec((VoidResult) () -> executeCommand("com.vellum.workbench.ui.disconnectServer"));
-        bot.waitUntil(condition(() -> tree.getAllItems().length == 1 && hasRoot(tree, labelB),
-                "per-node Disconnect did not leave exactly server B's root"));
+        bot.waitUntil(condition(() -> hasRoot(tree, labelA + "  (not connected)"),
+                "server A's root did not become a disconnected saved root"));
+        assertTrue("both roots still show (A disconnected, B connected)", tree.getAllItems().length == 2);
         assertTrue("only server B's session remains", WorkbenchSession.repositorySessions().size() == 1);
         assertTrue("server B is the surviving session",
                 WorkbenchSession.repositorySessions().get(0) == sessionB);
+        assertNotNull("server A's definition persists across disconnect (P3)",
+                SavedServerRegistry.find("localhost", serverA.port()));
+        SWTUtils.captureScreenshot("target/screenshots/model-repositories-saved-servers.png");
+
+        // 7. Remove-server guard (P3): a checked-out project from localhost blocks removal until the checkout is gone.
+        assertTrue("a local checkout blocks removing the server",
+                Checkouts.checkedOutFrom(workspace, "localhost"));
+
+        // 8. Removing a saved server drops its root; the registry no longer lists it.
+        UIThreadRunnable.syncExec((VoidResult) () -> SavedServerRegistry.remove("localhost", serverA.port()));
+        bot.waitUntil(condition(() -> !hasRoot(tree, labelA), "the removed server's root did not disappear"));
+        assertTrue("only server B's saved root remains", tree.getAllItems().length == 1);
     }
 
     /** The RemoteProjectEntry currently selected in the Model Repositories view, read off its selection provider. */
