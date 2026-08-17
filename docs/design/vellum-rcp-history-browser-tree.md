@@ -7,9 +7,11 @@
   **pass-through lanes** drawn on expanded change rows in the same lane colours/style as the collapsed graph (so it
   reads as one continuous graph whether collapsed or expanded), a synthetic **Local revision** row (the uncommitted
   pending changes, expandable) atop the graph, and **merge edges drawn dashed**.
-  Only **windowed pagination** is deferred (it needs the server-side projection). Implemented in
-  `HistoryBrowserView` + `HistoryTreeContentProvider` + `HistoryGraphPainter` + `LocalRevisionRow` (RCP) over
-  `clientkit.history.HistoryGraphLayout` (kit) and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
+  Only **windowed pagination** is deferred (it needs the server-side projection). The live view renders the **full
+  version graph** — `HistoryModel`'s all-branches aggregation unions every branch into one newest-first DAG (§5), so
+  a real branch shows as a second lane. Implemented in `HistoryBrowserView` + `HistoryTreeContentProvider` +
+  `HistoryGraphPainter` + `LocalRevisionRow` (RCP) over `clientkit.history.{HistoryModel, HistoryGraphLayout}` (kit)
+  and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
 - **Parent:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (M7). That note designs the data,
   markers, lanes, compare, and element-scope; this one is strictly the **flat-table → tree** view-layer change.
 - **Grounded in (current code):**
@@ -99,8 +101,21 @@ HistoryGraphLayout layout(List<HistoryRow> rows):
 ![A branch-and-merge version graph rendered by the prototype, collapsed and expanded. Left: an "April" branch (green, lane 1) forks from trunk (blue, lane 0) at v5, commits v6, and merges back into trunk at v7 via a dashed merge edge; v7 is HEAD and v0 is BASE (ringed dots). Right: v5 and v6 expanded into a change row each, with the blue trunk lane running continuously through them via the pass-through lanes.](images/history-browser-tree-branch-merge.png)
 
 *Branch + merge, collapsed vs expanded — driven through the production `HistoryGraphLayout` (kit) and
-`HistoryGraphPainter` (RCP) by `HistoryGraphRenderTest` (the live view binds to a single branch's linear history, so
-this scripts the multi-lane rows the layout already supports and paints them off-screen).*
+`HistoryGraphPainter` (RCP) by `HistoryGraphRenderTest`.*
+
+The **live** view now renders the full graph too. `HistoryModel` gained an **all-branches** mode
+(`new HistoryModel(gateway, projectId, branch, base, /* allBranches */ true)`, which the History Browser opts into):
+instead of one branch's linear ancestry, `refresh()` unions **every** branch's history (`branches()` →
+`history(projectId, b)`, deduped by id), orders the union **newest-first** by a stable reverse-topological sort over
+the `previous`/`mergedFrom` links (the wire summary carries no timestamp), assigns a lane per branch, and marks every
+branch head HEAD. The rows then feed the same `HistoryGraphLayout` as before, so the multi-lane graph appears with no
+change to the painter. `VersioningEngine.history(project, branch)` walks only `previous()` (one branch's chain), which
+is why aggregating across branches on the client is what surfaces the DAG; a merge parent on another branch is
+included as long as that branch still exists.
+
+![The live History Browser showing a real feature branch: v3 (trunk, HEAD) and v2 (feature, HEAD, green second lane) both fork from v1 on trunk, above v0 (BASE) — the two-lane graph rendered by the actual view over HistoryModel's all-branches aggregation against the server.](images/history-browser-branch-live.png)
+
+*The live History Browser over an actual `feature` branch created on the server — `HistoryBranchGraphLiveTest`.*
 
 | Option | Technique | Trade-off |
 |---|---|---|

@@ -3,8 +3,12 @@ package com.humanfactor.emf.repository.clientkit.history;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,15 +30,28 @@ public final class HistoryModel {
     private final String projectId;
     private final String branch;
     private final VersionId baseVersion; // the local ProjectSpace base; null when not checked out
+    private final boolean allBranches;    // when true, aggregate every branch into one DAG (the version graph)
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private List<HistoryRow> rows = List.of();
 
+    /** A single branch's linear history (the default). */
     public HistoryModel(HistoryGateway gateway, String projectId, String branch, VersionId baseVersion) {
+        this(gateway, projectId, branch, baseVersion, false);
+    }
+
+    /**
+     * @param allBranches when {@code true}, the model aggregates <em>every</em> branch into one graph — the full
+     *     version DAG with a lane per branch and the {@code mergedFrom} merge edges — instead of just {@code branch}'s
+     *     linear ancestry. This is what the History Browser's version graph renders.
+     */
+    public HistoryModel(HistoryGateway gateway, String projectId, String branch, VersionId baseVersion,
+                        boolean allBranches) {
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.projectId = Objects.requireNonNull(projectId, "projectId");
         this.branch = Objects.requireNonNull(branch, "branch");
         this.baseVersion = baseVersion;
+        this.allBranches = allBranches;
     }
 
     /** The rendered rows in history order (empty until {@link #refresh()}). */
@@ -64,16 +81,36 @@ public final class HistoryModel {
         return gateway.tags(projectId);
     }
 
-    /** Reload the branch history and rebuild rows with markers and lanes. */
+    /** Reload the history and rebuild rows with markers and lanes (one branch, or the whole graph). */
     public void refresh() {
-        List<HistoryEntry> entries = gateway.history(projectId, branch);
-        VersionId head = gateway.headOf(projectId, branch);
-        Map<String, Integer> laneByBranch = new LinkedHashMap<>();
+        List<HistoryEntry> entries;
+        Set<VersionId> heads = new HashSet<>();
+        if (allBranches) {
+            // The full DAG: union every branch's linear history (each dedups by id), ordered newest-first.
+            Map<VersionId, HistoryEntry> byId = new LinkedHashMap<>();
+            for (String b : gateway.branches(projectId)) {
+                for (HistoryEntry e : gateway.history(projectId, b)) {
+                    byId.putIfAbsent(e.id(), e);
+                }
+                VersionId h = gateway.headOf(projectId, b);
+                if (h != null) {
+                    heads.add(h);
+                }
+            }
+            entries = newestFirst(byId);
+        } else {
+            entries = gateway.history(projectId, branch);
+            VersionId head = gateway.headOf(projectId, branch);
+            if (head != null) {
+                heads.add(head);
+            }
+        }
 
+        Map<String, Integer> laneByBranch = new LinkedHashMap<>();
         List<HistoryRow> built = new ArrayList<>(entries.size());
         for (HistoryEntry entry : entries) {
             Set<HistoryMarker> markers = EnumSet.noneOf(HistoryMarker.class);
-            if (entry.id().equals(head)) {
+            if (heads.contains(entry.id())) {
                 markers.add(HistoryMarker.HEAD);
             }
             if (entry.id().equals(baseVersion)) {
@@ -84,6 +121,61 @@ public final class HistoryModel {
         }
         rows = List.copyOf(built);
         fire();
+    }
+
+    /**
+     * Orders the aggregated versions newest-first — every version before its parents ({@code previous}/{@code
+     * mergedFrom}) — by a stable reverse-topological sort over the loaded set. Uses only the parent links (the wire
+     * summary carries no timestamp), so tips come first and roots last, which is how the graph reads top-to-bottom.
+     */
+    private static List<HistoryEntry> newestFirst(Map<VersionId, HistoryEntry> byId) {
+        Map<VersionId, Integer> childrenRemaining = new HashMap<>();
+        for (VersionId id : byId.keySet()) {
+            childrenRemaining.put(id, 0);
+        }
+        for (HistoryEntry e : byId.values()) {
+            for (VersionId parent : parents(e)) {
+                childrenRemaining.computeIfPresent(parent, (k, v) -> v + 1);
+            }
+        }
+        // Tips (nothing in the set names them as a parent) first, in stable insertion order.
+        Deque<VersionId> ready = new ArrayDeque<>();
+        for (VersionId id : byId.keySet()) {
+            if (childrenRemaining.get(id) == 0) {
+                ready.add(id);
+            }
+        }
+        List<HistoryEntry> ordered = new ArrayList<>(byId.size());
+        Set<VersionId> emitted = new HashSet<>();
+        while (!ready.isEmpty()) {
+            VersionId id = ready.poll();
+            HistoryEntry e = byId.get(id);
+            ordered.add(e);
+            emitted.add(id);
+            for (VersionId parent : parents(e)) {
+                if (childrenRemaining.containsKey(parent) && childrenRemaining.merge(parent, -1, Integer::sum) == 0) {
+                    ready.add(parent);
+                }
+            }
+        }
+        // Defensive: a malformed graph (a cycle) leaves some unemitted — append them in insertion order.
+        for (HistoryEntry e : byId.values()) {
+            if (!emitted.contains(e.id())) {
+                ordered.add(e);
+            }
+        }
+        return ordered;
+    }
+
+    private static List<VersionId> parents(HistoryEntry entry) {
+        List<VersionId> parents = new ArrayList<>(2);
+        if (entry.previous() != null) {
+            parents.add(entry.previous());
+        }
+        if (entry.mergedFrom() != null) {
+            parents.add(entry.mergedFrom());
+        }
+        return parents;
     }
 
     /** Compare two versions — the operations transforming {@code from} into {@code to} (Compare/Diff). */

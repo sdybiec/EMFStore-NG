@@ -320,7 +320,8 @@ public final class HistoryBrowserView extends ViewPart {
                 // large model, just to read one VersionId. The handle carries the checked-out base version already;
                 // use the live space only when it happens to be open (then it is free and exact).
                 VersionId base = project.isOpen() ? project.open().baseVersion() : project.handle().baseVersion();
-                history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base);
+                // allBranches: the browser renders the whole version graph (every branch + merge), not one branch.
+                history = new HistoryModel(gateway, project.projectId(), Branch.DEFAULT, base, true);
                 history.addChangeListener(changeListener);
                 history.refresh();
                 boundProject = project;
