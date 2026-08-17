@@ -6,44 +6,55 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.VersionDiff;
+import com.humanfactor.emf.repository.clientkit.sync.NameResolver;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.Hashes;
+import com.vellum.workbench.ui.changetree.ChangeTreeLabelProvider;
 import com.vellum.workbench.ui.handlers.CompareVersionsHandler;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
-import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
-import org.eclipse.jface.viewers.TableViewer;
-import org.eclipse.jface.viewers.TableViewerColumn;
+import org.eclipse.jface.viewers.TreeViewer;
+import org.eclipse.jface.viewers.TreeViewerColumn;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
-import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.Tree;
 import org.eclipse.ui.ISelectionListener;
 import org.eclipse.ui.IWorkbenchActionConstants;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.part.ViewPart;
+import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 /**
- * The History Browser view (M7; drill-down {@code vellum-rcp-history-browser.md}): the version graph of the project
- * selected in the Model Explorer, over the kit's {@link HistoryModel}. Each row shows the version's short id, its
- * HEAD/BASE marker, message, author, and any tags (M7 tag lanes). It follows the workbench selection and reads the
- * connected {@link RepositorySession}; with no connection or no project selected it is empty. Presentation only —
- * the topology, markers, and tags are all the view-model's.
+ * The History Browser view (M7; drill-downs {@code vellum-rcp-history-browser.md} and, for this tree presentation,
+ * {@code vellum-rcp-history-browser-tree.md} Phase 1): the version graph of the project selected in the Model
+ * Explorer, over the kit's {@link HistoryModel}. It is a <em>lazy tree</em> — each version row (its short id with
+ * HEAD/BASE markers, branch, message, author, tags) <em>expands into its own change package</em>, reusing the
+ * commit/update change tree's operation subtree and element-aware labels; a version's operations are fetched only on
+ * expansion (via {@link HistoryModel#compareSingle}). It follows the workbench selection and reads the connected
+ * {@link RepositorySession}; with no connection or no project selected it is empty. Presentation only — the topology,
+ * markers, and tags are all the view-model's.
  */
 public final class HistoryBrowserView extends ViewPart {
 
     public static final String ID = "com.vellum.workbench.ui.historyBrowser";
 
-    private TableViewer viewer;
+    private TreeViewer viewer;
+    private ChangeTreeLabelProvider changeLabels; // renders the operation/element child rows (element-aware)
+    private Image versionIcon;                     // the commit icon shown on a version row
     private HistoryModel history;
     private ProjectNode boundProject; // the project the browser is currently showing history for, or null
     private ModelElementId elementScope;  // when set, only versions that touch this element are shown (§8)
@@ -53,22 +64,38 @@ public final class HistoryBrowserView extends ViewPart {
 
     @Override
     public void createPartControl(Composite parent) {
-        viewer = new TableViewer(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
-        Table table = viewer.getTable();
-        table.setHeaderVisible(true);
-        table.setLinesVisible(true);
-        viewer.setContentProvider(ArrayContentProvider.getInstance());
+        // A lazy/virtual tree: version rows are the roots, an expanded version's children are its change package's
+        // operations (fetched on demand). Names in the change rows resolve by id (Phase 1); Phase 3 can enrich them.
+        changeLabels = new ChangeTreeLabelProvider(NameResolver.byId());
+        versionIcon = icon("icons/commit.svg");
 
-        column("Version", 110, row -> Hashes.shortHash(row.entry().id().value()));
-        column("", 56, HistoryBrowserView::marker);
-        column("Message", 320, row -> row.entry().message());
+        viewer = new TreeViewer(parent, SWT.VIRTUAL | SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI | SWT.V_SCROLL
+                | SWT.H_SCROLL);
+        Tree tree = viewer.getTree();
+        tree.setHeaderVisible(true);
+        tree.setLinesVisible(true);
+        viewer.setContentProvider(new HistoryTreeContentProvider(this::operationsOf));
+
+        changesColumn();
+        column("Branches", 120, row -> row.entry().branch());
+        column("Commit Message", 300, row -> row.entry().message());
         column("Author", 120, row -> row.entry().author());
-        column("Tags", 160, row -> row.entry().isTagged() ? String.join(", ", row.entry().tags()) : "");
+        column("Tags", 140, row -> row.entry().isTagged() ? String.join(", ", row.entry().tags()) : "");
 
         getSite().getPage().addSelectionListener(selectionListener);
         showFor(currentSelection());
         createContextMenu();
         getSite().setSelectionProvider(viewer);
+    }
+
+    /** The version's own change set — the operations shown under its row. Fetched lazily by the content provider. */
+    private List<AbstractOperation> operationsOf(VersionId version) {
+        HistoryModel model = history;
+        if (model == null) {
+            return List.of();
+        }
+        VersionDiff diff = model.compareSingle(version);
+        return diff == null ? List.of() : diff.operations();
     }
 
     private void createContextMenu() {
@@ -96,15 +123,44 @@ public final class HistoryBrowserView extends ViewPart {
         return history.compareRange(selected.get(0).entry().id(), selected.get(1).entry().id());
     }
 
-    private static String marker(HistoryRow row) {
+    /** The version label for the tree's first column: any HEAD/BASE markers, then the short version id. */
+    private static String versionLabel(HistoryRow row) {
+        List<String> markers = new ArrayList<>(2);
         if (row.markers().contains(HistoryMarker.HEAD)) {
-            return "HEAD";
+            markers.add("HEAD");
         }
-        return row.markers().contains(HistoryMarker.BASE) ? "BASE" : "";
+        if (row.markers().contains(HistoryMarker.BASE)) {
+            markers.add("BASE");
+        }
+        String id = Hashes.shortHash(row.entry().id().value());
+        return markers.isEmpty() ? id : "[" + String.join(", ", markers) + "] " + id;
     }
 
+    /**
+     * The tree's first column ("Changes"): a version row shows its {@link #versionLabel} + commit icon; its expanded
+     * children (operations, affected elements) are rendered by the reused {@link ChangeTreeLabelProvider}, so the
+     * change rows read exactly like the Commit / Update / Compare surfaces (kind icons, element-aware sentences).
+     */
+    private void changesColumn() {
+        TreeViewerColumn col = new TreeViewerColumn(viewer, SWT.NONE);
+        col.getColumn().setText("Changes");
+        col.getColumn().setWidth(260);
+        col.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                return element instanceof HistoryRow row ? versionLabel(row) : changeLabels.getText(element);
+            }
+
+            @Override
+            public Image getImage(Object element) {
+                return element instanceof HistoryRow ? versionIcon : changeLabels.getImage(element);
+            }
+        });
+    }
+
+    /** A version-only text column: it shows {@code text} for a version row and nothing for its change-row children. */
     private void column(String title, int width, Function<HistoryRow, String> text) {
-        TableViewerColumn col = new TableViewerColumn(viewer, SWT.NONE);
+        TreeViewerColumn col = new TreeViewerColumn(viewer, SWT.NONE);
         col.getColumn().setText(title);
         col.getColumn().setWidth(width);
         col.setLabelProvider(new ColumnLabelProvider() {
@@ -113,6 +169,12 @@ public final class HistoryBrowserView extends ViewPart {
                 return element instanceof HistoryRow row ? text.apply(row) : "";
             }
         });
+    }
+
+    /** Lazily create an image for a bundle-relative icon path, or {@code null} when it cannot be loaded. */
+    private static Image icon(String path) {
+        ImageDescriptor descriptor = AbstractUIPlugin.imageDescriptorFromPlugin("com.vellum.workbench.ui", path);
+        return descriptor == null ? null : descriptor.createImage();
     }
 
     private void onSelection(IWorkbenchPart part, org.eclipse.jface.viewers.ISelection selection) {
@@ -279,6 +341,12 @@ public final class HistoryBrowserView extends ViewPart {
     public void dispose() {
         getSite().getPage().removeSelectionListener(selectionListener);
         detachHistory();
+        if (changeLabels != null) {
+            changeLabels.dispose(); // frees the change-row kind/type icons
+        }
+        if (versionIcon != null && !versionIcon.isDisposed()) {
+            versionIcon.dispose();
+        }
         super.dispose();
     }
 }

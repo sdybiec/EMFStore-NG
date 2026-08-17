@@ -1,8 +1,10 @@
 # Vellum Workbench — Drill-down: Tree-based History Browser (change expansion + version graph)
 
-- **Status:** Design note (options + considerations). The History Browser today is a flat `TableViewer`; this note
-  scopes converting it to a **tree** — version rows that expand into their change package, plus an owner-drawn
-  **branch-graph column** — matching the reference mockup (Changes / Branches / Commit-message).
+- **Status:** **Phase 1 prototyped** — the History Browser is now a lazy `TreeViewer` whose version rows expand into
+  their change package (reusing the commit/update change tree), with columns Changes / Branches / Commit Message /
+  Author / Tags. Phases 2 (owner-drawn version-graph column) and 3 (scale/polish) remain as designed below.
+  Implemented in `com.vellum.workbench.ui.HistoryBrowserView` + `HistoryTreeContentProvider`, over the reusable
+  `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
 - **Parent:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (M7). That note designs the data,
   markers, lanes, compare, and element-scope; this one is strictly the **flat-table → tree** view-layer change.
 - **Grounded in (current code):**

@@ -1,6 +1,5 @@
 package com.vellum.workbench.ui.changetree;
 
-import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.util.List;
 import org.eclipse.jface.viewers.ILazyTreeContentProvider;
 import org.eclipse.jface.viewers.TreeViewer;
@@ -49,15 +48,12 @@ final class ChangeTreeContentProvider implements ILazyTreeContentProvider {
         return null; // navigation-by-parent (reveal/select) is unused in the read-only preview dialogs
     }
 
-    /** The child count of a node: the root list, an operation's element+sub-ops, or 0 for an element leaf. */
+    /** The child count of a node: the root list, or an operation's element+sub-ops (0 for an element leaf). */
     private int childCount(Object node) {
-        if (node instanceof AbstractOperation op) {
-            return (op.modelElementId() != null ? 1 : 0) + op.subOperations().size();
-        }
         if (node instanceof List<?> list) { // the input: the operation roots
             return list.size();
         }
-        return 0; // an AffectedElement is a leaf
+        return ChangeNodes.childCount(node); // operation subtree — shared with the History Browser's version tree
     }
 
     /** The {@code index}-th child of {@code parent} (affected element first, then sub-operations), or null. */
@@ -65,15 +61,6 @@ final class ChangeTreeContentProvider implements ILazyTreeContentProvider {
         if (parent instanceof List<?> list) {
             return index >= 0 && index < list.size() ? list.get(index) : null;
         }
-        if (parent instanceof AbstractOperation op) {
-            int elementSlots = op.modelElementId() != null ? 1 : 0;
-            if (index < elementSlots) {
-                return new AffectedElement(op.modelElementId());
-            }
-            List<AbstractOperation> subs = op.subOperations();
-            int subIndex = index - elementSlots;
-            return subIndex >= 0 && subIndex < subs.size() ? subs.get(subIndex) : null;
-        }
-        return null;
+        return ChangeNodes.childAt(parent, index); // operation subtree
     }
 }

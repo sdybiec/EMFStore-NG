@@ -23,7 +23,7 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
  * — the type's own icon, else a generic element icon. Icons are created lazily and disposed with the provider,
  * mirroring {@code ModelRepositoriesView}.
  */
-final class ChangeTreeLabelProvider extends LabelProvider {
+public final class ChangeTreeLabelProvider extends LabelProvider {
 
     private final NameResolver names;
     private final OperationRenderer renderer;
@@ -33,7 +33,7 @@ final class ChangeTreeLabelProvider extends LabelProvider {
     private final Map<String, Optional<Image>> typeIcons = new HashMap<>();
 
     /** @param names resolves element ids to display names; drives both the operation sentences and the element leaves */
-    ChangeTreeLabelProvider(NameResolver names) {
+    public ChangeTreeLabelProvider(NameResolver names) {
         this.names = names;
         this.renderer = new ElementAwareOperationRenderer(names);
     }
