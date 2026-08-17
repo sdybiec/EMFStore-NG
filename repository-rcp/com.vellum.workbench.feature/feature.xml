@@ -23,9 +23,12 @@
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.app"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
-   <!-- Extended Library evaluation sample: the parameterized data generator + deploy wizard (Generate Extended
-        Library action). The generated org.eclipse.emf.examples.library model/edit/editor bundles join the feature
-        alongside this one when they land. -->
+   <!-- Extended Library evaluation sample. The generated EMF model/edit/editor trio (canonical
+        org.eclipse.emf.examples.* ids, produced by repository-rcp/emf-codegen) plus the Vellum glue bundle that
+        carries the parameterized data generator + deploy wizard (Generate Extended Library action). -->
+   <plugin id="org.eclipse.emf.examples.library"        download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="org.eclipse.emf.examples.library.edit"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="org.eclipse.emf.examples.library.editor" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.samples.extlibrary" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
    <!-- Vellum SDK, consumed as the target platform's bnd-wrapped bundles. Their symbolic names follow the target's

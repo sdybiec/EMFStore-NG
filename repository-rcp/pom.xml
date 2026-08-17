@@ -48,6 +48,11 @@
       <modules>
         <module>com.vellum.workbench.target</module>
         <module>com.vellum.workbench.emf</module>
+        <!-- EMF-generated Extended Library sample (model / edit / editor), produced headlessly by
+             repository-rcp/emf-codegen from org.eclipse.emf.examples.library/model/extlibrary.genmodel. -->
+        <module>org.eclipse.emf.examples.library</module>
+        <module>org.eclipse.emf.examples.library.edit</module>
+        <module>org.eclipse.emf.examples.library.editor</module>
         <module>com.vellum.workbench.samples.extlibrary</module>
         <module>com.vellum.workbench.ui</module>
         <module>com.vellum.workbench.dev</module>
