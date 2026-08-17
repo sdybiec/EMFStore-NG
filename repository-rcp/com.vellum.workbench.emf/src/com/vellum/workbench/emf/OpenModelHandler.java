@@ -53,7 +53,7 @@ public final class OpenModelHandler extends AbstractHandler {
         // model that records no registered metamodel falls back to the prompt (then the editor materializes on open).
         OpenPrep prep;
         try {
-            prep = prepareUnderProgress(entry, projectId, modelName, registered);
+            prep = prepareUnderProgress(entry, projectId, modelName);
         } catch (InvocationTargetException failed) {
             Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
             MessageDialog.openError(shell, "Open Model", "Could not open " + modelName + ".\n\n" + cause.getMessage());
@@ -91,12 +91,15 @@ public final class OpenModelHandler extends AbstractHandler {
     }
 
     /**
-     * Opens the project's snapshot and, when its recorded metamodel is registered, builds the model — under a progress
-     * dialog, off the UI thread. Returns the resolved metamodel URI and the built model when known, else just what the
-     * node recorded (so the caller can prompt). Rethrows the runnable's failure as {@link InvocationTargetException}.
+     * Opens the project's snapshot and, when its recorded metamodel <em>resolves</em>, builds the model — under a
+     * progress dialog, off the UI thread. Resolution goes through {@link RegistryMetamodelResolver}, which covers both
+     * a dynamic {@code .ecore} metamodel the user registered <em>and</em> a generated metamodel on EMF's global
+     * {@link EPackage.Registry} (e.g. the Extended Library sample) — so a generated model opens with no prompt even
+     * though it was never hand-registered. Returns the resolved metamodel URI and the built model when known, else
+     * just what the node recorded (so the caller can prompt). Rethrows failure as {@link InvocationTargetException}.
      */
-    private static OpenPrep prepareUnderProgress(StructuredEntry entry, String projectId, String modelName,
-            Set<String> registered) throws InvocationTargetException, InterruptedException {
+    private static OpenPrep prepareUnderProgress(StructuredEntry entry, String projectId, String modelName)
+            throws InvocationTargetException, InterruptedException {
         OpenPrep[] box = {new OpenPrep(null, null, null)};
         // busyCursorWhile runs off the UI thread with a busy cursor, escalating to a modal progress dialog only when
         // the open runs long — so a small model opens with no flash, a large one shows progress instead of freezing.
@@ -105,11 +108,11 @@ public final class OpenModelHandler extends AbstractHandler {
             try {
                 ProjectSpace space = entry.project().open(); // the snapshot read — off the UI thread
                 String recorded = recordedMetamodelNsUri(space, entry);
-                EPackage metamodel = recorded != null && registered.contains(recorded)
-                        ? new RegistryMetamodelResolver().resolve(recorded).orElse(null) : null;
+                EPackage metamodel = recorded == null
+                        ? null : new RegistryMetamodelResolver().resolve(recorded).orElse(null);
                 box[0] = metamodel != null
                         ? new OpenPrep(recorded, recorded, ReflectiveModelEditor.materialize(projectId, modelName, metamodel))
-                        : new OpenPrep(null, recorded, null); // metamodel unknown/unregistered — the caller prompts
+                        : new OpenPrep(null, recorded, null); // metamodel unresolvable — the caller prompts
             } finally {
                 monitor.done();
             }

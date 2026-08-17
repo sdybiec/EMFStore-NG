@@ -53,6 +53,11 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         menuBar.add(createFileMenu());
         menuBar.add(createEditMenu());
         menuBar.add(createVellumMenu());
+        // Menu-bar "additions" anchor: an editor's action-bar contributor inserts its own top-level menu here
+        // (e.g. a generated EMF editor's contributeToMenu does menuBar.insertAfter("additions", …)). Without this
+        // group marker that insert throws "can't find IDadditions" and the editor fails to open. Placed before
+        // Window/Help by Eclipse convention, so an editor menu lands between the app menus and Window.
+        menuBar.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
         menuBar.add(createWindowMenu());
         menuBar.add(createHelpMenu());
     }

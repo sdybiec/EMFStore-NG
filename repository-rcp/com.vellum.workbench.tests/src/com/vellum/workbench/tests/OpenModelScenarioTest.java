@@ -1,0 +1,169 @@
+package com.vellum.workbench.tests;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.Project;
+import com.vellum.workbench.ui.session.WorkbenchSession;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.edit.domain.IEditingDomainProvider;
+import org.eclipse.emf.examples.extlibrary.Book;
+import org.eclipse.emf.examples.extlibrary.BookCategory;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
+import org.eclipse.emf.examples.extlibrary.Library;
+import org.eclipse.emf.examples.extlibrary.Writer;
+import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
+import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
+import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
+import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.PlatformUI;
+import org.junit.Assume;
+import org.junit.Test;
+
+/**
+ * The user scenario end-to-end (see {@code vellum-rcp-emf-onboarding.md} §5): in the Model Explorer, right-click the
+ * checked-out model → <b>Open Model</b>, and confirm the metamodel's <em>generated EMF editor</em> opens (not a text
+ * editor). Drives the real context-menu command through {@code OpenModelHandler} and captures a screenshot of the
+ * open editor. Skipped (not failed) when the workspace is not loaded; requires a display ({@code xvfb-run}).
+ */
+public class OpenModelScenarioTest extends WorkbenchBotTest {
+
+    private static final String EXTLIBRARY_EDITOR_ID = "org.eclipse.emf.examples.extlibrary.presentation.EXTLibraryEditorID";
+    private static final String MODEL_EXPLORER_ID = "com.vellum.workbench.ui.modelExplorer";
+    private static final String MODEL_NAME = "Extended Library";
+
+    @Test
+    public void openModelFromExplorerOpensTheGeneratedEditor() throws Exception {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+
+        // Provision a local Extended Library project (equivalent to Generate Extended Library… → Finish).
+        String projectId = uniqueProjectId(workspace, "open-model-scenario");
+        provisionLocalModel(workspace, projectId);
+
+        // Open the Model Explorer; the workspace listener refreshes it to show the new project.
+        SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
+        explorer.show();
+        SWTBotTree tree = explorer.bot().tree();
+
+        // Find and select the "Extended Library" model node under its project row (expanding materializes children).
+        SWTBotTreeItem modelNode = findModelNode(tree);
+        assertNotNull("the Extended Library model node appears in the Model Explorer", modelNode);
+        modelNode.select();
+
+        // Right-click → Open Model — the real OpenModelHandler path.
+        modelNode.contextMenu("Open Model").click();
+
+        // Wait for the editor to become active, then capture the screenshot regardless of outcome.
+        bot.waitUntil(new DefaultCondition() {
+            @Override
+            public boolean test() {
+                return activeEditor() != null;
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return "no editor became active after Open Model";
+            }
+        });
+        SWTUtils.captureScreenshot("target/screenshots/open-model-generated-editor.png");
+
+        // It is the generated EMF editor, fully created — NOT a text editor and NOT an error page. An error page
+        // (e.g. the action-bar contributor failing "can't find IDadditions") reports the id but is not the real
+        // editor, so also require it to be the generated editor's IEditingDomainProvider with a materialized model.
+        IEditorPart editor = activeEditor();
+        assertEquals("Open Model opened the generated EMF editor (not a text editor)",
+                EXTLIBRARY_EDITOR_ID, editor.getSite().getId());
+        boolean realEditor = UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.BoolResult) () -> {
+            if (!(editor instanceof IEditingDomainProvider provider)) {
+                return false;
+            }
+            return provider.getEditingDomain().getResourceSet().getResources().stream()
+                    .anyMatch(r -> "vellum".equals(r.getURI().scheme()) && !r.getContents().isEmpty());
+        });
+        assertTrue("the generated editor created cleanly (no error page) and materialized the model", realEditor);
+    }
+
+    private static IEditorPart activeEditor() {
+        return UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.Result<IEditorPart>) () ->
+                PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().getActiveEditor());
+    }
+
+    /** Expand each project row and return the first child node labelled {@value #MODEL_NAME}. */
+    private SWTBotTreeItem findModelNode(SWTBotTree tree) {
+        bot.waitUntil(new DefaultCondition() {
+            @Override
+            public boolean test() {
+                for (SWTBotTreeItem project : tree.getAllItems()) {
+                    project.expand();
+                    for (SWTBotTreeItem child : project.getItems()) {
+                        if (MODEL_NAME.equals(child.getText())) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return "the '" + MODEL_NAME + "' model node never appeared in the Model Explorer tree";
+            }
+        });
+        for (SWTBotTreeItem project : tree.getAllItems()) {
+            for (SWTBotTreeItem child : project.getItems()) {
+                if (MODEL_NAME.equals(child.getText())) {
+                    return child;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void provisionLocalModel(WorkspaceModel workspace, String projectId) {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI("scenario.xmi"));
+        EXTLibraryFactory factory = EXTLibraryFactory.eINSTANCE;
+
+        Library library = factory.createLibrary();
+        library.setName("Scenario Library");
+        resource.getContents().add(library);
+
+        Writer writer = factory.createWriter();
+        writer.setFirstName("Ada");
+        writer.setLastName("Lovelace");
+        library.getWriters().add(writer);
+
+        Book book = factory.createBook();
+        book.setTitle("Analytical Engine");
+        book.setCategory(BookCategory.SCIENCE_FICTION_LITERAL);
+        book.setCopies(3);
+        book.setAuthor(writer);
+        library.getStock().add(book);
+
+        Project project = mapper.toStructuredProject(resource, MODEL_NAME, EXTLibraryPackage.eNS_URI);
+        workspace.createLocal(projectId, projectId, project);
+    }
+
+    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+        if (workspace.project(base).isEmpty()) {
+            return base;
+        }
+        for (int n = 2; ; n++) {
+            String candidate = base + "-" + n;
+            if (workspace.project(candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+    }
+}
