@@ -21,3 +21,6 @@ target/
 !repository-rcp/com.vellum.workbench.ui/.settings/
 !repository-rcp/com.vellum.workbench.dev/.settings/
 !repository-rcp/com.vellum.workbench.app/.settings/
+
+# SWTBot captures failure screenshots here
+repository-rcp/com.vellum.workbench.tests/screenshots/
