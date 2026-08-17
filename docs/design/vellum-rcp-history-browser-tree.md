@@ -9,7 +9,7 @@
   - View — `com.vellum.workbench.ui/src/com/vellum/workbench/ui/HistoryBrowserView.java` (a flat `TableViewer`).
   - View-model — `repository-clientkit/…/clientkit/history/{HistoryModel,HistoryRow,HistoryEntry,HistoryMarker,VersionDiff,HistoryGateway}.java`.
   - Reusable lazy tree — `com.vellum.workbench.ui/…/changetree/{ChangeTree,ChangeTreeContentProvider,ChangeTreeLabelProvider}.java`.
-  - Reference — EMFStore `org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview`.
+  - Reference — EMFStore `org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview` (inspected; see §8).
 
 ---
 
@@ -87,7 +87,7 @@ HistoryGraphLayout layout(List<HistoryRow> rows):
 
 | Option | Technique | Trade-off |
 |---|---|---|
-| **C1. Owner-draw column** (recommended) | `SWT.MeasureItem` + `SWT.PaintItem` (+ `SWT.EraseItem`) on the Branches `TreeColumn`; draw node circles and parent/merge lines from `HistoryGraphLayout` | Full mockup fidelity (lanes, diagonals, merge lines). The EMFStore approach. New ground here — no helper to borrow; must handle theme colors, row height, scrolling, and blank cells for operation rows |
+| **C1. Owner-draw column** (recommended) | A `SWT.PaintItem` listener on the tree (+ `SWT.MeasureItem`/`SWT.EraseItem` as needed), gated to the Branches column; draw node circles and parent/merge lines from `HistoryGraphLayout` | Full mockup fidelity (lanes, diagonals, merge lines). Exactly the EMFStore approach (§8) — its `BranchGraphLabelProvider` is a stub and a `PaintItem` listener does the drawing. New ground here — no helper to borrow; must handle theme colors, row height, scrolling, and pass-through lanes for operation rows |
 | C2. Glyph / label approximation | Branch chips + box-drawing glyphs (`│ ├ ╲`) via a plain label provider; no true diagonals | No owner-draw; cheap; but an approximation, not the graph |
 | C3. Per-row images / SVG | Pre-render each cell to an image | Rejected — doesn't scale, hard to theme |
 
@@ -122,7 +122,8 @@ pending operations and expands into the pending change set (the same list the Co
   **version id → current visible row Y**, because expansion changes the visible row set (row index ≠ version index).
 - **The `lane` model is deliberately simple.** `HistoryModel` assigns one lane per branch in first-seen order —
   perfect for the mockup's `local`/`trunk`/`April`, but it won't recycle lanes for many short-lived branches or
-  resolve edge crossings. A production `HistoryGraphLayout` may need lane recycling; decide how far to go.
+  resolve edge crossings. A production `HistoryGraphLayout` may need lane recycling; the reference uses the full
+  JGit/EGit commit-graph lane algorithm (§8), so decide how far to go.
 - **Lazy loading & performance.** Expanding N versions = N `changesBetween` calls — cache per version id, and reuse
   the change tree's `SWT.VIRTUAL` laziness. Owner-draw fires per visible row on every repaint; keep `PaintItem`
   cheap (precomputed layout, no per-paint allocation).
@@ -139,13 +140,42 @@ pending operations and expands into the pending change set (the same list the Co
 - **Registration is Eclipse 3.x** (`org.eclipse.ui.views`, id `com.vellum.workbench.ui.historyBrowser`; no
   `.e4xmi`). A `TreeViewer` swap needs no manifest change beyond keeping the same view id and context-menu URI.
 
-## 8. Reference — the EMFStore approach
+## 8. Reference — the EMFStore approach (inspected)
 
-EMFStore's `…/views/historybrowserview` is the same shape this note recommends: a `TreeViewer` whose roots are
-history entries expanding into the change package's operations (grouped by affected model element), with the version
-graph rendered in a **custom-painted column** driven by the version DAG (parent + merge links). The mockup mirrors
-it. The Vellum difference is the Option-B split — compute the graph layout as pure kit data and keep the SWT painter
-thin — so the graph is unit-testable rather than embedded in paint callbacks.
+EMFStore's `…/views/historybrowserview` is the same shape this note recommends, and confirms each option choice.
+The concrete facts:
+
+- **Widget & selection.** `HistoryBrowserView` hosts a `TreeViewer` (a `TreeViewerWithModelElementSelectionProvider`
+  subclass that **overrides `getSelection()` to map tree selection to model elements**) — directly validating the
+  selection-contract concern in §7.
+- **Columns.** Four `TreeViewerColumn`s: **Changes (250)**, **Branches (150)**, **CommitMessage (250)**, and an extra
+  **Author & Date (250)**. Input is `setInput(List<HistoryInfo>)`.
+- **Expansion via a shared SCM tree.** The content provider is `SCMContentProvider` — the **same** provider the
+  commit/SCM views use — which expands a `HistoryInfo` into its change package's operations. This is exactly the
+  Vellum move of reusing `changetree` between the Commit dialog and the History Browser (§1, §6). Change/commit/author
+  columns are ordinary `CellLabelProvider`s (`HistorySCMLabelProvider`/`ESBrowserLabelProvider`,
+  `LogMessageColumnLabelProvider`, `CommitInfoColumnLabelProvider`), several delegating to an
+  `AdapterFactoryLabelProvider` — the analogue of Vellum's element-aware renderer + `change_*.svg` icons.
+- **Graph is owner-drawn, not a label provider.** `BranchGraphLabelProvider` is a deliberate **stub**; the graph is
+  painted by a **`SWT.PaintItem` listener** on the tree (`viewer.getTree().addListener(SWT.PaintItem, …)`), gated to
+  the Branches column, delegating to an EGit-derived `SWTPlotRenderer.paint(event, commit)`. This is Option **C1**
+  exactly.
+- **Child (operation) rows draw pass-through lanes.** The paint handler walks up `getParentItem()` to find the
+  enclosing `HistoryInfo`; for a non-commit child row it renders the **passing lanes in gray** (continuation lines),
+  no node — the concrete resolution of the "operation rows have no graph node" question in §7.
+- **Lane algorithm is JGit/EGit's.** The `graph/` subpackage (`PlotCommit`, `PlotLane`, `PlotCommitProvider`,
+  `AbstractPlotRenderer`, `SWTPlotRenderer`) carries Shawn Pearce's (JGit) copyright, adapted for EMFStore — the real
+  commit-graph lane assignment with lane reuse and crossing handling, **not** one-lane-per-branch. `PlotCommitProvider`
+  builds the `IPlotCommit`/`PlotLane` layout; `AbstractPlotRenderer` holds the drawing primitives; `SWTPlotRenderer`
+  is the SWT binding — the same "layout model vs. thin painter" split this note's Option **B** recommends.
+- **Pagination is real.** A `PaginationManager` (~470 lines) pages history rather than loading a whole branch —
+  validating the scale concern in §7 (Vellum's `HistoryGateway.history` is unpaged today).
+
+**The Vellum difference** is only the Option-B *placement*: compute the lane/edge layout as **pure, headless-tested
+kit data** (`HistoryGraphLayout`, §4) rather than inside the EGit `PlotCommitProvider`/paint callbacks, so the graph
+is unit-testable without SWT. Vellum's current per-branch `lane` is a placeholder for that layout; matching
+EMFStore's fidelity means adapting a JGit-style lane algorithm (its own independent implementation — note the EGit
+plot code carries JGit's EDL/BSD provenance, so port the *approach*, not the source).
 
 ## 9. Recommended phasing
 
