@@ -1,8 +1,8 @@
 package com.vellum.workbench.ui.handlers;
 
+import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
-import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.InputDialog;
@@ -22,7 +22,7 @@ public final class DeleteProjectHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        RepositorySession session = WorkbenchSession.repositorySession();
+        RepositorySession session = Checkouts.sessionFor(event);
         if (session == null) {
             MessageDialog.openInformation(shell, "Delete on server", "Connect to a server first.");
             return null;
@@ -45,7 +45,7 @@ public final class DeleteProjectHandler extends AbstractHandler {
         try {
             var sessionId = session.connection().session().orElseThrow().session();
             session.repositories().deleteProject(sessionId, projectId, confirm.getValue());
-            WorkbenchSession.setRepositorySession(session); // re-fire session listeners → the view re-lists
+            ModelRepositoriesView.refreshAllAsync(); // re-list so the project drops — without collapsing other roots
             MessageDialog.openInformation(shell, "Delete on server", "Deleted " + projectId + " on the server.");
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Delete failed",

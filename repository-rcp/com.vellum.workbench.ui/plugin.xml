@@ -48,6 +48,9 @@
             id="com.vellum.workbench.ui.disconnect"
             name="Disconnect"/>
       <command
+            id="com.vellum.workbench.ui.disconnectServer"
+            name="Disconnect Server"/>
+      <command
             id="com.vellum.workbench.ui.reconnect"
             name="Reconnect"/>
       <command
@@ -164,6 +167,13 @@
             class="com.vellum.workbench.ui.handlers.DisconnectHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.isConnected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.disconnectServer"
+            class="com.vellum.workbench.ui.handlers.DisconnectServerHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
@@ -477,6 +487,17 @@
                commandId="com.vellum.workbench.ui.deleteProject"
                label="Delete on server…"
                style="push"/>
+         <separator
+               name="server"
+               visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.disconnectServer"
+               label="Disconnect Server"
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.serverNodeSelected"/>
+            </visibleWhen>
+         </command>
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.historyBrowser?after=additions">
@@ -752,6 +773,14 @@
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A server root node is selected in the Model Repositories tree — gates the per-node Disconnect Server (P2). -->
+      <definition id="com.vellum.workbench.serverNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <instanceof value="com.vellum.workbench.ui.session.RepositoryServerNode"/>
             </iterate>
          </with>
       </definition>

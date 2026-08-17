@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
+import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.ExecutionEvent;
@@ -25,14 +26,30 @@ final public class Checkouts {
     private Checkouts() {
     }
 
-    /** The project id selected in the Model Repositories view, or {@code null} when nothing suitable is selected. */
-    public static String selectedProjectId(ExecutionEvent event) {
+    /** The project row selected in the Model Repositories view, or {@code null} when nothing suitable is selected. */
+    public static RemoteProjectEntry selectedEntry(ExecutionEvent event) {
         ISelection selection = HandlerUtil.getCurrentSelection(event);
         if (selection instanceof IStructuredSelection structured
                 && structured.getFirstElement() instanceof RemoteProjectEntry entry) {
-            return entry.projectId();
+            return entry;
         }
         return null;
+    }
+
+    /** The project id selected in the Model Repositories view, or {@code null} when nothing suitable is selected. */
+    public static String selectedProjectId(ExecutionEvent event) {
+        RemoteProjectEntry entry = selectedEntry(event);
+        return entry == null ? null : entry.projectId();
+    }
+
+    /**
+     * The session of the server that owns the selected project (P2 multi-server) — so a Checkout/Delete acts on the
+     * right server root, not merely the active one. Resolves through the view by the selected entry; falls back to the
+     * active session when nothing is selected (e.g. a global command) or the owner cannot be resolved.
+     */
+    public static RepositorySession sessionFor(ExecutionEvent event) {
+        RepositorySession owner = ModelRepositoriesView.sessionFor(selectedEntry(event));
+        return owner != null ? owner : WorkbenchSession.repositorySession();
     }
 
     /**

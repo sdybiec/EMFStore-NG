@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
@@ -14,6 +15,7 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -109,6 +111,72 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         assertTrue("server B's root carries its project", rootHasChild(tree, labelB, projectB));
 
         SWTUtils.captureScreenshot("target/screenshots/model-repositories-multi-server.png");
+
+        // 5. Session-aware handlers (P2): the owning session resolves per selected project — server A's project maps to
+        //    session A and server B's to session B, so a Checkout/Delete acts on the right server, not just the active
+        //    one. Select each project row and check the view's resolver maps the selected entry to its own server.
+        selectChild(tree, labelA, projectA);
+        assertTrue("server A's project resolves to session A",
+                ModelRepositoriesView.sessionFor(selectedEntry()) == sessionA);
+        selectChild(tree, labelB, projectB);
+        assertTrue("server B's project resolves to session B",
+                ModelRepositoriesView.sessionFor(selectedEntry()) == sessionB);
+
+        // 6. Per-node Disconnect (P2): disconnecting server A's root drops only that session — server B's root remains.
+        //    Exercises the real DisconnectServerHandler + serverNodeSelected expression via the command service.
+        rootItem(tree, labelA).select();
+        repositories.setFocus();
+        UIThreadRunnable.syncExec((VoidResult) () -> executeCommand("com.vellum.workbench.ui.disconnectServer"));
+        bot.waitUntil(condition(() -> tree.getAllItems().length == 1 && hasRoot(tree, labelB),
+                "per-node Disconnect did not leave exactly server B's root"));
+        assertTrue("only server B's session remains", WorkbenchSession.repositorySessions().size() == 1);
+        assertTrue("server B is the surviving session",
+                WorkbenchSession.repositorySessions().get(0) == sessionB);
+    }
+
+    /** The RemoteProjectEntry currently selected in the Model Repositories view, read off its selection provider. */
+    private static RemoteProjectEntry selectedEntry() {
+        RemoteProjectEntry[] holder = new RemoteProjectEntry[1];
+        UIThreadRunnable.syncExec((VoidResult) () -> {
+            org.eclipse.jface.viewers.ISelection sel = org.eclipse.ui.PlatformUI.getWorkbench()
+                    .getActiveWorkbenchWindow().getSelectionService().getSelection(REPOSITORIES_VIEW_ID);
+            if (sel instanceof org.eclipse.jface.viewers.IStructuredSelection s
+                    && s.getFirstElement() instanceof RemoteProjectEntry entry) {
+                holder[0] = entry;
+            }
+        });
+        assertNotNull("a project row is selected", holder[0]);
+        return holder[0];
+    }
+
+    private static void selectChild(SWTBotTree tree, String rootLabel, String childId) {
+        SWTBotTreeItem root = rootItem(tree, rootLabel);
+        root.expand();
+        for (SWTBotTreeItem child : root.getItems()) {
+            if (child.getText().contains(childId)) {
+                child.select();
+                return;
+            }
+        }
+        throw new AssertionError("no child " + childId + " under " + rootLabel);
+    }
+
+    private static void executeCommand(String commandId) {
+        try {
+            org.eclipse.ui.PlatformUI.getWorkbench().getService(org.eclipse.ui.handlers.IHandlerService.class)
+                    .executeCommand(commandId, null);
+        } catch (Exception failed) {
+            throw new AssertionError("could not execute " + commandId, failed);
+        }
+    }
+
+    private static SWTBotTreeItem rootItem(SWTBotTree tree, String label) {
+        for (SWTBotTreeItem root : tree.getAllItems()) {
+            if (root.getText().contains(label)) {
+                return root;
+            }
+        }
+        throw new AssertionError("no root labelled " + label);
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

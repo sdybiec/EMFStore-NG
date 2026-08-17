@@ -258,9 +258,44 @@ public final class ModelRepositoriesView extends ViewPart {
         List<RepositoryServerNode> roots = new ArrayList<>(bound.size());
         for (Bound b : bound) {
             roots.add(new RepositoryServerNode(
-                    serverLabel(b.session().connection().server()), b.model().entries()));
+                    b.session(), serverLabel(b.session().connection().server()), b.model().entries()));
         }
         return roots;
+    }
+
+    /** The session of the server that lists {@code entry}, or {@code null} if this view does not hold it. */
+    private RepositorySession sessionOwning(RemoteProjectEntry entry) {
+        for (Bound b : bound) {
+            if (b.model().entries().contains(entry)) {
+                return b.session();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves which connected server owns {@code entry} — the session a command should act on, so a Checkout/Delete on
+     * a project under one server root never targets a different server (P2 multi-server; drill-down
+     * {@code vellum-rcp-model-repositories-vs-emfstore.md} §9.2). Searches the open Model Repositories view(s); returns
+     * {@code null} when none holds it (the caller falls back to the active session).
+     */
+    public static RepositorySession sessionFor(RemoteProjectEntry entry) {
+        if (entry == null || !PlatformUI.isWorkbenchRunning()) {
+            return null;
+        }
+        IWorkbench workbench = PlatformUI.getWorkbench();
+        for (IWorkbenchWindow window : workbench.getWorkbenchWindows()) {
+            for (IWorkbenchPage page : window.getPages()) {
+                IViewReference ref = page.findViewReference(ID);
+                if (ref != null && ref.getView(false) instanceof ModelRepositoriesView view) {
+                    RepositorySession owner = view.sessionOwning(entry);
+                    if (owner != null) {
+                        return owner;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /**

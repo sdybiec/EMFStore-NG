@@ -46,8 +46,9 @@ public final class NewProjectHandler extends AbstractHandler {
         String projectId = dialog.getValue().trim();
         try {
             ProjectNode node = workspace.createLocal(projectId, projectId, new InMemoryProject());
+            // shareLocal already re-lists the repositories view (refreshAllAsync); no session re-fire needed — and a
+            // re-fire via setRepositorySession would collapse the multi-server registry to just this one server.
             ShareActions.shareLocal(session, workspace, node, projectId, "create project " + projectId);
-            WorkbenchSession.setRepositorySession(session); // re-fire session listeners → the view re-lists
             MessageDialog.openInformation(shell, "New Project",
                     "Created '" + projectId + "' on the server. It is checked out locally and ready for New Model.");
         } catch (RuntimeException failed) {

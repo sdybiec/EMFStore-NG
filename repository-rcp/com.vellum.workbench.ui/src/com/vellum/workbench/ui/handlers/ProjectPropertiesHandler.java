@@ -6,7 +6,6 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.dialogs.ProjectPropertiesDialog;
 import com.vellum.workbench.ui.session.RepositorySession;
-import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -23,7 +22,7 @@ public final class ProjectPropertiesHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        RepositorySession session = WorkbenchSession.repositorySession();
+        RepositorySession session = Checkouts.sessionFor(event);
         if (session == null) {
             MessageDialog.openInformation(shell, "Project Properties", "Connect to a server first.");
             return null;

@@ -6,8 +6,9 @@
   server → remote-projects tree — with history, permissions, and workspace editing delegated to other views. They
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
-  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap item #1 (multi-server roots) is now prototyped** —
-  the view renders one root per connected server (§9.1).
+  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots) and #2 (per-node
+  connect + session-aware handlers) are now prototyped** — the view renders one root per connected server, commands act
+  on the selected project's owning server, and each root has a Disconnect Server action (§9.1, §9.2).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -203,16 +204,34 @@ The view now renders **one root per connected server**, not one connection total
 
 *Two live in-process servers, one root each — `MultiServerRootsLiveTest` (SWTBot under xvfb).*
 
-**Deliberately deferred to the follow-ups below (this is a prototype, not the finished feature):** command handlers
-still act on the **active** session (`repositorySession()`), so Checkout/Delete on a project under a *non-active* root
-would target the wrong server — the fix is #2 (make handlers resolve the owning session from the selected node).
-`RemoteRoles` is still keyed by bare `projectId`, so identical project ids across servers would collide — key it by
-`(serverId, projectId)` when #2 lands. There is no saved-servers registry yet (#3): roots are live sessions only, not
-persisted server definitions.
+Handlers acting on the active session — the original P1 limitation — is **now fixed by §9.2** (they resolve the
+selected project's owning server). Still open: `RemoteRoles` is keyed by bare `projectId`, so identical project ids
+across servers would collide (key it by `(serverId, projectId)`), and there is no saved-servers registry yet (#3) —
+roots are live sessions only, not persisted server definitions.
 
-2. **Per-node Connect/Login + Disconnect/Logout (P1, rides on #1).** Move the global `ConnectHandler`/`DisconnectHandler`
-   onto server-node commands gated by a `serverConnected` tester, matching EMFStore's Login/Logout ergonomics. Keep the
-   global commands as the "add first server" entry point (EMFStore's always-visible New Repository…).
+### 9.2 Per-node connect + session-aware handlers (P2) — **prototyped**
+
+With more than one root, "the active session" is no longer a safe default for a command. Two changes close that:
+
+- **Session-aware handlers.** `Checkouts.sessionFor(event)` resolves the **selected project's owning server** — the
+  view (`ModelRepositoriesView.sessionFor(RemoteProjectEntry)`) finds which bound server lists the selected entry and
+  returns that session, falling back to the active one only when nothing is selected. Checkout, Checkout Branch,
+  Project Properties, and Delete-on-server all route through it, so a command on a project under server B acts on
+  server B even when server A is active. (`DeleteProjectHandler`/`NewProjectHandler` also stopped re-firing the whole
+  session — a `setRepositorySession` re-fire would have collapsed the multi-server registry — and now re-list via
+  `refreshAllAsync`.)
+- **Per-node Disconnect.** Each `RepositoryServerNode` carries its `RepositorySession`, so a **Disconnect Server**
+  context command on a root logs out and removes **just that** server (`DisconnectServerHandler`, gated by a
+  `serverNodeSelected` expression); the last remaining server becomes active. The global **Connect…** stays the
+  add-a-server entry point.
+
+`MultiServerRootsLiveTest` now also asserts each server's project resolves to its own session, and drives the real
+Disconnect Server command on one root to confirm only that server drops.
+
+**Deferred:** per-node **Login/Reconnect** of a *logged-out* server needs a persisted server definition to re-log-in
+against — that is the saved-servers registry (#3), not yet built; today a root is a live session, so "disconnect"
+removes it entirely rather than parking it logged-out. With handlers now entry-resolved, keying `RemoteRoles` by
+`(serverId, projectId)` is the remaining collision cleanup (still bare `projectId`).
 
 3. **Server registry management (P2).** Add Server… / Edit Server… / Remove Server… on the (new) server roots — a small
    wizard over the saved-servers registry. Removal blocked while a local checkout still references the server (EMFStore's

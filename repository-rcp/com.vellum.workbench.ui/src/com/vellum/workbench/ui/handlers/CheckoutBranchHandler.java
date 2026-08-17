@@ -3,7 +3,6 @@ package com.vellum.workbench.ui.handlers;
 import com.humanfactor.emf.repository.version.Branch;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
-import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
@@ -24,7 +23,7 @@ public final class CheckoutBranchHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        RepositorySession session = WorkbenchSession.repositorySession();
+        RepositorySession session = Checkouts.sessionFor(event);
         if (session == null) {
             MessageDialog.openInformation(shell, "Checkout Branch", "Connect to a server first.");
             return null;
