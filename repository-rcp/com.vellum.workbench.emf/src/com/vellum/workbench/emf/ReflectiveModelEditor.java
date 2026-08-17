@@ -217,6 +217,14 @@ public final class ReflectiveModelEditor extends EditorPart
      * This picks up generated providers with no compile-time dependency on any specific metamodel, and it does not
      * change how edits are recorded — the {@link NotificationChangeRecorder} still turns every edit into a
      * {@code ProjectSpace} operation regardless of which item provider produced the change.
+     *
+     * <p>Registration order is deliberate but not a priority list. {@code ComposedAdapterFactory.getFactoryForTypes}
+     * treats the reflective factory as a <em>catch-all</em> (it adapts any {@code EObject}, so the {@code ANY_EOBJECT}
+     * guard keeps it only as a fallback {@code result} rather than returning it) and then lets the registry's
+     * metamodel-specific factory <em>override</em> that fallback. So the generated provider wins even though the
+     * reflective factory is added first; the composed factory also caches the registry-created factory and wires its
+     * parent, so a domain object's nested adaptations still route back through this factory (reflective/resource
+     * included) for anything the generated code does not cover.
      */
     private static ComposedAdapterFactory newAdapterFactory() {
         ComposedAdapterFactory composed =
