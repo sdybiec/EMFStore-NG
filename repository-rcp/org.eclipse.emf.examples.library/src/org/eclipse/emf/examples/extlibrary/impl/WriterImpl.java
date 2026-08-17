@@ -74,26 +74,62 @@ public class WriterImpl extends PersonImpl implements Writer {
 
 	/**
 	 * <!-- begin-user-doc -->
+	 * The {@code name} attribute is derived, transient and volatile: it is computed from {@code firstName} and
+	 * {@code lastName} rather than stored, so the generator has no body to emit — this hand-written implementation
+	 * (marked {@code @generated NOT}, preserved by JMerge across regeneration) supplies it.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public String getName() {
-		// TODO: implement this method to return the 'Name' attribute
-		// Ensure that you remove @generated or mark it @generated NOT
-		throw new UnsupportedOperationException();
+		if (getFirstName() == null) {
+			if (getLastName() == null) {
+				return ""; //$NON-NLS-1$
+			}
+			else {
+				return getLastName();
+			}
+		}
+		else if (getLastName() == null) {
+			return getFirstName();
+		}
+		else {
+			StringBuffer result = new StringBuffer();
+
+			result.append(getFirstName()).append(' ').append(getLastName());
+
+			return result.toString();
+		}
 	}
 
 	/**
 	 * <!-- begin-user-doc -->
+	 * Splits {@code newName} back into {@code firstName}/{@code lastName} (on the first comma, else the first space),
+	 * the inverse of {@link #getName()}. Hand-written ({@code @generated NOT}); see {@link #getName()}.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public void setName(String newName) {
-		// TODO: implement this method to set the 'Name' attribute
-		// Ensure that you remove @generated or mark it @generated NOT
-		throw new UnsupportedOperationException();
+		if (newName == null || newName.length() == 0) {
+			setFirstName(null);
+			setLastName(null);
+		}
+		else {
+			int comma = newName.indexOf(',');
+			if (comma < 0) {
+				comma = newName.indexOf(' ');
+			}
+
+			if (comma >= 0) {
+				setFirstName(newName.substring(0, comma).trim());
+				setLastName(newName.substring(comma + 1).trim());
+			}
+			else {
+				setFirstName(newName);
+				setLastName(null);
+			}
+		}
 	}
 
 	/**

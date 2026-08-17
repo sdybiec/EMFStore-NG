@@ -18,7 +18,7 @@ import org.eclipse.emf.ecore.impl.EObjectImpl;
 import org.eclipse.emf.ecore.util.BasicFeatureMap;
 import org.eclipse.emf.ecore.util.EObjectContainmentEList;
 import org.eclipse.emf.ecore.util.EObjectContainmentWithInverseEList;
-import org.eclipse.emf.ecore.util.EObjectResolvingEList;
+import org.eclipse.emf.ecore.util.EObjectEList;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.util.InternalEList;
@@ -231,26 +231,81 @@ public class LibraryImpl extends EObjectImpl implements Library {
 
 	/**
 	 * <!-- begin-user-doc -->
+	 * {@code books} is a subset of {@code stock}, so the two lists stay in sync: a {@link Book} added to (or removed
+	 * from) {@code stock} is mirrored into {@code books}. Hand-written ({@code @generated NOT}, preserved by JMerge
+	 * across regeneration) because the generator emits a plain list with no cross-feature synchronization.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public EList<Item> getStock() {
 		if (stock == null) {
-			stock = new EObjectContainmentEList<Item>(Item.class, this, EXTLibraryPackage.LIBRARY__STOCK);
+			// A custom list that synchronizes its Book content into the "books" subset.
+			stock = new EObjectContainmentEList<Item>(Item.class, this, EXTLibraryPackage.LIBRARY__STOCK) {
+				private static final long serialVersionUID = 1L;
+
+				@Override
+				protected void didAdd(int index, Item newObject) {
+					if ((newObject instanceof Book) && !getBooks().contains(newObject)) {
+						// these lists are unordered, so index doesn't matter
+						getBooks().add((Book)newObject);
+					}
+				}
+
+				@Override
+				protected void didRemove(int index, Item oldObject) {
+					if ((oldObject instanceof Book) && getBooks().contains(oldObject)) {
+						// these lists are unordered, so index doesn't matter
+						getBooks().remove(oldObject);
+					}
+				}
+
+				@Override
+				protected void didSet(int index, Item newObject, Item oldObject) {
+					didRemove(index, oldObject);
+					didAdd(index, newObject);
+				}
+			};
 		}
 		return stock;
 	}
 
 	/**
 	 * <!-- begin-user-doc -->
+	 * The {@code books} subset of {@code stock}; adding or removing a {@link Book} here mirrors into {@code stock}.
+	 * Hand-written ({@code @generated NOT}); see {@link #getStock()}.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	@Override
 	public EList<Book> getBooks() {
 		if (books == null) {
-			books = new EObjectResolvingEList<Book>(Book.class, this, EXTLibraryPackage.LIBRARY__BOOKS);
+			// A custom list that synchronizes its content into the "stock" superset.
+			books = new EObjectEList<Book>(Book.class, this, EXTLibraryPackage.LIBRARY__BOOKS) {
+				private static final long serialVersionUID = 1L;
+
+				@Override
+				protected void didAdd(int index, Book newObject) {
+					if (getStock().indexOf(newObject) == -1) {
+						// these lists are unordered, so index doesn't matter
+						getStock().add(newObject);
+					}
+				}
+
+				@Override
+				protected void didRemove(int index, Book oldObject) {
+					if (getStock().indexOf(oldObject) != -1) {
+						// these lists are unordered, so index doesn't matter
+						getStock().remove(oldObject);
+					}
+				}
+
+				@Override
+				protected void didSet(int index, Book newObject, Book oldObject) {
+					didRemove(index, oldObject);
+					didAdd(index, newObject);
+				}
+			};
 		}
 		return books;
 	}
