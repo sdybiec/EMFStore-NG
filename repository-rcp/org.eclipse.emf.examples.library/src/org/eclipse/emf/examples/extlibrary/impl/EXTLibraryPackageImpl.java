@@ -23,6 +23,7 @@ import org.eclipse.emf.examples.extlibrary.Employee;
 import org.eclipse.emf.examples.extlibrary.Item;
 import org.eclipse.emf.examples.extlibrary.Lendable;
 import org.eclipse.emf.examples.extlibrary.Library;
+import org.eclipse.emf.examples.extlibrary.Magazine;
 import org.eclipse.emf.examples.extlibrary.Periodical;
 import org.eclipse.emf.examples.extlibrary.Person;
 import org.eclipse.emf.examples.extlibrary.VideoCassette;
@@ -83,6 +84,13 @@ public class EXTLibraryPackageImpl extends EPackageImpl implements EXTLibraryPac
 	 * @generated
 	 */
 	private EClass periodicalEClass = null;
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	private EClass magazineEClass = null;
 
 	/**
 	 * <!-- begin-user-doc -->
@@ -476,6 +484,16 @@ public class EXTLibraryPackageImpl extends EPackageImpl implements EXTLibraryPac
 	 * @generated
 	 */
 	@Override
+	public EClass getMagazine() {
+		return magazineEClass;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
 	public EClass getAudioVisualItem() {
 		return audioVisualItemEClass;
 	}
@@ -723,6 +741,8 @@ public class EXTLibraryPackageImpl extends EPackageImpl implements EXTLibraryPac
 		createEAttribute(periodicalEClass, PERIODICAL__TITLE);
 		createEAttribute(periodicalEClass, PERIODICAL__ISSUES_PER_YEAR);
 
+		magazineEClass = createEClass(MAGAZINE);
+
 		audioVisualItemEClass = createEClass(AUDIO_VISUAL_ITEM);
 		createEAttribute(audioVisualItemEClass, AUDIO_VISUAL_ITEM__TITLE);
 		createEAttribute(audioVisualItemEClass, AUDIO_VISUAL_ITEM__MINUTES_LENGTH);
@@ -786,6 +806,7 @@ public class EXTLibraryPackageImpl extends EPackageImpl implements EXTLibraryPac
 		circulatingItemEClass.getESuperTypes().add(this.getItem());
 		circulatingItemEClass.getESuperTypes().add(this.getLendable());
 		periodicalEClass.getESuperTypes().add(this.getItem());
+		magazineEClass.getESuperTypes().add(this.getPeriodical());
 		audioVisualItemEClass.getESuperTypes().add(this.getCirculatingItem());
 		bookOnTapeEClass.getESuperTypes().add(this.getAudioVisualItem());
 		videoCassetteEClass.getESuperTypes().add(this.getAudioVisualItem());
@@ -827,6 +848,8 @@ public class EXTLibraryPackageImpl extends EPackageImpl implements EXTLibraryPac
 		initEClass(periodicalEClass, Periodical.class, "Periodical", IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS); //$NON-NLS-1$
 		initEAttribute(getPeriodical_Title(), ecorePackage.getEString(), "title", null, 0, 1, Periodical.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED); //$NON-NLS-1$
 		initEAttribute(getPeriodical_IssuesPerYear(), ecorePackage.getEInt(), "issuesPerYear", null, 1, 1, Periodical.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED); //$NON-NLS-1$
+
+		initEClass(magazineEClass, Magazine.class, "Magazine", !IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS); //$NON-NLS-1$
 
 		initEClass(audioVisualItemEClass, AudioVisualItem.class, "AudioVisualItem", IS_ABSTRACT, !IS_INTERFACE, IS_GENERATED_INSTANCE_CLASS); //$NON-NLS-1$
 		initEAttribute(getAudioVisualItem_Title(), ecorePackage.getEString(), "title", null, 0, 1, AudioVisualItem.class, !IS_TRANSIENT, !IS_VOLATILE, IS_CHANGEABLE, !IS_UNSETTABLE, !IS_ID, IS_UNIQUE, !IS_DERIVED, IS_ORDERED); //$NON-NLS-1$

@@ -117,6 +117,14 @@ public class EXTLibrarySwitch<T> extends Switch<T> {
 				if (result == null) result = defaultCase(theEObject);
 				return result;
 			}
+			case EXTLibraryPackage.MAGAZINE: {
+				Magazine magazine = (Magazine)theEObject;
+				T result = caseMagazine(magazine);
+				if (result == null) result = casePeriodical(magazine);
+				if (result == null) result = caseItem(magazine);
+				if (result == null) result = defaultCase(theEObject);
+				return result;
+			}
 			case EXTLibraryPackage.AUDIO_VISUAL_ITEM: {
 				AudioVisualItem audioVisualItem = (AudioVisualItem)theEObject;
 				T result = caseAudioVisualItem(audioVisualItem);
@@ -281,6 +289,21 @@ public class EXTLibrarySwitch<T> extends Switch<T> {
 	 * @generated
 	 */
 	public T casePeriodical(Periodical object) {
+		return null;
+	}
+
+	/**
+	 * Returns the result of interpreting the object as an instance of '<em>Magazine</em>'.
+	 * <!-- begin-user-doc -->
+	 * This implementation returns null;
+	 * returning a non-null result will terminate the switch.
+	 * <!-- end-user-doc -->
+	 * @param object the target of the switch.
+	 * @return the result of interpreting the object as an instance of '<em>Magazine</em>'.
+	 * @see #doSwitch(org.eclipse.emf.ecore.EObject) doSwitch(EObject)
+	 * @generated
+	 */
+	public T caseMagazine(Magazine object) {
 		return null;
 	}
 

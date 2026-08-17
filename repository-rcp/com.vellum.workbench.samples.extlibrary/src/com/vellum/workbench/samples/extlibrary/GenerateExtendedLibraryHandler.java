@@ -2,6 +2,8 @@ package com.vellum.workbench.samples.extlibrary;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -10,6 +12,10 @@ import java.lang.reflect.InvocationTargetException;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.dialogs.ProgressMonitorDialog;
 import org.eclipse.jface.window.Window;
@@ -24,10 +30,10 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * action ({@code LoadSampleLibraryHandler}). Like that action, when a server is connected it offers to Share the
  * fresh project, dropping an evaluator straight into the commit / update / sync / compare workflow.
  *
- * <p><strong>Scaffold status.</strong> The wizard, the progress dialog, and the share offer are wired. The single
- * generate-and-map step — {@link #provision} — is the seam that needs the generated {@code org.eclipse.emf.examples.library}
- * model (it drives {@code EXTLibraryFactory} through {@link ExtendedLibraryGenerator} and maps the graph with
- * {@code EmfModelMapper}); until that bundle lands it raises a clear error rather than silently doing nothing.
+ * <p>Provisioning generates the graph with {@link ExtendedLibraryGenerator} into an XMI {@code Resource}, maps it to a
+ * versioned {@code Project} with {@link EmfModelMapper#toStructuredProject}, and creates a durable {@code LOCAL}
+ * project. The generated model's {@code EXTLibraryPackage} is globally registered (its {@code generated_package}
+ * extension), so the reflective/generated editor resolves the metamodel by nsURI when the model is later opened.
  */
 public final class GenerateExtendedLibraryHandler extends AbstractHandler {
 
@@ -74,22 +80,20 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
         return null;
     }
 
+    /** The model name shown on the reserved Model node in the Model Explorer. */
+    private static final String MODEL_NAME = "Extended Library";
+
     /**
-     * Generate the model and provision it as a LOCAL project. The model-production seam — see the class Javadoc.
-     * Once {@code org.eclipse.emf.examples.library} is generated:
-     * <pre>
-     *   ResourceSet rs = EmfModelMapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
-     *   XMIResource res = (XMIResource) rs.createResource(URI.createURI("extended-library.xmi"));
-     *   new ExtendedLibraryGenerator(params).populate(res);
-     *   Project project = new EmfModelMapper().toStructuredProject(res, "Extended Library", EXTLibraryPackage.eNS_URI);
-     *   // register EXTLibraryPackage.eINSTANCE with the workbench MetamodelRegistry so Open Model can resolve it
-     *   return workspace.createLocal(projectId, projectId, project);
-     * </pre>
+     * Generate the model and provision it as a LOCAL project: build the graph into an XMI resource, map it to a
+     * versioned {@code Project} (each EObject's XMI id becomes its stable element id), and create the local project.
      */
     private static ProjectNode provision(WorkspaceModel workspace, GeneratorParameters params, String projectId) {
-        // Building the graph needs the generated factory; populate() throws until the model bundle is on the classpath.
-        new ExtendedLibraryGenerator(params).populate(null);
-        throw new UnsupportedOperationException("unreachable: populate() throws in the scaffold");
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI("extended-library.xmi"));
+        new ExtendedLibraryGenerator(params).populate(resource);
+        Project project = mapper.toStructuredProject(resource, MODEL_NAME, EXTLibraryPackage.eNS_URI);
+        return workspace.createLocal(projectId, projectId, project);
     }
 
     /** After a successful local generation, offer to promote it to the connected server (or guide when offline). */

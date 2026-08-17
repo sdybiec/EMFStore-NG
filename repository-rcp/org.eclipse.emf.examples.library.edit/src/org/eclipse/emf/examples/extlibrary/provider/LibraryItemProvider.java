@@ -257,6 +257,11 @@ public class LibraryItemProvider
 		newChildDescriptors.add
 			(createChildParameter
 				(EXTLibraryPackage.Literals.LIBRARY__STOCK,
+				 EXTLibraryFactory.eINSTANCE.createMagazine()));
+
+		newChildDescriptors.add
+			(createChildParameter
+				(EXTLibraryPackage.Literals.LIBRARY__STOCK,
 				 EXTLibraryFactory.eINSTANCE.createBookOnTape()));
 
 		newChildDescriptors.add

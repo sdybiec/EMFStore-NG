@@ -49,6 +49,15 @@ public interface EXTLibraryFactory extends EFactory {
 	Writer createWriter();
 
 	/**
+	 * Returns a new object of class '<em>Magazine</em>'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return a new object of class '<em>Magazine</em>'.
+	 * @generated
+	 */
+	Magazine createMagazine();
+
+	/**
 	 * Returns a new object of class '<em>Book On Tape</em>'.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->

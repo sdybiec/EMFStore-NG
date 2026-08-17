@@ -60,6 +60,7 @@ public class EXTLibraryFactoryImpl extends EFactoryImpl implements EXTLibraryFac
 			case EXTLibraryPackage.BOOK: return createBook();
 			case EXTLibraryPackage.LIBRARY: return createLibrary();
 			case EXTLibraryPackage.WRITER: return createWriter();
+			case EXTLibraryPackage.MAGAZINE: return createMagazine();
 			case EXTLibraryPackage.BOOK_ON_TAPE: return createBookOnTape();
 			case EXTLibraryPackage.VIDEO_CASSETTE: return createVideoCassette();
 			case EXTLibraryPackage.BORROWER: return createBorrower();
@@ -131,6 +132,17 @@ public class EXTLibraryFactoryImpl extends EFactoryImpl implements EXTLibraryFac
 	public Writer createWriter() {
 		WriterImpl writer = new WriterImpl();
 		return writer;
+	}
+
+	/**
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public Magazine createMagazine() {
+		MagazineImpl magazine = new MagazineImpl();
+		return magazine;
 	}
 
 	/**

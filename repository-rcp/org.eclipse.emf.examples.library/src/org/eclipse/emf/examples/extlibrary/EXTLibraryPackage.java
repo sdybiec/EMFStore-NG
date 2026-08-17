@@ -228,7 +228,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getAddressable()
 	 * @generated
 	 */
-	int ADDRESSABLE = 13;
+	int ADDRESSABLE = 14;
 
 	/**
 	 * The feature id for the '<em><b>Address</b></em>' attribute.
@@ -365,7 +365,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getPerson()
 	 * @generated
 	 */
-	int PERSON = 11;
+	int PERSON = 12;
 
 	/**
 	 * The feature id for the '<em><b>Address</b></em>' attribute.
@@ -551,6 +551,52 @@ public interface EXTLibraryPackage extends EPackage {
 	int PERIODICAL_FEATURE_COUNT = ITEM_FEATURE_COUNT + 2;
 
 	/**
+	 * The meta object id for the '{@link org.eclipse.emf.examples.extlibrary.impl.MagazineImpl <em>Magazine</em>}' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @see org.eclipse.emf.examples.extlibrary.impl.MagazineImpl
+	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getMagazine()
+	 * @generated
+	 */
+	int MAGAZINE = 7;
+
+	/**
+	 * The feature id for the '<em><b>Publication Date</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int MAGAZINE__PUBLICATION_DATE = PERIODICAL__PUBLICATION_DATE;
+
+	/**
+	 * The feature id for the '<em><b>Title</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int MAGAZINE__TITLE = PERIODICAL__TITLE;
+
+	/**
+	 * The feature id for the '<em><b>Issues Per Year</b></em>' attribute.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int MAGAZINE__ISSUES_PER_YEAR = PERIODICAL__ISSUES_PER_YEAR;
+
+	/**
+	 * The number of structural features of the '<em>Magazine</em>' class.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 * @ordered
+	 */
+	int MAGAZINE_FEATURE_COUNT = PERIODICAL_FEATURE_COUNT + 0;
+
+	/**
 	 * The meta object id for the '{@link org.eclipse.emf.examples.extlibrary.impl.AudioVisualItemImpl <em>Audio Visual Item</em>}' class.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -558,7 +604,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getAudioVisualItem()
 	 * @generated
 	 */
-	int AUDIO_VISUAL_ITEM = 7;
+	int AUDIO_VISUAL_ITEM = 8;
 
 	/**
 	 * The feature id for the '<em><b>Publication Date</b></em>' attribute.
@@ -631,7 +677,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getBookOnTape()
 	 * @generated
 	 */
-	int BOOK_ON_TAPE = 8;
+	int BOOK_ON_TAPE = 9;
 
 	/**
 	 * The feature id for the '<em><b>Publication Date</b></em>' attribute.
@@ -722,7 +768,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getVideoCassette()
 	 * @generated
 	 */
-	int VIDEO_CASSETTE = 9;
+	int VIDEO_CASSETTE = 10;
 
 	/**
 	 * The feature id for the '<em><b>Publication Date</b></em>' attribute.
@@ -804,7 +850,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getBorrower()
 	 * @generated
 	 */
-	int BORROWER = 10;
+	int BORROWER = 11;
 
 	/**
 	 * The feature id for the '<em><b>Address</b></em>' attribute.
@@ -859,7 +905,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getEmployee()
 	 * @generated
 	 */
-	int EMPLOYEE = 12;
+	int EMPLOYEE = 13;
 
 	/**
 	 * The feature id for the '<em><b>Address</b></em>' attribute.
@@ -914,7 +960,7 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getBookCategory()
 	 * @generated
 	 */
-	int BOOK_CATEGORY = 14;
+	int BOOK_CATEGORY = 15;
 
 
 	/**
@@ -1206,6 +1252,16 @@ public interface EXTLibraryPackage extends EPackage {
 	 * @generated
 	 */
 	EAttribute getPeriodical_IssuesPerYear();
+
+	/**
+	 * Returns the meta object for class '{@link org.eclipse.emf.examples.extlibrary.Magazine <em>Magazine</em>}'.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @return the meta object for class '<em>Magazine</em>'.
+	 * @see org.eclipse.emf.examples.extlibrary.Magazine
+	 * @generated
+	 */
+	EClass getMagazine();
 
 	/**
 	 * Returns the meta object for class '{@link org.eclipse.emf.examples.extlibrary.AudioVisualItem <em>Audio Visual Item</em>}'.
@@ -1659,6 +1715,16 @@ public interface EXTLibraryPackage extends EPackage {
 		 * @generated
 		 */
 		EAttribute PERIODICAL__ISSUES_PER_YEAR = eINSTANCE.getPeriodical_IssuesPerYear();
+
+		/**
+		 * The meta object literal for the '{@link org.eclipse.emf.examples.extlibrary.impl.MagazineImpl <em>Magazine</em>}' class.
+		 * <!-- begin-user-doc -->
+		 * <!-- end-user-doc -->
+		 * @see org.eclipse.emf.examples.extlibrary.impl.MagazineImpl
+		 * @see org.eclipse.emf.examples.extlibrary.impl.EXTLibraryPackageImpl#getMagazine()
+		 * @generated
+		 */
+		EClass MAGAZINE = eINSTANCE.getMagazine();
 
 		/**
 		 * The meta object literal for the '{@link org.eclipse.emf.examples.extlibrary.impl.AudioVisualItemImpl <em>Audio Visual Item</em>}' class.

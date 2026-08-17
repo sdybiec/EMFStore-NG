@@ -141,6 +141,29 @@ public class EXTLibraryItemProviderAdapterFactory extends EXTLibraryAdapterFacto
 	}
 
 	/**
+	 * This keeps track of the one adapter used for all {@link org.eclipse.emf.examples.extlibrary.Magazine} instances.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	protected MagazineItemProvider magazineItemProvider;
+
+	/**
+	 * This creates an adapter for a {@link org.eclipse.emf.examples.extlibrary.Magazine}.
+	 * <!-- begin-user-doc -->
+	 * <!-- end-user-doc -->
+	 * @generated
+	 */
+	@Override
+	public Adapter createMagazineAdapter() {
+		if (magazineItemProvider == null) {
+			magazineItemProvider = new MagazineItemProvider(this);
+		}
+
+		return magazineItemProvider;
+	}
+
+	/**
 	 * This keeps track of the one adapter used for all {@link org.eclipse.emf.examples.extlibrary.BookOnTape} instances.
 	 * <!-- begin-user-doc -->
 	 * <!-- end-user-doc -->
@@ -363,6 +386,7 @@ public class EXTLibraryItemProviderAdapterFactory extends EXTLibraryAdapterFacto
 		if (bookItemProvider != null) bookItemProvider.dispose();
 		if (libraryItemProvider != null) libraryItemProvider.dispose();
 		if (writerItemProvider != null) writerItemProvider.dispose();
+		if (magazineItemProvider != null) magazineItemProvider.dispose();
 		if (bookOnTapeItemProvider != null) bookOnTapeItemProvider.dispose();
 		if (videoCassetteItemProvider != null) videoCassetteItemProvider.dispose();
 		if (borrowerItemProvider != null) borrowerItemProvider.dispose();

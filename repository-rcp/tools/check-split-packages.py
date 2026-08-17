@@ -143,8 +143,20 @@ def check_bundle(bundle: str) -> list[str]:
         )
 
     # 3. Import coverage for non-split platform packages. A package is covered if it is imported
-    #    by name, or provided by a required bundle (its symbolic name prefixes the package).
+    #    by name, or provided by a required bundle — either because the bundle's symbolic name prefixes
+    #    the package (the common case), or because a sibling required bundle in this tree actually
+    #    Export-Packages it (EMF-generated bundles export a package unrelated to their symbolic name,
+    #    e.g. org.eclipse.emf.examples.library exports org.eclipse.emf.examples.extlibrary).
+    sibling_exports: set[str] = set()
+    for r in require_set:
+        sib_mf = os.path.join(RCP_ROOT, r, "META-INF", "MANIFEST.MF")
+        if os.path.isfile(sib_mf):
+            exp, _ = parse_list(header_values(unfold(sib_mf), "Export-Package"))
+            sibling_exports.update(exp)
+
     def provided_by_require(pkg: str) -> bool:
+        if pkg in sibling_exports:
+            return True
         return any(pkg == r or pkg.startswith(r + ".") for r in require_set)
 
     for pkg in sorted(used):
