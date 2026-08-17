@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- Standalone EMF code-generation harness. NOT part of the Tycho reactor (no <parent>, not listed as a module):
+       it is a developer tool run on demand to (re)generate the org.eclipse.emf.examples.library model / .edit /
+       .editor bundles from model/extlibrary.genmodel, headlessly, without an Eclipse IDE. Run it with:
+
+         mvn -f repository-rcp/emf-codegen/pom.xml -q compile exec:java
+
+       It writes the three generated bundles under repository-rcp/ (the platform-resource map points each generated
+       project name at its sibling directory). codegen.ecore 2.38.x matches the Eclipse 2025-09 target's EMF era, so
+       the emitted code is idiomatic to the EMF the workbench actually runs against. -->
+  <groupId>com.vellum.tools</groupId>
+  <artifactId>emf-codegen</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+
+  <name>Vellum EMF codegen harness</name>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <emf.codegen.version>2.38.0</emf.codegen.version>
+    <jdt.core.version>3.38.0</jdt.core.version>
+    <!-- Inputs / outputs, overridable on the command line with -Dextlib.genmodel / -Dextlib.outputRoot. -->
+    <extlib.genmodel>${project.basedir}/../org.eclipse.emf.examples.library/model/extlibrary.genmodel</extlib.genmodel>
+    <extlib.outputRoot>${project.basedir}/..</extlib.outputRoot>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
+      <version>${emf.codegen.version}</version>
+    </dependency>
+    <!-- JMerge (used by the generator to format/merge emitted Java) needs the JDT AST facade. -->
+    <dependency>
+      <groupId>org.eclipse.jdt</groupId>
+      <artifactId>org.eclipse.jdt.core</artifactId>
+      <version>${jdt.core.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <configuration>
+          <mainClass>com.vellum.tools.emfcodegen.ExtLibraryGenerator</mainClass>
+          <arguments>
+            <argument>${extlib.genmodel}</argument>
+            <argument>${extlib.outputRoot}</argument>
+          </arguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
