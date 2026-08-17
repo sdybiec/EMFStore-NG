@@ -169,5 +169,31 @@ Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optio
 Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
 ]]></instructions>
       </location>
+
+      <!-- TEST-ONLY server tier. repository-server is bnd-wrapped here so the UI-test bundle
+           (com.vellum.workbench.tests) can boot an in-process JDK-HttpServer repository and drive the real
+           Share → Commit flow against it. It is deliberately NOT referenced by any product bundle or the feature, so
+           the shipped client still never links the server (ADR 0001) — this location only makes the classes
+           RESOLVABLE for the test. Every non-com.humanfactor import (Jetty, servlet, H2, Postgres, LDAP,
+           com.sun.net.httpserver, …) is optional: the test exercises only RepositoryService / InMemoryPersistence /
+           RepositoryHttpServer (JDK HttpServer), so the Jetty/DB/LDAP classes are never loaded and their absence is
+           harmless. Only server-specific packages are exported, so nothing overlaps the client tier above. -->
+      <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
+         <dependencies>
+            <dependency>
+               <groupId>com.humanfactor.emf</groupId>
+               <artifactId>repository-server</artifactId>
+               <version>0.1.0-SNAPSHOT</version>
+               <type>jar</type>
+            </dependency>
+         </dependencies>
+         <instructions><![CDATA[
+Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
+Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
+Bundle-Version:         ${version_cleanup;${mvnVersion}}
+Import-Package:         com.humanfactor.emf.*,*;resolution:=optional
+Export-Package:         com.humanfactor.emf.repository.server*;version="${version_cleanup;${mvnVersion}}",com.humanfactor.emf.repository.transport.http.server*;version="${version_cleanup;${mvnVersion}}"
+]]></instructions>
+      </location>
    </locations>
 </target>
