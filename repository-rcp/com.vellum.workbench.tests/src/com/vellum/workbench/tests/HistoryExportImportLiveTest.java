@@ -24,6 +24,7 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Version;
+import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -32,6 +33,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
+import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
@@ -122,6 +126,43 @@ public class HistoryExportImportLiveTest extends WorkbenchBotTest {
         assertTrue("the imported head has the same version id",
                 service.getHistory(importedId, "trunk").get(service.getHistory(importedId, "trunk").size() - 1)
                         .id().equals(committed.id()));
+
+        // Show both the original project and its imported copy under the server root in the live view, and screenshot.
+        UIThreadRunnable.syncExec((VoidResult) () -> ModelRepositoriesView.refreshAllAsync());
+        SWTBotView repositories = bot.viewById("com.vellum.workbench.ui.modelRepositories");
+        repositories.show();
+        SWTBotTree tree = repositories.bot().tree();
+        bot.waitUntil(condition(() -> serverRootHas(tree, projectId) && serverRootHas(tree, importedId),
+                "the original and imported projects did not both appear under the server root"));
+        SWTUtils.captureScreenshot("target/screenshots/model-repositories-history-export-import.png");
+    }
+
+    /** Whether the (single) server root lists a project whose row contains {@code projectId}. */
+    private static boolean serverRootHas(SWTBotTree tree, String projectId) {
+        for (org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem root : tree.getAllItems()) {
+            root.expand();
+            for (org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem child : root.getItems()) {
+                if (child.getText().contains(projectId)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static org.eclipse.swtbot.swt.finder.waits.DefaultCondition condition(
+            java.util.function.BooleanSupplier test, String failure) {
+        return new org.eclipse.swtbot.swt.finder.waits.DefaultCondition() {
+            @Override
+            public boolean test() {
+                return test.getAsBoolean();
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return failure;
+            }
+        };
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

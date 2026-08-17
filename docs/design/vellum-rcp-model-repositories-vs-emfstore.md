@@ -306,7 +306,12 @@ EMFStore's Export/Import Project History, spanning server → transport → kit 
 
 `ProjectHistoryExportImportTest` (server) round-trips a trunk+branch+merge graph verbatim into a fresh server;
 `HistoryExportImportLiveTest` (RCP) exports over the real gateway → HTTP → secured server, writes/reads the bundle
-file as the handlers do, imports as a new project, and confirms the server lists it with the same head.
+file as the handlers do, imports as a new project, and confirms the server lists it with the same head — then binds
+the live Model Repositories view and captures both projects under the server root.
+
+![The live Model Repositories view after an export/import round-trip: under the server root localhost:34545, the original "export-scenario (checked out)" and its imported "export-scenario-copy" both appear as projects.](images/model-repositories-history-export-import.png)
+
+*The round-trip in the live view — the original project and its imported copy side by side under the server root (`HistoryExportImportLiveTest`).*
 
 **Deferred:** the bundle is base64-in-JSON on the existing request/response path — fine for the prototype, but a
 production path should **stream** binary for very large histories (the blob endpoints already show the pattern). The
