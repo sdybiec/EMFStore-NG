@@ -154,13 +154,11 @@
 
    <extension
          point="org.eclipse.ui.handlers">
+      <!-- Connect is always available: with no connection it opens the first server; while connected it adds another
+           server root (P1 multi-server). It is not gated on isDisconnected. -->
       <handler
             commandId="com.vellum.workbench.ui.connect"
-            class="com.vellum.workbench.ui.handlers.ConnectHandler">
-         <enabledWhen>
-            <reference definitionId="com.vellum.workbench.isDisconnected"/>
-         </enabledWhen>
-      </handler>
+            class="com.vellum.workbench.ui.handlers.ConnectHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.disconnect"
             class="com.vellum.workbench.ui.handlers.DisconnectHandler">

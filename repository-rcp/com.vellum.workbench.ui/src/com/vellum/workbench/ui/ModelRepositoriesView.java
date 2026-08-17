@@ -9,6 +9,8 @@ import com.vellum.workbench.ui.logging.PlatformLog;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.resource.ImageDescriptor;
@@ -36,11 +38,12 @@ import org.eclipse.ui.services.IEvaluationService;
  * session}: empty until a user connects, then it builds the model from the published {@link RepositorySession} and
  * the local {@link WorkspaceModel} and refreshes when either changes.
  *
- * <p>The tree shape mirrors a collaboration server: one root per connection (leaving room for several servers
- * later), projects beneath. Project rows are {@link RemoteProjectEntry} so the M4 context-menu commands (Checkout,
- * Checkout Branch, Delete on server, Project properties) enable on them; the New Project / New Local Project
- * commands sit on the root. Presentation only — what the server holds and which projects are local is the
- * view-model's.
+ * <p>The tree shape mirrors a collaboration server: <b>one root per connected server</b> (P1 multi-server; drill-down
+ * {@code vellum-rcp-model-repositories-vs-emfstore.md} §9), projects beneath. Each root is backed by its own
+ * {@link ModelRepositoriesModel} over that server's session. Project rows are {@link RemoteProjectEntry} so the M4
+ * context-menu commands (Checkout, Checkout Branch, Delete on server, Project properties) enable on them; the New
+ * Project / New Local Project commands sit on the root. Presentation only — what each server holds and which projects
+ * are local is the view-model's.
  */
 public final class ModelRepositoriesView extends ViewPart {
 
@@ -51,11 +54,15 @@ public final class ModelRepositoriesView extends ViewPart {
     private static final PlatformLog LOG = PlatformLog.forClass(ModelRepositoriesView.class);
 
     private TreeViewer viewer;
-    private ModelRepositoriesModel model;
+    private final List<Bound> bound = new ArrayList<>();
     private Image serverImage;
     private Image projectImage;
     private final Runnable sessionListener = this::onSessionChangedAsync;
     private final Runnable modelListener = this::refreshRowsAsync;
+
+    /** A connected server bound into the tree: its session (for the root label) and its listing model. */
+    private record Bound(RepositorySession session, ModelRepositoriesModel model) {
+    }
 
     @Override
     public void createPartControl(Composite parent) {
@@ -90,7 +97,7 @@ public final class ModelRepositoriesView extends ViewPart {
     private static final class ServerTreeContent implements ITreeContentProvider {
         @Override
         public Object[] getElements(Object input) {
-            return input instanceof RepositoryRoot root ? new Object[] {root.server()} : new Object[0];
+            return input instanceof RepositoryRoot root ? root.servers().toArray() : new Object[0];
         }
 
         @Override
@@ -142,32 +149,33 @@ public final class ModelRepositoriesView extends ViewPart {
         getSite().registerContextMenu(menuManager, viewer);
     }
 
-    /** (Re)binds the view to the current session; called on startup and whenever the session changes. */
+    /** (Re)binds the view to the currently connected servers; called on startup and whenever the session set changes. */
     private void bindSession() {
-        detachModel();
+        detachModels();
         RemoteRoles.clear(); // roles are per-connection; drop them and re-resolve for whatever we bind to now
-        RepositorySession session = WorkbenchSession.repositorySession();
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
-        if (session == null || workspace == null) {
-            model = null;
+        List<RepositorySession> sessions = WorkbenchSession.repositorySessions();
+        if (workspace == null || sessions.isEmpty()) {
             setInput(null);
             return;
         }
-        model = new ModelRepositoriesModel(session.connection(), session.repositories(), workspace);
-        model.addChangeListener(modelListener);
-        // Never let a listing failure escape view creation. If the server is unreachable or rejects us (e.g. it went
-        // away during a long idle period), render the server row with no projects rather than throwing an unhandled
-        // exception out of createPartControl — which surfaces as a raw stack in the view. The user can retry with a
-        // reconnect once it is reachable; a successful refresh replaces the empty rows.
-        try {
-            model.refresh();
-            setInput(rootFor(session));
-            resolveRolesAsync();
-        } catch (RuntimeException listingUnavailable) {
-            LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
-                    listingUnavailable);
-            setInput(rootFor(session)); // the server node with whatever the model last held (empty on first bind)
+        // Build one bound (session, model) per connected server. A per-server listing failure is contained: that
+        // server's root renders empty (a stale/unreachable server never blanks the others), the failure is logged, and
+        // a later refresh replaces the empty rows once it is reachable.
+        for (RepositorySession session : sessions) {
+            ModelRepositoriesModel model = new ModelRepositoriesModel(
+                    session.connection(), session.repositories(), workspace);
+            model.addChangeListener(modelListener);
+            try {
+                model.refresh();
+            } catch (RuntimeException listingUnavailable) {
+                LOG.warn(() -> "Model Repositories listing unavailable for " + session.connection().server().id(),
+                        listingUnavailable);
+            }
+            bound.add(new Bound(session, model));
         }
+        setInput(currentRoots());
+        resolveRolesAsync();
     }
 
     /**
@@ -176,17 +184,18 @@ public final class ModelRepositoriesView extends ViewPart {
      * off the UI thread so listing stays instant; until a role lands, {@link RemoteRoles} reports the READER default.
      */
     private void resolveRolesAsync() {
-        ModelRepositoriesModel current = model;
-        if (current == null) {
+        List<Bound> current = List.copyOf(bound);
+        if (current.isEmpty()) {
             return;
         }
-        var entries = current.entries();
         Thread resolver = new Thread(() -> {
-            for (RemoteProjectEntry entry : entries) {
-                try {
-                    RemoteRoles.put(entry.projectId(), current.roleOf(entry.projectId()));
-                } catch (RuntimeException unresolved) {
-                    // leave the READER default for this project — Delete stays disabled, Properties stays enabled
+            for (Bound b : current) {
+                for (RemoteProjectEntry entry : b.model().entries()) {
+                    try {
+                        RemoteRoles.put(entry.projectId(), b.model().roleOf(entry.projectId()));
+                    } catch (RuntimeException unresolved) {
+                        // leave the READER default for this project — Delete stays disabled, Properties stays enabled
+                    }
                 }
             }
             runOnViewer(this::requestRoleReevaluation);
@@ -202,20 +211,22 @@ public final class ModelRepositoriesView extends ViewPart {
         }
     }
 
-    private void detachModel() {
-        if (model != null) {
-            model.removeChangeListener(modelListener);
-            model = null;
+    private void detachModels() {
+        for (Bound b : bound) {
+            b.model().removeChangeListener(modelListener);
         }
+        bound.clear();
     }
 
-    /** Refreshes the view; safe to call from the {@code refresh} action. */
+    /** Refreshes every bound server; safe to call from the {@code refresh} action. */
     public void refresh() {
-        RepositorySession session = WorkbenchSession.repositorySession();
-        if (model != null && session != null) {
-            model.refresh();
-            setInput(rootFor(session));
+        if (bound.isEmpty()) {
+            return;
         }
+        for (Bound b : bound) {
+            b.model().refresh();
+        }
+        setInput(currentRoots());
     }
 
     /**
@@ -242,16 +253,24 @@ public final class ModelRepositoriesView extends ViewPart {
         });
     }
 
-    /** Builds the server root node from the current model rows and the connection's server identity. */
-    private RepositoryServerNode rootFor(RepositorySession session) {
-        return new RepositoryServerNode(serverLabel(session.connection().server()), model.entries());
+    /** Builds one server root node per bound server, from its listed rows and its connection's server identity. */
+    private List<RepositoryServerNode> currentRoots() {
+        List<RepositoryServerNode> roots = new ArrayList<>(bound.size());
+        for (Bound b : bound) {
+            roots.add(new RepositoryServerNode(
+                    serverLabel(b.session().connection().server()), b.model().entries()));
+        }
+        return roots;
     }
 
-    /** The server root label: {@code host} plus, when the configured server name differs, {@code [name]}. */
+    /**
+     * The server root label: {@code host:port} (the port disambiguates two roots on the same host — e.g. two local
+     * servers), plus, when the configured server name differs from the host, {@code [name]}.
+     */
     private static String serverLabel(ServerInfo server) {
-        String host = server.host();
+        String base = server.host() + ":" + server.port();
         String id = server.id();
-        return id != null && !id.isBlank() && !id.equals(host) ? host + " [" + id + "]" : host;
+        return id != null && !id.isBlank() && !id.equals(server.host()) ? base + " [" + id + "]" : base;
     }
 
     private void onSessionChangedAsync() {
@@ -260,27 +279,26 @@ public final class ModelRepositoriesView extends ViewPart {
 
     private void refreshRowsAsync() {
         runOnViewer(() -> {
-            RepositorySession session = WorkbenchSession.repositorySession();
-            if (model != null && session != null) {
-                setInput(rootFor(session));
+            if (!bound.isEmpty()) {
+                setInput(currentRoots());
             }
         });
     }
 
-    private void setInput(RepositoryServerNode root) {
+    private void setInput(List<RepositoryServerNode> roots) {
         if (viewer != null && !viewer.getControl().isDisposed()) {
-            // Wrap in a holder so the server node is a tree element, never the viewer input itself — see
+            // Wrap in a holder so the server nodes are tree elements, never the viewer input itself — see
             // ServerTreeContent for why the input must differ from any node in the tree.
-            viewer.setInput(root == null ? null : new RepositoryRoot(root));
+            viewer.setInput(roots == null || roots.isEmpty() ? null : new RepositoryRoot(roots));
         }
     }
 
     /**
-     * The viewer's input: a holder around the server root node. It exists only to be a distinct object from every node
-     * shown in the tree, so {@code AbstractTreeViewer} resolves the server node's children through {@code getChildren}
-     * (the projects) rather than, because the node equalled the input, back through {@code getElements} (itself).
+     * The viewer's input: a holder around the server root nodes. It exists only to be a distinct object from every node
+     * shown in the tree, so {@code AbstractTreeViewer} resolves each server node's children through {@code getChildren}
+     * (the projects) rather than, because a node equalled the input, back through {@code getElements} (itself).
      */
-    private record RepositoryRoot(RepositoryServerNode server) {
+    private record RepositoryRoot(List<RepositoryServerNode> servers) {
     }
 
     private void runOnViewer(Runnable action) {
@@ -308,7 +326,7 @@ public final class ModelRepositoriesView extends ViewPart {
     public void dispose() {
         WorkbenchSession.removeSessionListener(sessionListener);
         RemoteRoles.clear();
-        detachModel();
+        detachModels();
         if (serverImage != null) {
             serverImage.dispose();
         }

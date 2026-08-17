@@ -25,6 +25,7 @@ public final class WorkbenchSession {
     private static volatile WorkspaceModel workspaceModel;
     private static volatile RepositorySession repositorySession;
     private static volatile DiagnosticsRecorder diagnostics;
+    private static final List<RepositorySession> repositorySessions = new CopyOnWriteArrayList<>();
     private static final List<Runnable> sessionListeners = new CopyOnWriteArrayList<>();
 
     private WorkbenchSession() {
@@ -47,17 +48,69 @@ public final class WorkbenchSession {
         return workspaceModel;
     }
 
-    /** Publishes (or clears, with {@code null}) the connected repository session and notifies observers. */
+    /**
+     * Publishes (or clears, with {@code null}) the connected repository session and notifies observers. This is the
+     * single-connection entry point: it <em>replaces</em> the whole registry with just this session (or empties it on
+     * {@code null}) and makes it the active one. The multi-server Connect flow uses {@link #addRepositorySession}
+     * instead, to append a second server without dropping the first.
+     */
     public static void setRepositorySession(RepositorySession session) {
+        repositorySessions.clear();
+        if (session != null) {
+            repositorySessions.add(session);
+        }
         repositorySession = session;
+        notifyListeners();
+    }
+
+    /**
+     * Adds a connected session to the registry as a new server root and makes it the active session (P1 multi-server;
+     * drill-down {@code vellum-rcp-model-repositories-vs-emfstore.md} §9). Idempotent — re-adding a session already
+     * present just re-activates it. The Model Repositories view renders one root per registered session.
+     */
+    public static void addRepositorySession(RepositorySession session) {
+        if (session == null) {
+            return;
+        }
+        if (!repositorySessions.contains(session)) {
+            repositorySessions.add(session);
+        }
+        repositorySession = session;
+        notifyListeners();
+    }
+
+    /**
+     * Removes a session from the registry (a per-server Disconnect). The active session becomes the last remaining one,
+     * or {@code null} when none remain — so the connection-dependent command enablement clears only when the very last
+     * server goes away.
+     */
+    public static void removeRepositorySession(RepositorySession session) {
+        if (session == null) {
+            return;
+        }
+        repositorySessions.remove(session);
+        if (repositorySession == session) {
+            repositorySession = repositorySessions.isEmpty()
+                    ? null
+                    : repositorySessions.get(repositorySessions.size() - 1);
+        }
+        notifyListeners();
+    }
+
+    /** The active session, or {@code null} when no user is logged in. Handlers act on this one. */
+    public static RepositorySession repositorySession() {
+        return repositorySession;
+    }
+
+    /** A snapshot of every connected session (one per server root), in the order they were added. */
+    public static List<RepositorySession> repositorySessions() {
+        return List.copyOf(repositorySessions);
+    }
+
+    private static void notifyListeners() {
         for (Runnable listener : sessionListeners) {
             listener.run();
         }
-    }
-
-    /** The connected session, or {@code null} when no user is logged in. */
-    public static RepositorySession repositorySession() {
-        return repositorySession;
     }
 
     /** The client-side session state machine for the current connection (ADR 0006), or {@code null} if not connected. */

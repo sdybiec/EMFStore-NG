@@ -38,7 +38,9 @@ public final class ConnectHandler extends AbstractHandler {
         try {
             RepositorySession session = RepositoryConnector.connect(
                     dialog.host(), dialog.port(), dialog.tls(), dialog.user(), dialog.password());
-            WorkbenchSession.setRepositorySession(session);
+            // Append this server as an additional root (P1 multi-server) rather than replacing the current one, so
+            // connecting to a second server keeps the first. The newly connected server becomes the active session.
+            WorkbenchSession.addRepositorySession(session);
             // Only remember a password that actually logged in, and only when the user opted in; otherwise forget it.
             EquinoxSecureCredentialStore credentials = EquinoxSecureCredentialStore.get();
             if (VellumPreferences.isRememberPassword()) {

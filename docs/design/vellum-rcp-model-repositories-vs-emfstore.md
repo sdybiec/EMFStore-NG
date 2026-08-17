@@ -6,7 +6,8 @@
   server → remote-projects tree — with history, permissions, and workspace editing delegated to other views. They
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
-  §9 is a prioritized roadmap for the gaps worth closing.
+  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap item #1 (multi-server roots) is now prototyped** —
+  the view renders one root per connected server (§9.1).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -181,11 +182,33 @@ chosen (so far) to keep out of this view.
 Ordered by value-to-cost. Each item notes where it would live so the view stays a *client* surface rather than
 absorbing EMFStore's whole admin console.
 
-1. **Multi-server roots (P1).** The content provider already yields a single `RepositoryServerNode` with a documented
-   "room for several later." Promote to a list of connections: a `RepositoryServerNode` per live `RepositorySession`,
-   a saved-servers registry (host/port/TLS/id, no secrets — reuse `VellumPreferences` + `EquinoxSecureCredentialStore`),
-   and Connect/Disconnect scoped to the selected server node instead of globally. This is the single change that most
-   closes the gap and unblocks per-node login/logout.
+### 9.1 Multi-server roots (P1) — **prototyped**
+
+The view now renders **one root per connected server**, not one connection total. What changed:
+
+- **`WorkbenchSession` gained a session registry** — `addRepositorySession` / `removeRepositorySession` /
+  `repositorySessions()` — alongside the existing "active" session. `repositorySession()` still returns the active
+  connection, so every existing handler (Checkout, Delete, Commit, …) is untouched; `setRepositorySession(session)`
+  keeps its single-connection replace-all semantics (used by the tests and the re-fire hooks).
+- **`ModelRepositoriesView`** holds a `Bound(session, model)` per server, builds one `ModelRepositoriesModel` for each,
+  and renders a `RepositoryServerNode` per connection. The recursion-guard holder (`RepositoryRoot`) now wraps the
+  **list** of roots; `getElements` returns them all. Role resolution iterates every bound server's projects.
+- **Root labels are `host:port`** so two servers on the same host (e.g. two local servers) are distinguishable.
+- **`ConnectHandler`** appends (`addRepositorySession`) instead of replacing, and Connect is no longer gated on
+  `isDisconnected` (it is always available — the first Connect opens a server, a later one adds another root).
+  **`DisconnectHandler`** drops only the active server; the last remaining one becomes active, and the views empty only
+  when the final server disconnects.
+
+![The Model Repositories view with two server roots, localhost:39283 (server-a-project) and localhost:42945 (server-b-project), each carrying its own checked-out project — one root per connected server.](images/model-repositories-multi-server.png)
+
+*Two live in-process servers, one root each — `MultiServerRootsLiveTest` (SWTBot under xvfb).*
+
+**Deliberately deferred to the follow-ups below (this is a prototype, not the finished feature):** command handlers
+still act on the **active** session (`repositorySession()`), so Checkout/Delete on a project under a *non-active* root
+would target the wrong server — the fix is #2 (make handlers resolve the owning session from the selected node).
+`RemoteRoles` is still keyed by bare `projectId`, so identical project ids across servers would collide — key it by
+`(serverId, projectId)` when #2 lands. There is no saved-servers registry yet (#3): roots are live sessions only, not
+persisted server definitions.
 
 2. **Per-node Connect/Login + Disconnect/Logout (P1, rides on #1).** Move the global `ConnectHandler`/`DisconnectHandler`
    onto server-node commands gated by a `serverConnected` tester, matching EMFStore's Login/Logout ergonomics. Keep the
