@@ -82,7 +82,7 @@ public final class OpenModelHandler extends AbstractHandler {
 
         try {
             IWorkbenchPage page = HandlerUtil.getActiveWorkbenchWindowChecked(event).getActivePage();
-            opener.open(page, new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), modelName);
+            opener.open(page, projectId, modelName, nsUri, prepared);
         } catch (PartInitException | org.eclipse.core.commands.ExecutionException failed) {
             MessageDialog.openError(shell, "Open Model",
                     "Could not open " + modelName + ".\n\n" + failed.getMessage());

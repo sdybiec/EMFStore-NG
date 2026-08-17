@@ -438,7 +438,18 @@ public final class EmfModelMapper {
 
     /** Materializes a {@link Project} state as an EMF resource under the given metamodel. */
     public XMIResource toResource(Project project, EPackage metamodel, ResourceSet resourceSet, URI uri) {
-        XMIResource resource = (XMIResource) resourceSet.createResource(uri);
+        return toResource(project, metamodel, (XMIResource) resourceSet.createResource(uri));
+    }
+
+    /**
+     * Materializes a {@link Project} state into an existing (empty) {@link XMIResource} under the given metamodel —
+     * the fill-in-place variant of {@link #toResource(Project, EPackage, ResourceSet, URI)}. It is for callers that
+     * must populate a resource they were handed rather than create their own: e.g. a {@code Resource.Factory} that
+     * materializes a checked-out model inside another editor's resource set when that editor loads it by URI. The
+     * resource's own {@link ResourceSet} resolves the metamodel's types.
+     */
+    public XMIResource toResource(Project project, EPackage metamodel, XMIResource resource) {
+        ResourceSet resourceSet = resource.getResourceSet();
         Map<ModelElementId, EObject> objects = new LinkedHashMap<>();
 
         // Pass 1: create EObjects + set attributes.

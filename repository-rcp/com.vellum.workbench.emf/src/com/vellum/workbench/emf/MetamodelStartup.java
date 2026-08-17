@@ -30,6 +30,15 @@ public final class MetamodelStartup implements IStartup {
         MetamodelRegistry registry = WorkbenchMetamodels.registry();
 
         try {
+            // Teach EMF the vellum: scheme, so a generated EMF editor opened on a vellum: URI loads a checked-out
+            // model (materialized + change-recorded) instead of a file. Global + idempotent; safe to set once here.
+            org.eclipse.emf.ecore.resource.Resource.Factory.Registry.INSTANCE.getProtocolToFactoryMap()
+                    .put(VellumModelUri.SCHEME, new VellumLiveResourceFactory());
+        } catch (RuntimeException failed) {
+            LOG.warn("Could not register the vellum: resource factory: " + failed.getMessage());
+        }
+
+        try {
             Set<String> restored = WorkbenchMetamodels.store().reload(registry);
             if (!restored.isEmpty()) {
                 LOG.info("Restored " + restored.size() + " registered metamodel(s) from a previous session.");

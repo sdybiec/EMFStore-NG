@@ -2,22 +2,34 @@ package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.editor.EditorSelection;
 import com.humanfactor.emf.repository.clientkit.editor.ModelEditorSelector;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.content.IContentType;
-import org.eclipse.ui.IEditorInput;
+import org.eclipse.core.runtime.content.IContentTypeManager;
+import org.eclipse.emf.common.ui.URIEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PartInitException;
 
 /**
- * Opens a model in the right editor (drill-down {@code vellum-rcp-emf-onboarding.md} §5): if an EMF editor is
- * registered for the model's content type, open it; otherwise open the reflective editor. This is where the
- * Model Explorer's "open" action (double-click a MODEL node) lands.
+ * Opens a model in the right editor (drill-down {@code vellum-rcp-emf-onboarding.md} §5, §4.1): if a purpose-built
+ * EMF editor is registered for the model's content type, open <em>it</em>; otherwise open Vellum's reflective editor.
+ * This is where the Model Explorer's "open" action (double-click a MODEL node) lands.
  *
- * <p>The content type is resolved from the model resource's file name via the platform content-type manager, then
- * the SWT-free {@link ModelEditorSelector} makes the decision against the {@link WorkbenchEditorRegistry}.
+ * <p>A registered content-type editor — e.g. a metamodel's generated EMF editor — is a standalone editor that loads
+ * from a URI. It is opened on a {@code vellum:} URI ({@link VellumModelUri}) so {@link VellumLiveResourceFactory}
+ * materializes the checked-out model and records its edits to the {@code ProjectSpace}: the generated editor edits a
+ * live, versioned model with no modification. The reflective editor, by contrast, takes a {@link
+ * ReflectiveModelEditorInput} and adopts the off-thread-prepared model when one is supplied.
+ *
+ * <p>Content type is resolved by <em>content</em>, not file name: a Vellum model has no file on disk, so a minimal
+ * XMI probe carrying the metamodel namespace lets a generated content type's namespace describer recognize it — a
+ * bare name match would miss it, since a model name carries no metamodel-specific extension.
  */
 public final class ModelEditorOpener {
 
@@ -27,23 +39,50 @@ public final class ModelEditorOpener {
     private final ModelEditorSelector selector = new ModelEditorSelector(new WorkbenchEditorRegistry());
 
     /**
-     * Open {@code input} for the model whose resource is named {@code resourceName} (e.g. {@code "Library.xmi"}),
-     * choosing a registered content-type editor when one exists, else the reflective editor.
+     * Open the live checked-out model {@code modelName} of {@code projectId} (metamodel {@code nsUri}). Chooses a
+     * registered content-type editor when one exists (opened on a {@code vellum:} URI), else the reflective editor
+     * (which adopts {@code prepared} when present).
      */
-    public IEditorPart open(IWorkbenchPage page, IEditorInput input, String resourceName) throws PartInitException {
-        EditorSelection selection = selector.select(contentTypeIds(resourceName));
-        String editorId = selection.isReflective() ? REFLECTIVE_EDITOR_ID : selection.editorId();
-        return page.openEditor(input, editorId);
+    public IEditorPart open(IWorkbenchPage page, String projectId, String modelName, String nsUri,
+            PreparedLiveModel prepared) throws PartInitException {
+        EditorSelection selection = selector.select(contentTypeIds(nsUri));
+        if (selection.isReflective()) {
+            return page.openEditor(
+                    new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
+        }
+        URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
+        return page.openEditor(input, selection.editorId());
     }
 
-    /** The content-type ids that match {@code resourceName}, most-specific first (empty ⇒ reflective). */
-    private static List<String> contentTypeIds(String resourceName) {
+    /**
+     * The content-type ids for a model with root namespace {@code nsUri}. Detection is by <em>content</em> with a
+     * {@code null} file name (a Vellum model has no file, so a name carries no useful extension): the platform then
+     * runs content-type describers against the probe, and a generated content type's namespace describer matches it.
+     */
+    private static List<String> contentTypeIds(String nsUri) {
+        IContentTypeManager manager = Platform.getContentTypeManager();
+        if (manager == null) {
+            return List.of();
+        }
         List<String> ids = new ArrayList<>();
-        if (resourceName != null && Platform.getContentTypeManager() != null) {
-            for (IContentType contentType : Platform.getContentTypeManager().findContentTypesFor(resourceName)) {
+        try (InputStream probe = namespaceProbe(nsUri)) {
+            for (IContentType contentType : manager.findContentTypesFor(probe, null)) {
                 ids.add(contentType.getId());
             }
+        } catch (IOException ignored) {
+            // Fall through with whatever matched (or nothing, ⇒ reflective).
         }
         return ids;
+    }
+
+    /**
+     * A minimal XMI document whose root element is in namespace {@code nsUri}, for content-type matching. It carries
+     * the XMI namespace so a generated content type's XMI namespace describer ({@code kind="xmi"}) recognizes it.
+     */
+    static InputStream namespaceProbe(String nsUri) {
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<v:Root xmlns:xmi=\"http://www.omg.org/XMI\" xmi:version=\"2.0\" xmlns:v=\""
+                + (nsUri == null ? "" : nsUri) + "\"/>";
+        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
     }
 }

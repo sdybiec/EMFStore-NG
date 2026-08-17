@@ -6,6 +6,8 @@ Bundle-Version: 0.1.0.qualifier
 Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: org.junit,
+ org.eclipse.core.runtime,
+ org.eclipse.core.contenttype,
  org.eclipse.emf.common,
  org.eclipse.emf.ecore,
  org.eclipse.emf.ecore.xmi,

@@ -23,17 +23,18 @@
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.app"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
-   <!-- Extended Library evaluation sample. The generated EMF model + edit bundles (canonical org.eclipse.emf.examples.*
-        ids, produced by repository-rcp/emf-codegen) plus the Vellum glue bundle that carries the parameterized data
-        generator + deploy wizard (Generate Extended Library action). The generated model is edited in Vellum's
-        recording reflective editor, which picks up the generated .edit ItemProviders through EMF's global
-        itemProviderAdapterFactories registry (labels/icons/property-sheets/child menus) while every edit still flows
-        into the ProjectSpace commit log. The generated .editor (org.eclipse.emf.examples.library.editor) is a
-        standalone *file* editor incompatible with Vellum's checkout-backed inputs, so it is deliberately NOT in the
-        product — it stays a regeneratable reactor module for reference, but is not shipped or content-type-bound
-        here (which also keeps it from masking the recording editor when a model is opened). -->
-   <plugin id="org.eclipse.emf.examples.library"      download-size="0" install-size="0" version="0.0.0" unpack="false"/>
-   <plugin id="org.eclipse.emf.examples.library.edit" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- Extended Library evaluation sample. The generated EMF model / edit / editor trio (canonical
+        org.eclipse.emf.examples.* ids, produced by repository-rcp/emf-codegen) plus the Vellum glue bundle that
+        carries the parameterized data generator + deploy wizard (Generate Extended Library action). The generated
+        .editor is a standalone file editor, but Vellum opens it on a vellum: URI (VellumModelUri): its
+        Resource.Factory materializes the checked-out model and installs the change recorder, so the unmodified
+        generated editor edits a live, versioned model whose edits flow into the ProjectSpace commit log. It is
+        content-type-bound (extendedLibrary), so ModelEditorOpener auto-selects it for the sample; models without a
+        generated editor still open in the reflective editor (which also renders generated .edit ItemProviders via
+        EMF's global itemProviderAdapterFactories registry). -->
+   <plugin id="org.eclipse.emf.examples.library"        download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="org.eclipse.emf.examples.library.edit"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <plugin id="org.eclipse.emf.examples.library.editor" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.samples.extlibrary" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
 
    <!-- Vellum SDK, consumed as the target platform's bnd-wrapped bundles. Their symbolic names follow the target's
