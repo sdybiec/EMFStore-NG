@@ -1,5 +1,6 @@
 package com.vellum.workbench.tests;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -118,6 +119,11 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         service.commitMerge(projectId, "trunk", feature.id(),
                 rename(libraryId, "Merge feature into trunk", log), log);
 
+        // 2b. Leave one uncommitted local edit on the open space so the synthetic Local revision row (Phase 3)
+        //     appears atop the live branch graph — the working copy sits above the committed versions.
+        space.record(new AttributeOperation(libraryId, "name", null, "Uncommitted working change"));
+        assertTrue("there is a pending (uncommitted) change", space.hasPendingOperations());
+
         // 3. Over the live gateway, the all-branches model reports the two lanes and the merge.
         HistoryGateway gateway = session.history();
         HistoryModel graph = new HistoryModel(gateway, projectId, "trunk", null, true);
@@ -137,8 +143,10 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
 
         historyView.show();
         SWTBotTree historyTree = historyView.bot().tree();
-        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 5,
-                "the branch + merge versions did not appear in the History Browser"));
+        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 6,
+                "the Local revision row + branch/merge versions did not all appear in the History Browser"));
+        assertEquals("the Local revision row sits atop the graph", "Local revision",
+                historyTree.getAllItems()[0].getText());
         SWTUtils.captureScreenshot("target/screenshots/history-branch-live.png");
 
         // 5. Expand every version into its change package and screenshot the expanded branch-and-merge graph — the

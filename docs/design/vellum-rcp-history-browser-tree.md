@@ -120,9 +120,9 @@ onto the target branch head with `mergedFrom` set to the merged-in tip, so the r
 previous = v3, mergedFrom = v2)`; the aggregated graph is two lanes with a merge, and the painter draws the dashed
 diagonal merge edge from the trunk merge commit back to the feature-lane tip.
 
-![The live History Browser showing a real feature branch and merge: v4 (trunk, HEAD) is a merge commit whose dashed green merge edge runs back to v2 (feature, HEAD, green second lane); the feature lane forks from v1 on trunk, above v0 (BASE) — the two-lane branch-and-merge graph rendered by the actual view over HistoryModel's all-branches aggregation against the server.](images/history-browser-branch-live.png)
+![The live History Browser showing a real feature branch and merge: the synthetic Local revision row (uncommitted working change) sits atop the graph on a hollow local node; below it v4 (trunk, HEAD) is a merge commit whose dashed green merge edge runs back to v2 (feature, HEAD, green second lane); the feature lane forks from v1 on trunk, above v0 (BASE) — the two-lane branch-and-merge graph rendered by the actual view over HistoryModel's all-branches aggregation against the server.](images/history-browser-branch-live.png)
 
-*The live History Browser over an actual `feature` branch merged back into trunk on the server — `HistoryBranchGraphLiveTest`.*
+*The live History Browser over an actual `feature` branch merged back into trunk on the server, with the uncommitted Local revision row atop the branch graph — `HistoryBranchGraphLiveTest`.*
 
 The same live branch-and-merge, collapsed and then expanded, confirms the graph holds together when versions are
 disclosed: expanding each version discloses its change package (the `Set name in …` rows), and the trunk lane plus the
@@ -130,7 +130,7 @@ dashed feature-merge edge run **continuously** through those indented change row
 behaviour the off-screen render harness shows, now proven in the running view. `HistoryBranchGraphLiveTest` captures
 both states from the live tree and they are composed side by side below.
 
-![The live History Browser branch-and-merge graph, collapsed vs expanded. Left: v4 (trunk, HEAD merge) with the dashed green merge edge to v2 (feature, HEAD) forking from v1 on trunk, above v0 (BASE). Right: every version expanded into its change package, with the trunk lane and the feature-merge edge running continuously through the disclosed change rows via the pass-through lanes.](images/history-browser-branch-live-collapsed-vs-expanded.png)
+![The live History Browser branch-and-merge graph, collapsed vs expanded. Both are topped by the Local revision row (uncommitted changes) on a hollow local node. Left: v4 (trunk, HEAD merge) with the dashed green merge edge to v2 (feature, HEAD) forking from v1 on trunk, above v0 (BASE). Right: every row expanded into its change package — including the Local revision row's pending edit — with the trunk lane and the feature-merge edge running continuously through the disclosed change rows via the pass-through lanes.](images/history-browser-branch-live-collapsed-vs-expanded.png)
 
 *Collapsed vs expanded, both captured from the live History Browser over the server-side branch-and-merge — `HistoryBranchGraphLiveTest`.*
 
