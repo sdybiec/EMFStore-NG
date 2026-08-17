@@ -95,7 +95,26 @@ public final class VersioningEngine {
         return branch;
     }
 
+    /**
+     * Records a <b>merge commit</b> onto {@code branchName}: a new version whose {@code previous} is the branch head
+     * and whose {@code mergedFrom} is {@code mergedFromVersion} (the tip of the branch being merged in). This is the
+     * only path that mints a version with a second parent, so it is what puts a cross-branch merge edge into the
+     * version graph. The change package is the merge result applied to the target branch.
+     */
+    public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
+                               ChangePackage changePackage, LogMessage log) {
+        Branch branch = requireBranch(projectId, branchName);
+        Version base = provider.version(projectId, branch.head());
+        provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
+        return append(projectId, branch, base, mergedFromVersion, changePackage, log);
+    }
+
     private Version append(String projectId, Branch branch, Version base,
+                           ChangePackage changePackage, LogMessage log) {
+        return append(projectId, branch, base, null, changePackage, log);
+    }
+
+    private Version append(String projectId, Branch branch, Version base, VersionId mergedFrom,
                            ChangePackage changePackage, LogMessage log) {
         int seq = provider.versionCount(projectId);
         VersionId id = VersionId.of("v" + seq);
@@ -112,7 +131,7 @@ public final class VersioningEngine {
             snapshot = Snapshot.of(state);
         }
 
-        Version version = new Version(id, branch.name(), seq, base.id(), null,
+        Version version = new Version(id, branch.name(), seq, base.id(), mergedFrom,
                 changePackage, snapshot);
         provider.append(projectId, version);
         provider.setBranchHead(projectId, branch.name(), id);

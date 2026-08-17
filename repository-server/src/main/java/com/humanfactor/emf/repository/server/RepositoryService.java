@@ -181,6 +181,15 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
+     * Records a merge commit onto {@code branchName} whose second parent is {@code mergedFromVersion} — the version
+     * graph's cross-branch merge edge (low-level, unconditional).
+     */
+    public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
+                               ChangePackage cp, LogMessage log) {
+        return engine.commitMerge(projectId, branchName, mergedFromVersion, cp, log);
+    }
+
+    /**
      * Optimistic commit (spec §7.1, §14.8): atomically checks the branch head still
      * equals {@code expectedBase} and that no other client holds a {@code sync} lock,
      * then appends. Rejects otherwise — the client must {@code update} and retry.

@@ -104,26 +104,31 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is shared", workspace.project(projectId).orElseThrow().state().isOnServer());
 
-        // 2. Seed a real branch on the server: commit on trunk, fork a `feature` branch at that commit, then commit on
-        //    each. The DAG now has two branches diverging at the fork point.
+        // 2. Seed a real branch-and-merge on the server: commit on trunk, fork a `feature` branch, commit on each,
+        //    then merge the feature branch back into trunk — the DAG now has two lanes and a merge edge.
         ProjectSpace space = workspace.project(projectId).orElseThrow().open();
         ModelElementId libraryId = elementOfType(space.project(), "Library");
         assertNotNull("the shared model has a Library element", libraryId);
         LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
         Version trunk1 = service.commit(projectId, "trunk", rename(libraryId, "Fixed Orders for March", log), log);
         service.createBranch(projectId, trunk1.id(), "feature");
-        service.commit(projectId, "feature", rename(libraryId, "Experiment on the feature branch", log), log);
+        Version feature = service.commit(projectId, "feature",
+                rename(libraryId, "Experiment on the feature branch", log), log);
         service.commit(projectId, "trunk", rename(libraryId, "Added Invoice on trunk", log), log);
+        service.commitMerge(projectId, "trunk", feature.id(),
+                rename(libraryId, "Merge feature into trunk", log), log);
 
-        // 3. Over the live gateway, the all-branches model reports the two lanes.
+        // 3. Over the live gateway, the all-branches model reports the two lanes and the merge.
         HistoryGateway gateway = session.history();
         HistoryModel graph = new HistoryModel(gateway, projectId, "trunk", null, true);
         graph.refresh();
         assertTrue("the live history reports a feature branch", graph.branches().contains("feature"));
         assertTrue("the aggregated graph has two lanes",
                 HistoryGraphLayout.of(graph.rows()).laneCount() >= 2);
+        assertTrue("the graph carries a merge commit (mergedFrom)",
+                graph.rows().stream().anyMatch(r -> r.entry().mergedFrom() != null));
 
-        // 4. Bind the live History Browser to the project and screenshot the multi-lane graph.
+        // 4. Bind the live History Browser to the project and screenshot the branch-and-merge graph.
         SWTBotView historyView = bot.viewById(HISTORY_BROWSER_ID);
         historyView.show();
         SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
@@ -132,8 +137,8 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
 
         historyView.show();
         SWTBotTree historyTree = historyView.bot().tree();
-        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 4,
-                "the branch + trunk versions did not appear in the History Browser"));
+        bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 5,
+                "the branch + merge versions did not appear in the History Browser"));
         SWTUtils.captureScreenshot("target/screenshots/history-branch-live.png");
     }
 

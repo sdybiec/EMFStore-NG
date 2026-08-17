@@ -113,9 +113,16 @@ change to the painter. `VersioningEngine.history(project, branch)` walks only `p
 is why aggregating across branches on the client is what surfaces the DAG; a merge parent on another branch is
 included as long as that branch still exists.
 
-![The live History Browser showing a real feature branch: v3 (trunk, HEAD) and v2 (feature, HEAD, green second lane) both fork from v1 on trunk, above v0 (BASE) — the two-lane graph rendered by the actual view over HistoryModel's all-branches aggregation against the server.](images/history-browser-branch-live.png)
+The live view now shows a real **merge** too. `VersioningEngine.commitMerge(project, branch, mergedFromVersion, cp, log)`
+(exposed through `RepositoryService`) is the one production path that mints a version with a second parent — it appends
+onto the target branch head with `mergedFrom` set to the merged-in tip, so the resulting version carries the merge edge.
+`HistoryBranchGraphLiveTest` seeds `v1 (trunk) → fork feature → v2 (feature) → v3 (trunk) → v4 (merge on trunk,
+previous = v3, mergedFrom = v2)`; the aggregated graph is two lanes with a merge, and the painter draws the dashed
+diagonal merge edge from the trunk merge commit back to the feature-lane tip.
 
-*The live History Browser over an actual `feature` branch created on the server — `HistoryBranchGraphLiveTest`.*
+![The live History Browser showing a real feature branch and merge: v4 (trunk, HEAD) is a merge commit whose dashed green merge edge runs back to v2 (feature, HEAD, green second lane); the feature lane forks from v1 on trunk, above v0 (BASE) — the two-lane branch-and-merge graph rendered by the actual view over HistoryModel's all-branches aggregation against the server.](images/history-browser-branch-live.png)
+
+*The live History Browser over an actual `feature` branch merged back into trunk on the server — `HistoryBranchGraphLiveTest`.*
 
 | Option | Technique | Trade-off |
 |---|---|---|
