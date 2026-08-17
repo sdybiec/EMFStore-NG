@@ -18,6 +18,10 @@
   - Reusable lazy tree — `com.vellum.workbench.ui/…/changetree/{ChangeTree,ChangeTreeContentProvider,ChangeTreeLabelProvider}.java`.
   - Reference — EMFStore `org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview` (inspected; see §8).
 
+![The prototyped tree-based History Browser, collapsed vs expanded. Left: the version graph — a hollow "local" node for the uncommitted Local revision row atop the solid trunk commit dots v0→v3, each with a "trunk" branch label. Right: the same versions expanded into their change packages ("Set name in Library …", element names resolved), with the blue trunk lane running continuously through the change rows via the merged pass-through lanes.](images/history-browser-tree-collapsed-vs-expanded.png)
+
+*Prototype (Phases 1–3): collapsed version graph (left) and versions expanded into their change packages (right), from the `HistoryTreePrototypeTest` SWTBot run under xvfb.*
+
 ---
 
 ## 1. The reframe: this is mostly a view-layer change
