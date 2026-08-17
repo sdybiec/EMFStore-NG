@@ -48,6 +48,7 @@ BUNDLES = [
     "com.vellum.workbench.ui",
     "com.vellum.workbench.app",
     "com.vellum.workbench.emf",
+    "com.vellum.workbench.samples.extlibrary",
     "com.vellum.workbench.dev",
     "com.vellum.workbench.tests",
 ]

@@ -48,6 +48,7 @@
       <modules>
         <module>com.vellum.workbench.target</module>
         <module>com.vellum.workbench.emf</module>
+        <module>com.vellum.workbench.samples.extlibrary</module>
         <module>com.vellum.workbench.ui</module>
         <module>com.vellum.workbench.dev</module>
         <module>com.vellum.workbench.app</module>

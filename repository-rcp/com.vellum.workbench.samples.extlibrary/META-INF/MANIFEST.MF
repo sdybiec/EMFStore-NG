@@ -1,0 +1,25 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Vellum Workbench Extended Library Sample
+Bundle-SymbolicName: com.vellum.workbench.samples.extlibrary;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Automatic-Module-Name: com.vellum.workbench.samples.extlibrary
+Bundle-Vendor: Human Factor
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: com.vellum.workbench.ui,
+ com.humanfactor.emf.repository-clientkit
+Import-Package: com.humanfactor.emf.repository.version,
+ org.eclipse.core.commands,
+ org.eclipse.core.runtime,
+ org.eclipse.emf.common.util,
+ org.eclipse.emf.ecore.resource,
+ org.eclipse.jface.dialogs,
+ org.eclipse.jface.operation,
+ org.eclipse.jface.window,
+ org.eclipse.jface.wizard,
+ org.eclipse.swt,
+ org.eclipse.swt.events,
+ org.eclipse.swt.layout,
+ org.eclipse.swt.widgets,
+ org.eclipse.ui.handlers

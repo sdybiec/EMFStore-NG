@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.samples.extlibrary</artifactId>
+  <packaging>eclipse-plugin</packaging>
+
+  <name>Vellum Workbench (Extended Library sample)</name>
+  <description>The Extended Library evaluation sample: a parameterized, deterministic data generator and a deploy
+    wizard that provisions the generated model as a LOCAL Vellum project (mirroring the Gutenberg "Load Example"
+    flow). Unlike the dynamic-ecore Gutenberg sample, this one exercises EMF-generated model/edit/editor code, so
+    the model-production seam is wired once the org.eclipse.emf.examples.library bundle is generated and committed.</description>
+</project>
