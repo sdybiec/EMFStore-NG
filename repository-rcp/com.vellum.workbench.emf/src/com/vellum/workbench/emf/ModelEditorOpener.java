@@ -59,6 +59,17 @@ public final class ModelEditorOpener {
     }
 
     /**
+     * Open a specific model input in the reflective editor, bypassing content-type selection. Used for opens that
+     * must <em>not</em> route to a registered generated editor: a read-only historical version (a
+     * {@link ReflectiveModelEditorInput} bound to a {@code VersionId}) needs the reflective editor's read-only,
+     * recorder-free path — the generated editor shell (§4.2) always materializes a <em>live</em>, change-recorded
+     * model, which is wrong for a point-in-time viewer.
+     */
+    public IEditorPart openReflective(IWorkbenchPage page, ReflectiveModelEditorInput input) throws PartInitException {
+        return page.openEditor(input, REFLECTIVE_EDITOR_ID);
+    }
+
+    /**
      * Keep a generated EMF editor from ever showing "dirty". Its edits are recorded to the {@code ProjectSpace} as
      * they are made ({@link VellumLiveResource}), so the editor owns no separate save state — but it drives dirty off
      * its command stack, which would prompt to save on close and mislead (save is a no-op, and closing without saving

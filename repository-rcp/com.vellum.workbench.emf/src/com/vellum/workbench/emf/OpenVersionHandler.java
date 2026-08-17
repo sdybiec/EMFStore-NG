@@ -69,9 +69,10 @@ public final class OpenVersionHandler extends AbstractHandler {
             return null;
         }
         try {
-            opener.open(page,
-                    new ReflectiveModelEditorInput(project.projectId(), project.projectId(), nsUri, version),
-                    project.projectId());
+            // A historical version is read-only, so it always opens in the reflective editor (no change recorder) —
+            // never the live-recording generated editor shell that content-type selection would otherwise pick.
+            opener.openReflective(page,
+                    new ReflectiveModelEditorInput(project.projectId(), project.projectId(), nsUri, version));
         } catch (PartInitException failed) {
             MessageDialog.openError(shell, "Open Version",
                     "Could not open " + project.projectId() + " @ " + version.value() + ".\n\n" + failed.getMessage());
