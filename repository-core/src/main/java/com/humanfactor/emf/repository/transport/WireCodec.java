@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
@@ -409,6 +410,13 @@ public final class WireCodec {
                     "key", encodeValue(mp.key()),
                     "oldValue", encodeMapValue(mp.oldValue()), "newValue", encodeMapValue(mp.newValue()));
         }
+        // FeatureMapMoveOperation must precede FeatureMapOperation (it is a subtype).
+        if (op instanceof FeatureMapMoveOperation fm) {
+            return Json.obj("op", "moveFeatureMap",
+                    "element", fm.modelElementId().value(), "feature", fm.featureName(),
+                    "entryFeature", fm.entry().feature(), "entryValue", encodeMapValue(fm.entry().value()),
+                    "oldIndex", (long) fm.oldIndex(), "newIndex", (long) fm.newIndex());
+        }
         if (op instanceof FeatureMapOperation fm) {
             return Json.obj("op", "featureMap",
                     "element", fm.modelElementId().value(), "feature", fm.featureName(),
@@ -452,6 +460,9 @@ public final class WireCodec {
             case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
             case "map" -> new MapOperation(id(m, "element"), str(m, "feature"), decodeValue(m.get("key")),
                     decodeMapValue(m.get("oldValue")), decodeMapValue(m.get("newValue")));
+            case "moveFeatureMap" -> new FeatureMapMoveOperation(id(m, "element"), str(m, "feature"),
+                    new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))),
+                    intt(m, "oldIndex"), intt(m, "newIndex"));
             case "featureMap" -> new FeatureMapOperation(id(m, "element"), str(m, "feature"),
                     bool(m, "isAdd"), intt(m, "index"),
                     new FeatureMapEntry(str(m, "entryFeature"), decodeMapValue(m.get("entryValue"))));

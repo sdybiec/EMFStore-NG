@@ -18,14 +18,17 @@ import java.util.Objects;
  * <p>The reverse of an add at {@code index} is a remove of the same entry at {@code index}, and vice versa,
  * so cancellation restores the original ordered list. {@link #apply(Project)} is a robust no-op when the
  * element does not exist or the index is out of range.
+ *
+ * <p>A reorder within the group (e.g. dragging a member in the editor) is the {@link FeatureMapMoveOperation}
+ * subclass rather than a remove/add pair, so the moved entry — and any element it contains — is preserved.
  */
-public final class FeatureMapOperation extends FeatureOperation {
+public class FeatureMapOperation extends FeatureOperation {
 
     private static final long serialVersionUID = 1L;
 
-    private final boolean isAdd;
-    private final int index;
-    private final FeatureMapEntry entry;
+    protected final boolean isAdd;
+    protected final int index;
+    protected final FeatureMapEntry entry;
 
     public FeatureMapOperation(ModelElementId elementId, String featureName,
                                boolean isAdd, int index, FeatureMapEntry entry) {
@@ -70,8 +73,12 @@ public final class FeatureMapOperation extends FeatureOperation {
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof FeatureMapOperation f
-                && f.isAdd == isAdd
+        // Exact-class: a FeatureMapMoveOperation (a subtype carrying isAdd == false) must never equal a plain remove.
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        FeatureMapOperation f = (FeatureMapOperation) o;
+        return f.isAdd == isAdd
                 && f.index == index
                 && f.elementId.equals(elementId)
                 && f.featureName.equals(featureName)
@@ -80,7 +87,7 @@ public final class FeatureMapOperation extends FeatureOperation {
 
     @Override
     public int hashCode() {
-        return Objects.hash(elementId, featureName, isAdd, index, entry);
+        return Objects.hash(getClass(), elementId, featureName, isAdd, index, entry);
     }
 
     @Override

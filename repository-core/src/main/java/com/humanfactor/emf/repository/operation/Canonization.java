@@ -189,6 +189,9 @@ public final class Canonization {
         if (op instanceof MultiReferenceOperation mr) {
             return mr.values().isEmpty();
         }
+        if (op instanceof FeatureMapMoveOperation fm) {
+            return fm.oldIndex() == fm.newIndex();
+        }
         if (op instanceof CompositeOperation c) {
             return c.subOperations().isEmpty();
         }

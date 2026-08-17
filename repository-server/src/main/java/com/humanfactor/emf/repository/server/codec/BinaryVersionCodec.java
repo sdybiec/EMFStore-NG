@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
@@ -79,6 +80,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int OP_FEATUREMAP = 8; // add/remove one entry of a feature-map-valued feature
     private static final int OP_MULTI_ATTR = 9; // add/remove datatype values of a many-valued attribute
     private static final int OP_MATTR_MOVE = 10; // move one datatype value within a many-valued attribute
+    private static final int OP_FEATUREMAP_MOVE = 11; // reorder one entry within a feature-map-valued feature
 
     // Attribute-value type tags.
     private static final int V_NULL = 0;
@@ -306,6 +308,13 @@ public final class BinaryVersionCodec implements VersionCodec {
             writeValue(out, mp.key());
             writeMapValue(out, mp.oldValue());
             writeMapValue(out, mp.newValue());
+        } else if (op instanceof FeatureMapMoveOperation fm) { // subtype: must precede FeatureMapOperation
+            out.writeByte(OP_FEATUREMAP_MOVE);
+            writeStr(out, fm.modelElementId().value());
+            writeStr(out, fm.featureName());
+            writeFeatureMapEntry(out, fm.entry());
+            out.writeInt(fm.oldIndex());
+            out.writeInt(fm.newIndex());
         } else if (op instanceof FeatureMapOperation fm) {
             out.writeByte(OP_FEATUREMAP);
             writeStr(out, fm.modelElementId().value());
@@ -409,6 +418,14 @@ public final class BinaryVersionCodec implements VersionCodec {
                 boolean isAdd = in.readBoolean();
                 int index = in.readInt();
                 return new FeatureMapOperation(id, feature, isAdd, index, readFeatureMapEntry(in));
+            }
+            case OP_FEATUREMAP_MOVE: {
+                ModelElementId id = id(readStr(in));
+                String feature = readStr(in);
+                FeatureMapEntry entry = readFeatureMapEntry(in);
+                int oldIndex = in.readInt();
+                int newIndex = in.readInt();
+                return new FeatureMapMoveOperation(id, feature, entry, oldIndex, newIndex);
             }
             case OP_MATTR_MOVE: {
                 ModelElementId id = id(readStr(in));

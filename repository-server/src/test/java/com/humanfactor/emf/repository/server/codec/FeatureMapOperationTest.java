@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,25 @@ class FeatureMapOperationTest {
     }
 
     @Test
+    void aMoveReordersTheEntryAndReversesBack() {
+        ModelElement e = ModelElement.create(id("lib"), "Library");
+        Project p = projectWith(e);
+        FeatureMapEntry b1 = FeatureMapEntry.ref("borrowed", id("b1"));
+        FeatureMapEntry b2 = FeatureMapEntry.ref("returned", id("b2"));
+        FeatureMapEntry b3 = FeatureMapEntry.ref("borrowed", id("b3"));
+        p.element(id("lib")).featureMap("books").addAll(List.of(b1, b2, b3));
+
+        // Move the entry at index 2 (b3) to the front.
+        FeatureMapMoveOperation move = new FeatureMapMoveOperation(id("lib"), "books", b3, 2, 0);
+        move.apply(p);
+        assertEquals(List.of(b3, b1, b2), p.element(id("lib")).featureMap("books"), "the entry moved, nothing lost");
+
+        move.reverse().apply(p);
+        assertEquals(List.of(b1, b2, b3), p.element(id("lib")).featureMap("books"), "reverse restores the order");
+        assertEquals(move, move.reverse().reverse());
+    }
+
+    @Test
     void aFeatureMapBearingVersionRoundTripsThroughBothCodecs() {
         ModelElement lib = ModelElement.create(id("lib"), "Library");
         lib.featureMap("books").add(FeatureMapEntry.ref("borrowed", id("b1")));   // reference entry
@@ -119,6 +139,7 @@ class FeatureMapOperationTest {
 
         List<AbstractOperation> ops = List.of(
                 new FeatureMapOperation(id("lib"), "books", true, 2, FeatureMapEntry.ref("returned", id("b2"))),
+                new FeatureMapMoveOperation(id("lib"), "books", FeatureMapEntry.ref("returned", id("b2")), 2, 0),
                 new FeatureMapOperation(id("lib"), "books", false, 0, FeatureMapEntry.ref("borrowed", id("b1"))));
         Version original = new Version(VersionId.of("v1"), "main", 1, null, null,
                 new ChangePackage(ops, new LogMessage("al", Instant.ofEpochSecond(1), "m")),

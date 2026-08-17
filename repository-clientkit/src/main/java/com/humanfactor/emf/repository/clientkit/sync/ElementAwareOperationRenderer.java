@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
@@ -50,6 +51,9 @@ public final class ElementAwareOperationRenderer implements OperationRenderer {
             return "Moved a value in " + move.featureName() + " of " + name(op.modelElementId());
         }
         if (op instanceof MAttributeMoveOperation move) {
+            return "Moved a value in " + move.featureName() + " of " + name(op.modelElementId());
+        }
+        if (op instanceof FeatureMapMoveOperation move) {
             return "Moved a value in " + move.featureName() + " of " + name(op.modelElementId());
         }
         if (op instanceof MultiReferenceOperation multiRef) {

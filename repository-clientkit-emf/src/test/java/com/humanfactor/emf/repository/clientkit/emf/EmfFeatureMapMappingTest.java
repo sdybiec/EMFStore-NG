@@ -27,6 +27,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 
 /**
@@ -157,6 +158,92 @@ class EmfFeatureMapMappingTest {
             op.apply(replayed);
         }
         assertEquals(mapper.toProject(resource), replayed, "replaying every recorded op reproduces the model");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void reorderingAGroupMemberIsRecordedAsAFeatureMapMove() {
+        // The exact shape of the EXTLibrary "reorder the writers" scenario: writers is a derived view over the
+        // people group, so a drag reorder moves an entry inside the persistent group. Here borrowedBooks over books.
+        ResourceSet rs = mapper.newResourceSet(pkg);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("live.xmi"));
+        EObject library = EcoreUtil.create(libraryClass);
+        resource.getContents().add(library);
+        EObject writer = EcoreUtil.create(writerClass);
+        ((EList<EObject>) library.eGet(libraryClass.getEStructuralFeature("writers"))).add(writer);
+        EList<EObject> borrowed = (EList<EObject>) library.eGet(borrowedBooks);
+        borrowed.add(book(resource, "b1", "A", writer));
+        borrowed.add(book(resource, "b2", "B", writer));
+        borrowed.add(book(resource, "b3", "C", writer));
+
+        Project before = mapper.toProject(resource);
+
+        // Start recording only now, so the setup above is not part of the change set — then reorder the member list.
+        ProjectSpace ps = new ProjectSpace("p", new InMemoryProject());
+        new NotificationChangeRecorder(resource).install(ps);
+        borrowed.move(0, 2); // move the entry at index 2 (b3) to the front of the member sublist
+
+        List<FeatureMapOperation> fmOps = ps.pendingOperations().stream()
+                .filter(o -> o instanceof FeatureMapOperation).map(o -> (FeatureMapOperation) o).toList();
+        assertEquals(1, fmOps.size(), "a reorder records exactly one feature-map op (not nothing, not remove+add)");
+        assertInstanceOf(FeatureMapMoveOperation.class, fmOps.get(0), "and it is a move, so the Book is preserved");
+        FeatureMapMoveOperation move = (FeatureMapMoveOperation) fmOps.get(0);
+        assertEquals("books", move.featureName());
+        assertEquals(FeatureMapEntry.ref("borrowedBooks", id("b3")), move.entry());
+        assertEquals(2, move.oldIndex());
+        assertEquals(0, move.newIndex());
+        assertTrue(ps.pendingOperations().stream().noneMatch(o -> o instanceof CreateDeleteOperation),
+                "a reorder neither creates nor deletes the contained element");
+
+        // Replaying the recorded op onto the pre-edit project reproduces the reordered model exactly.
+        Project replayed = before;
+        for (AbstractOperation op : ps.pendingOperations()) {
+            op.apply(replayed);
+        }
+        assertEquals(mapper.toProject(resource), replayed, "replaying the move reproduces the reordered group");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void aDragReorderThroughTheEditorsMoveCommandRecordsTheMove() {
+        // Exactly the editor's drag-and-drop path: a MoveCommand on the derived member feature, run on the same
+        // AdapterFactoryEditingDomain the generated/reflective editor uses. It must record a feature-map move
+        // (not decompose into remove+add, and not silently drop the reorder).
+        ResourceSet rs = mapper.newResourceSet(pkg);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("live.xmi"));
+        EObject library = EcoreUtil.create(libraryClass);
+        resource.getContents().add(library);
+        EObject writer = EcoreUtil.create(writerClass);
+        ((EList<EObject>) library.eGet(libraryClass.getEStructuralFeature("writers"))).add(writer);
+        EList<EObject> borrowed = (EList<EObject>) library.eGet(borrowedBooks);
+        borrowed.add(book(resource, "b1", "A", writer));
+        borrowed.add(book(resource, "b2", "B", writer));
+        EObject b3 = book(resource, "b3", "C", writer);
+        borrowed.add(b3);
+
+        ProjectSpace ps = new ProjectSpace("p", new InMemoryProject());
+        new NotificationChangeRecorder(resource).install(ps);
+
+        org.eclipse.emf.edit.provider.ComposedAdapterFactory adapterFactory =
+                new org.eclipse.emf.edit.provider.ComposedAdapterFactory();
+        adapterFactory.addAdapterFactory(new org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory());
+        adapterFactory.addAdapterFactory(new org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory());
+        org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain domain =
+                new org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain(
+                        adapterFactory, new org.eclipse.emf.common.command.BasicCommandStack(), rs);
+
+        // Move b3 (index 2 of borrowedBooks) to the front — the drag-and-drop reorder.
+        domain.getCommandStack().execute(
+                org.eclipse.emf.edit.command.MoveCommand.create(domain, library, borrowedBooks, b3, 0));
+
+        List<FeatureMapMoveOperation> moves = ps.pendingOperations().stream()
+                .filter(o -> o instanceof FeatureMapMoveOperation).map(o -> (FeatureMapMoveOperation) o).toList();
+        assertEquals(1, moves.size(), "the editor's MoveCommand records exactly one feature-map move");
+        assertEquals(FeatureMapEntry.ref("borrowedBooks", id("b3")), moves.get(0).entry());
+        assertEquals(2, moves.get(0).oldIndex());
+        assertEquals(0, moves.get(0).newIndex());
+        assertTrue(ps.pendingOperations().stream().noneMatch(o -> o instanceof CreateDeleteOperation),
+                "the reorder preserves the moved Book — no create/delete");
     }
 
     // ---- helpers ---------------------------------------------------------------

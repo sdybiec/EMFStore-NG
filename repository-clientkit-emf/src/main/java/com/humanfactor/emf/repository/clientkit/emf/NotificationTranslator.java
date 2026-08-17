@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
@@ -99,8 +100,20 @@ final class NotificationTranslator {
                     removeEntry(owner, fmFeature, (FeatureMap.Entry) entry, index, sink);
                 }
             }
-            default -> { /* SET/UNSET of a whole feature map, MOVE: out of scope */ }
+            // A reorder within the group — e.g. dragging a derived member (writers over people) in the editor,
+            // which moves the backing entry inside the group. Indices are in the group's own coordinate space.
+            case Notification.MOVE ->
+                    moveEntry(owner, fmFeature, (FeatureMap.Entry) n.getNewValue(), (Integer) n.getOldValue(),
+                            n.getPosition(), sink);
+            default -> { /* SET/UNSET of a whole feature map: out of scope */ }
         }
+    }
+
+    /** A reorder of one group entry from {@code oldIndex} to {@code newIndex}; the contained element is preserved. */
+    private void moveEntry(EObject owner, EAttribute fmFeature, FeatureMap.Entry raw, int oldIndex, int newIndex,
+                           Consumer<AbstractOperation> sink) {
+        FeatureMapEntry entry = EmfFeatureMaps.entryOf(raw, ids::of);
+        sink.accept(new FeatureMapMoveOperation(ids.of(owner), fmFeature.getName(), entry, oldIndex, newIndex));
     }
 
     private void addEntry(EObject owner, EAttribute fmFeature, FeatureMap.Entry raw, int index,

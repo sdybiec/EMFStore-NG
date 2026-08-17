@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
@@ -31,7 +32,8 @@ public final class OperationKinds {
         if (op instanceof CreateDeleteOperation createDelete) {
             return createDelete.isDelete() ? OperationKind.DELETE : OperationKind.CREATE;
         }
-        if (op instanceof MReferenceMoveOperation || op instanceof MAttributeMoveOperation) {
+        if (op instanceof MReferenceMoveOperation || op instanceof MAttributeMoveOperation
+                || op instanceof FeatureMapMoveOperation) {
             return OperationKind.MOVE; // a reorder within a many-valued feature (before the multi-* checks below)
         }
         if (op instanceof MultiReferenceOperation multiRef) {

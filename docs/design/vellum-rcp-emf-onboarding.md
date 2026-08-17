@@ -291,6 +291,15 @@ Type fidelity is already covered by the adapter: `EmfTypes` (EClass resolution),
 `EmfMaps`/`EmfFeatureMaps` (maps, feature maps), and multi-valued attributes — the mapping work is done; M2 just
 drives it from the UI.
 
+**Reordering a feature-map group member.** Some metamodels expose a many-valued feature as a *derived view*
+over a backing `FeatureMap` group — EXTLibrary's `Library.writers`/`employees`/`borrowers` are all derived
+containment views over the persistent `people` group (annotation `group=#people`). Dragging to reorder such a
+member in the editor does not touch a plain reference; it moves an entry *inside the group*, so EMF fires a
+`MOVE` notification on the **group feature** (`people`), not the member. `NotificationTranslator` records that
+as a `FeatureMapMoveOperation` (the feature-map analogue of `MReferenceMoveOperation`) — the moved entry, and
+the element it contains, are preserved rather than being remove/add'd. Without it a reorder would produce no
+operation and Commit would report "nothing to commit."
+
 ## 8. Extensibility
 
 | Hook | Use |
