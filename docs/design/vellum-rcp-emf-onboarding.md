@@ -183,12 +183,20 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
   `ReflectiveEditorID` — are held in `ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS`; an id in that set counts as
   *not registered*, so it never masks the reflective fallback and the reflective editor is never mistaken for a
   content-type editor. Pass a custom set to the selector to tune it for the workbench's registered editors.
-- **Binding (`repository-rcp/com.vellum.workbench.emf`):** `WorkbenchEditorRegistry` resolves the content type via
-  the platform content-type manager, and the purpose-built-vs-fallback decision lives in the (headless-tested)
-  selector, not the binding. Because a Vellum model has **no file on disk**, `ModelEditorOpener` detects the
-  content type **by content, not file name**: it feeds a minimal XMI probe carrying the metamodel namespace to
-  `findContentTypesFor(probe, null)`, so a generated content type's namespace describer recognizes the model even
-  though its name has no metamodel-specific extension. Pinned by `ContentTypeSelectionTest`.
+- **Binding (`repository-rcp/com.vellum.workbench.emf`):** the purpose-built-vs-fallback decision lives in the
+  (headless-tested) selector; the binding just reports which editor a content type declares. Two subtleties both
+  stem from a Vellum model having **no file on disk**:
+  - *Detection is by content, not file name.* `ModelEditorOpener` feeds a minimal XMI probe carrying the metamodel
+    namespace to `findContentTypesFor(probe, null)`, so a generated content type's namespace describer recognizes
+    the model even though its name has no metamodel-specific extension. Pinned by `ContentTypeSelectionTest`.
+  - *Editor resolution reads the `contentTypeBinding` from the extension registry* — **not**
+    `IEditorRegistry.getDefaultEditor(name, contentType)`. That API resolves primarily by file name and, for our
+    extensionless synthetic name, collapses to the universal `org.eclipse.ui.DefaultTextEditor` (which would open a
+    text editor on the model and fail with `can't find IDfind.ext`). `WorkbenchEditorRegistry` instead scans
+    `org.eclipse.ui.editors` for an `<editor>` whose `<contentTypeBinding contentTypeId=…>` matches — unambiguous
+    for a content-type-only binding. A metamodel with no generated editor yields only the platform text editor's
+    binding (a fallback-set id), so the reflective editor is used — never a text editor. Pinned end-to-end by
+    `GeneratedEditorOpenTest`, which opens through the real selection path.
 
 ### 4.2 Generated editor shell — the `vellum:` URI seam
 
