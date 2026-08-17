@@ -4,8 +4,9 @@
   their change package (Phase 1, reusing the commit/update change tree); the **Branches column is the owner-drawn
   version graph** (Phase 2) — lanes, commit dots, parent/merge edges — over a pure, unit-tested `HistoryGraphLayout`
   in the kit; and Phase 3 adds the **polish**: change-row element **names** resolved from the open project's model,
-  **pass-through lanes** drawn on expanded change rows so the history line stays continuous, a synthetic **Local
-  revision** row (the uncommitted pending changes, expandable) atop the graph, and **merge edges drawn dashed**.
+  **pass-through lanes** drawn on expanded change rows in the same lane colours/style as the collapsed graph (so it
+  reads as one continuous graph whether collapsed or expanded), a synthetic **Local revision** row (the uncommitted
+  pending changes, expandable) atop the graph, and **merge edges drawn dashed**.
   Only **windowed pagination** is deferred (it needs the server-side projection). Implemented in
   `HistoryBrowserView` + `HistoryTreeContentProvider` + `HistoryGraphPainter` + `LocalRevisionRow` (RCP) over
   `clientkit.history.HistoryGraphLayout` (kit) and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.

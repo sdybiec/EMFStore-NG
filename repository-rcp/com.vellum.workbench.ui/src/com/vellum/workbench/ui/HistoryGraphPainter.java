@@ -75,21 +75,25 @@ final class HistoryGraphPainter {
     }
 
     /**
-     * Paints the pass-through lanes of an expanded version onto one of its change (child) rows, so the vertical
-     * history line stays continuous through the change package instead of breaking at each expanded row. The lanes
-     * are those leaving the bottom of the version's cell — the ones that carry on to the next version below.
+     * Paints the pass-through lanes of an expanded version onto one of its change (child) rows, so the version graph
+     * reads as one continuous whole through the change package instead of breaking at each expanded row. The lanes are
+     * those leaving the bottom of the version's cell — the ones that carry on to the next version below — and they are
+     * drawn in the <em>same lane colours and style</em> as the collapsed graph (a merge lane stays dashed), so
+     * expanding a version does not change how its lanes look.
      */
     void paintPassThrough(GC gc, Rectangle cell, GraphNode versionNode) {
         int previousLineWidth = gc.getLineWidth();
-        gc.setLineWidth(1);
-        gc.setForeground(gc.getDevice().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
+        gc.setLineWidth(2);
         for (Segment segment : versionNode.segments()) {
             int lane = laneExitingBottom(segment);
             if (lane >= 0) {
+                gc.setForeground(laneColor(segment.colorLane()));
+                gc.setLineStyle(segment.kind() == EdgeKind.MERGE ? SWT.LINE_DASH : SWT.LINE_SOLID);
                 int x = laneX(cell, lane);
                 gc.drawLine(x, cell.y, x, cell.y + cell.height);
             }
         }
+        gc.setLineStyle(SWT.LINE_SOLID);
         gc.setLineWidth(previousLineWidth);
     }
 
