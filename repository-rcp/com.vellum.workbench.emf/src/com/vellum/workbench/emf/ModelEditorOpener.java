@@ -11,7 +11,9 @@ import java.util.List;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.content.IContentType;
 import org.eclipse.core.runtime.content.IContentTypeManager;
+import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.ui.URIEditorInput;
+import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PartInitException;
@@ -51,7 +53,24 @@ public final class ModelEditorOpener {
                     new ReflectiveModelEditorInput(projectId, modelName, nsUri, prepared), REFLECTIVE_EDITOR_ID);
         }
         URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
-        return page.openEditor(input, selection.editorId());
+        IEditorPart editor = page.openEditor(input, selection.editorId());
+        keepClean(editor);
+        return editor;
+    }
+
+    /**
+     * Keep a generated EMF editor from ever showing "dirty". Its edits are recorded to the {@code ProjectSpace} as
+     * they are made ({@link VellumLiveResource}), so the editor owns no separate save state — but it drives dirty off
+     * its command stack, which would prompt to save on close and mislead (save is a no-op, and closing without saving
+     * does not discard already-recorded edits). Marking the command stack "saved" after every change keeps the editor
+     * clean while leaving undo/redo intact. No-op for an editor that is not an {@link IEditingDomainProvider}.
+     */
+    private static void keepClean(IEditorPart editor) {
+        if (editor instanceof IEditingDomainProvider provider
+                && provider.getEditingDomain().getCommandStack() instanceof BasicCommandStack commandStack) {
+            commandStack.saveIsDone();
+            commandStack.addCommandStackListener(event -> commandStack.saveIsDone());
+        }
     }
 
     /**
