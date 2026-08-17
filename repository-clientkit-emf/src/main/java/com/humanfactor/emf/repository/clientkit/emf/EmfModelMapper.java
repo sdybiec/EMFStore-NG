@@ -300,6 +300,12 @@ public final class EmfModelMapper {
     public static ModelElement toModelElement(EObject eo, Function<EObject, ModelElementId> idFn) {
         ModelElement element = ModelElement.create(idFn.apply(eo), eo.eClass().getName());
         for (EAttribute attribute : eo.eClass().getEAllAttributes()) {
+            if (attribute.isTransient()) {
+                // Transient features are not part of the persistent state (XMI does not serialize them); they are
+                // computed views. Skipping them also avoids calling a derived/volatile getter that a generated model
+                // may leave unimplemented (an @generated stub that throws UnsupportedOperationException).
+                continue;
+            }
             if (EmfFeatureMaps.isFeatureMapMember(attribute)) {
                 continue; // a derived view into a feature-map group — the group feature carries the data
             }
@@ -318,6 +324,9 @@ public final class EmfModelMapper {
             }
         }
         for (EReference reference : eo.eClass().getEAllReferences()) {
+            if (reference.isTransient()) {
+                continue; // transient/derived references are computed, not persisted (see the attribute loop above)
+            }
             if (EmfFeatureMaps.isFeatureMapMember(reference)) {
                 continue; // a derived view into a feature-map group — the group feature carries the data
             }

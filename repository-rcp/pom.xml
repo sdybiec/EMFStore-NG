@@ -54,6 +54,7 @@
         <module>org.eclipse.emf.examples.library.edit</module>
         <module>org.eclipse.emf.examples.library.editor</module>
         <module>com.vellum.workbench.samples.extlibrary</module>
+        <module>com.vellum.workbench.samples.extlibrary.tests</module>
         <module>com.vellum.workbench.ui</module>
         <module>com.vellum.workbench.dev</module>
         <module>com.vellum.workbench.app</module>

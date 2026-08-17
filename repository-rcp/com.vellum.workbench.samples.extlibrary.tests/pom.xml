@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.samples.extlibrary.tests</artifactId>
+  <!--
+    Headless kit round-trip test for the generated Extended Library model. Unlike com.vellum.workbench.tests
+    (SWTBot UI harness), this eclipse-test-plugin runs its JUnit tests in a plain, non-UI OSGi runtime
+    (useUIHarness=false): it drives EmfModelMapper (repository-clientkit-emf) over the generated EMF model
+    (org.eclipse.emf.examples.library), so it needs no display — only a JDK 21 test runtime. Built under -Ptycho.
+  -->
+  <packaging>eclipse-test-plugin</packaging>
+
+  <name>Vellum Workbench (Extended Library sample tests)</name>
+
+  <build>
+    <plugins>
+      <!--
+        Pin the test runtime to a real JDK 21: tycho-surefire forks a JVM to run the tests, and every bundle in
+        the resolved runtime declares Bundle-RequiredExecutionEnvironment JavaSE-21, so the fork must be Java 21 or
+        resolution fails at launch. Requires a JDK 21 entry in ~/.m2/toolchains.xml (see com.vellum.workbench.tests).
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-toolchains-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>toolchain</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <toolchains>
+            <jdk>
+              <version>21</version>
+            </jdk>
+          </toolchains>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-surefire-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!-- Headless: no workbench, no display. A plain OSGi + JUnit run over the kit and the generated model. -->
+          <useUIHarness>false</useUIHarness>
+          <includes>
+            <include>**/*Test.java</include>
+          </includes>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
