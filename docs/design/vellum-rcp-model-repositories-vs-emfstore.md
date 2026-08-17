@@ -1,0 +1,214 @@
+# Vellum Workbench — Comparison: Model Repositories view vs EMFStore's EMFStore Browser
+
+- **Status:** **Comparison / gap analysis.** Feature-by-feature comparison of Vellum's **Model Repositories** view
+  (`com.vellum.workbench.ui.modelRepositories`) against EMFStore's **EMFStore Browser** (`RepositoryView`,
+  `org.eclipse.emf.emfstore.client.ui.views.RepositoryView`). Both are the "server catalog" surface — a two-level
+  server → remote-projects tree — with history, permissions, and workspace editing delegated to other views. They
+  diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
+  richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
+  §9 is a prioritized roadmap for the gaps worth closing.
+- **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
+  [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
+  [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
+  [admin-operator-ui.md](admin-operator-ui.md) (operator/admin surface).
+- **Grounded in (current code):**
+  - Vellum view — `com.vellum.workbench.ui/src/com/vellum/workbench/ui/ModelRepositoriesView.java`; handlers under
+    `…/ui/handlers/`, `…/ui/actions/`, `…/ui/dialogs/`; wiring in `com.vellum.workbench.ui/plugin.xml`; view-model
+    `repository-clientkit/…/clientkit/repo/{ModelRepositoriesModel,RemoteProjectEntry,RemoteProjectDetails}.java`.
+  - EMFStore reference (inspected zip) — `org.eclipse.emf.emfstore.client.ui` bundle:
+    `…/views/emfstorebrowser/views/*` (server wizard, certificate + create-project dialogs),
+    `…/views/historybrowserview/ESBrowserLabelProvider.java`, `…/ui/handlers/*`, `…/ui/controller/UI*Controller.java`,
+    and its `plugin.xml`. The `RepositoryView` **widget/content provider itself is contributed by the external ECP
+    navigator** and is not in the bundle; the bundle provides the label provider, the popup/command contributions,
+    the handlers, and the controllers/dialogs.
+
+---
+
+## 1. The two surfaces at a glance
+
+| | EMFStore Browser (`RepositoryView`) | Vellum Model Repositories |
+|---|---|---|
+| Role | Multi-server **admin console** | Single-connection, sync-aware **client surface** |
+| Tree | N servers → remote projects | 1 server → remote projects |
+| Server mgmt | add / edit / remove / login / logout **per node**; certificate manager | **global** Connect / Disconnect / Reconnect; TLS toggle |
+| Admin in-view | Manage Users/Groups, Register EPackage, export/import history | none in-view (ACL is a separate view) |
+| Project metadata | HEAD revision # + id | head + author + message + branches + **your role** + **conflict policy** |
+| Resilience | — | offline-first, connectivity monitor, queued-commit drain |
+
+Both trees are strictly **two levels**, projects are leaves, and neither expands into models, versions, or branches.
+Neither has double-click-to-open, a Refresh button, filtering, drag-and-drop, or inline rename. In both products the
+tree is the *catalog*; the verbs live in commands.
+
+---
+
+## 2. Tree structure & node types
+
+| Aspect | EMFStore | Vellum |
+|---|---|---|
+| Root nodes | **N** `ServerInfo` roots (one per registered repository) | **1** `RepositoryServerNode` (doc: "room for several later") |
+| Child nodes | `ProjectInfo` (remote project), parent via EMF containment `eContainer()` | `RemoteProjectEntry` (remote `RemoteProject` ⨯ local `ProjectNode`) |
+| Input holder | ECP navigator input | private `RepositoryRoot` record (guards a `localhost→localhost→…` recursion / stack overflow) |
+| Label model | EMF `AdapterFactoryLabelProvider` (`ESBrowserLabelProvider`) | plain `LabelProvider` (`ServerTreeLabels`) |
+| Server label | `<url> [<name>]` | `<host>` (+ ` [id]` when configured id ≠ host) |
+| Checked-out state | **none** — state shown only via command visibility | **`(checked out)`** text suffix when `localNode != null` |
+| Icons | `ServerInfo.gif`, `prj_obj.gif` | `server.svg`, `project.svg` (no shared-vs-local variant, no overlay decorators) |
+| Local-only projects | not listed (server catalog) | not listed (server catalog; local-only shows in Model Explorer) |
+
+Neither side uses an `ILabelDecorator` overlay. EMFStore conveys *all* state through enabled/visible commands; Vellum
+adds exactly one plain-text state marker (`(checked out)`).
+
+---
+
+## 3. Server / session management
+
+| Feature | EMFStore | Vellum |
+|---|---|---|
+| **Register N servers** | ✅ New Repository… (always-visible entry) → `AddServerHandler`/`UIAddServerController`, persisted `ServerInfo` | ❌ single connection only |
+| **Edit server** | ✅ Server Properties → `NewRepositoryWizard` (name/URL/port/cert); invalidates sessions on change | ❌ (re-open Connect dialog) |
+| **Remove server** | ✅ Remove Repository → `UIRemoveServerController`; blocked if a local project is still bound | ❌ |
+| **Login / Logout** | ✅ **per-server-node** commands, toggled by `serverInfoIsLoggedIn` tester | ✅ but **global** Connect/Disconnect (menu + toolbar), not on the node |
+| Connect dialog | `LoginDialog` — user/pass, save-password, pick a known usersession | `ConnectDialog` — host/port/**TLS**/user/pass, prefilled from `VellumPreferences`, `PlaintextConnectionGuard` |
+| Credential storage | per-usersession save-password | Equinox `EquinoxSecureCredentialStore` (opt-in remember) |
+| **Certificate / keystore mgmt** | ✅ rich — `CertificateSelectionDialog`: list aliases, X.509 details, **Import…**, **Delete**, per-server alias; default cert on first run | ❌ TLS on/off only |
+| **Reconnect / offline-first** | ❌ | ✅ `ReconnectHandler` (active `/readyz`) + `ConnectivityMonitor` (ONLINE/OFFLINE/CHECKING); drains queued offline commits; `ClientSession` transparent re-auth |
+| **Change own password** | via admin Manage Users/Groups | ✅ self-service `ChangePasswordHandler` (admin port; server revokes sessions) |
+| Session provider | `BasicUISessionProvider` extension | `RepositorySession` record (connection + http client + gateways) published via `WorkbenchSession` |
+
+EMFStore's model is **N persisted servers, each independently logged in**. Vellum's is **one live session** that
+lights the view up on connect and empties it on disconnect — thinner on server bookkeeping, but with an offline-first
+runtime EMFStore's browser has no equivalent of.
+
+---
+
+## 4. Project lifecycle
+
+| Feature | EMFStore | Vellum |
+|---|---|---|
+| Create **remote** project | ✅ true create-empty-on-server — `CreateProjectOnServerHandler` → `server.createRemoteProject(name)` (admin + logged in) | 🔸 **composed** — New Project… = `WorkspaceModel.createLocal` + `ShareActions.shareLocal` (mints v0, caller becomes ADMIN); no bare create-on-wire primitive |
+| Create **local** project | ✅ workspace-level command (`UICreateLocalProjectController`) | ✅ New Local Project… (offline; shows in Model Explorer, not this view) |
+| **Share** local → server | ✅ but on `ProjectSpace`/ECP navigator selection, not the RepositoryView popup | ✅ but on **Model Explorer** `ProjectNode` (`ProjectState.LOCAL`), not this view; calls `refreshAllAsync` so the promoted project appears |
+| **Checkout** (HEAD) | ✅ `UICheckoutController`; prompts local name | ✅ `CheckoutHandler` at `Branch.DEFAULT` |
+| **Checkout Branch…** | ✅ `BranchSelectionDialog` then checkout branch head | ✅ `CheckoutBranchHandler` — `ElementListSelectionDialog` over `client.branches(projectId)` |
+| **Delete on server** | ✅ `UIDeleteRemoteProjectController` + confirm (admin) | ✅ `DeleteProjectHandler` + **typed-confirmation** (retype the project id) (admin) |
+| **Project Properties** | 🔸 minimal — HEAD revision # + project id (`UIShowProjectPropertiesController`) | ✅ **rich** — head version (short hash) + author + latest message, **branch count + names**, **your role**, and an **editable per-project conflict-policy combo** (`ConflictPolicyService`) |
+
+Both compose the *same primitives* differently: EMFStore has a first-class "create empty remote project"; Vellum
+folds create-then-share into one **New Project…** and treats a never-shared project as a local-only workspace node.
+
+---
+
+## 5. Admin & data operations
+
+| Feature | EMFStore | Vellum |
+|---|---|---|
+| **Manage Users / Groups / ACL** | ✅ `ManageOrgUnitsDialog` via `AdminBroker` — full org-unit + ACL admin, on the server node | ❌ **in this view** — ACL editing lives in the separate `PermissionsView` (`…ui.permissions`), targeted from Model Explorer |
+| **Register EPackage** (dynamic model) | ✅ `UIRegisterEPackageController` on the server node | ❌ |
+| **Export / Import project history** | ✅ admin-gated (`UIExportController`/`UIImportController`) | ❌ |
+| Export/import project / changes / workspace | ✅ command family (`Export*Handler`/`Import*Handler`) | ❌ |
+| Enablement testers | `serverInfoIsLoggedIn`, `isServerAdmin`, `projectIsShared`, `projectHasLocalChanges`, … | `isConnected`, `remoteProjectSelected/Readable/Admin` (expressions) |
+| **Role resolution** | synchronous property testers | ✅ **async off-thread** (`vellum-remote-roles` daemon → `RemoteRoles` cache → `requestEvaluation`); READER default, re-evaluates when ADMIN lands |
+
+This is the sharpest asymmetry: EMFStore's browser doubles as the **server administration console** (users, groups,
+ACLs, EPackage registration, whole-history import/export). Vellum keeps the repositories view a *client* surface and
+pushes administration to dedicated operator/permissions surfaces.
+
+---
+
+## 6. Interaction & enablement
+
+| Aspect | EMFStore | Vellum |
+|---|---|---|
+| Double-click / default-open | ❌ (checkout is menu-only) | ❌ (checkout is menu-only) |
+| Explicit Refresh button | ❌ (programmatic) | ❌ (programmatic `refresh()` / `refreshAllAsync()` / re-fire session) |
+| View toolbar | ❌ (all in popup) | ❌ (three global toolbars, not on the view) |
+| Keyboard shortcuts | ✅ commit `Alt+C`, update `Alt+P`, deleteProject `Alt+Delete`, properties `Alt+E` | — (commands via menus) |
+| Filtering / search / DnD / inline rename | ❌ | ❌ |
+| Multi-select | (ECP-owned) | ✅ `SWT.MULTI` (handlers act on first `RemoteProjectEntry`) |
+
+---
+
+## 7. Net differences
+
+**Only in EMFStore Browser**
+- Multiple registered servers as tree roots; add / edit / remove server.
+- Full certificate / keystore manager (import, delete, per-server alias, default cert).
+- Per-server-node Login / Logout.
+- **Manage Users/Groups (org-unit + ACL admin)** in-view.
+- **Register EPackage** (dynamic metamodel) on the server.
+- **Export / Import project history** (and a wider export/import command family).
+- A first-class **create-empty-remote-project** primitive.
+
+**Only in Vellum Model Repositories**
+- `(checked out)` state decoration on project rows.
+- **Offline-first**: Reconnect + `ConnectivityMonitor` + queued-commit drain + transparent re-auth.
+- Self-service **change password**.
+- **Role-aware async enablement** (READER default, upgrades when ADMIN resolves).
+- Far richer **Project Properties** (branches, your role) with an **editable per-project conflict policy**.
+- **Typed-confirmation** delete-on-server.
+- TLS toggle + plaintext-connection guard + secure credential store in the connect flow.
+
+**Parity (both — often delegated to another view)**
+- Two-level server → project tree; projects are leaves.
+- Checkout + Checkout-Branch.
+- Delete-on-server (admin-gated).
+- Share (wired to a *workspace* selection, not the repositories view, in **both** products).
+- Project Properties command (depth differs).
+- No double-click-open, no Refresh button, no filtering, no DnD.
+- History and permissions in **separate** views.
+
+---
+
+## 8. The architectural through-line
+
+EMFStore's browser is a **multi-server administration console**: its depth is in *managing the servers and the
+server* — registering repositories, certificates, users, groups, ACLs, dynamic EPackages, and moving whole histories
+in and out. State is expressed almost entirely through **command visibility** driven by property testers, and the tree
+widget itself is owned by the external ECP navigator.
+
+Vellum's Model Repositories view is a **single-connection, sync- and role-aware client surface**: thinner on server
+and admin bookkeeping, but thicker where a *working* client feels it — offline resilience, connectivity state, role
+gating that resolves off the UI thread, and project metadata (branches, role, conflict policy) surfaced right on the
+project. Administration is deliberately *not* here; it lives in the operator/permissions surfaces
+([admin-operator-ui.md](admin-operator-ui.md), `PermissionsView`).
+
+Neither is a superset of the other. The interesting gaps are the EMFStore admin/multi-server capabilities Vellum has
+chosen (so far) to keep out of this view.
+
+---
+
+## 9. Gap analysis & recommended roadmap
+
+Ordered by value-to-cost. Each item notes where it would live so the view stays a *client* surface rather than
+absorbing EMFStore's whole admin console.
+
+1. **Multi-server roots (P1).** The content provider already yields a single `RepositoryServerNode` with a documented
+   "room for several later." Promote to a list of connections: a `RepositoryServerNode` per live `RepositorySession`,
+   a saved-servers registry (host/port/TLS/id, no secrets — reuse `VellumPreferences` + `EquinoxSecureCredentialStore`),
+   and Connect/Disconnect scoped to the selected server node instead of globally. This is the single change that most
+   closes the gap and unblocks per-node login/logout.
+
+2. **Per-node Connect/Login + Disconnect/Logout (P1, rides on #1).** Move the global `ConnectHandler`/`DisconnectHandler`
+   onto server-node commands gated by a `serverConnected` tester, matching EMFStore's Login/Logout ergonomics. Keep the
+   global commands as the "add first server" entry point (EMFStore's always-visible New Repository…).
+
+3. **Server registry management (P2).** Add Server… / Edit Server… / Remove Server… on the (new) server roots — a small
+   wizard over the saved-servers registry. Removal blocked while a local checkout still references the server (EMFStore's
+   guard). No certificate manager yet (see #6).
+
+4. **Manage Permissions from the project row (P2).** ACL editing already exists (`PermissionsView` + `AclGateway` with the
+   last-admin invariant). Add a **Permissions…** command to the repositories popup for `RemoteProjectEntry` (admin-gated),
+   opening the existing view scoped to that project — parity with EMFStore's Manage Users/Groups *entry point* without
+   duplicating the admin UI.
+
+5. **Export / Import project history (P3).** Server-side projection work, admin-gated. Valuable for backup/migration and
+   for seeding demos; depends on a history-export endpoint (see [history-audit-projection.md](history-audit-projection.md)).
+
+6. **Certificate / keystore management (P3).** Only meaningful once self-signed/pinned TLS is a supported deployment mode.
+   Until then the TLS toggle + plaintext guard cover the common cases; revisit with the packaging/security track.
+
+7. **Register EPackage / dynamic metamodels (P4, likely won't-do).** Vellum's metamodel story (ADR 0008, per-project
+   metamodel id) differs from EMFStore's dynamic-EPackage registration; port only if dynamic models become a goal.
+
+Deliberately **not** recommended for this view: double-click-to-checkout (both products omit it; keep checkout explicit),
+a Refresh button (programmatic refresh already covers session changes), and folding the admin console in wholesale
+(keep administration in the operator surface).
