@@ -207,11 +207,20 @@ public final class ReflectiveModelEditor extends EditorPart
      * domain {@code EObject}s themselves — a bare {@link ReflectiveItemProviderAdapterFactory} would reflectively adapt
      * the {@code Resource} as if it were an {@code EObject} and throw a {@code ClassCastException}. A
      * {@link ComposedAdapterFactory} routes {@code Resource}/{@code ResourceSet} to the
-     * {@link ResourceItemProviderAdapterFactory} and every domain element to the reflective factory (the ultimate
-     * fallback) — the standard generated-editor stack, minus any generated item providers we deliberately don't have.
+     * {@link ResourceItemProviderAdapterFactory} and every domain element to the best available item provider.
+     *
+     * <p>The factory is backed by the global {@link ComposedAdapterFactory.Descriptor.Registry registry} that
+     * generated {@code .edit} bundles populate (via the {@code org.eclipse.emf.edit.itemProviderAdapterFactories}
+     * extension, keyed by metamodel nsURI). So when a metamodel ships generated Edit code — as the Extended Library
+     * sample does — its generated ItemProviders drive the tree, Properties view, labels/icons and New Child/Sibling
+     * menus; a metamodel without generated code falls through to the {@link ReflectiveItemProviderAdapterFactory}.
+     * This picks up generated providers with no compile-time dependency on any specific metamodel, and it does not
+     * change how edits are recorded — the {@link NotificationChangeRecorder} still turns every edit into a
+     * {@code ProjectSpace} operation regardless of which item provider produced the change.
      */
     private static ComposedAdapterFactory newAdapterFactory() {
-        ComposedAdapterFactory composed = new ComposedAdapterFactory();
+        ComposedAdapterFactory composed =
+                new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
         composed.addAdapterFactory(new ResourceItemProviderAdapterFactory());
         composed.addAdapterFactory(new ReflectiveItemProviderAdapterFactory());
         return composed;
