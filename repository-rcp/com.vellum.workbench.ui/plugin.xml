@@ -794,6 +794,11 @@
             category="com.vellum.workbench.ui.preferences"
             name="Local Vellum"
             class="com.vellum.workbench.ui.preferences.LocalServerPreferencePage"/>
+      <page
+            id="com.vellum.workbench.ui.preferences.certificates"
+            category="com.vellum.workbench.ui.preferences"
+            name="Certificates"
+            class="com.vellum.workbench.ui.preferences.CertificatesPreferencePage"/>
    </extension>
 
    <extension

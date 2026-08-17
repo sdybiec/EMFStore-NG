@@ -57,10 +57,10 @@ prerequisites; M8 (ACL) carries the one server-side change and can proceed in pa
 M7 History Browser's flat table into a **tree** (change-package expansion + an owner-drawn version-graph column).
 [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) — feature-by-feature
 comparison of the M4 **Model Repositories** view against EMFStore's **EMFStore Browser** (`RepositoryView`), plus a
-prioritized roadmap for the gaps. **Roadmap #1–#5 prototyped** (§9.1–§9.5): multi-server roots, per-node
-connect + session-aware handlers, saved-servers registry, Permissions from the project row, and project history
-export/import — each SWTBot-verified. Remaining: certificate management (#6, deployment-gated), Register EPackage
-(#7, likely won't-do).
+prioritized roadmap for the gaps. **Roadmap #1–#6 prototyped** (§9.1–§9.6): multi-server roots, per-node
+connect + session-aware handlers, saved-servers registry, Permissions from the project row, project history
+export/import, and certificate management (a managed truststore that gates TLS trust) — each SWTBot- or
+integration-verified. Only Register EPackage (#7, likely won't-do) remains.
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated

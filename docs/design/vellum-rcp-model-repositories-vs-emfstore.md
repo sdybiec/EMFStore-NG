@@ -6,12 +6,13 @@
   server → remote-projects tree — with history, permissions, and workspace editing delegated to other views. They
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
-  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots), #2 (per-node connect
-  + session-aware handlers), #3 (saved-servers registry), #4 (Permissions from the project row), and #5 (project
-  history export/import) are now prototyped** — the view renders one root per server, commands act on the selected
+  §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1–#6 are now prototyped** (multi-server
+  roots; per-node connect + session-aware handlers; saved-servers registry; Permissions from the project row; project
+  history export/import; certificate management) — the view renders one root per server, commands act on the selected
   project's owning server, servers persist as saved definitions with an Add-via-Connect / per-node Connect / Remove
-  Server lifecycle, a Permissions… command scopes the M8 ACL view to a remote project, and a project's whole history
-  exports to a file and re-imports as a new project (§9.1–§9.5).
+  Server lifecycle, a Permissions… command scopes the M8 ACL view to a remote project, a project's whole history
+  exports to a file and re-imports as a new project, and a managed truststore of pinned certificates gates TLS trust
+  (§9.1–§9.6). Only #7 (Register EPackage, likely won't-do) remains.
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -74,7 +75,7 @@ adds exactly one plain-text state marker (`(checked out)`).
 | **Login / Logout** | ✅ **per-server-node** commands, toggled by `serverInfoIsLoggedIn` tester | ✅ but **global** Connect/Disconnect (menu + toolbar), not on the node |
 | Connect dialog | `LoginDialog` — user/pass, save-password, pick a known usersession | `ConnectDialog` — host/port/**TLS**/user/pass, prefilled from `VellumPreferences`, `PlaintextConnectionGuard` |
 | Credential storage | per-usersession save-password | Equinox `EquinoxSecureCredentialStore` (opt-in remember) |
-| **Certificate / keystore mgmt** | ✅ rich — `CertificateSelectionDialog`: list aliases, X.509 details, **Import…**, **Delete**, per-server alias; default cert on first run | ❌ TLS on/off only |
+| **Certificate / keystore mgmt** | ✅ rich — `CertificateSelectionDialog`: list aliases, X.509 details, **Import…**, **Delete**, per-server alias; default cert on first run | ✅ prototyped (§9.6) — Certificates preference page: list/Import…/Remove over a managed truststore that gates TLS trust (no per-server alias yet) |
 | **Reconnect / offline-first** | ❌ | ✅ `ReconnectHandler` (active `/readyz`) + `ConnectivityMonitor` (ONLINE/OFFLINE/CHECKING); drains queued offline commits; `ClientSession` transparent re-auth |
 | **Change own password** | via admin Manage Users/Groups | ✅ self-service `ChangePasswordHandler` (admin port; server revokes sessions) |
 | Session provider | `BasicUISessionProvider` extension | `RepositorySession` record (connection + http client + gateways) published via `WorkbenchSession` |
@@ -136,7 +137,8 @@ pushes administration to dedicated operator/permissions surfaces.
 
 **Only in EMFStore Browser**
 - Multiple registered servers as tree roots; add / edit / remove server.
-- Full certificate / keystore manager (import, delete, per-server alias, default cert).
+- **Per-server** certificate alias and a default-certificate concept (Vellum now has a workbench-wide certificate
+  manager — import/delete + TLS trust gating, §9.6 — but not per-server binding).
 - Per-server-node Login / Logout.
 - **Manage Users/Groups (org-unit + ACL admin)** in-view.
 - **Register EPackage** (dynamic metamodel) on the server.
@@ -317,10 +319,35 @@ the live Model Repositories view and captures both projects under the server roo
 production path should **stream** binary for very large histories (the blob endpoints already show the pattern). The
 gateway methods are also not yet in the conformance TCK (only the HTTP binding implements them).
 
-### 9.6 Remaining items (not yet started)
+### 9.6 Certificate management (P6) — **prototyped**
 
-6. **Certificate / keystore management.** Only meaningful once self-signed/pinned TLS is a supported deployment mode.
-   Until then the TLS toggle + plaintext guard cover the common cases; revisit with the packaging/security track.
+A user-managed truststore of pinned/self-signed server certificates now lets the workbench connect securely to a
+self-hosted server — the Vellum counterpart to EMFStore's certificate manager:
+
+- **`TrustStoreManager` (kit).** A file-backed PKCS#12 truststore: `importCertificate` (PEM/DER, under an alias),
+  `deleteCertificate`, `certificates()` (alias, subject, issuer, validity), and `sslContext()`. Trust is **additive** —
+  a certificate is accepted when either the JDK default trust (public CAs) or the managed store accepts it, so
+  importing a self-signed certificate never disables normal public-CA validation.
+- **Connect wiring.** `RepositoryConnector` uses the workbench truststore (`VellumTrustStore`) for the TLS
+  `SSLContext` on every `https` connect, so an imported certificate takes effect immediately; an empty truststore
+  leaves public-CA validation unchanged.
+- **RCP.** A **Certificates** preference page lists the imported certificates and offers **Import…** (a certificate
+  file → alias) and **Remove**.
+
+![The Certificates preference page listing an imported server certificate: alias vellum-demo-server, subject CN=localhost,OU=Vellum, expiring 2036-07-31, with Import… and Remove buttons.](images/certificates-preference-page.png)
+
+*The Certificates preference page over the managed truststore — `CertificatesPreferenceLiveTest`.*
+
+`CertificateTrustGatingTest` (integration) proves it actually **gates TLS**: a self-signed HTTPS server is rejected by
+default and connects only after its certificate is imported (and is rejected again after removal);
+`CertificatesPreferenceLiveTest` (RCP) drives the preference page over the managed truststore.
+
+**Deferred:** no **per-server certificate alias** (EMFStore binds a specific alias to a server) — the managed
+truststore is workbench-wide; and no in-page X.509 detail view or default-certificate concept. The truststore is a
+convenience over the JDK default trust, appropriate now that TLS + a self-hosted deployment mode is exercised end to
+end.
+
+### 9.7 Remaining items (not yet started)
 
 7. **Register EPackage / dynamic metamodels (likely won't-do).** Vellum's metamodel story (ADR 0008, per-project
    metamodel id) differs from EMFStore's dynamic-EPackage registration; port only if dynamic models become a goal.

@@ -35,10 +35,17 @@ public final class RepositoryConnector {
 
     public static RepositorySession connect(String host, int port, boolean tls, String user, String password) {
         URI baseUri = URI.create((tls ? "https" : "http") + "://" + host + ":" + port);
-        HttpClient http = HttpClient.newBuilder()
-                .connectTimeout(java.time.Duration.ofMillis(VellumPreferences.getConnectTimeoutMs()))
-                .build();
-        RepositoryHttpClient client = new RepositoryHttpClient(baseUri, http);
+        java.time.Duration connectTimeout = java.time.Duration.ofMillis(VellumPreferences.getConnectTimeoutMs());
+        // Over TLS, trust the user's managed truststore (P6) in addition to the public CAs — so a self-hosted or
+        // self-signed server whose certificate the user has imported (Certificates preferences) is trusted, while an
+        // empty truststore leaves ordinary public-CA validation unchanged.
+        RepositoryHttpClient client;
+        if (tls) {
+            client = RepositoryHttpClient.https(baseUri, VellumTrustStore.get().sslContext(), connectTimeout, null);
+        } else {
+            HttpClient http = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
+            client = new RepositoryHttpClient(baseUri, http);
+        }
 
         ClientSession clientSession = new ClientSession(host);
         clientSession.authenticating();
