@@ -18,7 +18,7 @@ import org.eclipse.swt.widgets.Display;
  * pixels and picks a per-lane colour. Lane colours are the display's managed system colours, so nothing needs
  * disposing and the graph follows the platform theme.
  */
-final class HistoryGraphPainter {
+public final class HistoryGraphPainter {
 
     static final int LANE_WIDTH = 16; // horizontal distance between lanes, px
     private static final int MARGIN = 8;
@@ -26,7 +26,7 @@ final class HistoryGraphPainter {
 
     private final Color[] laneColors;
 
-    HistoryGraphPainter(Display display) {
+    public HistoryGraphPainter(Display display) {
         // A small rotating palette of managed system colours — theme-aware, never disposed.
         this.laneColors = new Color[] {
                 display.getSystemColor(SWT.COLOR_BLUE),
@@ -39,7 +39,7 @@ final class HistoryGraphPainter {
     }
 
     /** Paints {@code node}'s segments and dot within {@code cell}; {@code branchName} is drawn beside the graph. */
-    void paint(GC gc, Rectangle cell, GraphNode node, int laneCount, String branchName) {
+    public void paint(GC gc, Rectangle cell, GraphNode node, int laneCount, String branchName) {
         int previousLineWidth = gc.getLineWidth();
         gc.setLineWidth(2);
         gc.setAntialias(SWT.ON);
@@ -81,7 +81,7 @@ final class HistoryGraphPainter {
      * drawn in the <em>same lane colours and style</em> as the collapsed graph (a merge lane stays dashed), so
      * expanding a version does not change how its lanes look.
      */
-    void paintPassThrough(GC gc, Rectangle cell, GraphNode versionNode) {
+    public void paintPassThrough(GC gc, Rectangle cell, GraphNode versionNode) {
         int previousLineWidth = gc.getLineWidth();
         gc.setLineWidth(2);
         for (Segment segment : versionNode.segments()) {
@@ -98,7 +98,7 @@ final class HistoryGraphPainter {
     }
 
     /** The local (uncommitted) row's node: a hollow dot in lane 0 with a dashed connector down to the committed line. */
-    void paintLocal(GC gc, Rectangle cell) {
+    public void paintLocal(GC gc, Rectangle cell) {
         int previousLineWidth = gc.getLineWidth();
         int cx = laneX(cell, 0);
         int cy = posY(cell, Pos.MID);
@@ -130,7 +130,7 @@ final class HistoryGraphPainter {
     }
 
     /** The pixel width the graph needs for {@code laneCount} lanes (before the branch label). */
-    static int lanesWidth(int laneCount) {
+    public static int lanesWidth(int laneCount) {
         return MARGIN + Math.max(laneCount, 1) * LANE_WIDTH;
     }
 

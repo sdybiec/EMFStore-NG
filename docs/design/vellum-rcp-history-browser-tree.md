@@ -96,6 +96,12 @@ HistoryGraphLayout layout(List<HistoryRow> rows):
 
 ## 5. Option axis C — rendering the branch graph (the hard / new part)
 
+![A branch-and-merge version graph rendered by the prototype, collapsed and expanded. Left: an "April" branch (green, lane 1) forks from trunk (blue, lane 0) at v5, commits v6, and merges back into trunk at v7 via a dashed merge edge; v7 is HEAD and v0 is BASE (ringed dots). Right: v5 and v6 expanded into a change row each, with the blue trunk lane running continuously through them via the pass-through lanes.](images/history-browser-tree-branch-merge.png)
+
+*Branch + merge, collapsed vs expanded — driven through the production `HistoryGraphLayout` (kit) and
+`HistoryGraphPainter` (RCP) by `HistoryGraphRenderTest` (the live view binds to a single branch's linear history, so
+this scripts the multi-lane rows the layout already supports and paints them off-screen).*
+
 | Option | Technique | Trade-off |
 |---|---|---|
 | **C1. Owner-draw column** (recommended) | A `SWT.PaintItem` listener on the tree (+ `SWT.MeasureItem`/`SWT.EraseItem` as needed), gated to the Branches column; draw node circles and parent/merge lines from `HistoryGraphLayout` | Full mockup fidelity (lanes, diagonals, merge lines). Exactly the EMFStore approach (§8) — its `BranchGraphLabelProvider` is a stub and a `PaintItem` listener does the drawing. New ground here — no helper to borrow; must handle theme colors, row height, scrolling, and pass-through lanes for operation rows |
