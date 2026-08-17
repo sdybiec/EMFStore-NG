@@ -83,6 +83,45 @@ classDiagram
   recorder groups on.
 - The editor input is a `ModelElementId`; `EmfProject.element(id)` / `byId` resolves the `EObject`.
 
+### 3.1 Adapter-factory precedence — why generated ItemProviders win over reflective
+
+`ReflectiveModelEditor.newAdapterFactory()` builds the composed factory over EMF's **global item-provider registry**
+and adds two factories, in this order:
+
+```java
+new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);   // ← registry backing
+composed.addAdapterFactory(new ResourceItemProviderAdapterFactory());               // Resource/ResourceSet nodes
+composed.addAdapterFactory(new ReflectiveItemProviderAdapterFactory());             // catch-all fallback
+```
+
+The registry is populated by generated `.edit` bundles via the `org.eclipse.emf.edit.itemProviderAdapterFactories`
+extension, keyed by metamodel nsURI — no compile-time dependency on any specific metamodel. When a metamodel ships
+generated Edit code (as the Extended Library sample does), its generated ItemProviders drive the tree, Properties
+view, labels/icons and New Child/Sibling menus; a metamodel with no generated code falls through to the reflective
+factory. Recording is unaffected — the `NotificationChangeRecorder` turns every edit into a `ProjectSpace` operation
+regardless of which item provider produced it.
+
+**Registration order is not a priority list.** The reason the *registry* (generated) factory beats the reflective
+factory even though reflective is added to the list is baked into `ComposedAdapterFactory.getFactoryForTypes`. To
+adapt an `EObject`, EMF builds `types = [ePackage, IItemLabelProvider.class]` and walks the added factories:
+
+- A factory is returned **immediately** only if it matches all `types` **and** is not a catch-all —
+  `!isFactoryForType(ANY_EOBJECT) && !isFactoryForType(ANY_OBJECT)`.
+- `ReflectiveItemProviderAdapterFactory` adapts *any* `EObject`, so `isFactoryForType(ANY_EOBJECT)` is `true`: it is
+  demoted to a fallback `result`, never returned outright.
+- After the loop, if the factory has a registry, it does `getDescriptor(types)` and, on a hit,
+  `result = descriptor.createAdapterFactory()` — **overriding** the reflective fallback with the metamodel-specific
+  (generated) factory. It also `addAdapterFactory(result)`s it, so the generated factory is instantiated once and
+  cached, and its `parentAdapterFactory` is wired to the composed factory (nested adaptations of a domain object's
+  children route back through this factory, reflective/resource included, for anything the generated code omits).
+
+So catch-alls are *deliberately deferred* precisely so a type-specific factory — added or from the registry — can
+win. Pinned by `GeneratedItemProvidersTest` (an extlibrary `Book` adapts to the generated `BookItemProvider`, not
+the reflective one).
+
+> The same registry-backed `ComposedAdapterFactory` is what the generated editor shell uses too (§4.2): opened on a
+> `vellum:` URI, an unmodified generated EMF editor edits the checked-out model with its own generated providers.
+
 ## 4. Change recording — edits become operations
 
 The client `ChangeRecorder` seam is `install(ProjectSpace)` / `beginComposite()` / `endComposite()`. The EMF
@@ -145,9 +184,35 @@ ModelEditorSelector.select(contentTypeIds  // model's content types, most-specif
   *not registered*, so it never masks the reflective fallback and the reflective editor is never mistaken for a
   content-type editor. Pass a custom set to the selector to tune it for the workbench's registered editors.
 - **Binding (`repository-rcp/com.vellum.workbench.emf`):** `WorkbenchEditorRegistry` resolves the content type via
-  the platform content-type manager and returns whatever `IEditorRegistry.getDefaultEditor(name, contentType)`
-  gives; the purpose-built-vs-fallback decision lives in the (headless-tested) selector, not the binding.
-  `ModelEditorOpener` resolves the model resource's content types and opens the chosen editor on the page.
+  the platform content-type manager, and the purpose-built-vs-fallback decision lives in the (headless-tested)
+  selector, not the binding. Because a Vellum model has **no file on disk**, `ModelEditorOpener` detects the
+  content type **by content, not file name**: it feeds a minimal XMI probe carrying the metamodel namespace to
+  `findContentTypesFor(probe, null)`, so a generated content type's namespace describer recognizes the model even
+  though its name has no metamodel-specific extension. Pinned by `ContentTypeSelectionTest`.
+
+### 4.2 Generated editor shell — the `vellum:` URI seam
+
+When §4.1 selects a metamodel's **generated EMF editor**, Vellum opens that editor *unmodified* and still records
+every edit to the `ProjectSpace`. The seam is a custom `vellum:` URI scheme, so no generated code is touched (it
+stays regeneratable) and there is no editor-binding conflict:
+
+- **`VellumModelUri`** encodes `{projectId, modelName, nsUri}` into a `vellum:` URI; `ModelEditorOpener` opens the
+  generated editor on a `URIEditorInput` carrying it (the reflective editor keeps its `ReflectiveModelEditorInput`).
+- **`VellumLiveResource`** (created by **`VellumLiveResourceFactory`**, registered globally at start-up for the
+  `vellum:` protocol) is what the generated editor's own `resourceSet.getResource(uri, true)` resolves. Its `load()`
+  materializes the checked-out `ProjectSpace` into itself (`EmfModelMapper`, each element keyed by its stable id)
+  and installs the `NotificationChangeRecorder`; `save()` is a no-op — edits are recorded as they are made.
+- **Never-dirty:** a generated editor drives its dirty state off its command stack, which would prompt to save on
+  close. `ModelEditorOpener.keepClean` marks the command stack saved after every change (undo/redo intact), so the
+  editor never shows dirty — correct, since edits auto-record and save is a no-op.
+- Pinned end-to-end by `GeneratedEditorOpenTest` (SWTBot): the generated editor opens on a `vellum:` model, the
+  model materializes into its resource, a `SetCommand` edit becomes a pending `ProjectSpace` operation, and
+  `isDirty()` stays `false`.
+
+The generated `.editor` bundle is shipped and content-type-bound; models with no generated editor still open in the
+reflective editor (§3), which renders the same generated ItemProviders via the registry (§3.1). Trade-off: a large
+model materializes on the UI thread on this path (the reflective editor prepares off-thread), so heavier models are
+better opened in the reflective editor.
 
 ## 5. Workspace ⇄ versioned project
 
