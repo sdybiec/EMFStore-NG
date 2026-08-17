@@ -84,6 +84,12 @@
             id="com.vellum.workbench.ui.remotePermissions"
             name="Permissions…"/>
       <command
+            id="com.vellum.workbench.ui.exportHistory"
+            name="Export History…"/>
+      <command
+            id="com.vellum.workbench.ui.importHistory"
+            name="Import History…"/>
+      <command
             id="com.vellum.workbench.ui.newProject"
             name="New Project…"/>
       <command
@@ -271,6 +277,23 @@
                <reference definitionId="com.vellum.workbench.isConnected"/>
                <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
             </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.exportHistory"
+            class="com.vellum.workbench.ui.handlers.ExportHistoryHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.importHistory"
+            class="com.vellum.workbench.ui.handlers.ImportHistoryHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.serverNodeConnected"/>
          </enabledWhen>
       </handler>
       <handler
@@ -521,12 +544,24 @@
                name="destructive"
                visible="true"/>
          <command
+               commandId="com.vellum.workbench.ui.exportHistory"
+               label="Export History…"
+               style="push"/>
+         <command
                commandId="com.vellum.workbench.ui.deleteProject"
                label="Delete on server…"
                style="push"/>
          <separator
                name="server"
                visible="true"/>
+         <command
+               commandId="com.vellum.workbench.ui.importHistory"
+               label="Import History…"
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.serverNodeConnected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.connectServer"
                label="Connect"

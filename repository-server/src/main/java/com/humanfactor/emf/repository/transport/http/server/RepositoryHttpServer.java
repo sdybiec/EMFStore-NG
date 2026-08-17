@@ -679,6 +679,21 @@ public final class RepositoryHttpServer {
                         return history(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT));
                     }
                     break;
+                case "exportHistory":
+                    if (method.equals("GET")) {
+                        // The full-history bundle, base64-wrapped in JSON. (A production path would stream binary for
+                        // very large histories; base64 keeps the prototype on the existing JSON request/response path.)
+                        byte[] bundle = server.exportHistory(sid, projectId);
+                        return Json.obj("bundle", java.util.Base64.getEncoder().encodeToString(bundle));
+                    }
+                    break;
+                case "importHistory":
+                    if (method.equals("POST")) {
+                        byte[] bundle = java.util.Base64.getDecoder().decode((String) body(ex).get("bundle"));
+                        server.importHistory(sid, projectId, bundle);
+                        return Json.obj("imported", projectId);
+                    }
+                    break;
                 case "branches":
                     if (method.equals("GET")) {
                         List<String> names = new ArrayList<>();

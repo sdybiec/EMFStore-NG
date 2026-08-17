@@ -478,6 +478,21 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         post("/projects/" + seg(projectId) + "/delete", Json.obj("confirm", confirmation));
     }
 
+    /**
+     * Exports a project's full history as an opaque bundle (spec §13.4): requires ADMINISTER. The bundle is the same
+     * bytes {@link #importHistory} consumes; the caller writes it to a file or feeds it to another server.
+     */
+    public byte[] exportHistory(String projectId) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/exportHistory");
+        return java.util.Base64.getDecoder().decode((String) resp.get("bundle"));
+    }
+
+    /** Imports a history bundle (from {@link #exportHistory}) as a new project {@code projectId}; the caller owns it. */
+    public void importHistory(String projectId, byte[] bundle) {
+        post("/projects/" + seg(projectId) + "/importHistory",
+                Json.obj("bundle", java.util.Base64.getEncoder().encodeToString(bundle)));
+    }
+
     /** Reconnect pacing for a dropped version-event stream: immediate first retry, then capped exponential backoff. */
     private static final int MAX_SSE_RECONNECT_ATTEMPTS = 10;
     private static final long SSE_RECONNECT_BASE_MILLIS = 500;

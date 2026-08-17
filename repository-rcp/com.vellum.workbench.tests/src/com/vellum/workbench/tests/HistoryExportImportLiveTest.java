@@ -1,0 +1,159 @@
+package com.vellum.workbench.tests;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.version.Version;
+import com.vellum.workbench.ui.actions.ShareActions;
+import com.vellum.workbench.ui.session.RepositoryConnector;
+import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
+import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
+import org.eclipse.emf.examples.extlibrary.Library;
+import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
+import org.eclipse.swtbot.swt.finder.results.VoidResult;
+import org.junit.After;
+import org.junit.Assume;
+import org.junit.Test;
+
+/**
+ * End-to-end history export/import over the real stack (kit gateway → HTTP → secured server): shares a project, commits
+ * onto it, exports its full history to a bundle (through {@code RepositoryGateway.exportHistory}), writes it to a file
+ * and reads it back (as the RCP handlers do), then imports it as a new project and confirms the server lists it. No
+ * UI is driven — this pins the transport/security/round-trip that the Export/Import commands wrap.
+ */
+public class HistoryExportImportLiveTest extends WorkbenchBotTest {
+
+    private static final String MODEL_NAME = "Extended Library";
+
+    private RepositoryHttpServer server;
+    private Path bundleFile;
+
+    @After
+    public void tearDown() throws Exception {
+        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        if (server != null) {
+            server.stop();
+        }
+        if (bundleFile != null) {
+            Files.deleteIfExists(bundleFile);
+        }
+    }
+
+    @Test
+    public void exportsAndImportsAProjectHistoryOverTheWire() throws Exception {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+
+        // Boot a server, connect, and share a project (alice becomes its ADMIN — export requires ADMINISTER).
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users);
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+        server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
+        RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
+        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+
+        String projectId = uniqueProjectId(workspace, "export-scenario");
+        provisionLocalModel(workspace, projectId);
+        ProjectNode node = workspace.project(projectId).orElseThrow();
+        UIThreadRunnable.syncExec((VoidResult) () ->
+                ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
+
+        // Commit an edit so the history has more than the empty baseline.
+        ProjectSpace space = node.open();
+        ModelElementId libraryId = elementOfType(space.project(), "Library");
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        Version committed = service.commit(projectId, "trunk",
+                new ChangePackage(List.of((AbstractOperation) new AttributeOperation(libraryId, "name", null, "Renamed")), log), log);
+        assertNotNull(committed);
+
+        RepositoryGateway gateway = session.repositories();
+        SessionId sessionId = session.connection().session().orElseThrow().session();
+
+        // Export the full history, round-trip it through a file (as the handlers do).
+        byte[] bundle = gateway.exportHistory(sessionId, projectId);
+        assertNotNull(bundle);
+        assertTrue("the bundle has content", bundle.length > 0);
+        bundleFile = Files.createTempFile("vellum-history", ".vellumhistory");
+        Files.write(bundleFile, bundle);
+        byte[] readBack = Files.readAllBytes(bundleFile);
+
+        // The imported project is a new one on the server, not yet present.
+        String importedId = projectId + "-copy";
+        assertFalse("the import target does not exist yet",
+                gateway.listProjects(sessionId).stream().anyMatch(p -> p.projectId().equals(importedId)));
+
+        gateway.importHistory(sessionId, importedId, readBack);
+
+        // The server now lists the imported project with the same head version as the source.
+        assertTrue("the imported project is listed on the server",
+                gateway.listProjects(sessionId).stream().anyMatch(p -> p.projectId().equals(importedId)));
+        assertTrue("the imported project's trunk history matches the source length",
+                service.getHistory(importedId, "trunk").size() == service.getHistory(projectId, "trunk").size());
+        assertTrue("the imported head has the same version id",
+                service.getHistory(importedId, "trunk").get(service.getHistory(importedId, "trunk").size() - 1)
+                        .id().equals(committed.id()));
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------------
+
+    private static ModelElementId elementOfType(Project project, String type) {
+        for (ModelElementId id : project.elementIds()) {
+            if (type.equals(project.element(id).type())) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    private static void provisionLocalModel(WorkspaceModel workspace, String projectId) {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(projectId + ".xmi"));
+        Library library = EXTLibraryFactory.eINSTANCE.createLibrary();
+        library.setName(projectId + " Library");
+        resource.getContents().add(library);
+        Project project = mapper.toStructuredProject(resource, MODEL_NAME, EXTLibraryPackage.eNS_URI);
+        workspace.createLocal(projectId, projectId, project);
+    }
+
+    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+        if (workspace.project(base).isEmpty()) {
+            return base;
+        }
+        for (int n = 2; ; n++) {
+            if (workspace.project(base + "-" + n).isEmpty()) {
+                return base + "-" + n;
+            }
+        }
+    }
+}

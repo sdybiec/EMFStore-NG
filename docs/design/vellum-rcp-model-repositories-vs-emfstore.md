@@ -7,10 +7,11 @@
   diverge on **multi-server + admin + certificate management** (EMFStore's depth) versus **role-aware enablement,
   richer project metadata + conflict policy, and offline/reconnect** (Vellum's depth). §8 records the through-line;
   §9 is a prioritized roadmap for the gaps worth closing. **Roadmap items #1 (multi-server roots), #2 (per-node connect
-  + session-aware handlers), #3 (saved-servers registry), and #4 (Permissions from the project row) are now
-  prototyped** — the view renders one root per server, commands act on the selected project's owning server, servers
-  persist as saved definitions that stay listed after Disconnect (re-connectable) with an Add-via-Connect / per-node
-  Connect / Remove Server lifecycle, and a Permissions… command scopes the M8 ACL view to a remote project (§9.1–§9.4).
+  + session-aware handlers), #3 (saved-servers registry), #4 (Permissions from the project row), and #5 (project
+  history export/import) are now prototyped** — the view renders one root per server, commands act on the selected
+  project's owning server, servers persist as saved definitions with an Add-via-Connect / per-node Connect / Remove
+  Server lifecycle, a Permissions… command scopes the M8 ACL view to a remote project, and a project's whole history
+  exports to a file and re-imports as a new project (§9.1–§9.5).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -107,7 +108,7 @@ folds create-then-share into one **New Project…** and treats a never-shared pr
 |---|---|---|
 | **Manage Users / Groups / ACL** | ✅ `ManageOrgUnitsDialog` via `AdminBroker` — full org-unit + ACL admin, on the server node | ❌ **in this view** — ACL editing lives in the separate `PermissionsView` (`…ui.permissions`), targeted from Model Explorer |
 | **Register EPackage** (dynamic model) | ✅ `UIRegisterEPackageController` on the server node | ❌ |
-| **Export / Import project history** | ✅ admin-gated (`UIExportController`/`UIImportController`) | ❌ |
+| **Export / Import project history** | ✅ admin-gated (`UIExportController`/`UIImportController`) | ✅ prototyped (§9.5) — Export History… / Import History… |
 | Export/import project / changes / workspace | ✅ command family (`Export*Handler`/`Import*Handler`) | ❌ |
 | Enablement testers | `serverInfoIsLoggedIn`, `isServerAdmin`, `projectIsShared`, `projectHasLocalChanges`, … | `isConnected`, `remoteProjectSelected/Readable/Admin` (expressions) |
 | **Role resolution** | synchronous property testers | ✅ **async off-thread** (`vellum-remote-roles` daemon → `RemoteRoles` cache → `requestEvaluation`); READER default, re-evaluates when ADMIN lands |
@@ -139,7 +140,8 @@ pushes administration to dedicated operator/permissions surfaces.
 - Per-server-node Login / Logout.
 - **Manage Users/Groups (org-unit + ACL admin)** in-view.
 - **Register EPackage** (dynamic metamodel) on the server.
-- **Export / Import project history** (and a wider export/import command family).
+- A wider export/import command family (project/changes/workspace); Vellum now has **project-history** export/import
+  (§9.5) but not the rest.
 - A first-class **create-empty-remote-project** primitive.
 
 **Only in Vellum Model Repositories**
@@ -282,10 +284,35 @@ rather than a second admin surface:
 `RemotePermissionsLiveTest` shares a project (making the caller its ADMIN), selects its remote row, waits for the ADMIN
 role to resolve (the gate), runs the command, and confirms the Permissions view lists the admin grant.
 
-### 9.5 Remaining items (not yet started)
+### 9.5 Export / import project history (P5) — **prototyped**
 
-5. **Export / Import project history.** Server-side projection work, admin-gated. Valuable for backup/migration and
-   for seeding demos; depends on a history-export endpoint (see [history-audit-projection.md](history-audit-projection.md)).
+A project's whole version graph can now be exported to a file and re-materialized on any server — parity with
+EMFStore's Export/Import Project History, spanning server → transport → kit → RCP:
+
+- **Server.** `RepositoryService.exportHistory(projectId)` serializes **every** version (change packages and
+  snapshots included), the branch heads, and the metamodel id into a self-describing bundle via a new
+  `ProjectHistoryBundle` that reuses the stable `BinaryVersionCodec` per version. `importHistory(projectId, bundle)`
+  re-materializes it **verbatim** through a new `VersioningEngine.importHistory` (versions inserted in sequence order
+  with their original ids/links/snapshots — nothing re-minted). `SecuredRepositoryService` gates export on
+  `ADMINISTER` (whole-graph extraction) and import as a new project on authentication + `grantOwner` (the `share`
+  precedent — a fresh project has no prior ACL).
+- **Transport.** New `GET /projects/{id}/exportHistory` (bundle base64-in-JSON) and `POST /projects/{id}/importHistory`
+  endpoints, with matching `RepositoryHttpClient.exportHistory/importHistory`.
+- **Kit.** `RepositoryGateway.exportHistory/importHistory` (default-unsupported; the HTTP binding delegates to the
+  client).
+- **RCP.** **Export History…** on a remote project row (admin-gated) writes a `.vellumhistory` file;
+  **Import History…** on a connected server root reads one, prompts for a new project id, and creates the project on
+  that server (P2 session-aware — both act on the selected node's owning server).
+
+`ProjectHistoryExportImportTest` (server) round-trips a trunk+branch+merge graph verbatim into a fresh server;
+`HistoryExportImportLiveTest` (RCP) exports over the real gateway → HTTP → secured server, writes/reads the bundle
+file as the handlers do, imports as a new project, and confirms the server lists it with the same head.
+
+**Deferred:** the bundle is base64-in-JSON on the existing request/response path — fine for the prototype, but a
+production path should **stream** binary for very large histories (the blob endpoints already show the pattern). The
+gateway methods are also not yet in the conformance TCK (only the HTTP binding implements them).
+
+### 9.6 Remaining items (not yet started)
 
 6. **Certificate / keystore management.** Only meaningful once self-signed/pinned TLS is a supported deployment mode.
    Until then the TLS toggle + plaintext guard cover the common cases; revisit with the packaging/security track.

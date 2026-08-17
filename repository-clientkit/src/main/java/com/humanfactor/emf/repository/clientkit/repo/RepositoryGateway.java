@@ -57,4 +57,21 @@ public interface RepositoryGateway {
      * typed confirmation equal to the project id; drops the version log, branches, and ACL.
      */
     void deleteProject(SessionId session, String projectId, String confirmation);
+
+    /**
+     * Export a project's full history as an opaque bundle (spec §13.4; requires ADMINISTER) — for backup/migration or
+     * seeding another server. The default is unsupported; the HTTP binding implements it. {@link #importHistory}
+     * consumes the same bytes.
+     */
+    default byte[] exportHistory(SessionId session, String projectId) {
+        throw new UnsupportedOperationException("history export is not supported by this gateway");
+    }
+
+    /**
+     * Import a history bundle as a new project {@code projectId} (the caller becomes its owner). The default is
+     * unsupported; the HTTP binding implements it.
+     */
+    default void importHistory(SessionId session, String projectId, byte[] bundle) {
+        throw new UnsupportedOperationException("history import is not supported by this gateway");
+    }
 }

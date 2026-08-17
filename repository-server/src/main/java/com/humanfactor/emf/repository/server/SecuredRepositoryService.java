@@ -564,6 +564,22 @@ public final class SecuredRepositoryService {
         delegate.deleteProject(projectId);
     }
 
+    /** Exports a project's full history (spec §13.4). ADMINISTER-gated — it extracts the whole version graph. */
+    public byte[] exportHistory(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.ADMINISTER);
+        return delegate.exportHistory(projectId);
+    }
+
+    /**
+     * Imports a history bundle as a new project. The caller is authenticated and becomes the new project's owner
+     * (there is no prior ACL to authorize against — the {@code share} precedent), then the history is re-materialized.
+     */
+    public void importHistory(SessionId sid, String projectId, byte[] bundle) {
+        Session session = sessions.resolve(sid); // must be authenticated
+        delegate.importHistory(projectId, bundle);
+        authorization.grantOwner(projectId, session.username());
+    }
+
     private boolean canRead(Session session, String projectId) {
         try {
             authorization.authorize(session, projectId, Action.READ);

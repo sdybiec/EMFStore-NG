@@ -88,4 +88,14 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
     public void deleteProject(SessionId session, String projectId, String confirmation) {
         client.deleteProject(projectId, confirmation);
     }
+
+    @Override
+    public byte[] exportHistory(SessionId session, String projectId) {
+        return client.exportHistory(projectId);
+    }
+
+    @Override
+    public void importHistory(SessionId session, String projectId, byte[] bundle) {
+        client.importHistory(projectId, bundle);
+    }
 }

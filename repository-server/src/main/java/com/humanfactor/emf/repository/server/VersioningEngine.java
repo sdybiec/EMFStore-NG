@@ -139,6 +139,43 @@ public final class VersioningEngine {
     }
 
     /**
+     * Re-materializes a full project history <b>verbatim</b> from an export bundle (spec §13.4; history import): the
+     * versions keep their original ids, sequences, {@code previous}/{@code mergedFrom} links, change packages, and
+     * snapshots. Unlike {@code commit}/{@code share}, nothing is re-minted or re-snapshotted. The project must not
+     * already exist. Versions are inserted in sequence order so each one's parent is present before it is appended
+     * (the store rebuilds the {@code next} links); the branch heads and metamodel id are then restored.
+     */
+    public void importHistory(String projectId, List<Version> versions, List<Branch> branches, String metamodelId) {
+        if (provider.hasProject(projectId)) {
+            throw new IllegalStateException("project already exists: " + projectId);
+        }
+        if (versions.isEmpty()) {
+            throw new IllegalArgumentException("cannot import an empty history into " + projectId);
+        }
+        List<Version> ordered = new ArrayList<>(versions);
+        ordered.sort(java.util.Comparator.comparingInt(Version::sequence));
+        Version root = ordered.stream().filter(v -> v.previous() == null).findFirst().orElseThrow(
+                () -> new IllegalArgumentException("history for " + projectId + " has no root version (previous=null)"));
+
+        provider.createProject(projectId, root); // seeds the store with the root and the default branch at it
+        for (Version version : ordered) {
+            if (!version.id().equals(root.id())) {
+                provider.append(projectId, version);
+            }
+        }
+        for (Branch branch : branches) {
+            if (provider.branch(projectId, branch.name()) == null) {
+                provider.addBranch(projectId, new Branch(branch.name(), branch.head()));
+            } else {
+                provider.setBranchHead(projectId, branch.name(), branch.head());
+            }
+        }
+        if (metamodelId != null) {
+            provider.setMetamodel(projectId, metamodelId);
+        }
+    }
+
+    /**
      * Materializes the project state at a version: starts from the nearest ancestor
      * snapshot and replays the intervening change packages forward (spec §6.2).
      */

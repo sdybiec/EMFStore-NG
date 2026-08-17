@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.server;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.server.codec.ProjectHistoryBundle;
 import com.humanfactor.emf.repository.server.commit.CommitCoordinator;
 import com.humanfactor.emf.repository.server.commit.CommitTokenStore;
 import com.humanfactor.emf.repository.server.commit.InMemoryCommitTokenStore;
@@ -311,6 +312,30 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     /** Removes an entire project — its versions, branches, and registration. */
     public void deleteProject(String projectId) {
         engine.deleteProject(projectId);
+    }
+
+    /**
+     * Exports a project's full history (spec §13.4) as a self-describing bundle — every version across all branches
+     * (change packages and snapshots included), the branch heads, and the metamodel id — suitable for backup/migration
+     * or seeding another server. See {@link #importHistory}.
+     */
+    public byte[] exportHistory(String projectId) {
+        if (!engine.provider().hasProject(projectId)) {
+            throw new IllegalArgumentException("no such project: " + projectId);
+        }
+        return new ProjectHistoryBundle().encode(projectId,
+                engine.provider().metamodel(projectId).orElse(null),
+                engine.provider().versions(projectId),
+                engine.branches(projectId));
+    }
+
+    /**
+     * Imports a history bundle (from {@link #exportHistory}) as a <b>new</b> project, re-materializing every version
+     * verbatim (ids, links, snapshots preserved). Fails if {@code projectId} already exists.
+     */
+    public void importHistory(String projectId, byte[] bundle) {
+        ProjectHistoryBundle.Decoded decoded = new ProjectHistoryBundle().decode(projectId, bundle);
+        engine.importHistory(projectId, decoded.versions(), decoded.branches(), decoded.metamodelId());
     }
 
     public Branch createBranch(String projectId, VersionId from, String name) {
