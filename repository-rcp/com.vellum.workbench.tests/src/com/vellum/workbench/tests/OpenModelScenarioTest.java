@@ -4,13 +4,18 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
@@ -91,6 +96,56 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
                     .anyMatch(r -> "vellum".equals(r.getURI().scheme()) && !r.getContents().isEmpty());
         });
         assertTrue("the generated editor created cleanly (no error page) and materialized the model", realEditor);
+
+        // Edit the model through the generated editor's command stack (a real editor edit), and confirm it lands in
+        // the ProjectSpace pending change package — the local commit log a Commit would send.
+        String newTitle = "Edited via the generated editor";
+        UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.VoidResult) () -> {
+            EditingDomain domain = ((IEditingDomainProvider) editor).getEditingDomain();
+            Resource live = domain.getResourceSet().getResources().stream()
+                    .filter(r -> "vellum".equals(r.getURI().scheme())).findFirst().orElseThrow();
+            Library library = (Library) live.getContents().get(0);
+            Book book = (Book) library.getStock().stream().filter(item -> item instanceof Book).findFirst()
+                    .orElseThrow(() -> new AssertionError("the provisioned model has no Book"));
+            ProjectSpace space = workspace.project(projectId).orElseThrow().open();
+            int before = space.pendingOperations().size();
+
+            domain.getCommandStack().execute(
+                    SetCommand.create(domain, book, EXTLibraryPackage.Literals.BOOK__TITLE, newTitle));
+
+            if (space.pendingOperations().size() <= before) {
+                throw new AssertionError("the edit added no operation to the pending change package");
+            }
+            boolean recorded = space.pendingOperations().stream()
+                    .anyMatch(op -> op instanceof AttributeOperation attr
+                            && "title".equals(attr.featureName()) && newTitle.equals(attr.newValue()));
+            if (!recorded) {
+                throw new AssertionError("the title edit was not recorded as an AttributeOperation in the commit log");
+            }
+            if (!workspace.project(projectId).orElseThrow().hasUncommittedChanges()) {
+                throw new AssertionError("the project should have uncommitted changes after the edit");
+            }
+        });
+
+        // The Model Explorer marks the project dirty (the conventional "> " prefix) — visual confirmation the edit is
+        // staged in the commit log. Wait for the badge, then screenshot the recorded state.
+        bot.waitUntil(new DefaultCondition() {
+            @Override
+            public boolean test() {
+                for (SWTBotTreeItem project : tree.getAllItems()) {
+                    if (project.getText().startsWith("> ")) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return "the project row never showed the dirty marker after the edit";
+            }
+        });
+        SWTUtils.captureScreenshot("target/screenshots/open-model-edit-recorded.png");
     }
 
     private static IEditorPart activeEditor() {
