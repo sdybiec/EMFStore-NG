@@ -13,4 +13,6 @@ Require-Bundle: org.eclipse.core.runtime,
  org.eclipse.swtbot.eclipse.finder,
  org.eclipse.swtbot.junit4_x,
  com.vellum.workbench.ui,
- com.vellum.workbench.app
+ com.vellum.workbench.app,
+ com.vellum.workbench.emf,
+ com.vellum.workbench.dev
