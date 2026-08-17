@@ -124,6 +124,16 @@ diagonal merge edge from the trunk merge commit back to the feature-lane tip.
 
 *The live History Browser over an actual `feature` branch merged back into trunk on the server — `HistoryBranchGraphLiveTest`.*
 
+The same live branch-and-merge, collapsed and then expanded, confirms the graph holds together when versions are
+disclosed: expanding each version discloses its change package (the `Set name in …` rows), and the trunk lane plus the
+dashed feature-merge edge run **continuously** through those indented change rows via the pass-through lanes — the same
+behaviour the off-screen render harness shows, now proven in the running view. `HistoryBranchGraphLiveTest` captures
+both states from the live tree and they are composed side by side below.
+
+![The live History Browser branch-and-merge graph, collapsed vs expanded. Left: v4 (trunk, HEAD merge) with the dashed green merge edge to v2 (feature, HEAD) forking from v1 on trunk, above v0 (BASE). Right: every version expanded into its change package, with the trunk lane and the feature-merge edge running continuously through the disclosed change rows via the pass-through lanes.](images/history-browser-branch-live-collapsed-vs-expanded.png)
+
+*Collapsed vs expanded, both captured from the live History Browser over the server-side branch-and-merge — `HistoryBranchGraphLiveTest`.*
+
 | Option | Technique | Trade-off |
 |---|---|---|
 | **C1. Owner-draw column** (recommended) | A `SWT.PaintItem` listener on the tree (+ `SWT.MeasureItem`/`SWT.EraseItem` as needed), gated to the Branches column; draw node circles and parent/merge lines from `HistoryGraphLayout` | Full mockup fidelity (lanes, diagonals, merge lines). Exactly the EMFStore approach (§8) — its `BranchGraphLabelProvider` is a stub and a `PaintItem` listener does the drawing. New ground here — no helper to borrow; must handle theme colors, row height, scrolling, and pass-through lanes for operation rows |

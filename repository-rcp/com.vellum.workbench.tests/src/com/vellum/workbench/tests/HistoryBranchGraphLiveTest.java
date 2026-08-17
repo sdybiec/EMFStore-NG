@@ -140,6 +140,26 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 5,
                 "the branch + merge versions did not appear in the History Browser"));
         SWTUtils.captureScreenshot("target/screenshots/history-branch-live.png");
+
+        // 5. Expand every version into its change package and screenshot the expanded branch-and-merge graph — the
+        //    two lanes (and the merge edge) run continuously through the disclosed change rows via the pass-through lanes.
+        for (SWTBotTreeItem versionRow : historyTree.getAllItems()) {
+            versionRow.expand();
+        }
+        bot.waitUntil(condition(() -> anyExpandedIntoChanges(historyTree),
+                "no version row expanded into its change package"));
+        assertTrue("a version expands into change rows", anyExpandedIntoChanges(historyTree));
+        SWTUtils.captureScreenshot("target/screenshots/history-branch-live-expanded.png");
+    }
+
+    /** Whether any version row has materialized child (change) rows after being expanded. */
+    private static boolean anyExpandedIntoChanges(SWTBotTree tree) {
+        for (SWTBotTreeItem row : tree.getAllItems()) {
+            if (row.getItems().length > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------
