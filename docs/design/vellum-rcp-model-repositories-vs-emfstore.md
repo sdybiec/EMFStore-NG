@@ -519,7 +519,15 @@ both the client and the kit gateway.
 
 **Wired into the workbench:** `ShareActions.shareLocal` publishes to the catalog at share and `Checkouts.checkout`
 fetches from it on checkout (§9.8), each falling back to B(i)'s per-project attachment when the server has no catalog —
-so the RCP now prefers the de-duplicated store. **Deferred:** garbage-collecting catalog blobs no project references.
+so the RCP now prefers the de-duplicated store.
+
+**Garbage collection.** `RepositoryService.collectCatalogGarbage()` reclaims catalog blobs no project references — a
+metamodel is *referenced* when some project records its nsURI as its metamodel id (ADR 0008). It drops catalog entries
+for unreferenced nsURIs and frees any content-addressed blob no surviving entry still points to, while keeping a blob a
+live metamodel still shares (`InMemoryPersistenceProvider.retainCatalogMetamodels`). An operator maintenance operation,
+idempotent, not a client call. `CatalogGarbageCollectionTest` proves it: an orphan metamodel is reclaimed, deleting a
+project makes its metamodel reclaimable, and a blob shared (by content address) with a still-referenced metamodel
+survives (only the orphan nsURI entry is dropped, no storage freed).
 
 ### 9.10 Remaining items (not yet started)
 

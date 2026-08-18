@@ -132,6 +132,15 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         return new LinkedHashSet<>(catalogByNsUri.keySet());
     }
 
+    @Override
+    public int retainCatalogMetamodels(Set<String> referencedNsUris) {
+        catalogByNsUri.keySet().retainAll(referencedNsUris); // drop entries for nsURIs no project references
+        Set<String> liveHashes = new LinkedHashSet<>(catalogByNsUri.values());
+        int before = catalogBlobs.size();
+        catalogBlobs.keySet().retainAll(liveHashes); // reclaim blobs no surviving nsURI still points to
+        return before - catalogBlobs.size();
+    }
+
     /** The lowercase hex SHA-256 of {@code bytes} — the catalog's content address (B(ii)). */
     private static String sha256(byte[] bytes) {
         try {

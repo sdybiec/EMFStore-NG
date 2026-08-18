@@ -190,6 +190,19 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return engine.provider().catalogNsUris();
     }
 
+    /**
+     * Reclaims server-wide catalog blobs (Option B(ii) GC) that no project references — a metamodel is <b>referenced</b>
+     * when some project records its nsURI as its metamodel id (ADR 0008). Returns the number of content-addressed blobs
+     * reclaimed. A maintenance operation for the operator; safe to run at any time (idempotent).
+     */
+    public int collectCatalogGarbage() {
+        java.util.Set<String> referenced = new java.util.LinkedHashSet<>();
+        for (String projectId : engine.provider().projectIds()) {
+            engine.provider().metamodel(projectId).ifPresent(referenced::add);
+        }
+        return engine.provider().retainCatalogMetamodels(referenced);
+    }
+
     /** Checks out the head of the default branch. */
     public CheckoutResult checkout(String projectId) {
         return checkout(projectId, Branch.DEFAULT);

@@ -114,4 +114,14 @@ public interface PersistenceProvider {
     default java.util.Set<String> catalogNsUris() {
         return java.util.Set.of();
     }
+
+    /**
+     * Garbage-collects the server-wide catalog (Option B(ii)): drops catalog entries whose nsURI is <b>not</b> in
+     * {@code referencedNsUris}, then reclaims any content-addressed blob no surviving entry still points to (a blob may
+     * be shared by several nsURIs, so it is freed only when the last reference is gone). Returns the number of blobs
+     * reclaimed. Default: a no-op returning 0.
+     */
+    default int retainCatalogMetamodels(java.util.Set<String> referencedNsUris) {
+        return 0;
+    }
 }
