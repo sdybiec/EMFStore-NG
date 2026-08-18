@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.ModelExplorerView;
@@ -20,9 +21,9 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 
 /**
- * The workbench binding of {@link AutoUpdateReactions} — the one place the realtime auto-update path touches
- * {@code PlatformUI}, JFace, the views, editors, and the Merge Wizard. Extracted out of {@link AutoUpdateService} so
- * that service is headless orchestration over the {@link UiExecutor} and this seam (ADR&nbsp;0011 phase 2).
+ * The workbench binding of the SDK's {@link AutoUpdateReactions} — the one place the realtime auto-update path touches
+ * {@code PlatformUI}, JFace, the views, editors, and the Merge Wizard. The headless {@code AutoUpdateManager} in the
+ * kit drives it; the RCP {@code AutoUpdateService} installs this binding (ADR&nbsp;0011 phase 2).
  */
 public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
 

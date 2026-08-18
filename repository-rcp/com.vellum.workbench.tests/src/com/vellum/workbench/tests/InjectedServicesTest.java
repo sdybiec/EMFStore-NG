@@ -1,12 +1,12 @@
 package com.vellum.workbench.tests;
 
+import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
+import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
+import com.humanfactor.emf.repository.clientkit.realtime.NoUiAutoUpdateReactions;
 import com.vellum.workbench.ui.services.AutoUpdateService;
-import com.vellum.workbench.ui.services.DirectUiExecutor;
-import com.vellum.workbench.ui.services.NoUiAutoUpdateReactions;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SyncEngineService;
-import com.vellum.workbench.ui.services.UiExecutor;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 
 import org.junit.Test;

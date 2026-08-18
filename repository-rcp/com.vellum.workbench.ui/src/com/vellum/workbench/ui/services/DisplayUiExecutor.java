@@ -1,10 +1,12 @@
 package com.vellum.workbench.ui.services;
 
+import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import java.util.function.Supplier;
 import org.eclipse.swt.widgets.Display;
 
 /**
- * The SWT binding of {@link UiExecutor} — the one place the auto-update / sync-drain machinery touches {@code Display}.
+ * The SWT binding of the SDK's {@link UiExecutor} — the one place the auto-update / sync-drain machinery touches
+ * {@code Display}.
  * {@link #sync} marshals through {@code syncExec} (running inline when already on the display thread, so it never
  * deadlocks), and {@link #async} through {@code asyncExec}; both no-op safely when the display is gone (shutdown).
  */

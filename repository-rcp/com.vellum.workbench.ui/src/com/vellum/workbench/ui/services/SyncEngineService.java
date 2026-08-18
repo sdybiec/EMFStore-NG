@@ -1,18 +1,14 @@
 package com.vellum.workbench.ui.services;
 
-import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
-import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
+import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connectivity;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
-import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
-import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
-import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
+import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -58,7 +54,7 @@ public final class SyncEngineService {
     }
 
     private final WorkbenchContext context;
-    private final UiExecutor ui; // serializes the resolve-then-recommit's model mutation with editing (SWT-free seam)
+    private final OutboxPusher pusher; // the relocated SDK retry; serializes its model mutation via the UiExecutor
     private final Runnable sessionListener = this::onSessionChanged;
     private final List<BiConsumer<String, ProjectSyncStatus>> listeners = new CopyOnWriteArrayList<>();
 
@@ -75,7 +71,8 @@ public final class SyncEngineService {
      */
     public SyncEngineService(WorkbenchContext context, UiExecutor ui) {
         this.context = Objects.requireNonNull(context, "context");
-        this.ui = Objects.requireNonNull(ui, "ui");
+        this.pusher = new OutboxPusher(projectSource(), new WorkbenchConflictResolution(),
+                Objects.requireNonNull(ui, "ui"));
     }
 
     /** Begin following the session; idempotent. Called from {@code postStartup}. */
@@ -114,7 +111,7 @@ public final class SyncEngineService {
             thread.setDaemon(true);
             return thread;
         });
-        engine = new SyncEngine(session.connectivity(), this::push, drainExecutor);
+        engine = new SyncEngine(session.connectivity(), pusher, drainExecutor);
         engineSubscription = engine.addStatusListener(this::fire); // forward to our persistent listeners
         engine.startHeartbeat(Duration.ofSeconds(20));
     }
@@ -134,79 +131,26 @@ public final class SyncEngineService {
     }
 
     /**
-     * The outbox pusher: retry {@code projectId}'s commit with the user's {@code message}. Runs on the drain thread and
-     * only reads thread-safe workspace/session state. Maps the commit result to a {@link PushOutcome}: a transport
-     * failure becomes {@link PushOutcome#FAILED} so the reconnect drain retries. A rejected commit (the branch moved on)
-     * is handed to the project's {@linkplain ConflictPolicyService conflict policy} (Phase&nbsp;4): an automatic policy
-     * updates, resolves headlessly, and re-commits; the default {@code ASK} leaves it {@link PushOutcome#CONFLICT} for
-     * the user to merge.
+     * Binds the SDK {@link OutboxPusher}'s {@link OutboxPusher.ProjectSource} to the live workbench session and
+     * workspace: the current connection's transport client, the workspace node for a project, and the committing
+     * username. Read live on each retry (on the drain thread), so a reconnect to a different server is picked up.
      */
-    private PushOutcome push(String projectId, String message) {
-        RepositorySession session = context.repositorySession();
-        WorkspaceModel workspace = context.workspaceModel();
-        if (session == null || workspace == null) {
-            return PushOutcome.FAILED;
-        }
-        ProjectNode node = find(workspace, projectId);
-        if (node == null || !node.state().isOnServer()) {
-            return PushOutcome.NOTHING_TO_PUSH;
-        }
-        try {
-            ProjectSpace space = node.open();
-            ControllerSyncGateway gateway = new ControllerSyncGateway(session.client(), space);
-            CommitViewModel commit = new CommitViewModel(projectId, gateway);
-            if (!commit.canCommit()) {
-                return PushOutcome.NOTHING_TO_PUSH;
+    private OutboxPusher.ProjectSource projectSource() {
+        return new OutboxPusher.ProjectSource() {
+            @Override public RepositoryHttpClient client() {
+                RepositorySession session = context.repositorySession();
+                return session == null ? null : session.client();
             }
-            String author = session.connection().session().map(UserSession::username).orElse("");
-            CommitResult result = commit.commit(author, message);
-            if (result.isCommitted()) {
-                return PushOutcome.PUSHED;
+            @Override public ProjectNode project(String projectId) {
+                WorkspaceModel workspace = context.workspaceModel();
+                return workspace == null ? null : find(workspace, projectId);
             }
-            if (result.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
-                return PushOutcome.NOTHING_TO_PUSH;
+            @Override public String author() {
+                RepositorySession session = context.repositorySession();
+                return session == null ? ""
+                        : session.connection().session().map(UserSession::username).orElse("");
             }
-            // REJECTED — the branch moved on while we were offline. Apply the project's conflict policy.
-            return resolveThenRecommit(gateway, projectId, space, author, message);
-        } catch (RuntimeException pushFailed) {
-            return PushOutcome.FAILED; // e.g. still offline — the engine keeps it queued for the next reconnect
-        }
-    }
-
-    /**
-     * On a rejected drain commit, apply the project's {@link com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy}:
-     * {@code ASK} defers to the user (returns {@link PushOutcome#CONFLICT}); an automatic policy updates onto the server
-     * head, resolves any hard conflict headlessly (recording it to the merge audit trail), and re-commits the kept local
-     * change. The update mutates the project model and fetches from the server, so — like the realtime auto-updater — it
-     * runs on the UI thread to serialize with editing (ADR&nbsp;0006: auto-updates route through the UI-thread guard).
-     */
-    private PushOutcome resolveThenRecommit(ControllerSyncGateway gateway, String projectId, ProjectSpace space,
-            String author, String message) {
-        if (!ConflictPolicyService.get().policyFor(projectId).isAutomatic()) {
-            return PushOutcome.CONFLICT; // ASK — hand the rejection to the user to update/merge
-        }
-        return ui.sync(() -> {
-            String base = space.baseVersion().value(); // the version the merge audit records moving from
-            UpdateResult update = gateway.update();
-            if (update.isConflict()) {
-                PolicyMerge.Result resolved = ConflictPolicyService.get().resolve(gateway, projectId, base);
-                if (!resolved.isResolved()) {
-                    return PushOutcome.CONFLICT; // the policy declined / merge aborted → the user resolves it
-                }
-            }
-            // The workspace now sits on the server head with our kept local ops rerecorded on top — re-commit them.
-            CommitViewModel recommit = new CommitViewModel(projectId, gateway);
-            if (!recommit.canCommit()) {
-                return PushOutcome.NOTHING_TO_PUSH; // the merge subsumed our change (e.g. Keep-theirs took it all)
-            }
-            CommitResult result = recommit.commit(author, message);
-            if (result.isCommitted()) {
-                return PushOutcome.PUSHED;
-            }
-            return result.status() == CommitResult.Status.NOTHING_TO_COMMIT
-                    ? PushOutcome.NOTHING_TO_PUSH
-                    : PushOutcome.CONFLICT;
-        });
+        };
     }
 
     // ---- accessors the handlers, label provider, and views use ----------------

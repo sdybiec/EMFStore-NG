@@ -1,10 +1,10 @@
-package com.vellum.workbench.ui.services;
+package com.humanfactor.emf.repository.clientkit.host;
 
 import java.util.function.Supplier;
 
 /**
  * The headless binding of {@link UiExecutor}: runs every task inline on the calling thread. For a non-UI embedder
- * (or a test) that has no display loop and drives the services from a single thread of its own.
+ * (or a test) that has no writer loop and drives the managers from a single thread of its own.
  */
 public final class DirectUiExecutor implements UiExecutor {
 

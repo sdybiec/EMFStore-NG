@@ -193,17 +193,34 @@ but merely bootstrap once over `WorkbenchSession.current()`, so the bodies are c
 `ConflictPolicyStore`/`PolicyMerge`/audit log), so it takes no context.
 
 **Done (step 3 — Display/PlatformUI seams).** The two services that touched the UI toolkit no longer name `Display`,
-`PlatformUI`, JFace, the views, editors, or the Merge Wizard. Two SWT-free seams were extracted and injected:
+`PlatformUI`, JFace, the views, editors, or the Merge Wizard. Two toolkit-free seams were extracted and injected:
 `UiExecutor` (the single-writer serializing executor — `async`/`sync`, the one place `Display.syncExec`/`asyncExec`
 lives, in `DisplayUiExecutor`; a run-inline `DirectUiExecutor` for headless/tests) and, for the auto-updater,
 `AutoUpdateReactions` (`refreshViews`/`reloadEditors`/`openMergeWizard`, with all `PlatformUI`/JFace/wizard code in
-`WorkbenchAutoUpdateReactions` and a `NoUiAutoUpdateReactions` no-op for headless). `SyncEngineService`'s
-rejected-commit rebase runs through `UiExecutor.sync`; `AutoUpdateService`'s update guard is `UiExecutor::sync` and its
-post-update reaction goes through the reactions seam. `PresenceService` was already SWT-free, so it needed no seam.
-The service bodies are now headless orchestration; the workbench `get()` singletons bootstrap the SWT bindings.
-*Remaining* to complete the lift: relocate the headless orchestration into SDK managers in the client tiers (leaving
-only the SWT bindings and the singleton wiring in the RCP bundle), the KV-store/logger seams for
-`ConflictPolicyService`, and injecting the source provider.
+`WorkbenchAutoUpdateReactions` and a `NoUiAutoUpdateReactions` no-op for headless).
+
+**Done (step 4 — relocate the orchestration into SDK managers).** The headless orchestration now lives in the kit, not
+the RCP:
+
+- `com.humanfactor.emf.repository.clientkit.host.UiExecutor` (+ `DirectUiExecutor`) and
+  `com.humanfactor.emf.repository.clientkit.realtime.{AutoUpdateReactions, NoUiAutoUpdateReactions}` moved down into the
+  SDK; the RCP keeps only the SWT bindings (`DisplayUiExecutor`, `WorkbenchAutoUpdateReactions`).
+- **`AutoUpdateManager`** (`clientkit.realtime`) owns the whole watcher lifecycle — resync, the background opener,
+  start/finish-watch, admission wiring, the `react()` decision, and headless conflict resolution — over four seams:
+  a `WorldSource` (the host exposes the current connection + checked-out projects + admission), the `UiExecutor`,
+  a `ConflictResolution` (`isAutomatic`/`resolve`, with a `manual()` default), and a `ConflictStatus`
+  (`markConflicted`/`clearConflicted`, with a `none()` default), plus the `AutoUpdateReactions`.
+- **`OutboxPusher`** (`clientkit.sync`) is the relocated `SyncEngine.Pusher` — the rejected-commit
+  resolve-then-recommit — over a `ProjectSource` (current client + project lookup + author), the `ConflictResolution`,
+  and the `UiExecutor`.
+- The RCP `AutoUpdateService`/`SyncEngineService` are now thin adapters: they implement the seams from
+  `WorkbenchContext` + `VellumPreferences` + `ConflictPolicyService` + `SyncEngine`, bind the SWT `UiExecutor`, follow
+  the session/workspace, and delegate. `WorkbenchConflictResolution` binds the shared `ConflictResolution` seam once
+  for both. The managers are unit-tested headless (`SdkManagerHeadlessTest`, no workbench / no server).
+
+`PresenceService` was already SWT-free (needs no manager relocation yet). *Remaining* to fully complete phase 2:
+the KV-store/logger seams for `ConflictPolicyService`, injecting the source provider, and (optional) lifting
+`PresenceService`'s orchestration into a kit manager the same way.
 
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
 marshalled behind `Display`/`PlatformUI`:
@@ -312,8 +329,10 @@ The highest-value, lowest-risk first steps:
    *Step 1 done:* the state and behaviour now live on an injectable `WorkbenchContext`, with `WorkbenchSession` kept as
    a thin locator over it. *Step 2 done:* the three session-following services (`AutoUpdateService`,
    `SyncEngineService`, `PresenceService`) are constructor-injected with a `WorkbenchContext`. *Step 3 done:* their
-   `Display`/`PlatformUI` coupling is behind injected SWT-free seams (`UiExecutor` + `AutoUpdateReactions`), so the
-   service bodies are headless; still to relocate the orchestration into SDK managers and inject the source provider.
+   `Display`/`PlatformUI` coupling is behind injected SWT-free seams (`UiExecutor` + `AutoUpdateReactions`). *Step 4
+   done:* the auto-update and sync-outbox orchestration is relocated into kit SDK managers (`AutoUpdateManager`,
+   `OutboxPusher`), leaving the RCP services as thin seam-binding adapters; still to inject the source provider and
+   add the `ConflictPolicyService` KV-store/logger seams.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
