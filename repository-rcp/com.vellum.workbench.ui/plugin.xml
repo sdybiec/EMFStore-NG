@@ -85,10 +85,26 @@
             name="Permissions…"/>
       <command
             id="com.vellum.workbench.ui.exportHistory"
-            name="Export History…"/>
+            name="Export History…">
+         <!-- Optional: when supplied, the export writes to this path instead of prompting (scripted invocations). -->
+         <commandParameter
+               id="com.vellum.workbench.ui.exportHistory.path"
+               name="Target file"
+               optional="true"/>
+      </command>
       <command
             id="com.vellum.workbench.ui.importHistory"
-            name="Import History…"/>
+            name="Import History…">
+         <!-- Optional: when supplied, the import reads this path / creates this project id instead of prompting. -->
+         <commandParameter
+               id="com.vellum.workbench.ui.importHistory.path"
+               name="Source file"
+               optional="true"/>
+         <commandParameter
+               id="com.vellum.workbench.ui.importHistory.projectId"
+               name="New project id"
+               optional="true"/>
+      </command>
       <command
             id="com.vellum.workbench.ui.newProject"
             name="New Project…"/>

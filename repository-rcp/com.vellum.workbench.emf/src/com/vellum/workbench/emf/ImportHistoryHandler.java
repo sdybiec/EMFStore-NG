@@ -22,8 +22,16 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * self-contained {@link PortableHistoryBundle}, the bundled metamodel is <b>registered</b> into the workbench first
  * (and persisted), so the imported project is openable even if this workbench did not previously have its metamodel.
  * A plain (metamodel-less) bundle imports unchanged.
+ *
+ * <p>Optional {@value #PARAM_PATH} and {@value #PARAM_PROJECT_ID} command parameters supply the source file and new
+ * project id directly (for scripted/command-service invocations); when absent, the Open and id dialogs prompt as usual.
  */
 public final class ImportHistoryHandler extends AbstractHandler {
+
+    /** Optional command parameter: the file to read, bypassing the Open dialog. */
+    public static final String PARAM_PATH = "com.vellum.workbench.ui.importHistory.path";
+    /** Optional command parameter: the new project id, bypassing the id prompt. */
+    public static final String PARAM_PROJECT_ID = "com.vellum.workbench.ui.importHistory.projectId";
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -35,33 +43,46 @@ public final class ImportHistoryHandler extends AbstractHandler {
         Shell shell = HandlerUtil.getActiveShell(event);
         RepositorySession session = node.session();
 
-        FileDialog fileDialog = new FileDialog(shell, SWT.OPEN);
-        fileDialog.setText("Import Project History");
-        fileDialog.setFilterExtensions(new String[] {"*.vellumhistory", "*.*"});
-        String source = fileDialog.open();
+        String source = event.getParameter(PARAM_PATH);
+        boolean interactive = source == null; // a scripted invocation supplies path + id and skips prompts/notifications
+        if (interactive) {
+            FileDialog fileDialog = new FileDialog(shell, SWT.OPEN);
+            fileDialog.setText("Import Project History");
+            fileDialog.setFilterExtensions(new String[] {"*.vellumhistory", "*.*"});
+            source = fileDialog.open();
+        }
         if (source == null) {
             return null;
         }
-        InputDialog idDialog = new InputDialog(shell, "Import Project History",
-                "New project id on " + node.label() + ":", suggestId(source),
-                id -> id == null || id.isBlank() ? "Enter a project id." : null);
-        if (idDialog.open() != Window.OK) {
-            return null;
+        String projectId = event.getParameter(PARAM_PROJECT_ID);
+        if (projectId == null) {
+            InputDialog idDialog = new InputDialog(shell, "Import Project History",
+                    "New project id on " + node.label() + ":", suggestId(source),
+                    id -> id == null || id.isBlank() ? "Enter a project id." : null);
+            if (idDialog.open() != Window.OK) {
+                return null;
+            }
+            projectId = idDialog.getValue().trim();
         }
-        String projectId = idDialog.getValue().trim();
         try {
             byte[] fileBytes = Files.readAllBytes(Path.of(source));
             // Register a bundled metamodel (if any) and import the history onto the selected server.
             HistoryPortability.Imported imported = HistoryPortability.importBytes(session, projectId, fileBytes);
             ModelRepositoriesView.refreshAllAsync();
 
-            String metamodelNote = imported.registeredMetamodels().isEmpty()
-                    ? "" : "\n\nRegistered its metamodel: " + imported.registeredMetamodels() + ".";
-            MessageDialog.openInformation(shell, "Import Project History",
-                    "Imported '" + projectId + "' from\n" + source + "." + metamodelNote);
+            if (interactive) {
+                String metamodelNote = imported.registeredMetamodels().isEmpty()
+                        ? "" : "\n\nRegistered its metamodel: " + imported.registeredMetamodels() + ".";
+                MessageDialog.openInformation(shell, "Import Project History",
+                        "Imported '" + projectId + "' from\n" + source + "." + metamodelNote);
+            }
         } catch (Exception failed) {
-            MessageDialog.openError(shell, "Import failed",
-                    "Could not import '" + projectId + "'.\n\n" + failed.getMessage());
+            if (interactive) {
+                MessageDialog.openError(shell, "Import failed",
+                        "Could not import '" + projectId + "'.\n\n" + failed.getMessage());
+            } else {
+                throw new RuntimeException("could not import '" + projectId + "'", failed);
+            }
         }
         return null;
     }

@@ -386,6 +386,9 @@ holds an `.ecore`. So the bundle is assembled and unpacked **entirely on the cli
   session, the bundle, and the registry — so the whole wiring is exercised end-to-end without driving a native dialog.
   On export, when the workbench can resolve the project's metamodel it is bundled and the user is told the export is
   self-contained; on import, the imported project is openable immediately even if the workbench lacked its metamodel.
+  Both commands also take optional `path` (and, for import, `projectId`) command parameters: when supplied, the handler
+  uses them and skips the Save/Open/id dialogs and the confirmation dialog — so the commands are scriptable through the
+  command service, not only pointer-driven.
 
 `PortableHistoryBundleTest` (kit) proves the fresh-client path with a **dynamic** metamodel absent from the global
 registry: a bundled metamodel registers on a client that lacked it and its structure resolves, while a client that
@@ -413,6 +416,19 @@ HTTP → secured server and the **live `WorkbenchMetamodels` registry**. Exporti
 *has* (extlibrary) yields a self-contained bundle; importing a bundle whose metamodel the workbench *lacks* (a dynamic
 metamodel) registers it into the workbench registry before the history reaches the server, and the imported project then
 resolves its structure and lands on the server.
+
+Finally, `HistoryCommandServiceLiveTest` (RCP) invokes the commands **through the Eclipse command service**, not the
+handler cores: it selects the real tree nodes and runs `com.vellum.workbench.ui.exportHistory` / `importHistory` by id
+as a `ParameterizedCommand`, so the whole dispatch fires — command → `enabledWhen` gating → the registered handler's
+`execute` → `HistoryPortability`. Optional `path`/`projectId` command parameters stand in for the Save/Open/id dialogs
+(a handler invoked with them writes/reads that path and skips the confirmation dialogs), so the flow runs headlessly.
+It exports the selected remote project to a file, then imports it back on the selected server root as a new project:
+
+![The live Model Repositories view after export and import were driven through the command service: under the server root localhost:41233, the original "command-scenario (checked out)" and its "command-scenario-copy" both appear.](images/model-repositories-history-command-service.png)
+
+*Export/Import driven through the command service — selecting the project row runs `exportHistory` to a file, then
+selecting the server root runs `importHistory` back (`command-scenario-copy`), all via `ParameterizedCommand`
+(`HistoryCommandServiceLiveTest`).*
 
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
