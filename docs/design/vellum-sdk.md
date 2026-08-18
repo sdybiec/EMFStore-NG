@@ -1,0 +1,287 @@
+# Vellum SDK — a headless, offline, metamodel-agnostic client API
+
+- **Status:** **Design note / proposal.** How to package Vellum's existing client tiers into a documented,
+  headless, offline-first SDK that developers embed in their own applications, what UI-coupled logic must be
+  refactored down into it, and how the metamodel-specific "fast path" (EMF, JSON-LD, …) should be layered. This note
+  describes a *direction* grounded in what already exists; it does not itself change code.
+- **Audience:** Vellum platform developers planning the SDK extraction, and integrators evaluating what the SDK will
+  offer.
+- **Related:**
+  [ADR 0004](../adr/0004-offline-client-kit.md) (SWT-free, EMF-free `repository-clientkit`),
+  [ADR 0005](../adr/0005-client-kit-emf-layer.md) (the opt-in EMF layer),
+  [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam + per-project metamodel id),
+  [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (JSON-LD/JSON bindings + the CRDT
+  boundary),
+  [jsonschema-binding-seam.md](jsonschema-binding-seam.md) (the plain-JSON binding),
+  [vellum-offline-client.md](vellum-offline-client.md) (offline-first architecture),
+  [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) (metamodel
+  distribution B(i)/B(ii)/B(iii)).
+
+## 1. Motivation
+
+Vellum today ships one first-class consumer — the Eclipse RCP **Vellum Workbench** — plus a thin non-UI reference
+consumer, the CLI. Developers integrating Vellum into their own applications want a **headless** (no SWT, no Eclipse),
+**offline-capable**, well-documented client API: connect, share, checkout, edit, commit, update, detect and resolve
+conflicts, react to live events, all from plain Java, embeddable in a service, a batch job, a desktop app on another
+toolkit, or a test.
+
+**The central finding of this note: most of that SDK already exists.** The clean layering demanded by ADR 0004/0005 has
+already peeled a metamodel-agnostic, SWT-free client out of the workbench. The work is not to *build* an SDK but to
+**package** the existing tiers behind one documented façade, **finish** a handful of stubbed methods, **de-couple** the
+reusable logic still trapped in the UI bundles, and **formalize** the metamodel-binding seam that is already in use. So
+this note is mostly a map plus a small, concrete backlog.
+
+## 2. What already exists — the tiers
+
+```
+repository-core        metamodel-agnostic algebra: Project/ModelElement/ModelElementId, the operation
+                       taxonomy, ChangePackage, Merger/ConflictDetector/HeadlessMergePolicy,
+                       RepositoryEndpoint (neutral transport contract), Tls, SessionId. No EMF, no transport.
+        │
+repository-client      the closest thing to "the SDK" today (headless, EMF-free):
+                       RepositoryHttpClient, ProjectSpace (durable offline working copy),
+                       SynchronizationController (commit/update/sync), ApiChangeRecorder (neutral change
+                       recording), ConflictSurface, WorkspaceSdk/Workspace/FilesystemWorkspaceStore,
+                       SSE version-events + WebSocket presence, BlobService pieces.
+        │
+repository-clientkit   SWT-free seams + view-models over the client: SyncGateway, AclGateway, HistoryGateway,
+                       BlobTransport/BlobService, RemoteCommitNotifier, PresenceTransport, ConnectivityMonitor,
+                       SyncEngine (offline outbox), AutoUpdater, ModelMapper seam (mapping/).
+        │
+   ┌────┴───────────────────────────────┐
+repository-clientkit-emf        repository-clientkit-jsonld     ← opt-in metamodel bindings
+   │                                    │
+consumers: Vellum Workbench (RCP), VellumCli (headless), <your app>
+```
+
+`repository-clientkit-testkit` sits alongside as a **conformance TCK**: every seam has an in-memory fake *and* a
+production HTTP binding pinned to identical behaviour. That TCK is the SDK's executable specification.
+
+Two facts anchor the whole design:
+
+- **`repository-client` is already the headless SDK spine** — no EMF, no UI, no server. A non-UI consumer drives the
+  full flow through `RepositoryHttpClient` + `ProjectSpace` + `SynchronizationController`.
+- **`VellumCli` already proves the extraction** — a second, non-RCP, non-EMF consumer that sits purely on the neutral
+  substrate and embeds no server. It is the template for an SDK consumer.
+
+## 3. SDK surface design
+
+### 3.1 Two tiers — a façade over the seams
+
+Offer both, lead with the façade:
+
+- **High-level façade** — `WorkspaceSdk` (a.k.a. a `VellumClient`): `open(root)` → `addServer` → `login` →
+  `share`/`checkout` → `use(localName)` → `edit`/`commit`/`update`/`resolve`. The batteries-included 80% path, with a
+  durable offline workspace behind it. **This is the primary public surface.**
+- **Low-level seams** — `RepositoryEndpoint`, the gateways (`SyncGateway`/`AclGateway`/`HistoryGateway`/
+  `BlobTransport`), `ProjectSpace`, `SynchronizationController`, `ChangeRecorder`. Exposed for embedding, advanced
+  control, and testing (e.g. running against an in-process server).
+
+The **main gap** is that `WorkspaceSdk`'s later-phase methods are `UnsupportedOperationException` stubs
+(`removeServer`, `logout`, `forget`, `edit`, `resolve`, `checkoutVersion`, `importBundle`). *Finishing those is the
+SDK-productization work* — the architecture and the low-level path are already in place.
+
+### 3.2 Considerations that shape the API
+
+- **Offline-first is the differentiator — make it first-class, not a footnote.** `ProjectSpace` keeps a **durable
+  pending-operation log** plus a **base snapshot** (always *base*, never base+pending) and recovers by replaying the
+  log onto the snapshot; `SyncEngine` is an **outbox** that queues commits while offline and drains them on reconnect
+  via `ConnectivityMonitor`. The SDK should surface `ProjectSyncStatus`, `enableDurability(dir, SYNC_EACH |
+  GROUP_COMMIT)`, and offline commit/queue explicitly.
+- **Threading — the one contract that will burn integrators.** `ProjectSpace` is single-writer: model mutation must be
+  serialized. The RCP serializes via `Display.syncExec`, the CLI via a direct guard. The SDK must (a) document this
+  loudly and (b) take an **injectable serializing executor** so `AutoUpdater`/`SyncEngine` hop edits onto the app's own
+  loop instead of assuming SWT.
+- **Transport is pluggable — keep the seam.** `RepositoryEndpoint` is the neutral contract; `RepositoryHttpClient` is
+  one binding, an in-process `RepositoryService` is another, Hessian resolves via a `ServiceLoader` SPI. Expose it so
+  integrators can run in-process in tests and swap protocols.
+- **Typed error model.** `RepositoryHttpClient` already maps HTTP status → domain exceptions
+  (`CommitRejectedException` 409, `AccessDeniedException` 403, `ValidationException` 422, quota 402). Document these as
+  the SDK's contract.
+- **Auth / TLS / session.** `ClientSession` state machine with transparent re-auth, a `CredentialStore` SPI (in-memory
+  / encrypted-file / keychain), `Tls.fromKeyStore` → `SSLContext`. All headless already.
+- **Realtime.** Remote commits over SSE (`RepositoryHttpClient.subscribeVersionEvents` → `SseCommitNotifier` →
+  `AutoUpdater` with `DeferWhileDirty`/`IdleOnly` admission), presence over a separate WebSocket
+  (`WebSocketPresenceTransport` → `PresenceRegistry`). Both headless.
+- **Documentation strategy.** Ship the TCK contracts as the behavioural guarantee, a javadoc-first public API, the CLI
+  as a worked reference, and a runnable example gallery (§3.3).
+
+### 3.3 Example — the whole core loop, headless
+
+```java
+// 1. Connect (TLS + transparent re-auth); ProjectSpace is the offline working copy.
+var tls    = Tls.fromKeyStore(Path.of("client.p12"), "changeit".toCharArray());
+var client = RepositoryHttpClient.https(URI.create("https://vellum.example:8443"), tls)
+                                 .withAutoReauthentication("alice", "pw");
+var sync   = new SynchronizationController(client, space);           // space : ProjectSpace
+
+// 2. Share a new project (mints v0, caller becomes ADMIN) — or checkout an existing one.
+VersionId root = client.share("catalog", initialProject, new LogMessage("alice", now, "seed"));
+// CheckoutResult co = client.checkout("catalog", Branch.DEFAULT);
+
+// 3. Edit headlessly — metamodel-agnostic change recording onto the durable pending log.
+var editor = new ApiChangeRecorder(space);          // mutates the Project *and* records the operation
+var book   = editor.create("Book");
+editor.setAttribute(book, "title", "Analytical Engine");
+
+// 4. Update (conflict-gated), resolving with a headless policy if needed, then commit.
+UpdateResult u = sync.update();                     // UP_TO_DATE | UPDATED | CONFLICT
+if (u.isConflict()) {
+    ConflictInbox inbox = new ConflictSurface().inbox(space.project(), space.pendingOperations(), incoming);
+    sync.update(ConflictPolicy.KEEP_MINE.automaticPrompt());   // any HeadlessMergePolicy -> MERGED
+}
+sync.commit(new LogMessage("alice", now, "add a book"));       // durable token; base advances, pending clears
+// Offline? SyncEngine queues the commit in the outbox and drains it on reconnect.
+
+// 5. Live events — remote commits and presence, both headless.
+AutoCloseable events = client.subscribeVersionEvents("catalog", evt -> autoUpdater.onRemoteCommit(evt));
+var presence = new WebSocketPresenceTransport(client)
+                   .open("catalog", peers -> registry.replace("catalog", peers));
+presence.announce(book);                            // "I'm editing this node"
+
+// 6. Attachments — content-addressed, offline-safe.
+var blobs = new BlobService(fileNodeStore, blobTransport, localCache);
+var att   = blobs.attach("/covers", "cover.png", pngBytes, "image/png");   // File node keyed by SHA-256
+blobs.uploadPending();                              // push cache-only blobs before commit
+```
+
+Everything above is neutral — no EMF, no UI. That is the SDK's spine; a typed metamodel binding (§5) only changes step
+3's *edit* surface and step 2's model↔`Project` projection.
+
+## 4. Refactoring UI-coupled logic into the SDK
+
+Much of the reusable client logic is *already* SWT-free (27 files in the UI bundle and 12 in the EMF bundle import no UI
+at all); the tangle is mostly global static state and lifecycle wiring, not UI entanglement. So the refactor is largely
+**de-static → inject → relocate**, not rewrite.
+
+### 4.1 The keystone — de-static the session
+
+`com.vellum.workbench.ui.session.WorkbenchSession` is a **static god-singleton referenced by ~61 files**. It holds the
+reusable workspace model, the connected-session registry, `ClientSession`, `ConnectivityMonitor`, and diagnostics as
+process-global state. Turning it into an **injectable `VellumClientContext`/session** is the pivot that unblocks
+everything else. Alongside it, relocate the already-SWT-free `RepositorySession` (a plain record) and
+`RepositoryConnector` (login + re-auth + gateways; its only UI ties are a preference read and the trust store — pass
+both as parameters). These are simply *misfiled* in the UI bundle.
+
+### 4.2 Lift the four services — where the real client logic is trapped
+
+The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
+marshalled behind `Display`/`PlatformUI`:
+
+| Service | Reusable core | UI tie to sever | Becomes |
+|---|---|---|---|
+| `AutoUpdateService` | one `AutoUpdater` per checkout over SSE, admission policy, headless conflict resolution | `Display.syncExec` guard + merge-wizard/view reactions | SDK `AutoUpdateManager` taking an injectable executor + on-event callback; SWT reactions move to an RCP adapter |
+| `SyncEngineService` | offline outbox / idempotent commit-retry / rejected-commit resolve-then-recommit | one `Display.syncExec` serializer | SDK component taking the injectable serializing executor (§3.2) |
+| `ConflictPolicyService` | already SWT-free: `ConflictPolicyStore` + `PolicyMerge` + `FeatureJoins` + audit log | Eclipse preferences + `PlatformLog` | SDK `ConflictPolicyManager` over a pluggable KV-store + logger |
+| `PresenceService` | already "SWT-free": `WebSocketPresenceTransport` + `PresenceRegistry` | session singleton + prefs | SDK `PresenceManager` |
+
+### 4.3 Move the operation primitives (mechanical once 4.1 lands)
+
+- `ShareActions.shareLocal` — a pure `client.share → workspace.share → publish-metamodel` sequence; drop one
+  `ModelRepositoriesView.refreshAllAsync()` line into the caller.
+- The non-UI half of `Checkouts` — `ensureMetamodel`/`fetchMetamodel`/`checkedOutFrom`; leave the `Shell`/`HandlerUtil`
+  selection helpers in the handler.
+- `HistoryPortability` — the self-contained export/import core; move once its `RepositorySession`/`WorkbenchMetamodels`
+  dependencies are SDK types.
+- `WorkbenchMetamodels` — the metamodel-registry singleton bound to the OSGi plugin state location → SDK
+  `MetamodelManager` over a pluggable store dir; the underlying `MetamodelRegistry`/`MetamodelStore` are already
+  headless.
+
+### 4.4 Promote the IoC seams (already the right shape)
+
+`MetamodelDistribution.Access` (isRegistered/ecoreFor/register), `ElementTypeIcons`, and `MetamodelResolver` are already
+SWT-free inversion-of-control interfaces the EMF layer binds at startup. Promote the interfaces into the SDK; keep the
+static-bind or replace with injection.
+
+### 4.5 What stays in the workbench
+
+All views, handlers, dialogs, wizards, preferences, the reflective editor, and the app-shell advisors — including
+`WorkbenchAdvisor.postStartup/preShutdown`, currently the wiring seam that starts/stops the four services and restores
+the workspace. In the SDK that lifecycle becomes an explicit `open()`/`close()` bootstrap.
+
+### 4.6 Two cleanups the extraction should also resolve
+
+There are **two `ServerConnection` types** (one in `client.workspace`, one in `clientkit.repo`) and **two `BlobRef`
+records** (transport vs bundle-export); the SDK should present one coherent set. And the neutral layer has no
+`WorkspaceModel`/`ProjectNode` — those names are RCP-only; the neutral equivalents are `Workspace` +
+`ProjectSpaceHandle`/`ProjectSpace`, which the façade should unify under one workspace API.
+
+## 5. The metamodel-specific "fast path" layer
+
+**The seam already exists and is not EMF-specific.** ADR 0008 introduced a generic binding SPI in the neutral kit
+(`clientkit/mapping/ModelMapper.java`):
+
+```java
+interface ModelMapper<M> {
+    String  metamodelId();       // EMF: EPackage nsURI; JSON-LD: @context IRI
+    Project toProject(M model);  // share / commit
+    M       toModel(Project p);  // checkout / open
+}
+```
+
+resolved by `ModelMapperResolver.resolve(metamodelId)`. **EMF is merely the first implementation**
+(`repository-clientkit-emf`'s `EmfModelMapping`); **JSON-LD already ships as a second** (`repository-clientkit-jsonld`'s
+`JsonLdModelMapping`), with plain JSON / JSON:API layered on top via a `JsonBinding` seam that supplies the three facts
+raw JSON omits (identity, type, field-kind). An ArchUnit boundary test keeps these bindings from reaching the server or
+`repository.emf` (so a mapper can never drag Jetty back in). EMF is not special-cased anywhere in the neutral core.
+
+### 5.1 A fast path is four collaborators — package them as one bundle
+
+The design principle: *keep the neutral core mapper-free; ship each metamodel as an opt-in module*
+`repository-clientkit-<framework>`, depending only on `repository-clientkit` + the framework runtime. A "fast path" is
+really four things, and the SDK should package them so a developer adds **one** dependency (`vellum-sdk-emf`,
+`vellum-sdk-jsonld`) and gets the whole path:
+
+1. **Structural projection** — the `ModelMapper<M>`. Must satisfy the six-point contract, of which **stable
+   position-independent identity is the gate** (`@id` clears it for JSON-LD; XMI id ≡ `ModelElementId` for EMF; plain
+   JSON needs a supplied `JsonBinding`).
+2. **Change capture** — a `ChangeRecorder` binding at the fidelity the framework allows. ADR 0009 separates this axis
+   from projection: EMF's live `NotificationChangeRecorder` (an `EContentAdapter`, high fidelity) vs. JSON-LD's live
+   `JsonLdEditor` or before/after `JsonLdSnapshotDiffer` (coarser, for models edited out-of-band). The SDK should name
+   **two fidelity tiers** explicitly: *live-recorder* and *snapshot-diff*.
+3. **Metamodel-derived conflict policy** — feeds the neutral `ConflictDetector`. EMF derives ordering/keys from
+   `isOrdered()`/`isID()` + a `@conflict` `EAnnotation`; JSON-LD defaults predicates to *unordered* unless `@list`.
+   This is where a binding earns its keep: the developer's schema drives merge semantics for free.
+4. **Metamodel distribution provider** — so a peer that lacks the schema can obtain it (the B(i)/B(ii)/B(iii) work:
+   per-project attachment, server-wide content-addressed catalog, portable history bundle). EMF ships `EmfMetamodels`/
+   `PortableHistoryBundle`; a JSON-LD binding would distribute its `@context`.
+
+**Recommendation:** define a `MetamodelBinding` bundle interface that packages those four and self-registers with the
+`ModelMapperResolver` under its `metamodelId()`. "Add EMF support" becomes one dependency and one `ServiceLoader`
+registration, and it gives a clean template for the next binding (protobuf, LinkML, Ecore-less UML, …).
+
+### 5.2 Keep the universal fallback
+
+A developer with **no** binding can still use Vellum by working directly on the neutral `Project`/`AbstractOperation`
+substrate — exactly what `VellumCli` does (it never materializes a typed model). Bindings are a *fast path*, never a
+requirement; that is the metamodel-agnostic promise.
+
+### 5.3 Explicitly out of scope for the mapper layer
+
+Do **not** fold CRDT into the mapper. ADR 0009 keeps live-edit CRDT as a merge technology composing at the commit seam,
+not a `ModelMapper` target — the SDK's merge story stays operation-based, with CRDT as an optional intra-version
+co-editing layer for a future ADR.
+
+## 6. Recommended sequencing
+
+The highest-value, lowest-risk first steps:
+
+1. **Finish `WorkspaceSdk`** (the eight stubbed phases) so there is one documented façade, and write the §3.3 example
+   gallery as runnable samples pinned by tests.
+2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
+3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
+   bindings as the two reference implementations (§5.1).
+
+Then the mechanical relocations (§4.3), the IoC-seam promotions (§4.4), and the naming cleanups (§4.6) can follow
+incrementally, each behind the conformance TCK that already guards the seams.
+
+## 7. Non-goals / open questions
+
+- **Non-goal:** a new wire protocol or a rewrite of the client tiers — the SDK is a packaging and de-coupling exercise
+  over `repository-core`/`repository-client`/`repository-clientkit`.
+- **Open:** the public artifact/module boundary (one `vellum-sdk` aggregate vs. the current fine-grained modules), and
+  JPMS module names for a clean `requires` graph.
+- **Open:** whether the SDK ships its own minimal logging/metrics SPI or adopts the existing `PlatformLog`-shaped seam
+  generically.
+- **Open:** how much of the RCP `services/*` lifecycle (start/stop/restore) becomes an opinionated SDK bootstrap vs. a
+  set of pieces the integrator wires themselves.
