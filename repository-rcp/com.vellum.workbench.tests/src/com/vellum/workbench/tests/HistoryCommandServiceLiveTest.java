@@ -44,6 +44,7 @@ import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotShell;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTreeItem;
 import org.eclipse.ui.PlatformUI;
@@ -146,7 +147,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         Files.deleteIfExists(quickExportFile);
         executeCommandDismissingDialog("com.vellum.workbench.ui.exportHistory",
                 new String[][] {{ExportHistoryHandler.PARAM_PATH, ExportHistoryHandler.QUICK_PATH}},
-                "Export Project History");
+                "Export Project History", "target/screenshots/model-repositories-quick-export.png");
         bot.waitUntil(condition(() -> quickExportFile.toFile().length() > 0,
                 "the quick-export command did not write to the default location"));
         assertTrue("the quick-exported file carries the metamodel too",
@@ -181,12 +182,17 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
 
     /**
      * Runs a command that opens a (blocking) confirmation dialog: dispatches it {@code asyncExec} so the modal does not
-     * block the test thread, then dismisses the dialog by title so the command completes.
+     * block the test thread, optionally screenshots the dialog, then dismisses it so the command completes.
      */
-    private void executeCommandDismissingDialog(String commandId, String[][] parameters, String dialogTitle) {
+    private void executeCommandDismissingDialog(String commandId, String[][] parameters, String dialogTitle,
+            String screenshotPath) {
         UIThreadRunnable.asyncExec((VoidResult) () -> runCommand(commandId, parameters));
-        bot.shell(dialogTitle).activate();
-        bot.button("OK").click();
+        SWTBotShell dialog = bot.shell(dialogTitle);
+        dialog.activate();
+        if (screenshotPath != null) {
+            SWTUtils.captureScreenshot(screenshotPath);
+        }
+        dialog.bot().button("OK").click();
     }
 
     private static void runCommand(String commandId, String[][] parameters) {

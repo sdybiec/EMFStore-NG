@@ -433,6 +433,11 @@ It exports the selected remote project to a file, then imports it back on the se
 selecting the server root runs `importHistory` back (`command-scenario-copy`), all via `ParameterizedCommand`
 (`HistoryCommandServiceLiveTest`).*
 
+![The Quick Export History confirmation in the live view: "Exported command-scenario (… bytes) to /root/vellum-exports/command-scenario.vellumhistory. Its metamodel is bundled, so it can be imported on a workbench that does not have it.", over the Model Repositories view with the project checked out.](images/model-repositories-quick-export.png)
+
+*Quick Export History — the same `exportHistory` command with the menu's `@default` path parameter writes to
+`~/vellum-exports/<project>.vellumhistory` with no Save dialog, confirming the location (`HistoryCommandServiceLiveTest`).*
+
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
 
