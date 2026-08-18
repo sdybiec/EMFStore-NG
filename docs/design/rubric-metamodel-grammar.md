@@ -3,7 +3,14 @@
 > *Rubric* (n.) — in a vellum manuscript, the authoritative rules and headings a scribe set down in red ink; by
 > extension, a set of rules to follow. A metamodel is exactly that: the rules a conforming model obeys.
 
-- **Status:** **Proposal / analysis — not implemented.** **Rubric** is Vellum's own JSON metamodel language — the
+- **Status:** **Loader built; binding integration proposed.** The Rubric model, parser, and feature-kind resolver are
+  implemented in `repository-clientkit-jsonld` (`…clientkit.jsonld.rubric`): `RubricParser` loads a Rubric JSON document
+  into a `Rubric`, enforcing this grammar's structural rules (those `rubric.schema.json` validates) at runtime plus the
+  semantic checks the meta-schema cannot express (type-reference resolution, inheritance cycles, feature-name
+  collisions), and `RubricConflictPolicy` derives a `FeatureConflictPolicy` from the per-feature `conflict` hooks
+  (`RubricParserTest` / `RubricConflictPolicyTest`). Still proposed: the `MetamodelBindingProvider` for the `rubric-json`
+  format that hands the resolver's feature kinds to the `EmfJson`/plain-JSON lift. **Rubric** is Vellum's own JSON
+  metamodel language — the
   companion metamodel [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B, here given a name of its
   own rather than borrowing EMF's. A Rubric is a small, plain-JSON, **EMF-free** schema that declares the classes,
   features, and datatypes an instance conforms to, so a Vellum `ModelMapper` can resolve type/feature *kinds* (ordered?
