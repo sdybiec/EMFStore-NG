@@ -70,6 +70,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
     private RepositoryHttpServer server;
     private RepositorySession session;
     private Path bundleFile;
+    private Path quickExportFile;
 
     @After
     public void tearDown() throws Exception {
@@ -87,6 +88,9 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         }
         if (bundleFile != null) {
             Files.deleteIfExists(bundleFile);
+        }
+        if (quickExportFile != null) {
+            Files.deleteIfExists(quickExportFile);
         }
     }
 
@@ -136,6 +140,18 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         byte[] written = Files.readAllBytes(bundleFile);
         assertTrue("the exported file carries the metamodel (self-contained)", PortableHistoryBundle.isPortable(written));
 
+        // 1b. Quick Export History: same command, but the menu's "@default" path parameter — the handler writes to the
+        //     default location without a Save dialog and confirms with a MessageDialog we dismiss.
+        quickExportFile = Path.of(System.getProperty("user.home"), "vellum-exports", projectId + ".vellumhistory");
+        Files.deleteIfExists(quickExportFile);
+        executeCommandDismissingDialog("com.vellum.workbench.ui.exportHistory",
+                new String[][] {{ExportHistoryHandler.PARAM_PATH, ExportHistoryHandler.QUICK_PATH}},
+                "Export Project History");
+        bot.waitUntil(condition(() -> quickExportFile.toFile().length() > 0,
+                "the quick-export command did not write to the default location"));
+        assertTrue("the quick-exported file carries the metamodel too",
+                PortableHistoryBundle.isPortable(Files.readAllBytes(quickExportFile)));
+
         // 2. Select the server root and run com.vellum.workbench.ui.importHistory through the command service.
         String importedId = projectId + "-copy";
         selectRoot(tree, rootLabel);
@@ -160,21 +176,32 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
     // ---- helpers -------------------------------------------------------------------------------------------------
 
     private static void executeCommand(String commandId, String[][] parameters) {
-        UIThreadRunnable.syncExec((VoidResult) () -> {
-            try {
-                ICommandService commandService = PlatformUI.getWorkbench().getService(ICommandService.class);
-                IHandlerService handlerService = PlatformUI.getWorkbench().getService(IHandlerService.class);
-                Command command = commandService.getCommand(commandId);
-                Parameterization[] parameterizations = new Parameterization[parameters.length];
-                for (int i = 0; i < parameters.length; i++) {
-                    parameterizations[i] =
-                            new Parameterization(command.getParameter(parameters[i][0]), parameters[i][1]);
-                }
-                handlerService.executeCommand(new ParameterizedCommand(command, parameterizations), null);
-            } catch (Exception failed) {
-                throw new AssertionError("could not execute " + commandId + " through the command service", failed);
+        UIThreadRunnable.syncExec((VoidResult) () -> runCommand(commandId, parameters));
+    }
+
+    /**
+     * Runs a command that opens a (blocking) confirmation dialog: dispatches it {@code asyncExec} so the modal does not
+     * block the test thread, then dismisses the dialog by title so the command completes.
+     */
+    private void executeCommandDismissingDialog(String commandId, String[][] parameters, String dialogTitle) {
+        UIThreadRunnable.asyncExec((VoidResult) () -> runCommand(commandId, parameters));
+        bot.shell(dialogTitle).activate();
+        bot.button("OK").click();
+    }
+
+    private static void runCommand(String commandId, String[][] parameters) {
+        try {
+            ICommandService commandService = PlatformUI.getWorkbench().getService(ICommandService.class);
+            IHandlerService handlerService = PlatformUI.getWorkbench().getService(IHandlerService.class);
+            Command command = commandService.getCommand(commandId);
+            Parameterization[] parameterizations = new Parameterization[parameters.length];
+            for (int i = 0; i < parameters.length; i++) {
+                parameterizations[i] = new Parameterization(command.getParameter(parameters[i][0]), parameters[i][1]);
             }
-        });
+            handlerService.executeCommand(new ParameterizedCommand(command, parameterizations), null);
+        } catch (Exception failed) {
+            throw new AssertionError("could not execute " + commandId + " through the command service", failed);
+        }
     }
 
     private static boolean serverRootHas(SWTBotTree tree, String projectId) {

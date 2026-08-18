@@ -2,6 +2,7 @@ package com.vellum.workbench.emf;
 
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.eclipse.core.commands.AbstractHandler;
@@ -20,13 +21,20 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * EMF layer because bundling the metamodel needs {@link WorkbenchMetamodels the workbench registry}; the server stays
  * metamodel-agnostic. ADMINISTER-gated, on the project's owning server session (P2).
  *
- * <p>An optional {@value #PARAM_PATH} command parameter supplies the target file directly (for scripted/command-service
- * invocations); when absent, a {@link FileDialog} prompts as usual.
+ * <p>The optional {@value #PARAM_PATH} command parameter chooses where to write, so the command is scriptable:
+ * <ul>
+ *   <li><b>absent</b> — a {@link FileDialog} prompts (the interactive menu / default);</li>
+ *   <li>{@value #QUICK_PATH} — a <b>quick export</b> to a default location ({@code ~/vellum-exports/<id>.vellumhistory})
+ *       with no Save prompt, then a confirmation showing the path (the Quick Export History menu item);</li>
+ *   <li>any other value — an explicit file path, written with no dialogs at all (scripted/command-service use).</li>
+ * </ul>
  */
 public final class ExportHistoryHandler extends AbstractHandler {
 
-    /** Optional command parameter: the file to write, bypassing the Save dialog. */
+    /** Optional command parameter: the file to write, or {@link #QUICK_PATH}; absent means prompt with a Save dialog. */
     public static final String PARAM_PATH = "com.vellum.workbench.ui.exportHistory.path";
+    /** {@link #PARAM_PATH} sentinel: export to a default location without prompting (still confirms the path). */
+    public static final String QUICK_PATH = "@default";
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -36,15 +44,29 @@ public final class ExportHistoryHandler extends AbstractHandler {
         if (projectId == null || session == null) {
             return null;
         }
-        String target = event.getParameter(PARAM_PATH);
-        boolean interactive = target == null; // a scripted invocation supplies the path and skips prompts/notifications
-        if (interactive) {
+        String param = event.getParameter(PARAM_PATH);
+        String target;
+        boolean notify; // whether to report the outcome in a dialog (skipped only for a fully scripted explicit path)
+        if (param == null) { // interactive: choose the file
             FileDialog dialog = new FileDialog(shell, SWT.SAVE);
             dialog.setText("Export Project History");
             dialog.setFileName(projectId + ".vellumhistory");
             dialog.setFilterExtensions(new String[] {"*.vellumhistory", "*.*"});
             dialog.setOverwrite(true);
             target = dialog.open();
+            notify = true;
+        } else if (QUICK_PATH.equals(param)) { // quick export to a default location, no prompt but confirm the path
+            try {
+                target = defaultExportPath(projectId).toString();
+            } catch (IOException cannotPrepare) {
+                MessageDialog.openError(shell, "Export failed",
+                        "Could not prepare the default export location.\n\n" + cannotPrepare.getMessage());
+                return null;
+            }
+            notify = true;
+        } else { // scripted: explicit path, no dialogs
+            target = param;
+            notify = false;
         }
         if (target == null) {
             return null;
@@ -54,7 +76,7 @@ public final class ExportHistoryHandler extends AbstractHandler {
             byte[] fileBytes = HistoryPortability.exportBytes(session, projectId);
             Files.write(Path.of(target), fileBytes);
 
-            if (interactive) {
+            if (notify) {
                 String withMetamodel = HistoryPortability.isSelfContained(fileBytes)
                         ? "\n\nIts metamodel is bundled, so it can be imported on a workbench that does not have it."
                         : "\n\nThe metamodel was not bundled (not available in this workbench); the target must already "
@@ -63,7 +85,7 @@ public final class ExportHistoryHandler extends AbstractHandler {
                         + fileBytes.length + " bytes) to\n" + target + "." + withMetamodel);
             }
         } catch (Exception failed) {
-            if (interactive) {
+            if (notify) {
                 MessageDialog.openError(shell, "Export failed",
                         "Could not export the history of '" + projectId + "'.\n\n" + failed.getMessage());
             } else {
@@ -71,5 +93,12 @@ public final class ExportHistoryHandler extends AbstractHandler {
             }
         }
         return null;
+    }
+
+    /** The default quick-export file for {@code projectId}: {@code ~/vellum-exports/<projectId>.vellumhistory}. */
+    static Path defaultExportPath(String projectId) throws IOException {
+        Path directory = Path.of(System.getProperty("user.home"), "vellum-exports");
+        Files.createDirectories(directory);
+        return directory.resolve(projectId + ".vellumhistory");
     }
 }

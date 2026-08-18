@@ -554,6 +554,16 @@
                commandId="com.vellum.workbench.ui.exportHistory"
                label="Export History…"
                style="push"/>
+         <!-- Quick export: passes the exportHistory.path parameter as the "@default" sentinel, so the handler writes to
+              ~/vellum-exports/<project>.vellumhistory without a Save dialog (still confirms the path). -->
+         <command
+               commandId="com.vellum.workbench.ui.exportHistory"
+               label="Quick Export History"
+               style="push">
+            <parameter
+                  name="com.vellum.workbench.ui.exportHistory.path"
+                  value="@default"/>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.deleteProject"
                label="Delete on server…"

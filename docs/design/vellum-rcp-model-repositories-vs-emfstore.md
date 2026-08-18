@@ -388,7 +388,10 @@ holds an `.ecore`. So the bundle is assembled and unpacked **entirely on the cli
   self-contained; on import, the imported project is openable immediately even if the workbench lacked its metamodel.
   Both commands also take optional `path` (and, for import, `projectId`) command parameters: when supplied, the handler
   uses them and skips the Save/Open/id dialogs and the confirmation dialog — so the commands are scriptable through the
-  command service, not only pointer-driven.
+  command service, not only pointer-driven. A **Quick Export History** menu item reuses that seam from the UI: it
+  contributes the same `exportHistory` command with the `path` parameter set to an `@default` sentinel, so the handler
+  writes to `~/vellum-exports/<project>.vellumhistory` with no Save prompt (still confirming the path) — a one-click
+  export beside the dialog-driven one.
 
 `PortableHistoryBundleTest` (kit) proves the fresh-client path with a **dynamic** metamodel absent from the global
 registry: a bundled metamodel registers on a client that lacked it and its structure resolves, while a client that
