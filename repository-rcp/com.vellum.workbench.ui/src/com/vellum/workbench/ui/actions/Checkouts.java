@@ -109,7 +109,7 @@ final public class Checkouts {
                 if (nsUri == null || nsUri.isBlank() || access.isRegistered(nsUri)) {
                     return;
                 }
-                byte[] ecore = session.client().downloadMetamodel(projectId);
+                byte[] ecore = fetchMetamodel(session, projectId, nsUri);
                 if (ecore != null) {
                     access.register(ecore);
                 }
@@ -117,5 +117,22 @@ final public class Checkouts {
                 // best-effort — the checkout still lands; the metamodel can be registered manually if needed
             }
         });
+    }
+
+    /**
+     * The project's metamodel bytes, <b>preferring the server-wide catalog</b> (Option B(ii), fetched by nsURI) and
+     * falling back to the <b>per-project attachment</b> (Option B(i)) when the catalog has no entry or the server has
+     * no catalog. Returns {@code null} when neither has it.
+     */
+    private static byte[] fetchMetamodel(RepositorySession session, String projectId, String nsUri) {
+        try {
+            byte[] fromCatalog = session.client().catalogMetamodel(nsUri);
+            if (fromCatalog != null) {
+                return fromCatalog;
+            }
+        } catch (RuntimeException noCatalog) {
+            // fall through to the per-project attachment
+        }
+        return session.client().downloadMetamodel(projectId);
     }
 }

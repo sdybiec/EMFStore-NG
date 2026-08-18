@@ -472,15 +472,18 @@ no content; and download/upload are refused for a user without READ/ADMINISTER.
 
 - **RCP.** The share/checkout flows drive it through a `MetamodelDistribution` seam that the EMF layer binds at start-up
   (the inversion the change-tree icons use — the `ui` bundle can't depend on the `emf` layer that owns the registry).
-  `ShareActions.shareLocal` **uploads** the project's `.ecore` after sharing when the workbench can produce it;
+  `ShareActions.shareLocal` **publishes** the project's `.ecore` after sharing when the workbench can produce it;
   `Checkouts.checkout` calls `ensureMetamodel`, which **fetches-and-registers** the metamodel (and persists it) when the
   workbench cannot resolve the checked-out project's metamodel id — so a checkout of a project whose metamodel this
-  workbench never had opens in the reflective editor. Both steps are best-effort: share/checkout succeed unchanged when
-  the EMF layer is absent (headless) or the server is older.
+  workbench never had opens in the reflective editor. Both now **prefer the server-wide catalog** (B(ii), §9.9) —
+  publishing to it at share and fetching from it on checkout — and **fall back to the per-project attachment** above when
+  the server has no catalog. Every step is best-effort: share/checkout succeed unchanged when the EMF layer is absent
+  (headless) or the server is older.
 
 `MetamodelDistributionLiveTest` (RCP) proves both call sites over the real stack with dynamic metamodels absent from the
-global registry: sharing a project uploads its `.ecore` (the server serves it back byte-for-byte), and
-`Checkouts.ensureMetamodel` on a project whose metamodel the workbench lacks fetches-and-registers it — the workbench
+global registry: sharing a project **publishes** its `.ecore` to the catalog (served back byte-for-byte, and with **no
+duplicate per-project copy** written), and `Checkouts.ensureMetamodel` on a project whose metamodel the workbench lacks
+**fetches it from the catalog** and registers it — the workbench
 then resolves it with its `Note` structure. `MetamodelDistributionLiveViewTest` then shows it in the **live** view: a
 project shared on a dynamic metamodel this workbench never had is checked out, and because checkout fetched-and-registered
 the metamodel it renders in the Model Explorer and appears under the server root:
@@ -490,7 +493,7 @@ the metamodel it renders in the Model Explorer and appears under the server root
 *B(i) in the live view — a project on a metamodel the workbench lacked is checked out; its `Notes` model renders because
 checkout fetched-and-registered the metamodel from the server (`MetamodelDistributionLiveViewTest`).*
 
-### 9.9 Server-wide metamodel catalog (B(ii)) — **prototyped (server → transport → kit)**
+### 9.9 Server-wide metamodel catalog (B(ii)) — **prototyped (server → transport → kit → RCP)**
 
 B(i) attaches a metamodel to each project; B(ii) is the <b>de-duplication</b> layer over it — one server-wide catalog,
 keyed by nsURI and <b>content-addressed by hash</b>, so identical {@code .ecore} bytes are stored once however many
@@ -514,8 +517,9 @@ server serves the bytes back verbatim and a fresh `MetamodelRegistry` gains the 
 **server-wide** — a second authenticated user with no project role reads it (contrast B(i)'s per-project READ gate), via
 both the client and the kit gateway.
 
-**Deferred:** garbage-collecting catalog blobs no project references, and wiring share/checkout to prefer the catalog
-over B(i)'s per-project copy (the natural next step — publish to the catalog at share, fetch from it on checkout).
+**Wired into the workbench:** `ShareActions.shareLocal` publishes to the catalog at share and `Checkouts.checkout`
+fetches from it on checkout (§9.8), each falling back to B(i)'s per-project attachment when the server has no catalog —
+so the RCP now prefers the de-duplicated store. **Deferred:** garbage-collecting catalog blobs no project references.
 
 ### 9.10 Remaining items (not yet started)
 

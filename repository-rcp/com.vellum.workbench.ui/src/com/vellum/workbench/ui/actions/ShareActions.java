@@ -39,7 +39,7 @@ public final class ShareActions {
         // with no prompt. Derived from the models' recorded metamodel; null (no id recorded) when it can't be determined.
         String metamodelId = ProjectMetamodel.idOf(project);
         VersionId root = session.client().share(projectId, project, log, metamodelId);
-        uploadMetamodel(session, projectId, metamodelId);
+        publishMetamodel(session, projectId, metamodelId);
         ServerRef origin = session.connection().server().ref();
         workspace.share(projectId, projectId, project, root, origin);
         // The server now holds a new project; re-list the Model Repositories view so it appears there too. Safe from
@@ -49,22 +49,28 @@ public final class ShareActions {
     }
 
     /**
-     * Attaches the project's metamodel to the server (Option B(i)): uploads its {@code .ecore} content, when the
-     * workbench can produce it, so a client that lacks the metamodel can fetch and register it on checkout. Best-effort
-     * — the project is shared even if the metamodel cannot be attached (older server, no EMF layer, or upload refused).
+     * Makes the project's metamodel available on the server so a client that lacks it can fetch and register it on
+     * checkout. <b>Prefers the server-wide catalog</b> (Option B(ii)) — content-addressed, so identical metamodels are
+     * stored once across projects — and falls back to a <b>per-project attachment</b> (Option B(i)) when the server has
+     * no catalog. Best-effort throughout: the project is shared regardless (older server, no EMF layer, or refusal).
      */
-    private static void uploadMetamodel(RepositorySession session, String projectId, String metamodelId) {
+    private static void publishMetamodel(RepositorySession session, String projectId, String metamodelId) {
         if (metamodelId == null || metamodelId.isBlank()) {
             return;
         }
         MetamodelDistribution.access().ifPresent(access -> {
+            byte[] ecore = access.ecoreFor(metamodelId);
+            if (ecore == null) {
+                return;
+            }
             try {
-                byte[] ecore = access.ecoreFor(metamodelId);
-                if (ecore != null) {
-                    session.client().uploadMetamodel(projectId, ecore);
+                session.client().putCatalogMetamodel(metamodelId, ecore); // B(ii): de-duplicated across projects
+            } catch (RuntimeException noCatalog) {
+                try {
+                    session.client().uploadMetamodel(projectId, ecore); // B(i): per-project fallback
+                } catch (RuntimeException attachFailed) {
+                    // best-effort — the project is shared regardless
                 }
-            } catch (RuntimeException attachFailed) {
-                // best-effort — sharing succeeds regardless; the target may still supply the metamodel by other means
             }
         });
     }

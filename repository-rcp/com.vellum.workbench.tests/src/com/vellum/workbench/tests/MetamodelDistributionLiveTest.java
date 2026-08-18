@@ -3,6 +3,7 @@ package com.vellum.workbench.tests;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.change.LogMessage;
@@ -88,15 +89,18 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
         });
 
-        // Share uploaded the metamodel content — the server now serves it back, byte-for-byte.
-        byte[] downloaded = session.client().downloadMetamodel(projectId);
-        assertNotNull("share uploaded the project's metamodel", downloaded);
-        assertArrayEquals("the uploaded metamodel is the workbench's .ecore for this project",
-                EmfMetamodels.toEcoreBundle(metamodel), downloaded);
+        // Share published the metamodel to the server-wide catalog (B(ii)), keyed by nsURI — served back byte-for-byte.
+        byte[] fromCatalog = session.client().catalogMetamodel(nsUri);
+        assertNotNull("share published the project's metamodel to the catalog", fromCatalog);
+        assertArrayEquals("the published metamodel is the workbench's .ecore for this project",
+                EmfMetamodels.toEcoreBundle(metamodel), fromCatalog);
+        // Preferring the catalog means no duplicate per-project attachment (B(i)) is written.
+        assertNull("share does not also write a per-project copy when the catalog accepted it",
+                session.client().downloadMetamodel(projectId));
     }
 
     @Test
-    public void checkoutFetchesAndRegistersAMetamodelTheWorkbenchLacks() throws Exception {
+    public void checkoutFetchesFromTheCatalogAndRegistersAMetamodelTheWorkbenchLacks() throws Exception {
         WorkspaceModel workspace = WorkbenchSession.workspaceModel();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
@@ -104,7 +108,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         // A project shared by "another workbench": its metamodel is dynamic and this workbench does not have it, but the
-        // server holds the .ecore (uploaded via the same B(i) endpoint).
+        // server holds the .ecore in the server-wide catalog (B(ii)) — no per-project copy.
         String nsUri = "http://vellum.test/dist-checkout/1.0";
         EPackage metamodel = noteMetamodel(nsUri, "checkout");
         assertFalse("this workbench must not already have the metamodel",
@@ -114,10 +118,10 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         Project project = dynamicProject(metamodel, nsUri, projectId);
         LogMessage log = new LogMessage("alice", Instant.EPOCH, "share");
         session.client().share(projectId, project, log, nsUri);
-        session.client().uploadMetamodel(projectId, EmfMetamodels.toEcoreBundle(metamodel));
+        session.client().putCatalogMetamodel(nsUri, EmfMetamodels.toEcoreBundle(metamodel));
 
-        // The exact fetch-and-register step Checkouts.checkout runs (between the transport checkout and the workspace
-        // materialization) — driven directly so its confirmation modal doesn't disturb the shared workbench.
+        // The exact fetch-and-register step Checkouts.checkout runs — it prefers the catalog (by nsURI) — driven
+        // directly so its confirmation modal doesn't disturb the shared workbench.
         Checkouts.ensureMetamodel(session, projectId);
 
         // Checkout fetched-and-registered the metamodel — the workbench can now resolve it, with its structure.
