@@ -10,11 +10,12 @@
   `FeatureConflictPolicy` from the per-feature `conflict` hooks; and a `RubricMetamodelBinding` + self-registered
   `RubricMetamodelBindingProvider` bind a distributed `rubric-json` `MetamodelArtifact` — so `MetamodelBindings` resolves
   a checked-out Rubric to a binding whose `conflictPolicy()` is schema-derived and whose `metamodelArtifact()` is the
-  distributable bytes. And `RubricLift` feeds the resolver's feature kinds *into the lift itself* — a schema-driven
-  counterpart to the value-inspecting `EmfJson` that resolves plain-JSON foreign-key references, unordered sets, and
-  schema-typed untyped children, degrading to value-inspection for anything the Rubric does not cover
-  (`RubricParserTest` / `RubricConflictPolicyTest` / `RubricMetamodelBindingTest` / `RubricLiftTest`). **Rubric** is
-  Vellum's own JSON metamodel language — the
+  distributable bytes. And `RubricLift` / `RubricLower` feed the resolver's feature kinds *into the lift itself* — a
+  schema-driven counterpart to the value-inspecting `EmfJson` that resolves plain-JSON foreign-key references, unordered
+  sets, and schema-typed untyped children on the way in, writes them back the same way out, round-trips
+  (`lower(lift(json)) ≡ json`), and degrades to value-inspection for anything the Rubric does not cover
+  (`RubricParserTest` / `RubricConflictPolicyTest` / `RubricMetamodelBindingTest` / `RubricLiftTest` / `RubricLowerTest`).
+  **Rubric** is Vellum's own JSON metamodel language — the
   companion metamodel [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B, here given a name of its
   own rather than borrowing EMF's. A Rubric is a small, plain-JSON, **EMF-free** schema that declares the classes,
   features, and datatypes an instance conforms to, so a Vellum `ModelMapper` can resolve type/feature *kinds* (ordered?
