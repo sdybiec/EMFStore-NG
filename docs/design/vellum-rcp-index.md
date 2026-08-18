@@ -67,8 +67,12 @@ wired end-to-end (real gateway → HTTP → secured server + the live workbench 
 `HistoryHandlersEndToEndLiveTest`, and their commands take optional `path`/`projectId` parameters so they are
 scriptable through the command service (`HistoryCommandServiceLiveTest`). A **Quick Export History** menu item reuses
 that seam — the same `exportHistory` command with an `@default` path parameter — to one-click export to
-`~/vellum-exports/<project>.vellumhistory` with no Save dialog. Only full dynamic-EPackage registration (the rest of #7,
-likely won't-do) remains.
+`~/vellum-exports/<project>.vellumhistory` with no Save dialog. The server can also **serve a project's metamodel** on
+demand (B(i), §9.8) — stored as opaque bytes: `ShareActions.shareLocal` uploads the project's `.ecore` at share and
+`Checkouts.checkout` fetches-and-registers it on checkout when the workbench lacks it (through a `MetamodelDistribution`
+seam the EMF layer binds — the same inversion the change-tree icons use), so a project on a metamodel this workbench
+never had opens after checkout (`MetamodelDistributionLiveTest`, `MetamodelDistributionLiveViewTest`). Only the
+server-wide catalog (B(ii)) and full dynamic-EPackage registration (the rest of #7, likely won't-do) remain.
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated
