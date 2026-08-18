@@ -12,7 +12,7 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
-import com.humanfactor.emf.repository.client.workspace.exchange.BlobRef;
+import com.humanfactor.emf.repository.client.workspace.exchange.BundledBlob;
 import com.humanfactor.emf.repository.client.workspace.exchange.BundleCodec;
 import com.humanfactor.emf.repository.client.workspace.exchange.BundleIntegrityException;
 import com.humanfactor.emf.repository.client.workspace.exchange.ProjectEntry;
@@ -117,7 +117,7 @@ class WorkspaceExchangeTest {
     @Test void blobsAreDedupedByHash() {
         byte[] shared = "shared".getBytes(StandardCharsets.UTF_8);
         WorkspaceExport export = WorkspaceExport.of(WorkspaceExport.CURRENT, List.of(), List.of(),
-                List.of(new BlobRef("h1", shared), new BlobRef("h1", shared)));
+                List.of(new BundledBlob("h1", shared), new BundledBlob("h1", shared)));
         long blobLines = export.canonical().lines().filter(l -> l.startsWith("BLOB")).count();
         assertEquals(1, blobLines);
     }

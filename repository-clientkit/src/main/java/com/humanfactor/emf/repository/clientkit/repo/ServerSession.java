@@ -15,15 +15,15 @@ import java.util.Optional;
  * {@link SessionAuthenticator} seam (the production binding wraps the HTTP {@code login} route; tests supply a
  * fake). The token lives only in memory and is never persisted (spec §13.2).
  *
- * <p>The bundled Local Vellum (M3) is just another {@code ServerConnection}, typically logged in as its
+ * <p>The bundled Local Vellum (M3) is just another {@code ServerSession}, typically logged in as its
  * {@code admin/admin} operator so the trial works out of the box.
  */
-public final class ServerConnection {
+public final class ServerSession {
 
     private final ServerInfo server;
     private UserSession session; // null until login / after logout
 
-    public ServerConnection(ServerInfo server) {
+    public ServerSession(ServerInfo server) {
         this.server = Objects.requireNonNull(server, "server");
     }
 

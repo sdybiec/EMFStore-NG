@@ -42,7 +42,7 @@ public final class BundleCodec {
     private static WorkspaceExport parse(String canonical) {
         List<ServerInfo> servers = new ArrayList<>();
         List<ProjectEntry> projects = new ArrayList<>();
-        List<BlobRef> blobs = new ArrayList<>();
+        List<BundledBlob> blobs = new ArrayList<>();
         FormatVersion fv = null;
         for (String line : canonical.split("\n", -1)) {
             String[] f = line.split("\t", -1);
@@ -58,7 +58,7 @@ public final class BundleCodec {
                         null, // commitToken is not carried in the v1 bundle
                         WorkspaceExport.unb64(f[6]), WorkspaceExport.unb64(f[7]),
                         f[8].equals("-") ? null : WorkspaceExport.unb64(f[8])));
-                case "BLOB" -> blobs.add(new BlobRef(f[1], WorkspaceExport.unb64(f[2])));
+                case "BLOB" -> blobs.add(new BundledBlob(f[1], WorkspaceExport.unb64(f[2])));
                 default -> throw new BundleIntegrityException("unknown bundle record: " + f[0]);
             }
         }

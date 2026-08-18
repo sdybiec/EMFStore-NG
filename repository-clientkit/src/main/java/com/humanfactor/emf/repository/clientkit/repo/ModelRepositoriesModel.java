@@ -19,20 +19,20 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class ModelRepositoriesModel {
 
-    private final ServerConnection connection;
+    private final ServerSession connection;
     private final RepositoryGateway gateway;
     private final WorkspaceModel workspace;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private List<RemoteProjectEntry> entries = List.of();
 
-    public ModelRepositoriesModel(ServerConnection connection, RepositoryGateway gateway, WorkspaceModel workspace) {
+    public ModelRepositoriesModel(ServerSession connection, RepositoryGateway gateway, WorkspaceModel workspace) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.workspace = Objects.requireNonNull(workspace, "workspace");
     }
 
-    public ServerConnection connection() {
+    public ServerSession connection() {
         return connection;
     }
 

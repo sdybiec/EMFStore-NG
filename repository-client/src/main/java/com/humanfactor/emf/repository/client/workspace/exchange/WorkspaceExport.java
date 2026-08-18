@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  * tamper-evident document. Never carries secrets or session tokens (spec §13.2).
  */
 public record WorkspaceExport(FormatVersion formatVersion, List<ServerInfo> servers,
-                              List<ProjectEntry> projects, List<BlobRef> blobs,
+                              List<ProjectEntry> projects, List<BundledBlob> blobs,
                               String algorithm, String digest, String canonical) {
 
     /** The bundle format this build writes and accepts (spec §9.7). */
@@ -30,7 +30,7 @@ public record WorkspaceExport(FormatVersion formatVersion, List<ServerInfo> serv
     private static final String TAB = "\t";
 
     public static WorkspaceExport of(FormatVersion formatVersion, List<ServerInfo> servers,
-                                     List<ProjectEntry> projects, List<BlobRef> blobs) {
+                                     List<ProjectEntry> projects, List<BundledBlob> blobs) {
         String canonical = canonicalize(formatVersion, servers, projects, blobs);
         return new WorkspaceExport(formatVersion, servers, projects, blobs, "SHA-256",
                 digest(canonical, "SHA-256"), canonical);
@@ -50,7 +50,7 @@ public record WorkspaceExport(FormatVersion formatVersion, List<ServerInfo> serv
     // ---- canonical form (deterministic: sorted, base64 payloads) ----
 
     static String canonicalize(FormatVersion fv, List<ServerInfo> servers,
-                               List<ProjectEntry> projects, List<BlobRef> blobs) {
+                               List<ProjectEntry> projects, List<BundledBlob> blobs) {
         StringBuilder sb = new StringBuilder();
         sb.append("vellum-export").append(TAB).append(fv.major()).append('.').append(fv.minor());
         servers.stream().sorted(Comparator.comparing(ServerInfo::id)).forEach(s ->
@@ -62,7 +62,7 @@ public record WorkspaceExport(FormatVersion formatVersion, List<ServerInfo> serv
                         p.commitToken() == null ? "-" : p.commitToken().value(),
                         b64(p.state()), b64(p.pending()), p.mergeAudit() == null ? "-" : b64(p.mergeAudit()))));
         Map<String, byte[]> deduped = new TreeMap<>();
-        for (BlobRef b : blobs) deduped.putIfAbsent(b.hash(), b.content());   // content-addressed dedup
+        for (BundledBlob b : blobs) deduped.putIfAbsent(b.hash(), b.content());   // content-addressed dedup
         deduped.forEach((hash, content) -> sb.append('\n').append(row("BLOB", hash, b64(content))));
         return sb.toString();
     }

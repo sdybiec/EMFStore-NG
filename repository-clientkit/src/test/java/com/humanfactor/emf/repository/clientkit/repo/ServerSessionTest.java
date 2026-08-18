@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Headless coverage of {@link ServerConnection} login/logout over the {@link SessionAuthenticator} seam. */
-class ServerConnectionTest {
+/** Headless coverage of {@link ServerSession} login/logout over the {@link SessionAuthenticator} seam. */
+class ServerSessionTest {
 
     private static final ServerInfo SERVER = new ServerInfo("srv", "localhost", 8443, Protocol.HTTPS, "repo");
     private static final Credentials CREDS = new Credentials("alice", "pw");
@@ -22,7 +22,7 @@ class ServerConnectionTest {
 
     @Test
     void loginEstablishesActiveSession() {
-        ServerConnection connection = new ServerConnection(SERVER);
+        ServerSession connection = new ServerSession(SERVER);
         assertFalse(connection.isLoggedIn());
 
         connection.login(CREDS, OK);
@@ -34,7 +34,7 @@ class ServerConnectionTest {
 
     @Test
     void logoutClearsSession() {
-        ServerConnection connection = new ServerConnection(SERVER);
+        ServerSession connection = new ServerSession(SERVER);
         connection.login(CREDS, OK);
         connection.logout();
         assertFalse(connection.isLoggedIn());
@@ -43,7 +43,7 @@ class ServerConnectionTest {
 
     @Test
     void expiredSessionIsNotLoggedIn() {
-        ServerConnection connection = new ServerConnection(SERVER);
+        ServerSession connection = new ServerSession(SERVER);
         // Mint a session that already expired: issued an hour ago with a 30-minute TTL.
         connection.login(CREDS, OK, Duration.ofMinutes(30), Instant.now().minus(Duration.ofHours(1)));
         assertFalse(connection.isLoggedIn(), "an expired token does not count as logged in");
@@ -52,7 +52,7 @@ class ServerConnectionTest {
 
     @Test
     void reloginReplacesSession() {
-        ServerConnection connection = new ServerConnection(SERVER);
+        ServerSession connection = new ServerSession(SERVER);
         var first = connection.login(CREDS, OK);
         var second = connection.login(CREDS, OK);
         assertTrue(connection.isLoggedIn());

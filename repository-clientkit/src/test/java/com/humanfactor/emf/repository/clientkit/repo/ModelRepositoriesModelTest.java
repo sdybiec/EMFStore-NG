@@ -50,8 +50,8 @@ class ModelRepositoriesModelTest {
         return model;
     }
 
-    private static ServerConnection loggedIn() {
-        ServerConnection connection = new ServerConnection(SERVER);
+    private static ServerSession loggedIn() {
+        ServerSession connection = new ServerSession(SERVER);
         connection.login(CREDS, OK);
         return connection;
     }
@@ -59,7 +59,7 @@ class ModelRepositoriesModelTest {
     @Test
     void refreshRequiresLogin() {
         ModelRepositoriesModel model = new ModelRepositoriesModel(
-                new ServerConnection(SERVER), new FakeGateway(), new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
+                new ServerSession(SERVER), new FakeGateway(), new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
         assertThrows(IllegalStateException.class, model::refresh);
     }
 
@@ -68,7 +68,7 @@ class ModelRepositoriesModelTest {
         // After a period of inactivity the client-side UserSession lease elapses, but the connection is still present
         // (not logged out) and the transport re-authenticates the server session on demand. The model must list
         // rather than throw "not logged in" — the bug seen when reopening the Model Repositories view after idling.
-        ServerConnection idled = new ServerConnection(SERVER);
+        ServerSession idled = new ServerSession(SERVER);
         idled.login(CREDS, OK, Duration.ofMinutes(30), Instant.EPOCH); // lease expired long ago (present, inactive)
         assertFalse(idled.isLoggedIn(), "the local session lease has elapsed");
 

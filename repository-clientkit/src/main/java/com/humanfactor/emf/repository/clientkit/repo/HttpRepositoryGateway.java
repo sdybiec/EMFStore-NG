@@ -14,7 +14,7 @@ import java.util.Objects;
  * Production {@link RepositoryGateway} over a logged-in {@link RepositoryHttpClient} (drill-down
  * {@code vellum-rcp-share-checkout.md} §3). Backs the Model Repositories view with the M4 server extensions:
  * {@code listProjects}, {@code deleteProject}, and the existing {@code branches}. The wrapped client already
- * carries its session, so the {@link SessionId} argument (from the {@code ServerConnection}) is accepted for
+ * carries its session, so the {@link SessionId} argument (from the {@code ServerSession}) is accepted for
  * interface symmetry but the client's own session is what authorizes each call.
  */
 public final class HttpRepositoryGateway implements RepositoryGateway {

@@ -32,7 +32,7 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
-import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import java.net.URI;
@@ -87,10 +87,10 @@ class WorkbenchGatewaysOverHttpTest {
         return client;
     }
 
-    /** A ServerConnection whose session id mirrors the given client's, so gateways authorize as that client. */
-    private ServerConnection connectionFor(RepositoryHttpClient client, String user) {
+    /** A ServerSession whose session id mirrors the given client's, so gateways authorize as that client. */
+    private ServerSession connectionFor(RepositoryHttpClient client, String user) {
         String sid = client.login(user, "pw"); // idempotent re-login returns a usable session id
-        ServerConnection connection = new ServerConnection(new ServerInfo("srv", "localhost", server.port(), Protocol.HTTPS, null));
+        ServerSession connection = new ServerSession(new ServerInfo("srv", "localhost", server.port(), Protocol.HTTPS, null));
         SessionAuthenticator auth = creds -> new SessionId(sid);
         connection.login(new Credentials(user, "pw"), auth);
         return connection;

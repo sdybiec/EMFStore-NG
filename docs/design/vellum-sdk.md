@@ -283,10 +283,13 @@ the workspace. In the SDK that lifecycle becomes an explicit `open()`/`close()` 
 
 ### 4.6 Two cleanups the extraction should also resolve
 
-There are **two `ServerConnection` types** (one in `client.workspace`, one in `clientkit.repo`) and **two `BlobRef`
-records** (transport vs bundle-export); the SDK should present one coherent set. And the neutral layer has no
-`WorkspaceModel`/`ProjectNode` — those names are RCP-only; the neutral equivalents are `Workspace` +
-`ProjectSpaceHandle`/`ProjectSpace`, which the façade should unify under one workspace API.
+The two name clashes are **reconciled** (ADR 0011 phase 4). The workbench login session in `clientkit.repo` — a
+`ServerInfo` + `UserSession` with `login`/`logout` — is now **`ServerSession`**, distinct from the SDK's transport
+seam `client.workspace.ServerConnection` (endpoint + share/checkout/sync). The blob-with-content carried inside an
+export bundle is now **`client.workspace.exchange.BundledBlob`**, distinct from the transport `api.BlobRef` (the bare
+content-addressed reference). Still open: the neutral layer has no `WorkspaceModel`/`ProjectNode` — those names are
+RCP-only; the neutral equivalents are `Workspace` + `ProjectSpaceHandle`/`ProjectSpace`, which the façade should
+unify under one workspace API. The public artifact/module boundary and JPMS names remain an open decision.
 
 ## 5. The metamodel-specific "fast path" layer
 

@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
-import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
@@ -18,7 +18,7 @@ import java.net.http.HttpClient;
 /**
  * Builds a connected {@link RepositorySession} from server coordinates and credentials (M4; drill-down
  * {@code vellum-rcp-share-checkout.md} §7): logs a {@link RepositoryHttpClient} in over HTTP(S), wraps the resulting
- * session token in the kit's {@link ServerConnection} through the {@link SessionAuthenticator} seam, and constructs
+ * session token in the kit's {@link ServerSession} through the {@link SessionAuthenticator} seam, and constructs
  * the M4/M7 gateways over that same client. Pure kit/transport wiring — no SWT — so the UI's Connect handler stays a
  * thin shell over it. Throws whatever the transport raises on a bad host or bad credentials; the caller reports it.
  *
@@ -82,7 +82,7 @@ public final class RepositoryConnector {
         // GET /readyz probe (checkNow) actively confirms recovery when a Reconnect is requested. Starts ONLINE.
         ConnectivityMonitor connectivity = ConnectivityMonitor.overReadyz(baseUri);
 
-        ServerConnection connection = new ServerConnection(new ServerInfo(host, host, port, Protocol.HTTPS, null));
+        ServerSession connection = new ServerSession(new ServerInfo(host, host, port, Protocol.HTTPS, null));
         SessionAuthenticator authenticator = credentials -> new SessionId(sessionId);
         connection.login(new Credentials(user, password), authenticator);
 

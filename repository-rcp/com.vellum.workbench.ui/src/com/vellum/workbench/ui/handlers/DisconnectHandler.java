@@ -8,7 +8,7 @@ import org.eclipse.core.commands.ExecutionEvent;
 /**
  * The Disconnect action (M4): ends the active session on the server ({@code POST /logout}, so the token is invalidated
  * at once rather than left to lapse by TTL), drops the in-memory session token
- * ({@link com.humanfactor.emf.repository.clientkit.repo.ServerConnection#logout}), and removes it from the session
+ * ({@link com.humanfactor.emf.repository.clientkit.repo.ServerSession#logout}), and removes it from the session
  * registry (P1 multi-server) — the last remaining server becomes active, or the views empty when it was the only one.
  * The server logout is best-effort — a network blip never blocks the local disconnect. Local checkouts and editing are
  * unaffected — only the server session is released (spec §13.4).

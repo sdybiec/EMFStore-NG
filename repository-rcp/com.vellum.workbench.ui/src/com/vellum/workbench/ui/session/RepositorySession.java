@@ -3,13 +3,13 @@ package com.vellum.workbench.ui.session;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
-import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
  * The connected repository session the M4/M7 views read (drill-down {@code vellum-rcp-model-repositories.md},
- * {@code vellum-rcp-history-browser.md}): a logged-in {@link ServerConnection}, the gateways over the same transport,
+ * {@code vellum-rcp-history-browser.md}): a logged-in {@link ServerSession}, the gateways over the same transport,
  * and the {@link RepositoryHttpClient} itself so per-project sync/blob gateways (M5/M6/M9) can be built on demand —
  * a {@code ControllerSyncGateway} needs the client, exactly as {@code VellumCli} builds one at checkout. The Connect
  * flow builds it and publishes it via {@link WorkbenchSession#setRepositorySession}; the views observe it and
@@ -29,7 +29,7 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
  * @param clientSession the client-side session state machine for this connection
  * @param connectivity the reachability monitor for this connection
  */
-public record RepositorySession(ServerConnection connection, RepositoryHttpClient client,
+public record RepositorySession(ServerSession connection, RepositoryHttpClient client,
                                 RepositoryGateway repositories, HistoryGateway history,
                                 ClientSession clientSession, ConnectivityMonitor connectivity) {
 }

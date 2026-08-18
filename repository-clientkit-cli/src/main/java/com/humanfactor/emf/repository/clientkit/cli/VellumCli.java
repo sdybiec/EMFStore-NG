@@ -32,7 +32,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
-import com.humanfactor.emf.repository.clientkit.repo.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
@@ -80,7 +80,7 @@ public final class VellumCli {
 
     private RepositoryHttpClient client; // null until login
     private String user;
-    private ServerConnection connection;
+    private ServerSession connection;
     private WorkspaceModel workspace;
     private final Map<String, Checkout> checkouts = new LinkedHashMap<>();
     private final Map<String, AutoUpdater> watchers = new LinkedHashMap<>();
@@ -151,7 +151,7 @@ public final class VellumCli {
     private String login(String user, String password) {
         RepositoryHttpClient http = new RepositoryHttpClient(baseUri, httpClients.get());
         String sid = http.login(user, password);
-        ServerConnection conn = new ServerConnection(
+        ServerSession conn = new ServerSession(
                 new ServerInfo("cli", baseUri.getHost(), baseUri.getPort(), Protocol.HTTPS, null));
         SessionAuthenticator authenticator = credentials -> new SessionId(sid);
         conn.login(new Credentials(user, password), authenticator);
