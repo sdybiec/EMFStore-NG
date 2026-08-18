@@ -1,10 +1,14 @@
 # Vellum SDK — a headless, offline, metamodel-agnostic client API
 
-- **Status:** **Design note / proposal.** How to package Vellum's existing client tiers into a documented,
+- **Status:** **Implemented — living status doc.** How to package Vellum's existing client tiers into a documented,
   headless, offline-first SDK that developers embed in their own applications, what UI-coupled logic must be
-  refactored down into it, and how the metamodel-specific "fast path" (EMF, JSON-LD, …) should be layered. This note
-  describes a *direction* grounded in what already exists; it does not itself change code. The decision it argues for
-  is recorded as [ADR 0011](../adr/0011-headless-vellum-sdk.md); this note is its companion detail.
+  refactored down into it, and how the metamodel-specific "fast path" (EMF, JSON-LD, …) should be layered. The
+  direction is recorded as [ADR 0011](../adr/0011-headless-vellum-sdk.md) (**Accepted**) and its four implementation
+  phases are **complete**: the `WorkspaceSdk` façade is finished (phase 1), the workbench session is de-static and the
+  services lifted onto injectable seams (phase 2), the `MetamodelBinding` bundle is formalized over the `ModelMapper`
+  SPI (phase 3), and the phase-4 cleanups are closed out (§6). This note now tracks the shipped design rather than a
+  proposal; the one deferred item is the JPMS module-name graph (§7), and the remaining phase-2 operation-primitive
+  relocation (§4.3) is an incremental follow-on.
 - **Audience:** Vellum platform developers planning the SDK extraction, and integrators evaluating what the SDK will
   offer.
 - **Related:**
@@ -398,8 +402,18 @@ The highest-value, lowest-risk first steps:
    `MetamodelBindings` in `clientkit.mapping`, with `EmfMetamodelBinding` and `JsonLdMetamodelBinding` self-registered
    via `META-INF/services`.
 
-Then the mechanical relocations (§4.3), the IoC-seam promotions (§4.4), and the naming cleanups (§4.6) can follow
-incrementally, each behind the conformance TCK that already guards the seams.
+4. **Cleanups** — the ADR's phase-4 tranche. **Complete.** The two name dualities are reconciled (§4.6):
+   `client.workspace.ServerConnection` (transport) vs. the workbench login session `clientkit.repo.ServerSession`, and
+   `api.BlobRef` (content-address reference) vs. the export-bundle `client.workspace.exchange.BundledBlob`. The IoC
+   seams are promoted (§4.4): `MetamodelDistribution` into the neutral kit and `MetamodelResolver` into the EMF SDK
+   layer. The public module boundary is settled (§7): the `vellum-sdk` / `vellum-sdk-emf` / `vellum-sdk-jsonld`
+   aggregates. And the workspace vocabulary is unified (§4.6): the observable view-models are `WorkspaceView` /
+   `ProjectSpaceView`, in one dialect with the SDK spine. The **only** deferred item is JPMS module names for a clean
+   `requires` graph (§7) — an open question, not a blocker, since the repo declares no `module-info` today.
+
+The remaining incremental follow-on is the operation-primitive relocation from ADR **phase 2** — `ShareActions`, the
+non-UI half of `Checkouts`, `HistoryPortability`, `WorkbenchMetamodels` → an SDK `MetamodelManager` (§4.3) — each a
+mechanical move behind the conformance TCK that already guards the seams, and independent of the phase-4 close-out.
 
 ## 7. Non-goals / open questions
 
