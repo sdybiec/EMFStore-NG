@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.realtime;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
@@ -43,7 +43,7 @@ public final class AutoUpdateManager implements AutoCloseable {
      * policy to apply. The {@code client} doubles as the connection identity used to discard a watch whose connection
      * changed while it was opening.
      */
-    public record World(RepositoryHttpClient client, List<ProjectNode> serverProjects, UpdateAdmission admission) {
+    public record World(RepositoryHttpClient client, List<ProjectSpaceView> serverProjects, UpdateAdmission admission) {
     }
 
     /** One live watcher per project: the updater plus the gateway/space a conflict hands to the merge UI. */
@@ -85,7 +85,7 @@ public final class AutoUpdateManager implements AutoCloseable {
             return;
         }
         Set<String> wanted = new HashSet<>();
-        for (ProjectNode node : now.serverProjects()) {
+        for (ProjectSpaceView node : now.serverProjects()) {
             if (node.state() == ProjectState.LOCAL) {
                 continue; // a purely local project has no server to watch
             }
@@ -108,9 +108,9 @@ public final class AutoUpdateManager implements AutoCloseable {
     }
 
     /** Opens the project and subscribes — off the writer loop. Returns {@code null} if either step fails. */
-    private Watch startWatch(RepositoryHttpClient client, ProjectNode node, UpdateAdmission admission) {
+    private Watch startWatch(RepositoryHttpClient client, ProjectSpaceView node, UpdateAdmission admission) {
         try {
-            ProjectSpace space = node.open(); // the costly step; safe off the writer loop (ProjectNode.open is synchronized)
+            ProjectSpace space = node.open(); // the costly step; safe off the writer loop (ProjectSpaceView.open is synchronized)
             SyncGateway sync = new ControllerSyncGateway(client, space);
             AutoUpdater updater = new AutoUpdater(node.projectId(), Branch.DEFAULT, sync,
                     new SseCommitNotifier(client), uiThreadGuard())

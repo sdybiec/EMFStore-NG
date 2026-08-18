@@ -1,6 +1,6 @@
 package com.vellum.workbench.app;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.vellum.workbench.ui.services.AutoUpdateService;
 import com.vellum.workbench.ui.services.JoinDiagnosticsAutoReveal;
 import com.vellum.workbench.ui.services.PresenceService;
@@ -24,7 +24,7 @@ import org.eclipse.ui.application.WorkbenchWindowAdvisor;
 /**
  * Configures the workbench lifecycle (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §5, §8): the initial
  * perspective, save-and-restore, and — at {@link #postStartup()} — restoring the SDK-backed
- * {@link WorkspaceModel} from the Eclipse instance area and publishing it to the UI layer.
+ * {@link WorkspaceView} from the Eclipse instance area and publishing it to the UI layer.
  */
 public final class WorkbenchAdvisor extends org.eclipse.ui.application.WorkbenchAdvisor {
 
@@ -48,9 +48,9 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
 
     @Override
     public void postStartup() {
-        WorkspaceModel model = WorkspaceModel.atRoot(instanceAreaRoot());
+        WorkspaceView model = WorkspaceView.atRoot(instanceAreaRoot());
         model.restore();
-        WorkbenchSession.setWorkspaceModel(model);
+        WorkbenchSession.setWorkspaceView(model);
 
         // Realtime auto-update: apply the persisted toggle before watchers start, then reconcile the menu/toolbar
         // toggle's visible state to it.
@@ -139,7 +139,7 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         SyncEngineService.get().stop();     // stop the connectivity heartbeat + outbox drain thread
         PresenceService.get().shutdown();   // close the presence WebSockets (withdraws the local user everywhere)
         JoinDiagnosticsAutoReveal.get().shutdown(); // unsubscribe the misfire auto-reveal listener
-        WorkspaceModel model = WorkbenchSession.workspaceModel();
+        WorkspaceView model = WorkbenchSession.workspaceView();
         if (model != null && model.isLoaded()) {
             model.persist();
         }

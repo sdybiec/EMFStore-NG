@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
@@ -39,7 +39,7 @@ public final class UpdateHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Update", "Connect to a server first.");
             return null;
         }
-        ProjectNode project = BlobActions.selectedProject(event);
+        ProjectSpaceView project = BlobActions.selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "Update", "Select a checked-out project in the Model Explorer.");
             return null;

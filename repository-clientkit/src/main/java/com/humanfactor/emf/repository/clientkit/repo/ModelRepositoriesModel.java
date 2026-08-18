@@ -2,8 +2,8 @@ package com.humanfactor.emf.repository.clientkit.repo;
 
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -11,22 +11,22 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * The view-model behind the Model Repositories view for one server (drill-down
  * {@code vellum-rcp-share-checkout.md} §7). It lists the server's projects through the {@link RepositoryGateway},
- * cross-references the local {@link WorkspaceModel} so already-checked-out projects are marked, and deletes
+ * cross-references the local {@link WorkspaceView} so already-checked-out projects are marked, and deletes
  * projects on the server. Login is required for every server call; the guard surfaces a clear error.
  *
  * <p>SWT-free and headless-testable. Share and checkout — which materialize EMF resources — live in the EMF/UI
- * layer and update the {@link WorkspaceModel}; this model owns the server-catalog side of M4.
+ * layer and update the {@link WorkspaceView}; this model owns the server-catalog side of M4.
  */
 public final class ModelRepositoriesModel {
 
     private final ServerSession connection;
     private final RepositoryGateway gateway;
-    private final WorkspaceModel workspace;
+    private final WorkspaceView workspace;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private List<RemoteProjectEntry> entries = List.of();
 
-    public ModelRepositoriesModel(ServerSession connection, RepositoryGateway gateway, WorkspaceModel workspace) {
+    public ModelRepositoriesModel(ServerSession connection, RepositoryGateway gateway, WorkspaceView workspace) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.workspace = Objects.requireNonNull(workspace, "workspace");
@@ -92,7 +92,7 @@ public final class ModelRepositoriesModel {
         listeners.remove(listener);
     }
 
-    private ProjectNode findLocal(String projectId) {
+    private ProjectSpaceView findLocal(String projectId) {
         return workspace.projects().stream()
                 .filter(node -> node.projectId().equals(projectId))
                 .findFirst()

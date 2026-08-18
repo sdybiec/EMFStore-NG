@@ -153,13 +153,13 @@ The auto-update logic is identical across both bindings — only the source of t
 
 `AutoUpdateService` (`com.vellum.workbench.ui`) is the running workbench's owner of this machinery: the
 `WorkbenchAdvisor` starts it at `postStartup` and stops it at `preShutdown`. It follows the published
-`RepositorySession` and the `WorkspaceModel`, keeping **one `AutoUpdater` per non-`LOCAL` (checked-out/shared)
+`RepositorySession` and the `WorkspaceView`, keeping **one `AutoUpdater` per non-`LOCAL` (checked-out/shared)
 project** — each over a `SseCommitNotifier` on the connected client and a per-project `ControllerSyncGateway` — and
 tears watchers down on disconnect or when a project goes away. The update runs on the UI thread (an `UpdateGuard`
 marshals it there, serializing it with editing), and the reaction is marshaled onto the display thread: an applied
 update refreshes the History Browser and Model Explorer; a `CONFLICT` opens the same `MergeWizard` the manual Update
 uses (with choose-side file rendering) — never a silent merge. It also **re-materializes open editors**: any editor
-implementing the ui-bundle `WorkspaceModelEditor` seam is asked to reload — the reflective editor rebuilds its EMF
+implementing the ui-bundle `WorkspaceViewEditor` seam is asked to reload — the reflective editor rebuilds its EMF
 resource from the (now-advanced, shared) `ProjectSpace`, so a passive viewer follows remote commits live. An editor
 with **uncommitted local edits is left untouched** (the incoming changes are already in the space and surface on the
 next manual commit/update), so a working copy is never disturbed. The kit realtime seams stay headless-tested
@@ -239,16 +239,16 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   contract — env-driven port + `admin:admin` + `/readyz`=200 — is verified against the real `ServerLauncher`.)
   **Checkout / Checkout Branch** (M4: `CheckoutHandler`/`CheckoutBranchHandler` on the Model Repositories context menu
   and the Vellum menu) fetch the selected server project (`client.checkout`/`branches`) and materialize it into the
-  workspace through the kit's **`WorkspaceModel.checkout`** — a durable, checked-out `ProjectNode` that the Model
+  workspace through the kit's **`WorkspaceView.checkout`** — a durable, checked-out `ProjectSpaceView` that the Model
   Explorer shows and that survives a restart (the recipe the SDK's own `WorkspaceSdk.checkout` uses; **unit-tested
-  here**, `WorkspaceModelCheckoutTest`). This is the path that populates the workspace so the commit/update/attach/edit
+  here**, `WorkspaceViewCheckoutTest`). This is the path that populates the workspace so the commit/update/attach/edit
   flows have something to act on. **Share** (M4: `ShareHandler` + `ShareDialog` on the Model Explorer context menu)
   promotes a `LOCAL` project to the connected server — `client.share` mints v0 and makes the sharer ADMIN — then
-  transitions the node to `SHARED` via the kit's **`WorkspaceModel.share`** (same durable-register recipe as checkout;
+  transitions the node to `SHARED` via the kit's **`WorkspaceView.share`** (same durable-register recipe as checkout;
   **unit-tested here**). Its source is the **Import Model** action (M2 onboarding; `ImportModelHandler` in the emf
   bundle): it resolves an EMF `.xmi`'s metamodel through the M2 registry, maps it to a `Project` with the same
   `EmfModelMapper` the reflective editor uses, and adds it to the workspace as a durable LOCAL project via
-  **`WorkspaceModel.createLocal`** (**unit-tested here**, including the local→share transition; enabled by a
+  **`WorkspaceView.createLocal`** (**unit-tested here**, including the local→share transition; enabled by a
   `FilesystemWorkspaceStore` fix that round-trips a null-origin/LOCAL handle).
   **Delete on server** (M4: `DeleteProjectHandler` on the Model Repositories context menu only — destructive, so
   kept off the Vellum top menu) permanently removes the selected server project (versions/branches/ACL) via the
@@ -276,7 +276,7 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   pending change set the M5 Commit dialog sends. The same editor also serves a **read-only historical mode** (M7 §9):
   when its input carries a `version`, it materializes the `checkoutVersion` snapshot with no editing domain and no
   recorder — a viewer over history that opens beside the live editor. A live editor also implements the
-  `WorkspaceModelEditor` seam so the realtime `AutoUpdateService` can **re-materialize it** after a remote commit
+  `WorkspaceViewEditor` seam so the realtime `AutoUpdateService` can **re-materialize it** after a remote commit
   advances its (shared) `ProjectSpace`; an editor with uncommitted local edits is left untouched. The metamodel is
   resolved through a `MetamodelResolver` seam backed
   by the **metamodel registry**: dynamic `.ecore` metamodels are loaded via a **Register Metamodel** action

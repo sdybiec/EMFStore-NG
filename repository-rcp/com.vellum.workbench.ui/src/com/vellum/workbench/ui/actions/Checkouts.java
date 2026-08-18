@@ -4,8 +4,8 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -19,9 +19,9 @@ import org.eclipse.ui.handlers.HandlerUtil;
 
 /**
  * Shared checkout wiring for the M4 Model Repositories actions (drill-down {@code vellum-rcp-share-checkout.md}
- * §7.3): resolves the selected server project and materializes a checkout into the local {@link WorkspaceModel} so
+ * §7.3): resolves the selected server project and materializes a checkout into the local {@link WorkspaceView} so
  * the Model Explorer shows it and the M5/M6/M9/M2 flows have something to act on. The durable-checkout logic lives
- * in the kit ({@link WorkspaceModel#checkout}); this only performs the transport {@code checkout} and hands the
+ * in the kit ({@link WorkspaceView#checkout}); this only performs the transport {@code checkout} and hands the
  * result over.
  */
 final public class Checkouts {
@@ -60,11 +60,11 @@ final public class Checkouts {
      * Origin is tracked per {@code ServerRef} (host-scoped), so this is conservative for two servers sharing a host:
      * it reports {@code true} while any checkout from that host exists.
      */
-    public static boolean checkedOutFrom(WorkspaceModel workspace, String host) {
+    public static boolean checkedOutFrom(WorkspaceView workspace, String host) {
         if (workspace == null || host == null) {
             return false;
         }
-        for (ProjectNode node : workspace.projects()) {
+        for (ProjectSpaceView node : workspace.projects()) {
             ServerRef origin = node.handle().origin();
             if (origin != null && host.equals(origin.serverId())) {
                 return true;
@@ -78,7 +78,7 @@ final public class Checkouts {
      * project), reporting the outcome. One workspace node per project — a branch checkout repoints it.
      */
     public static void checkout(Shell shell, RepositorySession session, String projectId, String branch) {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         if (workspace == null || !workspace.isLoaded()) {
             MessageDialog.openError(shell, "Checkout", "The workspace is not ready yet.");
             return;

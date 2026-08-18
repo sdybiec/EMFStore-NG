@@ -1,7 +1,7 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.samples.SampleLibrary;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -31,7 +31,7 @@ public final class LoadSampleLibraryHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         if (workspace == null || !workspace.isLoaded()) {
             MessageDialog.openError(shell, "Load Example", "The workspace is not ready yet.");
             return null;
@@ -39,7 +39,7 @@ public final class LoadSampleLibraryHandler extends AbstractHandler {
 
         String projectId = uniqueProjectId(workspace, SampleLibrary.DEFAULT_PROJECT_ID);
         SampleLibrary sample = new SampleLibrary();
-        ProjectNode[] created = new ProjectNode[1];
+        ProjectSpaceView[] created = new ProjectSpaceView[1];
         try {
             new ProgressMonitorDialog(shell).run(true, false, monitor -> {
                 monitor.beginTask("Loading the Gutenberg Library sample…", IProgressMonitor.UNKNOWN);
@@ -61,7 +61,7 @@ public final class LoadSampleLibraryHandler extends AbstractHandler {
     }
 
     /** After a successful local import, offer to promote it to the connected server (or guide when offline). */
-    private static void offerShare(Shell shell, WorkspaceModel workspace, ProjectNode node, String projectId) {
+    private static void offerShare(Shell shell, WorkspaceView workspace, ProjectSpaceView node, String projectId) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             MessageDialog.openInformation(shell, "Load Example",
@@ -87,7 +87,7 @@ public final class LoadSampleLibraryHandler extends AbstractHandler {
     }
 
     /** {@code base}, or {@code base-2}, {@code base-3}, … so a re-run does not collide with an earlier import. */
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

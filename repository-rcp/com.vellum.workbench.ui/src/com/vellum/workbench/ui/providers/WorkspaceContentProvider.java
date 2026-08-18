@@ -2,8 +2,8 @@ package com.vellum.workbench.ui.providers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.vellum.workbench.ui.logging.PlatformLog;
 import java.util.HashSet;
 import java.util.List;
@@ -16,7 +16,7 @@ import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.swt.widgets.Control;
 
 /**
- * Lazy tree content over the {@link WorkspaceModel} (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §7):
+ * Lazy tree content over the {@link WorkspaceView} (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §7):
  * workspace → projects → folders → models/files, pulling straight from {@code DirectoryFacade.list} with no
  * shadow tree. Folders are expanded on demand via {@link StructuredEntry}.
  *
@@ -45,8 +45,8 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
 
     // UI-thread-only state: which projects have a background open in flight, and which failed to open (so a failed
     // project is not re-opened on every refresh — its placeholder is dropped and the error is logged once).
-    private final Set<ProjectNode> opening = new HashSet<>();
-    private final Set<ProjectNode> failed = new HashSet<>();
+    private final Set<ProjectSpaceView> opening = new HashSet<>();
+    private final Set<ProjectSpaceView> failed = new HashSet<>();
 
     private TreeViewer viewer;
 
@@ -64,7 +64,7 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
 
     @Override
     public Object[] getElements(Object input) {
-        if (input instanceof WorkspaceModel model) {
+        if (input instanceof WorkspaceView model) {
             return model.projects().toArray();
         }
         return EMPTY;
@@ -72,7 +72,7 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
 
     @Override
     public Object[] getChildren(Object parent) {
-        if (parent instanceof ProjectNode project) {
+        if (parent instanceof ProjectSpaceView project) {
             return childrenOfProject(project);
         }
         if (parent instanceof StructuredEntry entry && entry.node().kind() == NodeKind.FOLDER) {
@@ -81,7 +81,7 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
         return EMPTY;
     }
 
-    private Object[] childrenOfProject(ProjectNode project) {
+    private Object[] childrenOfProject(ProjectSpaceView project) {
         if (project.isOpen()) {
             return wrap(project, project.list("")); // already materialized — cheap, synchronous
         }
@@ -93,14 +93,14 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
     }
 
     /** Opens the project on the background thread once, then refreshes its node on the UI thread. */
-    private void scheduleOpen(ProjectNode project) {
+    private void scheduleOpen(ProjectSpaceView project) {
         if (!opening.add(project)) {
             return; // an open is already in flight for this project
         }
         opener.execute(() -> {
             Throwable error = null;
             try {
-                project.open(); // the costly step; safe off the UI thread (ProjectNode.open is synchronized)
+                project.open(); // the costly step; safe off the UI thread (ProjectSpaceView.open is synchronized)
             } catch (RuntimeException | Error e) {
                 error = e;
             }
@@ -109,7 +109,7 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
     }
 
     /** Back on the UI thread: clear the in-flight flag, record failure if any, and refresh the project's subtree. */
-    private void onOpened(ProjectNode project, Throwable error) {
+    private void onOpened(ProjectSpaceView project, Throwable error) {
         Control control = viewer == null ? null : viewer.getControl();
         if (control == null || control.isDisposed()) {
             return;
@@ -133,13 +133,13 @@ public final class WorkspaceContentProvider implements ITreeContentProvider {
 
     @Override
     public boolean hasChildren(Object element) {
-        if (element instanceof ProjectNode) {
+        if (element instanceof ProjectSpaceView) {
             return true; // may be empty; the navigator shows an expandable node (open happens on expansion)
         }
         return element instanceof StructuredEntry entry && entry.node().kind() == NodeKind.FOLDER;
     }
 
-    private static Object[] wrap(ProjectNode project, List<DirNode> nodes) {
+    private static Object[] wrap(ProjectSpaceView project, List<DirNode> nodes) {
         return nodes.stream().map(n -> new StructuredEntry(project, n)).toArray();
     }
 }

@@ -4,8 +4,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
@@ -82,7 +82,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
 
     @Test
     public void drivesTheExportAndImportHandlersEndToEnd() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
@@ -141,7 +141,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
 
     // ---- helpers -------------------------------------------------------------------------------------------------
 
-    private static void shareExtlibraryModel(WorkspaceModel workspace, RepositorySession session, String projectId) {
+    private static void shareExtlibraryModel(WorkspaceView workspace, RepositorySession session, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(projectId + ".xmi"));
@@ -150,12 +150,12 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         resource.getContents().add(library);
         Project project = mapper.toStructuredProject(resource, "Extended Library", EXTLibraryPackage.eNS_URI);
         workspace.createLocal(projectId, projectId, project);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
     }
 
-    private static void shareDynamicModel(WorkspaceModel workspace, RepositorySession session, EPackage metamodel,
+    private static void shareDynamicModel(WorkspaceView workspace, RepositorySession session, EPackage metamodel,
             String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
@@ -166,7 +166,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         resource.getContents().add(noteObject);
         Project project = mapper.toStructuredProject(resource, "Notes", DYNAMIC_NS_URI);
         workspace.createLocal(projectId, projectId, project);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
     }
@@ -187,7 +187,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         return pkg;
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

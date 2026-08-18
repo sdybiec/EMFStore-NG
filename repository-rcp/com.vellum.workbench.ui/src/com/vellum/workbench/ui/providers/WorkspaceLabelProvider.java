@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.providers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SyncEngineService;
@@ -34,7 +34,7 @@ public final class WorkspaceLabelProvider extends LabelProvider {
 
     @Override
     public String getText(Object element) {
-        if (element instanceof ProjectNode project) {
+        if (element instanceof ProjectSpaceView project) {
             String marker = project.hasUncommittedChanges() ? "> " : ""; // conventional dirty prefix (local or shared)
             String base = marker + project.localName() + " [" + project.state() + "]";
             if (!project.state().isOnServer()) {
@@ -74,7 +74,7 @@ public final class WorkspaceLabelProvider extends LabelProvider {
     @Override
     public Image getImage(Object element) {
         ISharedImages images = PlatformUI.getWorkbench().getSharedImages();
-        if (element instanceof ProjectNode project) {
+        if (element instanceof ProjectSpaceView project) {
             Image folder = images.getImage(ISharedImages.IMG_OBJ_FOLDER);
             return project.hasUncommittedChanges() ? dirtyFolderIcon(folder) : folder;
         }

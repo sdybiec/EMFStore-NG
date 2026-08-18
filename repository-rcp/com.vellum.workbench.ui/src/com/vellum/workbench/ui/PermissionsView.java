@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
 import com.humanfactor.emf.repository.security.Role;
@@ -156,17 +156,17 @@ public final class PermissionsView extends ViewPart {
 
     private void onSelection(IWorkbenchPart part, org.eclipse.jface.viewers.ISelection selection) {
         if (part != this) {
-            ProjectNode project = resolveProject(selection);
+            ProjectSpaceView project = resolveProject(selection);
             if (project != null && !project.projectId().equals(projectId)) {
                 showFor(project);
             }
         }
     }
 
-    private static ProjectNode resolveProject(org.eclipse.jface.viewers.ISelection selection) {
+    private static ProjectSpaceView resolveProject(org.eclipse.jface.viewers.ISelection selection) {
         if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
             Object first = structured.getFirstElement();
-            if (first instanceof ProjectNode project) {
+            if (first instanceof ProjectSpaceView project) {
                 return project;
             }
             if (first instanceof StructuredEntry entry) {
@@ -177,7 +177,7 @@ public final class PermissionsView extends ViewPart {
     }
 
     /** Bind the permissions table to {@code project} explicitly (Model Explorer's Permissions action) — active session. */
-    public void showProject(ProjectNode project) {
+    public void showProject(ProjectSpaceView project) {
         showFor(project);
     }
 
@@ -190,7 +190,7 @@ public final class PermissionsView extends ViewPart {
         showFor(projectId, session);
     }
 
-    private void showFor(ProjectNode project) {
+    private void showFor(ProjectSpaceView project) {
         showFor(project == null ? null : project.projectId(), WorkbenchSession.repositorySession());
     }
 

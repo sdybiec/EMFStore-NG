@@ -1,6 +1,6 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -28,14 +28,14 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * project — the source the {@link com.vellum.workbench.ui.session.WorkbenchSession Share} action promotes to a server. It
  * resolves the model's metamodel through the M2 registry ({@link WorkbenchMetamodels}), maps the resource to a
  * versioned {@link Project} with the same {@link EmfModelMapper} the reflective editor uses, and registers it via
- * the kit's {@link WorkspaceModel#createLocal}. No server connection required.
+ * the kit's {@link WorkspaceView#createLocal}. No server connection required.
  */
 public final class ImportModelHandler extends AbstractHandler {
 
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         if (workspace == null || !workspace.isLoaded()) {
             MessageDialog.openError(shell, "Import Model", "The workspace is not ready yet.");
             return null;

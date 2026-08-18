@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.providers;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 
 /**
  * A transient placeholder shown under a project while its project space is being materialized on a background
@@ -11,5 +11,5 @@ import com.humanfactor.emf.repository.clientkit.ProjectNode;
  *
  * <p>Identity is by owning project so the viewer treats the placeholder as stable across refreshes.
  */
-public record LoadingNode(ProjectNode project) {
+public record LoadingNode(ProjectSpaceView project) {
 }

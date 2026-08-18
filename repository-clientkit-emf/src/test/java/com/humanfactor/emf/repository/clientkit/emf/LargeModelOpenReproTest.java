@@ -2,8 +2,8 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import java.nio.file.Path;
@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Characterizes {@code ProjectNode.open()} for a large checked-out model — the path that materializes a project's
+ * Characterizes {@code ProjectSpaceView.open()} for a large checked-out model — the path that materializes a project's
  * durable snapshot from disk. A Gutenberg-scale library (23,301 writers) checkpoints and reopens with its content
  * intact, so a model this size round-trips through the durable store.
  *
@@ -50,16 +50,16 @@ class LargeModelOpenReproTest {
         buildLibrary(library, authored, WRITERS);
         Project structured = mapper.toStructuredProject(authored, "Gutenberg Library", library.getNsURI());
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+        WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
         workspace.createLocal("gutenberg-library", "Gutenberg Library", structured); // durable checkpoint
         workspace.persist();
 
         // Fresh workspace → the node is unopened, exactly like a checkout restored at launch. open() reads the
         // Java-serialized snapshot back (the path that froze/crashed the UI thread before it was moved off it).
-        WorkspaceModel reloaded = WorkspaceModel.atRoot(root);
+        WorkspaceView reloaded = WorkspaceView.atRoot(root);
         reloaded.restore();
-        ProjectNode node = reloaded.project("Gutenberg Library").orElseThrow();
+        ProjectSpaceView node = reloaded.project("Gutenberg Library").orElseThrow();
         Project reopened = node.open().project();
 
         assertTrue(reopened.contains(ModelElementId.fromString("library")), "the library root round-tripped");

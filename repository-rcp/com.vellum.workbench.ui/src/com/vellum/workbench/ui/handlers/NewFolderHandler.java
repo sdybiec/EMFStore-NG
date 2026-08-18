@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.commands.AbstractHandler;
@@ -23,7 +23,7 @@ public final class NewFolderHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        ProjectNode project = BlobActions.selectedProject(event);
+        ProjectSpaceView project = BlobActions.selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "New Folder", "Select a project or folder.");
             return null;

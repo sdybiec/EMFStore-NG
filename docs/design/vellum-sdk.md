@@ -297,9 +297,13 @@ The two name clashes are **reconciled** (ADR 0011 phase 4). The workbench login 
 `ServerInfo` + `UserSession` with `login`/`logout` — is now **`ServerSession`**, distinct from the SDK's transport
 seam `client.workspace.ServerConnection` (endpoint + share/checkout/sync). The blob-with-content carried inside an
 export bundle is now **`client.workspace.exchange.BundledBlob`**, distinct from the transport `api.BlobRef` (the bare
-content-addressed reference). Still open: the neutral layer has no `WorkspaceModel`/`ProjectNode` — those names are
-RCP-only; the neutral equivalents are `Workspace` + `ProjectSpaceHandle`/`ProjectSpace`, which the façade should
-unify under one workspace API. The public artifact/module boundary is **settled** (ADR 0011 phase 4): a `vellum-sdk`
+content-addressed reference). The workspace vocabulary is now **unified** on the SDK's `Workspace`/`ProjectSpace`
+naming: the clientkit's observable view-models — formerly `WorkspaceModel`/`ProjectNode` — are **`WorkspaceView`** (an
+observable view over the SDK `Workspace` registry, holding lifecycle `ProjectState` and firing `WorkspaceEvent`s) and
+**`ProjectSpaceView`** (an observable view over one `ProjectSpaceHandle`, lazily materializing its `ProjectSpace`). One
+`Workspace`/`ProjectSpace` vocabulary now runs from the SDK spine through the view-model tier; the headless
+`WorkspaceSdk` façade (§3.1) and the observable `WorkspaceView` are the two tiers over the same registry, no longer
+named in two disjoint dialects. The public artifact/module boundary is **settled** (ADR 0011 phase 4): a `vellum-sdk`
 aggregate now re-exports the neutral spine as one dependency, with `vellum-sdk-emf`/`vellum-sdk-jsonld` adding a
 binding (§7). JPMS module names remain an open decision.
 

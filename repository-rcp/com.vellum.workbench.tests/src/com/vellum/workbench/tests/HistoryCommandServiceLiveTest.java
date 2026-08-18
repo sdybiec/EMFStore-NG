@@ -3,8 +3,8 @@ package com.vellum.workbench.tests;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
@@ -97,7 +97,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
 
     @Test
     public void exportAndImportCommandsRunThroughTheCommandService() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // Boot, connect, and share — sharing makes alice the project's ADMIN (export is admin-gated).
@@ -110,7 +110,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
 
         String projectId = uniqueProjectId(workspace, "command-scenario");
         provisionLocalModel(workspace, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () -> {
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
             WorkbenchSession.setRepositorySession(session);
@@ -261,7 +261,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         };
     }
 
-    private static void provisionLocalModel(WorkspaceModel workspace, String projectId) {
+    private static void provisionLocalModel(WorkspaceView workspace, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(projectId + ".xmi"));
@@ -272,7 +272,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         workspace.createLocal(projectId, projectId, project);
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

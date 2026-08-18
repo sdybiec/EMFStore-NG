@@ -4,8 +4,8 @@ import com.humanfactor.emf.repository.clientkit.emf.MetamodelResolver;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
@@ -13,7 +13,7 @@ import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
-import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
+import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -61,13 +61,13 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * from {@code checkoutVersion} — a point-in-time snapshot — and opens it read-only: no editing domain, no change
  * recorder, never dirty. It is a viewer over history; nothing it shows flows back to the workspace or the server.
  *
- * <p><b>Live refresh</b> (realtime auto-update): a live editor implements {@link WorkspaceModelEditor} so the
+ * <p><b>Live refresh</b> (realtime auto-update): a live editor implements {@link WorkspaceViewEditor} so the
  * {@code AutoUpdateService} can re-materialize it after a remote commit advances its {@code ProjectSpace} — the
  * editor and the auto-updater share the same cached space, so {@link #reload()} rebuilds the EMF resource from the
  * merged state. Read-only historical editors do not track the workspace and ignore the call.
  */
 public final class ReflectiveModelEditor extends EditorPart
-        implements WorkspaceModelEditor, IEditingDomainProvider, IMenuListener {
+        implements WorkspaceViewEditor, IEditingDomainProvider, IMenuListener {
 
     // Above this many elements, opening the editor reveals only the roots (collapsed) instead of expanding to show
     // every child, so a large model does not render tens of thousands of tree rows at open. Small models still
@@ -115,7 +115,7 @@ public final class ReflectiveModelEditor extends EditorPart
                 return;
             }
             // Fallback (reload, or an open that did not pre-materialize): build on the current thread.
-            ProjectNode project = liveProjectNode(modelInput.projectId());
+            ProjectSpaceView project = liveProjectSpaceView(modelInput.projectId());
             if (project == null) {
                 throw new PartInitException("Project is not checked out: " + modelInput.projectId());
             }
@@ -129,8 +129,8 @@ public final class ReflectiveModelEditor extends EditorPart
     }
 
     /** The checked-out node for {@code projectId} in the current workspace, or {@code null} if it is not checked out. */
-    static ProjectNode liveProjectNode(String projectId) {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+    static ProjectSpaceView liveProjectSpaceView(String projectId) {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         return workspace == null ? null : workspace.projects().stream()
                 .filter(candidate -> candidate.projectId().equals(projectId))
                 .findFirst().orElse(null);
@@ -143,7 +143,7 @@ public final class ReflectiveModelEditor extends EditorPart
      * {@link ReflectiveModelEditorInput}, so a large model shows progress instead of freezing the UI in {@code init}.
      */
     static PreparedLiveModel materialize(String projectId, String resourceName, EPackage metamodel) {
-        ProjectNode project = liveProjectNode(projectId);
+        ProjectSpaceView project = liveProjectSpaceView(projectId);
         if (project == null) {
             throw new IllegalStateException("Project is not checked out: " + projectId);
         }

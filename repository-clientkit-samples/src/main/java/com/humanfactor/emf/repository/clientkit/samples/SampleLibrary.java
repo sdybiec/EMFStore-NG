@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.samples;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.model.Project;
@@ -104,7 +104,7 @@ public final class SampleLibrary {
      * {@code workspace} under {@code projectId}. The returned node is the source a subsequent Share promotes to a
      * server. The workspace must be loaded.
      */
-    public ProjectNode provisionLocal(WorkspaceModel workspace, MetamodelRegistry registry, String projectId) {
+    public ProjectSpaceView provisionLocal(WorkspaceView workspace, MetamodelRegistry registry, String projectId) {
         Objects.requireNonNull(workspace, "workspace");
         Objects.requireNonNull(projectId, "projectId");
         register(registry);

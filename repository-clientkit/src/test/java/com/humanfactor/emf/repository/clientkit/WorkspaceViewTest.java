@@ -27,10 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Headless coverage of the SWT-free {@link WorkspaceModel} (drill-down {@code vellum-rcp-scaffolding-and-shell.md}
+ * Headless coverage of the SWT-free {@link WorkspaceView} (drill-down {@code vellum-rcp-scaffolding-and-shell.md}
  * §11): restore/persist over a fake {@link WorkspaceStore}, lazy-once open, derived state, and change events.
  */
-class WorkspaceModelTest {
+class WorkspaceViewTest {
 
     private static ProjectSpaceHandle local(String name) {
         return new ProjectSpaceHandle("id-" + name, name, null, VersionId.of("v0"), Path.of("/state/" + name));
@@ -45,8 +45,8 @@ class WorkspaceModelTest {
         return new ServerInfo(id, "localhost", 8443, Protocol.HTTPS, "repo");
     }
 
-    private static WorkspaceModel modelOver(FakeStore store) {
-        return new WorkspaceModel(new WorkspaceLocator(store));
+    private static WorkspaceView modelOver(FakeStore store) {
+        return new WorkspaceView(new WorkspaceLocator(store));
     }
 
     @Test
@@ -55,7 +55,7 @@ class WorkspaceModelTest {
         store.workspace.addServer(server("srv"));
         store.workspace.addHandle(local("Drafts"));
         store.workspace.addHandle(checkedOut("Clients", "srv"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
 
         List<WorkspaceEvent> events = new ArrayList<>();
         model.addListener(events::add);
@@ -73,9 +73,9 @@ class WorkspaceModelTest {
     void openIsLazyCachedAndFiresExactlyOnce() {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(checkedOut("Clients", "srv"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
-        ProjectNode node = model.project("Clients").orElseThrow();
+        ProjectSpaceView node = model.project("Clients").orElseThrow();
 
         List<WorkspaceEvent> opened = new ArrayList<>();
         model.addListener(e -> {
@@ -101,9 +101,9 @@ class WorkspaceModelTest {
     void dirtyTracksPendingOperations() {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(checkedOut("Clients", "srv"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
-        ProjectNode node = model.project("Clients").orElseThrow();
+        ProjectSpaceView node = model.project("Clients").orElseThrow();
 
         assertFalse(node.hasUncommittedChanges(), "closed project reports clean");
         node.directory().createFolder("", "Fiction"); // a recorded structure edit
@@ -113,7 +113,7 @@ class WorkspaceModelTest {
     @Test
     void addProjectUpsertsAndFiresAdded() {
         FakeStore store = new FakeStore();
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
 
         List<WorkspaceEvent> added = new ArrayList<>();
@@ -123,7 +123,7 @@ class WorkspaceModelTest {
             }
         });
 
-        ProjectNode node = model.addProject(local("Sandbox"), ProjectState.LOCAL);
+        ProjectSpaceView node = model.addProject(local("Sandbox"), ProjectState.LOCAL);
         assertEquals(1, model.projects().size());
         assertEquals("Sandbox", node.localName());
         assertEquals(1, added.size());
@@ -133,9 +133,9 @@ class WorkspaceModelTest {
     void setStateTransitionsAndFires() {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(local("Drafts"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
-        ProjectNode node = model.project("Drafts").orElseThrow();
+        ProjectSpaceView node = model.project("Drafts").orElseThrow();
 
         List<WorkspaceEvent> changed = new ArrayList<>();
         model.addListener(e -> {
@@ -152,7 +152,7 @@ class WorkspaceModelTest {
     @Test
     void persistDelegatesToStore() {
         FakeStore store = new FakeStore();
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
         model.persist();
         assertSame(store.workspace, store.persisted, "the loaded registry is what gets flushed");
@@ -163,12 +163,12 @@ class WorkspaceModelTest {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(local("Drafts"));
         store.workspace.addHandle(local("Clients"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
         List<WorkspaceEvent> events = new ArrayList<>();
         model.addListener(events::add);
 
-        ProjectNode drafts = model.project("Drafts").orElseThrow();
+        ProjectSpaceView drafts = model.project("Drafts").orElseThrow();
         model.remove(drafts);
 
         assertTrue(model.project("Drafts").isEmpty(), "the node is gone from the model");
@@ -180,7 +180,7 @@ class WorkspaceModelTest {
         assertEquals(drafts, events.get(events.size() - 1).project());
 
         // Survives a reload: a fresh model over the same store no longer lists it.
-        WorkspaceModel reopened = modelOver(store);
+        WorkspaceView reopened = modelOver(store);
         reopened.restore();
         assertTrue(reopened.project("Drafts").isEmpty(), "removal persists across a restart");
         assertTrue(reopened.project("Clients").isPresent(), "siblings are untouched");
@@ -193,9 +193,9 @@ class WorkspaceModelTest {
         // project in the same directory later fails with "cannot enable durability at <dir>".
         FakeStore store = new FakeStore();
         store.workspace.addHandle(local("Drafts"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
-        ProjectNode drafts = model.project("Drafts").orElseThrow();
+        ProjectSpaceView drafts = model.project("Drafts").orElseThrow();
         model.open(drafts);
         assertTrue(drafts.isOpen(), "materialized before removal");
 
@@ -210,13 +210,13 @@ class WorkspaceModelTest {
         FakeStore store = new FakeStore();
         store.workspace.addHandle(local("Drafts"));
         store.workspace.addHandle(local("Clients"));
-        WorkspaceModel model = modelOver(store);
+        WorkspaceView model = modelOver(store);
         model.restore();
         List<WorkspaceEvent> events = new ArrayList<>();
         model.addListener(events::add);
 
-        ProjectNode drafts = model.project("Drafts").orElseThrow();
-        ProjectNode renamed = model.rename(drafts, "Sketches");
+        ProjectSpaceView drafts = model.project("Drafts").orElseThrow();
+        ProjectSpaceView renamed = model.rename(drafts, "Sketches");
 
         assertEquals("Sketches", renamed.localName());
         assertEquals(drafts.projectId(), renamed.projectId(), "the server identity (projectId) is unchanged");
@@ -230,14 +230,14 @@ class WorkspaceModelTest {
         assertThrows(IllegalArgumentException.class, () -> model.rename(renamed, "Clients"),
                 "a name already in use is rejected");
 
-        WorkspaceModel reopened = modelOver(store);
+        WorkspaceView reopened = modelOver(store);
         reopened.restore();
         assertTrue(reopened.project("Sketches").isPresent(), "the rename persists across a restart");
     }
 
     @Test
     void accessorsAreEmptyBeforeRestoreAndPersistRequiresRestore() {
-        WorkspaceModel model = modelOver(new FakeStore());
+        WorkspaceView model = modelOver(new FakeStore());
         assertTrue(model.projects().isEmpty());
         assertTrue(model.servers().isEmpty());
         assertFalse(model.isLoaded());

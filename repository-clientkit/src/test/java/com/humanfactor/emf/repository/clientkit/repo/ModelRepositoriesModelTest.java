@@ -14,7 +14,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Headless coverage of {@link ModelRepositoriesModel} (drill-down {@code vellum-rcp-share-checkout.md} §7):
  * login-gated listing, cross-referencing locally checked-out projects, branch lookup, and delete-then-refresh —
- * all over a fake {@link RepositoryGateway} and an in-memory {@link WorkspaceModel}.
+ * all over a fake {@link RepositoryGateway} and an in-memory {@link WorkspaceView}.
  */
 class ModelRepositoriesModelTest {
 
@@ -39,13 +39,13 @@ class ModelRepositoriesModelTest {
     private static final Credentials CREDS = new Credentials("alice", "pw");
     private static final SessionAuthenticator OK = creds -> SessionId.create();
 
-    private static WorkspaceModel workspaceWithLocal(String... projectIds) {
+    private static WorkspaceView workspaceWithLocal(String... projectIds) {
         FakeStore store = new FakeStore();
         for (String id : projectIds) {
             store.workspace.addHandle(new ProjectSpaceHandle(id, "local-" + id, new ServerRef("srv"),
                     VersionId.of("v1"), Path.of("/state/" + id)));
         }
-        WorkspaceModel model = new WorkspaceModel(new WorkspaceLocator(store));
+        WorkspaceView model = new WorkspaceView(new WorkspaceLocator(store));
         model.restore();
         return model;
     }
@@ -59,7 +59,7 @@ class ModelRepositoriesModelTest {
     @Test
     void refreshRequiresLogin() {
         ModelRepositoriesModel model = new ModelRepositoriesModel(
-                new ServerSession(SERVER), new FakeGateway(), new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
+                new ServerSession(SERVER), new FakeGateway(), new WorkspaceView(new WorkspaceLocator(new FakeStore())));
         assertThrows(IllegalStateException.class, model::refresh);
     }
 
@@ -87,7 +87,7 @@ class ModelRepositoriesModelTest {
         FakeGateway gateway = new FakeGateway();
         gateway.projects.add(new RemoteProject("shared-1", VersionId.of("v5")));
         gateway.projects.add(new RemoteProject("remote-2", VersionId.of("v2")));
-        WorkspaceModel workspace = workspaceWithLocal("shared-1");
+        WorkspaceView workspace = workspaceWithLocal("shared-1");
 
         ModelRepositoriesModel model = new ModelRepositoriesModel(loggedIn(), gateway, workspace);
         int[] fired = {0};
@@ -109,7 +109,7 @@ class ModelRepositoriesModelTest {
         FakeGateway gateway = new FakeGateway();
         gateway.branches.addAll(List.of("trunk", "feature"));
         ModelRepositoriesModel model = new ModelRepositoriesModel(
-                loggedIn(), gateway, new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
+                loggedIn(), gateway, new WorkspaceView(new WorkspaceLocator(new FakeStore())));
         assertEquals(List.of("trunk", "feature"), model.branches("anything"));
     }
 
@@ -119,7 +119,7 @@ class ModelRepositoriesModelTest {
         gateway.projects.add(new RemoteProject("shared-1", VersionId.of("v5")));
         gateway.projects.add(new RemoteProject("remote-2", VersionId.of("v2")));
         ModelRepositoriesModel model = new ModelRepositoriesModel(
-                loggedIn(), gateway, new WorkspaceModel(new WorkspaceLocator(new FakeStore())));
+                loggedIn(), gateway, new WorkspaceView(new WorkspaceLocator(new FakeStore())));
         model.refresh();
 
         model.deleteProject("remote-2", "remote-2");
@@ -159,7 +159,7 @@ class ModelRepositoriesModelTest {
         }
     }
 
-    /** Minimal in-memory {@link WorkspaceStore} for building a WorkspaceModel. */
+    /** Minimal in-memory {@link WorkspaceStore} for building a WorkspaceView. */
     private static final class FakeStore implements WorkspaceStore {
         final Workspace workspace = new Workspace("test-ws", this);
 

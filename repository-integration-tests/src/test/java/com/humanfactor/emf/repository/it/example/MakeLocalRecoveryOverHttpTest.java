@@ -4,9 +4,9 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The Make Local recovery loop, end to end over real HTTP. A project is shared to a live server and committed to
  * (the owner grant lets it WRITE); the server is then <b>reset</b> — a fresh, empty server stands in for the wiped
  * one, exactly what "Reset Local Vellum" leaves behind — and the now-stranded project can no longer be committed over
- * the wire. {@link WorkspaceModel#makeLocal} demotes it back to a workspace-only LOCAL project, keeping its content,
+ * the wire. {@link WorkspaceView#makeLocal} demotes it back to a workspace-only LOCAL project, keeping its content,
  * and a re-Share puts it on the fresh server where commits work again. Every share/commit/checkout below is a real
  * request through {@link RepositoryHttpClient} to a {@link RepositoryHttpServer} that enforces ACLs.
  */
@@ -50,11 +50,11 @@ class MakeLocalRecoveryOverHttpTest {
     @Test
     void aStrandedProjectIsRecoveredByMakeLocalThenReShare(@TempDir Path workspaceRoot) {
         // ---- The workbench workspace (durable, client-side) — where makeLocal lives. ----
-        WorkspaceModel workspace = WorkspaceModel.atRoot(workspaceRoot);
+        WorkspaceView workspace = WorkspaceView.atRoot(workspaceRoot);
         workspace.restore();
         InMemoryProject imported = new InMemoryProject();
         imported.addElement(ModelElement.create(LIBRARY, "Library"));
-        ProjectNode node = workspace.createLocal(PROJECT, "Gutenberg Library", imported);
+        ProjectSpaceView node = workspace.createLocal(PROJECT, "Gutenberg Library", imported);
         say("imported a LOCAL project: " + node);
 
         // ---- 1) Share to the first server + commit an edit — over the wire, and it works. ----
@@ -62,7 +62,7 @@ class MakeLocalRecoveryOverHttpTest {
         try {
             RepositoryHttpClient alice1 = login(s1, "alice");
             VersionId root1 = alice1.share(PROJECT, node.open().project(), LOG); // grants alice ADMIN (owner)
-            ProjectNode shared = workspace.share(PROJECT, "Gutenberg Library", node.open().project(),
+            ProjectSpaceView shared = workspace.share(PROJECT, "Gutenberg Library", node.open().project(),
                     root1, new ServerRef("local"));
             say("shared to server #1 at " + root1.value() + " → " + shared.state());
             assertEquals(ProjectState.SHARED, shared.state());
@@ -85,7 +85,7 @@ class MakeLocalRecoveryOverHttpTest {
                 assertTrue(blocked, "a shared project cannot be committed once its server is gone");
 
                 // ---- 3) Make Local: demote back to LOCAL, keeping the content + the stranded edit. ----
-                ProjectNode local = workspace.makeLocal(shared);
+                ProjectSpaceView local = workspace.makeLocal(shared);
                 say("makeLocal → " + local.state() + " (origin cleared=" + (local.handle().origin() == null)
                         + ", baseVersion=" + local.handle().baseVersion().value() + ")");
                 assertEquals(ProjectState.LOCAL, local.state());
@@ -94,7 +94,7 @@ class MakeLocalRecoveryOverHttpTest {
 
                 // ---- 4) Re-Share to the fresh server — over the wire — and commits work again. ----
                 VersionId root2 = alice2.share(PROJECT, local.open().project(), LOG); // fresh v0 + owner grant
-                ProjectNode reshared = workspace.share(PROJECT, "Gutenberg Library", local.open().project(),
+                ProjectSpaceView reshared = workspace.share(PROJECT, "Gutenberg Library", local.open().project(),
                         root2, new ServerRef("local"));
                 say("re-shared to server #2 at " + root2.value() + " → " + reshared.state());
                 assertEquals(ProjectState.SHARED, reshared.state());

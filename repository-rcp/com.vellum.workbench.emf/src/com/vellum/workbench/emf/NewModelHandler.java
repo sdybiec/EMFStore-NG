@@ -2,7 +2,7 @@ package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.vellum.workbench.ui.ModelExplorerView;
 import com.vellum.workbench.ui.providers.StructuredEntry;
@@ -36,7 +36,7 @@ public final class NewModelHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        ProjectNode project = selectedProject(event);
+        ProjectSpaceView project = selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "New Model", "Select a project or folder.");
             return null;
@@ -121,11 +121,11 @@ public final class NewModelHandler extends AbstractHandler {
         return dialog.open() == Window.OK ? (EClass) dialog.getFirstResult() : null;
     }
 
-    private static ProjectNode selectedProject(ExecutionEvent event) {
+    private static ProjectSpaceView selectedProject(ExecutionEvent event) {
         ISelection selection = HandlerUtil.getCurrentSelection(event);
         if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
             Object first = structured.getFirstElement();
-            if (first instanceof ProjectNode project) {
+            if (first instanceof ProjectSpaceView project) {
                 return project;
             }
             if (first instanceof StructuredEntry entry) {

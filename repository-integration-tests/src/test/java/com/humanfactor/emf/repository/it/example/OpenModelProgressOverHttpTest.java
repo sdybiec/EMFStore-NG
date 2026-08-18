@@ -4,8 +4,8 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -101,14 +101,14 @@ class OpenModelProgressOverHttpTest {
         alice.login("alice", "pw");
         alice.share(PROJECT, structured, LOG);
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+        WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
         CheckoutResult checkout = alice.checkout(PROJECT, Branch.DEFAULT);
         workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv"));
         workspace.persist();
-        WorkspaceModel restarted = WorkspaceModel.atRoot(root);
+        WorkspaceView restarted = WorkspaceView.atRoot(root);
         restarted.restore();
-        ProjectNode node = restarted.project(PROJECT).orElseThrow();
+        ProjectSpaceView node = restarted.project(PROJECT).orElseThrow();
         assertFalse(node.isOpen(), "a restored checkout starts unopened, like a project at launch");
         say("checked out " + PROJECT + " over HTTP; node unopened");
 

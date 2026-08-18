@@ -9,7 +9,7 @@ import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.HistoryBrowserView;
 import com.vellum.workbench.ui.ModelExplorerView;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
-import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
+import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Shell;
@@ -52,7 +52,7 @@ public final class WorkbenchAutoUpdateReactions implements AutoUpdateReactions {
         }
         for (IEditorReference reference : window.getActivePage().getEditorReferences()) {
             IEditorPart editor = reference.getEditor(false); // don't restore editors that were never opened
-            if (editor instanceof WorkspaceModelEditor workspaceEditor) {
+            if (editor instanceof WorkspaceViewEditor workspaceEditor) {
                 workspaceEditor.reloadIfShowing(projectId);
             }
         }

@@ -58,7 +58,7 @@ tree is the *catalog*; the verbs live in commands.
 | Aspect | EMFStore | Vellum |
 |---|---|---|
 | Root nodes | **N** `ServerInfo` roots (one per registered repository) | **1** `RepositoryServerNode` (doc: "room for several later") |
-| Child nodes | `ProjectInfo` (remote project), parent via EMF containment `eContainer()` | `RemoteProjectEntry` (remote `RemoteProject` ⨯ local `ProjectNode`) |
+| Child nodes | `ProjectInfo` (remote project), parent via EMF containment `eContainer()` | `RemoteProjectEntry` (remote `RemoteProject` ⨯ local `ProjectSpaceView`) |
 | Input holder | ECP navigator input | private `RepositoryRoot` record (guards a `localhost→localhost→…` recursion / stack overflow) |
 | Label model | EMF `AdapterFactoryLabelProvider` (`ESBrowserLabelProvider`) | plain `LabelProvider` (`ServerTreeLabels`) |
 | Server label | `<url> [<name>]` | `<host>` (+ ` [id]` when configured id ≠ host) |
@@ -96,9 +96,9 @@ runtime EMFStore's browser has no equivalent of.
 
 | Feature | EMFStore | Vellum |
 |---|---|---|
-| Create **remote** project | ✅ true create-empty-on-server — `CreateProjectOnServerHandler` → `server.createRemoteProject(name)` (admin + logged in) | 🔸 **composed** — New Project… = `WorkspaceModel.createLocal` + `ShareActions.shareLocal` (mints v0, caller becomes ADMIN); no bare create-on-wire primitive |
+| Create **remote** project | ✅ true create-empty-on-server — `CreateProjectOnServerHandler` → `server.createRemoteProject(name)` (admin + logged in) | 🔸 **composed** — New Project… = `WorkspaceView.createLocal` + `ShareActions.shareLocal` (mints v0, caller becomes ADMIN); no bare create-on-wire primitive |
 | Create **local** project | ✅ workspace-level command (`UICreateLocalProjectController`) | ✅ New Local Project… (offline; shows in Model Explorer, not this view) |
-| **Share** local → server | ✅ but on `ProjectSpace`/ECP navigator selection, not the RepositoryView popup | ✅ but on **Model Explorer** `ProjectNode` (`ProjectState.LOCAL`), not this view; calls `refreshAllAsync` so the promoted project appears |
+| **Share** local → server | ✅ but on `ProjectSpace`/ECP navigator selection, not the RepositoryView popup | ✅ but on **Model Explorer** `ProjectSpaceView` (`ProjectState.LOCAL`), not this view; calls `refreshAllAsync` so the promoted project appears |
 | **Checkout** (HEAD) | ✅ `UICheckoutController`; prompts local name | ✅ `CheckoutHandler` at `Branch.DEFAULT` |
 | **Checkout Branch…** | ✅ `BranchSelectionDialog` then checkout branch head | ✅ `CheckoutBranchHandler` — `ElementListSelectionDialog` over `client.branches(projectId)` |
 | **Delete on server** | ✅ `UIDeleteRemoteProjectController` + confirm (admin) | ✅ `DeleteProjectHandler` + **typed-confirmation** (retype the project id) (admin) |

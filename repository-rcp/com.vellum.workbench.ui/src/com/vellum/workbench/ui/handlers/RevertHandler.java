@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.services.AutoUpdateService;
 import org.eclipse.core.commands.AbstractHandler;
@@ -22,7 +22,7 @@ public final class RevertHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        ProjectNode project = BlobActions.selectedProject(event);
+        ProjectSpaceView project = BlobActions.selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "Revert Local Changes", "Select a project in the Model Explorer.");
             return null;

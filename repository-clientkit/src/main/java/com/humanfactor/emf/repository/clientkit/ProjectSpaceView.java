@@ -18,7 +18,7 @@ import java.util.Objects;
  * <p>Materialization is deferred: {@link #open()} asks the {@link WorkspaceLocator} to open the handle on first
  * use and caches the result, so restoring a workspace does not read every project's snapshot up front.
  */
-public final class ProjectNode {
+public final class ProjectSpaceView {
 
     private final ProjectSpaceHandle handle;
     private final WorkspaceLocator locator;
@@ -29,7 +29,7 @@ public final class ProjectNode {
     private volatile ProjectSpace projectSpace; // null until opened
     private volatile DirectoryFacade directory; // null until opened
 
-    ProjectNode(ProjectSpaceHandle handle, ProjectState state, WorkspaceLocator locator) {
+    ProjectSpaceView(ProjectSpaceHandle handle, ProjectState state, WorkspaceLocator locator) {
         this.handle = Objects.requireNonNull(handle, "handle");
         this.state = Objects.requireNonNull(state, "state");
         this.locator = Objects.requireNonNull(locator, "locator");
@@ -59,15 +59,15 @@ public final class ProjectNode {
     /**
      * A sibling node over {@code newHandle} in {@code newState} that <b>adopts this node's already-open project
      * space</b> (and directory) instead of reopening the handle. Used by in-place lifecycle transitions — Share
-     * (LOCAL&nbsp;→&nbsp;SHARED) and {@link WorkspaceModel#makeLocal} (demotion) — where the project's identity
+     * (LOCAL&nbsp;→&nbsp;SHARED) and {@link WorkspaceView#makeLocal} (demotion) — where the project's identity
      * changes (a new handle: origin gained or cleared, base version reset) but its <em>content</em> does not. An
      * editor or handler holding this project's live {@link ProjectSpace} keeps recording into the very same space
      * across the transition, so edits are never stranded on a discarded space (which would make Commit report
      * "nothing to commit"). If this node was never opened the space carries over as {@code null} and the sibling
      * opens the (shared {@code stateDir}) handle lazily on first use, exactly as a fresh node would.
      */
-    ProjectNode rehandle(ProjectSpaceHandle newHandle, ProjectState newState) {
-        ProjectNode sibling = new ProjectNode(newHandle, newState, locator);
+    ProjectSpaceView rehandle(ProjectSpaceHandle newHandle, ProjectState newState) {
+        ProjectSpaceView sibling = new ProjectSpaceView(newHandle, newState, locator);
         sibling.projectSpace = this.projectSpace; // adopt the live space (may be null if never opened)
         sibling.directory = this.directory;
         return sibling;
@@ -109,7 +109,7 @@ public final class ProjectNode {
 
     /**
      * Release the materialized project space, if any: closes its durable pending-log handle and forgets it (and the
-     * directory overlay), so a later {@link #open()} re-materializes a fresh space. Used by {@link WorkspaceModel#remove}
+     * directory overlay), so a later {@link #open()} re-materializes a fresh space. Used by {@link WorkspaceView#remove}
      * to drop the open file handle before deleting the project's state directory — otherwise the handle keeps
      * {@code pending.log} locked (notably on Windows), the best-effort delete cannot remove it, and re-creating a
      * project in the same directory later fails to enable durability. Idempotent; a never-opened node is a no-op.
@@ -139,6 +139,6 @@ public final class ProjectNode {
 
     @Override
     public String toString() {
-        return "ProjectNode[" + localName() + " (" + projectId() + "), " + state + "]";
+        return "ProjectSpaceView[" + localName() + " (" + projectId() + "), " + state + "]";
     }
 }

@@ -2,7 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.commands.AbstractHandler;
@@ -28,7 +28,7 @@ public final class DeleteModelHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Delete Model", "Select a model to delete.");
             return null;
         }
-        ProjectNode project = entry.project();
+        ProjectSpaceView project = entry.project();
         String modelName = entry.node().name();
 
         boolean confirmed = MessageDialog.openConfirm(shell, "Delete Model",

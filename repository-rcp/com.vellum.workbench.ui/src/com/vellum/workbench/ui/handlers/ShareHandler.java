@@ -1,8 +1,8 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.actions.ShareActions;
@@ -20,7 +20,7 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * The Share action (M4; drill-down {@code vellum-rcp-share-checkout.md} §4): promotes the local project selected in
  * the Model Explorer to the connected server. It sends the project's current content through {@code client.share}
  * (which mints v0 and makes the sharer the project ADMIN — what project-owner ACL, M8, builds on), then transitions
- * the workspace node to SHARED at v0 through the kit's {@link WorkspaceModel#share}. Only a {@code LOCAL} project can
+ * the workspace node to SHARED at v0 through the kit's {@link WorkspaceView#share}. Only a {@code LOCAL} project can
  * be shared; a project already on a server is left alone.
  */
 public final class ShareHandler extends AbstractHandler {
@@ -33,7 +33,7 @@ public final class ShareHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Share", "Connect to a server first.");
             return null;
         }
-        ProjectNode node = BlobActions.selectedProject(event);
+        ProjectSpaceView node = BlobActions.selectedProject(event);
         if (node == null) {
             MessageDialog.openInformation(shell, "Share", "Select a local project in the Model Explorer.");
             return null;
@@ -54,7 +54,7 @@ public final class ShareHandler extends AbstractHandler {
             return null;
         }
 
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         try {
             VersionId root = ShareActions.shareLocal(session, workspace, node, projectId, dialog.message());
             MessageDialog.openInformation(shell, "Share",

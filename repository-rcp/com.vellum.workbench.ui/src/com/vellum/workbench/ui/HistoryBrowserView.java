@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGraphLayout;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
@@ -65,7 +65,7 @@ public final class HistoryBrowserView extends ViewPart {
     private HistoryGraphPainter graphPainter;      // paints the version graph in the Branches column
     private HistoryGraphLayout graphLayout;        // the current rows' graph geometry (rebuilt on every input)
     private HistoryModel history;
-    private ProjectNode boundProject; // the project the browser is currently showing history for, or null
+    private ProjectSpaceView boundProject; // the project the browser is currently showing history for, or null
     private ModelElementId elementScope;  // when set, only versions that touch this element are shown (§8)
     private String elementScopeLabel;
     private final Runnable changeListener = this::refreshRowsAsync;
@@ -286,15 +286,15 @@ public final class HistoryBrowserView extends ViewPart {
         }
     }
 
-    private ProjectNode currentSelection() {
+    private ProjectSpaceView currentSelection() {
         return resolveProject(getSite().getPage().getSelection());
     }
 
     /** Resolves a workbench selection to the project it belongs to (a project node, or a node under one). */
-    private static ProjectNode resolveProject(org.eclipse.jface.viewers.ISelection selection) {
+    private static ProjectSpaceView resolveProject(org.eclipse.jface.viewers.ISelection selection) {
         if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
             Object first = structured.getFirstElement();
-            if (first instanceof ProjectNode project) {
+            if (first instanceof ProjectSpaceView project) {
                 return project;
             }
             if (first instanceof StructuredEntry entry) {
@@ -305,7 +305,7 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     /** Rebinds the history to {@code project} (or clears it), building the model from the connected session. */
-    private void showFor(ProjectNode project) {
+    private void showFor(ProjectSpaceView project) {
         detachHistory();
         elementScope = null; // a fresh binding drops any element scope; scopeToElement re-applies after binding
         elementScopeLabel = null;
@@ -335,12 +335,12 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     /** The project whose history is currently shown, or {@code null} — the id an Open-Version action checks out from. */
-    public ProjectNode boundProject() {
+    public ProjectSpaceView boundProject() {
         return boundProject;
     }
 
     /** Bind the browser to {@code project} explicitly — used by the Model Explorer's Show History action. */
-    public void showProject(ProjectNode project) {
+    public void showProject(ProjectSpaceView project) {
         showFor(project);
     }
 
@@ -368,7 +368,7 @@ public final class HistoryBrowserView extends ViewPart {
      * versions whose change set touches the element are shown. Binds to the project first, so it applies regardless of
      * what the browser is currently showing.
      */
-    public void scopeToElement(ProjectNode project, ModelElementId element, String label) {
+    public void scopeToElement(ProjectSpaceView project, ModelElementId element, String label) {
         showFor(project);
         if (history == null) {
             return; // the project has no history (never checked out) — nothing to scope

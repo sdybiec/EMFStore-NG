@@ -1,6 +1,6 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.HistoryBrowserView;
@@ -47,7 +47,7 @@ public final class OpenVersionHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Open Version", "Select a version in the History Browser.");
             return null;
         }
-        ProjectNode project = view.boundProject();
+        ProjectSpaceView project = view.boundProject();
 
         // Phase 4 (ADR 0008): resolve the metamodel from the id persisted with the project at share time, so a
         // project shared with a recorded metamodel opens with no prompt. The prompt survives only as a fallback for a

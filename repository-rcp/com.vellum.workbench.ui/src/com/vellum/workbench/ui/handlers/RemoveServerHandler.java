@@ -31,7 +31,7 @@ public final class RemoveServerHandler extends AbstractHandler {
         Shell shell = HandlerUtil.getActiveShell(event);
         SavedServer saved = node.saved();
 
-        if (Checkouts.checkedOutFrom(WorkbenchSession.workspaceModel(), saved.host())) {
+        if (Checkouts.checkedOutFrom(WorkbenchSession.workspaceView(), saved.host())) {
             MessageDialog.openInformation(shell, "Remove Server",
                     "Projects checked out from " + saved.label() + " are still in the workspace.\n\n"
                             + "Remove those local checkouts first, then remove the server.");

@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.version.Branch;
 import com.vellum.workbench.ui.actions.BlobActions;
@@ -32,7 +32,7 @@ public final class SwitchBranchHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Switch Branch", "Connect to a server first.");
             return null;
         }
-        ProjectNode node = BlobActions.selectedProject(event);
+        ProjectSpaceView node = BlobActions.selectedProject(event);
         if (node == null) {
             MessageDialog.openInformation(shell, "Switch Branch", "Select a project in the Model Explorer.");
             return null;

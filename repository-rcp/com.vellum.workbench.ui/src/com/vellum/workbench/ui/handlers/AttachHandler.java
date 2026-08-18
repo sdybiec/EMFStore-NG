@@ -1,7 +1,7 @@
 package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.providers.StructuredEntry;
@@ -28,9 +28,9 @@ public final class AttachHandler extends AbstractHandler {
         Shell shell = HandlerUtil.getActiveShell(event);
         Object first = BlobActions.firstElement(event);
 
-        ProjectNode project;
+        ProjectSpaceView project;
         String folder;
-        if (first instanceof ProjectNode node) {
+        if (first instanceof ProjectSpaceView node) {
             project = node;
             folder = "";
         } else if (first instanceof StructuredEntry entry && entry.node().kind() == NodeKind.FOLDER) {

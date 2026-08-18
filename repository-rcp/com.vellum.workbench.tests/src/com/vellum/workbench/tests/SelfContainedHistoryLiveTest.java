@@ -7,8 +7,8 @@ import static org.junit.Assert.assertTrue;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
@@ -87,7 +87,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
 
     @Test
     public void aSelfContainedExportReImportsOnAWorkbenchThatLacksTheMetamodel() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // A dynamic metamodel the workbench does not have out of the box — so "lacks it" is real, not staged.
@@ -106,7 +106,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
 
         String projectId = uniqueProjectId(workspace, "notes-scenario");
         provisionDynamicModel(workspace, metamodel, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
 
@@ -175,7 +175,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
         return pkg;
     }
 
-    private static void provisionDynamicModel(WorkspaceModel workspace, EPackage metamodel, String projectId) {
+    private static void provisionDynamicModel(WorkspaceView workspace, EPackage metamodel, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(projectId + ".xmi"));
@@ -224,7 +224,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
         };
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

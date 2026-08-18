@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import org.eclipse.core.commands.AbstractHandler;
@@ -24,7 +24,7 @@ public final class RenameHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Rename", "Select a model or folder to rename.");
             return null;
         }
-        ProjectNode project = entry.project();
+        ProjectSpaceView project = entry.project();
         String current = entry.node().name();
         InputDialog dialog = new InputDialog(shell, "Rename", "New name:", current,
                 name -> name == null || name.isBlank() ? "A name is required" : null);

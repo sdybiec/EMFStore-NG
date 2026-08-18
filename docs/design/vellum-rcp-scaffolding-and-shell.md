@@ -101,7 +101,7 @@ Three standard RCP advisors compose the shell; keep them thin — behavior lives
 class WorkbenchAdvisor extends WorkbenchAdvisor:
     getInitialWindowPerspectiveId() = "…perspective.modeling"
     initialize(cfg): cfg.setSaveAndRestore(true)                  // persist window + editor state
-    postStartup(): WorkspaceModel.INSTANCE.restore()             // §6, §8 — reload servers + project handles
+    postStartup(): WorkspaceView.INSTANCE.restore()             // §6, §8 — reload servers + project handles
 
 class WorkbenchWindowAdvisor extends WorkbenchWindowAdvisor:
     preWindowOpen(): show menu + status bar; set initial size/title "Vellum Workbench"
@@ -153,14 +153,14 @@ dirty, decoration) and events, not a second source of truth.
 
 ```mermaid
 classDiagram
-  class WorkspaceModel {
+  class WorkspaceView {
     +servers: ServerInfo[*]
-    +projects: ProjectNode[*]
+    +projects: ProjectSpaceView[*]
     +restore() void
     +persist() void
     +addListener(WorkspaceListener) void
   }
-  class ProjectNode {
+  class ProjectSpaceView {
     +handle: ProjectSpaceHandle
     +state: LOCAL | SHARED | CHECKED_OUT
     +projectSpace: ProjectSpace
@@ -172,19 +172,19 @@ classDiagram
     +servers(): ServerInfo[*]
     +open(handle): ProjectSpace
   }
-  WorkspaceModel --> SdkWorkspace : wraps client/workspace/Workspace
-  WorkspaceModel o-- ProjectNode
-  ProjectNode --> DirectoryFacade : list/tree(path) → DirNode
-  ProjectNode --> ProjectSpace
+  WorkspaceView --> SdkWorkspace : wraps client/workspace/Workspace
+  WorkspaceView o-- ProjectSpaceView
+  ProjectSpaceView --> DirectoryFacade : list/tree(path) → DirNode
+  ProjectSpaceView --> ProjectSpace
 ```
 
 ```text
 // com.vellum.workbench.core — no SWT
-class WorkspaceModel:                                            // singleton, event source
+class WorkspaceView:                                            // singleton, event source
     locator = WorkspaceLocator.atRoot(instanceArea())           // Eclipse -Dosgi.instance.area (§8)
     restore():
         sdk = locator.locate()                                   // WorkspaceStore.load() — existing SPI
-        for h in sdk.projectSpaces(): projects += ProjectNode(h, open lazily)
+        for h in sdk.projectSpaces(): projects += ProjectSpaceView(h, open lazily)
         servers = sdk.servers(); fire(WORKSPACE_LOADED)
     persist(): locator.persist(toSdkWorkspace())                 // WorkspaceStore.persist()
     open(node): node.projectSpace ??= locator.open(node.handle)  // lazy; installs recorder (M2) on first open
@@ -192,7 +192,7 @@ class WorkspaceModel:                                            // singleton, e
 
 - **Reuses the SDK's `WorkspaceStore` persistence SPI** and `WorkspaceLocator` (already present) — the RCP layer
   adds no new on-disk format, only the Eclipse instance-area location and change events for the views.
-- `ProjectNode.state` maps 1:1 to `ProjectSpaceHandle` origin (LOCAL / SHARED / CHECKED_OUT), the same states M4
+- `ProjectSpaceView.state` maps 1:1 to `ProjectSpaceHandle` origin (LOCAL / SHARED / CHECKED_OUT), the same states M4
   transitions.
 
 ## 7. M1 — Model Explorer
@@ -202,15 +202,15 @@ A lazy `TreeViewer` over `DirectoryFacade`; the one navigator every milestone co
 ```text
 class ModelExplorerView extends ViewPart:                        // com.vellum.workbench.ui
     contentProvider:
-        roots()          = WorkspaceModel.projects
-        children(node)   = node is ProjectNode ? dir.list("/")        // DirNode[*]
+        roots()          = WorkspaceView.projects
+        children(node)   = node is ProjectSpaceView ? dir.list("/")        // DirNode[*]
                          : node is DirNode(FOLDER) ? dir.list(node.path)
                          : []                                          // MODEL/FILE are leaves
     labelProvider:  icon by NodeKind (FOLDER/MODEL/FILE) + project state
     decorator:      dirty badge (uncommitted), state badge (LOCAL/SHARED/CHECKED_OUT), not-yet-uploaded (M9)
     selection → Properties view; double-click MODEL → open reflective editor (M2)
     context menu = a declared menu contribution filled by later milestones (share/checkout/commit/…)
-    refresh on WorkspaceModel events (WORKSPACE_LOADED, node dirty, structure change)
+    refresh on WorkspaceView events (WORKSPACE_LOADED, node dirty, structure change)
 ```
 
 - **Content pulls straight from `DirectoryFacade.list/tree`** (`DirNode{id,name,kind,path}`) — no shadow tree.
@@ -223,7 +223,7 @@ class ModelExplorerView extends ViewPart:                        // com.vellum.w
 sequenceDiagram
   participant P as Platform
   participant WA as WorkbenchAdvisor
-  participant WM as WorkspaceModel
+  participant WM as WorkspaceView
   participant L as WorkspaceLocator
   participant ST as WorkspaceStore (SDK SPI)
   participant NAV as Model Explorer
@@ -242,7 +242,7 @@ sequenceDiagram
 
 - **Location:** the Eclipse **instance area** (`-Dosgi.instance.area`) is the workspace root; `WorkspaceLocator`
   writes per-project state dirs under it (`WorkspaceStore.projectDir`), so uncommitted work survives restart.
-- **Save/restore:** `setSaveAndRestore(true)` keeps open editors/perspective; `WorkspaceModel.persist()` keeps the
+- **Save/restore:** `setSaveAndRestore(true)` keeps open editors/perspective; `WorkspaceView.persist()` keeps the
   Vellum-side handles, sessions, and pending change packages.
 - **Offline-first:** none of this needs a server — a first-time user can model locally, quit, and resume before
   ever sharing.
@@ -267,13 +267,13 @@ Designing these seams in M1 is what keeps every later milestone **additive**.
 | Corrupt/partial workspace state | load skips unreadable handles with a logged warning; the rest restore. |
 | Project space referenced but data missing | node shows an error decoration; offer Remove (detach) — no crash. |
 | Metamodel for a stored model absent | node lists but the editor prompts *Import Ecore* (M2 handoff) on open. |
-| Two windows | single `WorkspaceModel` (per instance area); views share it; Eclipse already single-instances the area. |
+| Two windows | single `WorkspaceView` (per instance area); views share it; Eclipse already single-instances the area. |
 
 ## 11. Testing (M0, M1)
 
 - **M0 (smoke):** the product launches headlessly to the empty perspective; the `.target` resolves with no
   floating versions; bundles satisfy their `Require-Bundle` against the target.
-- **M1 headless (unit):** `WorkspaceModel.restore/persist` round-trips servers + handles via a fake
+- **M1 headless (unit):** `WorkspaceView.restore/persist` round-trips servers + handles via a fake
   `WorkspaceStore`; lazy `open()` opens a `ProjectSpace` once; events fire on load/dirty. (SWT-free `core`.)
 - **M1 UI (SWTBot, M11 tier):** import a local `.ecore` → node appears; expand folders (lazy content) → models;
   select → Properties populates; restart → tree restored.

@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.session;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
@@ -11,7 +11,7 @@ import java.util.function.Supplier;
 
 /**
  * The session-wide state of one running workbench (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §8, §10),
- * as an ordinary injectable object: the local {@link WorkspaceModel} the advisor restores at startup, the registry of
+ * as an ordinary injectable object: the local {@link WorkspaceView} the advisor restores at startup, the registry of
  * connected {@link RepositorySession}s the Connect flow publishes, the active session, the optional Sync-Trace
  * {@link DiagnosticsRecorder}, and the observers that repopulate when a connection appears or clears.
  *
@@ -26,7 +26,7 @@ import java.util.function.Supplier;
  */
 public final class WorkbenchContext {
 
-    private volatile WorkspaceModel workspaceModel;
+    private volatile WorkspaceView workspaceView;
     private volatile RepositorySession repositorySession;
     private volatile DiagnosticsRecorder diagnostics;
     private final List<RepositorySession> repositorySessions = new CopyOnWriteArrayList<>();
@@ -37,14 +37,14 @@ public final class WorkbenchContext {
      * and sets this in {@code postStartup} — after the views are created — so parts that read it must (re)bind when
      * this fires, not only at part-creation time.
      */
-    public void setWorkspaceModel(WorkspaceModel model) {
-        workspaceModel = model;
+    public void setWorkspaceView(WorkspaceView model) {
+        workspaceView = model;
         notifyListeners();
     }
 
     /** The active model, or {@code null} before {@code postStartup} has restored it. */
-    public WorkspaceModel workspaceModel() {
-        return workspaceModel;
+    public WorkspaceView workspaceView() {
+        return workspaceView;
     }
 
     /**

@@ -5,8 +5,8 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -19,7 +19,7 @@ import java.time.Instant;
  * The shared Share primitive (M4; drill-down {@code vellum-rcp-share-checkout.md} §4): promotes a {@code LOCAL}
  * project to the connected server and transitions its workspace node to {@code SHARED} at the minted root version.
  * Factored out so both the interactive {@link ShareHandler} and the sample-onboarding action drive the exact same
- * SDK sequence — {@code client.share} (mints v0, makes the sharer project ADMIN) then {@link WorkspaceModel#share}.
+ * SDK sequence — {@code client.share} (mints v0, makes the sharer project ADMIN) then {@link WorkspaceView#share}.
  */
 public final class ShareActions {
 
@@ -31,7 +31,7 @@ public final class ShareActions {
      * when it is blank), then records the SHARED transition in {@code workspace}. Returns the minted root version.
      * Runs on the caller's thread; wrap in a progress runnable for large projects.
      */
-    public static VersionId shareLocal(RepositorySession session, WorkspaceModel workspace, ProjectNode node,
+    public static VersionId shareLocal(RepositorySession session, WorkspaceView workspace, ProjectSpaceView node,
                                        String projectId, String message) {
         Project project = node.open().project();
         String author = session.connection().session().map(UserSession::username).orElse("");

@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.session;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.session.ClientSession;
@@ -60,12 +60,12 @@ public final class WorkbenchSession {
 
     // --- delegating facade (see WorkbenchContext for the contract of each method) ---
 
-    public static void setWorkspaceModel(WorkspaceModel model) {
-        current().setWorkspaceModel(model);
+    public static void setWorkspaceView(WorkspaceView model) {
+        current().setWorkspaceView(model);
     }
 
-    public static WorkspaceModel workspaceModel() {
-        return current().workspaceModel();
+    public static WorkspaceView workspaceView() {
+        return current().workspaceView();
     }
 
     public static void setRepositorySession(RepositorySession session) {

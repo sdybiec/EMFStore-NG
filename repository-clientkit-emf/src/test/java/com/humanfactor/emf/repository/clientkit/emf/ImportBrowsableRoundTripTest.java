@@ -2,8 +2,8 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.model.Project;
 import java.nio.file.Path;
 import java.util.List;
@@ -26,9 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * End-to-end check of the Import Model onboarding path exactly as the RCP drives it, minus SWT: map an EMF resource
  * to a structured project ({@link EmfModelMapper#toStructuredProject}), register it as a LOCAL project through
- * {@link WorkspaceModel#createLocal}, then browse it through {@link ProjectNode#list} — the same call the Model
+ * {@link WorkspaceView#createLocal}, then browse it through {@link ProjectSpaceView#list} — the same call the Model
  * Explorer's content provider makes to populate the tree. Proves an imported model shows a browsable model node,
- * and that it survives a workspace reload (a fresh {@link WorkspaceModel} over the same store).
+ * and that it survives a workspace reload (a fresh {@link WorkspaceView} over the same store).
  */
 class ImportBrowsableRoundTripTest {
 
@@ -73,21 +73,21 @@ class ImportBrowsableRoundTripTest {
         Project structured = mapper.toStructuredProject(resource, "catalog", pkg.getNsURI());
 
         // 3) The Import handler's registration step: create a durable LOCAL project.
-        WorkspaceModel workspace = WorkspaceModel.atRoot(workspaceRoot);
+        WorkspaceView workspace = WorkspaceView.atRoot(workspaceRoot);
         workspace.restore();
         workspace.createLocal("catalog", "catalog", structured);
 
-        // 4) What the Model Explorer shows: ProjectNode.list("") → one browsable Model node.
-        ProjectNode node = workspace.project("catalog").orElseThrow();
+        // 4) What the Model Explorer shows: ProjectSpaceView.list("") → one browsable Model node.
+        ProjectSpaceView node = workspace.project("catalog").orElseThrow();
         List<DirNode> top = node.list("");
         assertEquals(1, top.size(), "one model node under the imported project");
         assertEquals(NodeKind.MODEL, top.get(0).kind());
         assertEquals("catalog", top.get(0).name());
 
         // 5) It survives a workspace reload (fresh model over the same store), like a workbench restart.
-        WorkspaceModel reopened = WorkspaceModel.atRoot(workspaceRoot);
+        WorkspaceView reopened = WorkspaceView.atRoot(workspaceRoot);
         reopened.restore();
-        ProjectNode reloadedNode = reopened.project("catalog").orElseThrow();
+        ProjectSpaceView reloadedNode = reopened.project("catalog").orElseThrow();
         List<DirNode> reloadedTop = reloadedNode.list("");
         assertEquals(1, reloadedTop.size(), "the model node persists across a reload");
         assertEquals(NodeKind.MODEL, reloadedTop.get(0).kind());

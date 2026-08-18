@@ -6,8 +6,8 @@ import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       exactly as {@code MetamodelStartup} does at launch ({@link SampleLibrary#register});</li>
  *   <li>map the {@code gutenberg.library} instance to a structured {@link Project} whose {@code Model} node records
  *       its metamodel URI ({@link Structure#METAMODEL_NS_URI}), then share it and check it out <em>over the wire</em>
- *       into a durable workspace, and "restart" so the {@link ProjectNode} is unopened;</li>
+ *       into a durable workspace, and "restart" so the {@link ProjectSpaceView} is unopened;</li>
  *   <li>read the recorded metamodel URI off the {@code Model} node — {@code OpenModelHandler.recordedMetamodelNsUri};</li>
  *   <li>resolve it through the registry — {@code RegistryMetamodelResolver} — proving the metamodel is loaded and
  *       resolvable (no prompt, no "Metamodel is not registered");</li>
@@ -105,16 +105,16 @@ class OpenModelMetamodelOverHttpTest {
         Project sample = new SampleLibrary().toProject(registry);
         alice.share(SampleLibrary.DEFAULT_PROJECT_ID, sample, LOG);
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+        WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
         CheckoutResult checkout = alice.checkout(SampleLibrary.DEFAULT_PROJECT_ID, Branch.DEFAULT);
         workspace.checkout(SampleLibrary.DEFAULT_PROJECT_ID, SampleLibrary.DEFAULT_PROJECT_ID, checkout,
                 new ServerRef("srv"));
         workspace.persist();
 
-        WorkspaceModel restarted = WorkspaceModel.atRoot(root);
+        WorkspaceView restarted = WorkspaceView.atRoot(root);
         restarted.restore();
-        ProjectNode node = restarted.project(SampleLibrary.DEFAULT_PROJECT_ID).orElseThrow();
+        ProjectSpaceView node = restarted.project(SampleLibrary.DEFAULT_PROJECT_ID).orElseThrow();
 
         // (3) OpenModelHandler.recordedMetamodelNsUri: read the metamodel URI off the Model node.
         DirNode model = node.list("").stream()

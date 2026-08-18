@@ -13,7 +13,7 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * The Checkout action (M4; drill-down {@code vellum-rcp-share-checkout.md} §7.3): checks the project selected in the
  * Model Repositories view out at the default branch into the local workspace, so it appears in the Model Explorer
  * and the commit/update/attach/edit flows have something to act on. Delegates the durable checkout to the kit
- * ({@link WorkspaceModel#checkout} via {@link Checkouts}).
+ * ({@link WorkspaceView#checkout} via {@link Checkouts}).
  */
 public final class CheckoutHandler extends AbstractHandler {
 

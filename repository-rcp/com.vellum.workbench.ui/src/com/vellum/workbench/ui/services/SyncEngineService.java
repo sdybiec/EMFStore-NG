@@ -1,8 +1,8 @@
 package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.workspace.UserSession;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor.Connectivity;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
@@ -141,8 +141,8 @@ public final class SyncEngineService {
                 RepositorySession session = context.repositorySession();
                 return session == null ? null : session.client();
             }
-            @Override public ProjectNode project(String projectId) {
-                WorkspaceModel workspace = context.workspaceModel();
+            @Override public ProjectSpaceView project(String projectId) {
+                WorkspaceView workspace = context.workspaceView();
                 return workspace == null ? null : find(workspace, projectId);
             }
             @Override public String author() {
@@ -214,7 +214,7 @@ public final class SyncEngineService {
         }
     }
 
-    private static ProjectNode find(WorkspaceModel workspace, String projectId) {
+    private static ProjectSpaceView find(WorkspaceView workspace, String projectId) {
         return workspace.projects().stream()
                 .filter(node -> node.projectId().equals(projectId))
                 .findFirst()

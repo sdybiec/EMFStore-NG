@@ -1,11 +1,11 @@
 package com.humanfactor.emf.repository.clientkit;
 
 /**
- * A change in the {@link WorkspaceModel} (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §8). Carries
- * the {@link Kind} and, where one applies, the {@link ProjectNode} it concerns ({@code null} for workspace-wide
+ * A change in the {@link WorkspaceView} (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §8). Carries
+ * the {@link Kind} and, where one applies, the {@link ProjectSpaceView} it concerns ({@code null} for workspace-wide
  * events such as {@link Kind#LOADED}).
  */
-public record WorkspaceEvent(Kind kind, ProjectNode project) {
+public record WorkspaceEvent(Kind kind, ProjectSpaceView project) {
 
     public enum Kind {
         /** The workspace registry was (re)loaded from the store; the whole tree should refresh. */
@@ -26,23 +26,23 @@ public record WorkspaceEvent(Kind kind, ProjectNode project) {
         return new WorkspaceEvent(Kind.LOADED, null);
     }
 
-    public static WorkspaceEvent added(ProjectNode project) {
+    public static WorkspaceEvent added(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_ADDED, project);
     }
 
-    public static WorkspaceEvent stateChanged(ProjectNode project) {
+    public static WorkspaceEvent stateChanged(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_STATE_CHANGED, project);
     }
 
-    public static WorkspaceEvent opened(ProjectNode project) {
+    public static WorkspaceEvent opened(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_OPENED, project);
     }
 
-    public static WorkspaceEvent removed(ProjectNode project) {
+    public static WorkspaceEvent removed(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_REMOVED, project);
     }
 
-    public static WorkspaceEvent renamed(ProjectNode project) {
+    public static WorkspaceEvent renamed(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_RENAMED, project);
     }
 }

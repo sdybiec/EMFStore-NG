@@ -7,7 +7,7 @@ import static org.junit.Assert.assertTrue;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
@@ -83,7 +83,7 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
 
     @Test
     public void checkoutFetchesTheMetamodelSoTheProjectIsUsableOnAWorkbenchThatLackedIt() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // Boot, connect, and — as "another workbench" — share a project on a dynamic metamodel this workbench lacks,
@@ -217,7 +217,7 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
         return pkg;
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

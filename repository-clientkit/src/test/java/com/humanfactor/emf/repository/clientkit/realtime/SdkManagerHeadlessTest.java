@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
 import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
@@ -57,7 +57,7 @@ class SdkManagerHeadlessTest {
             @Override public RepositoryHttpClient client() {
                 return null; // disconnected
             }
-            @Override public ProjectNode project(String projectId) {
+            @Override public ProjectSpaceView project(String projectId) {
                 return null;
             }
             @Override public String author() {
@@ -73,7 +73,7 @@ class SdkManagerHeadlessTest {
             @Override public RepositoryHttpClient client() {
                 return null;
             }
-            @Override public ProjectNode project(String projectId) {
+            @Override public ProjectSpaceView project(String projectId) {
                 return null;
             }
             @Override public String author() {

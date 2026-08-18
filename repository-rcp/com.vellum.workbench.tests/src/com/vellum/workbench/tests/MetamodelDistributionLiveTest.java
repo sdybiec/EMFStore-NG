@@ -7,8 +7,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
@@ -72,7 +72,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
 
     @Test
     public void shareUploadsTheProjectsMetamodel() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // This workbench authored the metamodel — register it so share can produce its .ecore.
@@ -83,7 +83,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         session = connect();
         String projectId = uniqueProjectId(workspace, "dist-share-scenario");
         provisionDynamicModel(workspace, metamodel, nsUri, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(session);
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
@@ -101,7 +101,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
 
     @Test
     public void checkoutFetchesFromTheCatalogAndRegistersAMetamodelTheWorkbenchLacks() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         session = connect();
@@ -141,7 +141,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         return RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
     }
 
-    private static void provisionDynamicModel(WorkspaceModel workspace, EPackage metamodel, String nsUri, String id) {
+    private static void provisionDynamicModel(WorkspaceView workspace, EPackage metamodel, String nsUri, String id) {
         Project project = dynamicProject(metamodel, nsUri, id);
         workspace.createLocal(id, id, project);
     }
@@ -173,7 +173,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         return pkg;
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

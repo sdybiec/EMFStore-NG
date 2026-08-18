@@ -1,8 +1,8 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -64,11 +64,11 @@ public final class VellumLiveResource extends XMIResourceImpl {
 
     private void materializeLive() {
         VellumModelUri id = VellumModelUri.parse(getURI());
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         if (workspace == null || !workspace.isLoaded()) {
             throw new IllegalStateException("the workspace is not ready");
         }
-        ProjectNode node = workspace.project(id.projectId())
+        ProjectSpaceView node = workspace.project(id.projectId())
                 .orElseThrow(() -> new IllegalStateException("project is not checked out: " + id.projectId()));
         EPackage metamodel = WorkbenchMetamodels.registry().resolve(id.nsUri())
                 .orElseGet(() -> EPackage.Registry.INSTANCE.getEPackage(id.nsUri()));

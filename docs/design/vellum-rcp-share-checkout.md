@@ -1,6 +1,6 @@
 # Vellum Workbench — Drill-down: Share & Checkout (M4)
 
-- **Status:** ✅ **M4 complete.** Server APIs (listProjects/deleteProject/branches) + Model Repositories view done. **Checkout / Checkout Branch**, **Share**, Share's source — **Import Model** (EMF `.xmi` → LOCAL project, M2 onboarding) — and **Delete on server** all wired (RCP, over the kit-tested `WorkspaceModel.checkout`/`.share`/`.createLocal` and `ModelRepositoriesModel.deleteProject`). Delete-on-server is destructive → context-menu only (not the Vellum top menu), typed-confirmation gated (input must equal the project id), and re-lists the view on success.
+- **Status:** ✅ **M4 complete.** Server APIs (listProjects/deleteProject/branches) + Model Repositories view done. **Checkout / Checkout Branch**, **Share**, Share's source — **Import Model** (EMF `.xmi` → LOCAL project, M2 onboarding) — and **Delete on server** all wired (RCP, over the kit-tested `WorkspaceView.checkout`/`.share`/`.createLocal` and `ModelRepositoriesModel.deleteProject`). Delete-on-server is destructive → context-menu only (not the Vellum top menu), typed-confirmation gated (input must equal the project id), and re-lists the view on success.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.2, §7.3, M4)
 - **Grounded in:** `server/SecuredRepositoryService.{share,checkout,checkoutVersion}`, `api/CheckoutResult`,
   `client/…/RepositoryHttpClient.{share,checkout,checkoutVersion,branches}`, `emf/StructuredEmfRepository`,
@@ -152,14 +152,14 @@ classDiagram
   class ServerNode {
     +info: ServerInfo (url, transport)
     +session: SessionId?
-    +projects: ProjectNode[*]  ~via projects()~
+    +projects: ProjectSpaceView[*]  ~via projects()~
   }
-  class ProjectNode {
+  class ProjectSpaceView {
     +id
     +actions: Checkout / Checkout Branch / Delete on server
   }
   ModelRepositoriesView o-- ServerNode
-  ServerNode o-- ProjectNode
+  ServerNode o-- ProjectSpaceView
 ```
 
 - A server node is populated by `projects()` after login (§3); *Local Vellum* (M3) is just another server node.

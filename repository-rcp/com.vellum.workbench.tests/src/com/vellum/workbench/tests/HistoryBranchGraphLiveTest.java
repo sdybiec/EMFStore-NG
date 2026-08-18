@@ -7,8 +7,8 @@ import static org.junit.Assert.assertTrue;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
 import com.humanfactor.emf.repository.clientkit.history.HistoryGraphLayout;
@@ -85,7 +85,7 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
 
     @Test
     public void theLiveBrowserShowsTrunkAndAFeatureBranchLane() {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // 1. Boot the in-process server (holding the raw service so we can seed a branch directly) and connect + share.
@@ -100,7 +100,7 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
 
         String projectId = uniqueProjectId(workspace, "branch-graph-scenario");
         provisionLocalModel(workspace, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is shared", workspace.project(projectId).orElseThrow().state().isOnServer());
@@ -209,7 +209,7 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         };
     }
 
-    private static void provisionLocalModel(WorkspaceModel workspace, String projectId) {
+    private static void provisionLocalModel(WorkspaceView workspace, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI("branch-graph-scenario.xmi"));
@@ -233,7 +233,7 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         workspace.createLocal(projectId, projectId, project);
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

@@ -1,9 +1,9 @@
 package com.vellum.workbench.ui.services;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceLocation;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceManager;
@@ -62,7 +62,7 @@ public final class PresenceService {
         }
         started = true;
         context.addSessionListener(sessionListener);
-        WorkspaceModel workspace = context.workspaceModel();
+        WorkspaceView workspace = context.workspaceView();
         if (workspace != null) {
             workspace.addListener(workspaceListener);
         }
@@ -73,7 +73,7 @@ public final class PresenceService {
     public synchronized void shutdown() {
         started = false;
         context.removeSessionListener(sessionListener);
-        WorkspaceModel workspace = context.workspaceModel();
+        WorkspaceView workspace = context.workspaceView();
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
         }
@@ -119,9 +119,9 @@ public final class PresenceService {
     /** The current presence world: the connection (null when disconnected), the checked-out projects, and settings. */
     private PresenceManager.World world() {
         RepositorySession session = context.repositorySession();
-        WorkspaceModel workspace = context.workspaceModel();
+        WorkspaceView workspace = context.workspaceView();
         boolean loaded = workspace != null && workspace.isLoaded();
-        List<ProjectNode> serverProjects = loaded
+        List<ProjectSpaceView> serverProjects = loaded
                 ? workspace.projects().stream().filter(node -> node.state() != ProjectState.LOCAL).toList()
                 : List.of();
         return new PresenceManager.World(

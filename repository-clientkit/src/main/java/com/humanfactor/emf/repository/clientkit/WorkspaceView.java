@@ -22,7 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * <p>A thin projection over the client SDK's {@link Workspace}: it holds the loaded {@link Workspace} as the
  * single source of truth for the registry (servers, sessions, project handles) and exposes a UI-facing view —
- * {@link ProjectNode}s with lifecycle {@link ProjectState} and change events. It adds no on-disk format;
+ * {@link ProjectSpaceView}s with lifecycle {@link ProjectState} and change events. It adds no on-disk format;
  * persistence is delegated to the SDK's {@link WorkspaceLocator}/{@code WorkspaceStore}, rooted at the Eclipse
  * instance area.
  *
@@ -30,34 +30,34 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * closed until first use); {@link #persist()} at shutdown flushes the registry. This class holds no SWT and is
  * fully headless-testable.
  */
-public final class WorkspaceModel {
+public final class WorkspaceView {
 
     private final WorkspaceLocator locator;
     private final List<WorkspaceListener> listeners = new CopyOnWriteArrayList<>();
-    private final List<ProjectNode> projects = new ArrayList<>();
+    private final List<ProjectSpaceView> projects = new ArrayList<>();
 
     private Workspace workspace; // the SDK registry — authoritative; null until restore()
 
-    public WorkspaceModel(WorkspaceLocator locator) {
+    public WorkspaceView(WorkspaceLocator locator) {
         this.locator = Objects.requireNonNull(locator, "locator");
     }
 
     /** Build a model rooted at a managed store under {@code root} (the Eclipse instance area — drill-down §8). */
-    public static WorkspaceModel atRoot(Path root) {
-        return new WorkspaceModel(WorkspaceLocator.atRoot(root));
+    public static WorkspaceView atRoot(Path root) {
+        return new WorkspaceView(WorkspaceLocator.atRoot(root));
     }
 
     // --- lifecycle ---
 
     /**
      * Load the workspace registry and (re)populate the project nodes (drill-down §8). Project spaces are not
-     * opened here — each {@link ProjectNode} materializes on first use. Fires {@link WorkspaceEvent#loaded()}.
+     * opened here — each {@link ProjectSpaceView} materializes on first use. Fires {@link WorkspaceEvent#loaded()}.
      */
     public void restore() {
         workspace = locator.locate();
         projects.clear();
         for (ProjectSpaceHandle handle : workspace.projectSpaces()) {
-            projects.add(new ProjectNode(handle, ProjectState.forHandle(handle), locator));
+            projects.add(new ProjectSpaceView(handle, ProjectState.forHandle(handle), locator));
         }
         fire(WorkspaceEvent.loaded());
     }
@@ -75,7 +75,7 @@ public final class WorkspaceModel {
     // --- registry accessors ---
 
     /** The project nodes, in registry order (immutable view). */
-    public List<ProjectNode> projects() {
+    public List<ProjectSpaceView> projects() {
         return List.copyOf(projects);
     }
 
@@ -84,7 +84,7 @@ public final class WorkspaceModel {
         return workspace == null ? List.of() : workspace.servers();
     }
 
-    public Optional<ProjectNode> project(String localName) {
+    public Optional<ProjectSpaceView> project(String localName) {
         return projects.stream().filter(p -> p.localName().equals(localName)).findFirst();
     }
 
@@ -100,18 +100,18 @@ public final class WorkspaceModel {
      * Register a checked-out/shared project handle and surface it as a node (drill-down §6). Upserts by local
      * name, mirroring {@link Workspace#addHandle}. Fires {@link WorkspaceEvent#added}.
      */
-    public ProjectNode addProject(ProjectSpaceHandle handle, ProjectState state) {
+    public ProjectSpaceView addProject(ProjectSpaceHandle handle, ProjectState state) {
         requireLoaded();
         workspace.addHandle(handle);
         projects.removeIf(p -> p.localName().equals(handle.localName()));
-        ProjectNode node = new ProjectNode(handle, state, locator);
+        ProjectSpaceView node = new ProjectSpaceView(handle, state, locator);
         projects.add(node);
         fire(WorkspaceEvent.added(node));
         return node;
     }
 
     /**
-     * Materialize a server checkout into the workspace as a durable, checked-out {@link ProjectNode} (M4; drill-down
+     * Materialize a server checkout into the workspace as a durable, checked-out {@link ProjectSpaceView} (M4; drill-down
      * {@code vellum-rcp-share-checkout.md} §7.3) — the recipe the SDK's own {@code WorkspaceSdk.checkout} uses.
      * Checkpoints the {@code result}'s project into the managed store under {@code projectId} (so it survives a
      * restart and reopens on demand), registers the handle as {@link ProjectState#CHECKED_OUT}, flushes the
@@ -119,13 +119,13 @@ public final class WorkspaceModel {
      * {@code localName} (e.g. switching branch) replaces the prior node. The caller performs the transport
      * {@code checkout} and passes the {@link CheckoutResult}, so this stays free of the transport client.
      */
-    public ProjectNode checkout(String projectId, String localName, CheckoutResult result, ServerRef origin) {
+    public ProjectSpaceView checkout(String projectId, String localName, CheckoutResult result, ServerRef origin) {
         Objects.requireNonNull(result, "result");
         return register(projectId, localName, result.project(), result.version(), origin, ProjectState.CHECKED_OUT);
     }
 
     /**
-     * Promote a project to a server as a durable, shared {@link ProjectNode} (M4 Share; drill-down
+     * Promote a project to a server as a durable, shared {@link ProjectSpaceView} (M4 Share; drill-down
      * {@code vellum-rcp-share-checkout.md} §4) — the recipe the SDK's own {@code WorkspaceSdk.share} uses. The caller
      * performs the transport {@code share} (which mints {@code root} = v0 and makes the sharer the project ADMIN) and
      * passes the shared {@code base} project and {@code root} version.
@@ -138,7 +138,7 @@ public final class WorkspaceModel {
      * {@link ProjectState#SHARED} node is checkpointed against {@code origin} and {@link WorkspaceEvent#added} fires.
      * Stays free of the transport client.
      */
-    public ProjectNode share(String projectId, String localName, Project base, VersionId root, ServerRef origin) {
+    public ProjectSpaceView share(String projectId, String localName, Project base, VersionId root, ServerRef origin) {
         requireLoaded();
         Objects.requireNonNull(origin, "origin");
         // A Share promotes a project that is already in the workspace as a LOCAL node (the common path: create/import
@@ -160,10 +160,10 @@ public final class WorkspaceModel {
      * {@link ProjectSpace}. The project's current content (base + any local edits) becomes the shared root version, so
      * the pending edits are baked into the base and cleared, the base version advances to {@code root}, and the
      * durable snapshot is rewritten to match — leaving the space reading "at {@code root} with nothing pending". The
-     * node is rehandled onto the origin-bearing handle (adopting the same space; see {@link ProjectNode#rehandle}) and
+     * node is rehandled onto the origin-bearing handle (adopting the same space; see {@link ProjectSpaceView#rehandle}) and
      * the registry is flushed, so the promotion survives a restart. Fires {@link WorkspaceEvent#stateChanged}.
      */
-    private ProjectNode promoteInPlace(ProjectNode local, VersionId root, ServerRef origin) {
+    private ProjectSpaceView promoteInPlace(ProjectSpaceView local, VersionId root, ServerRef origin) {
         ProjectSpace space = local.open();       // the live local space — editors record into this very instance
         space.clearPending();                    // the shared content is now the base at v0: no pending relative to it
         space.setBaseVersion(root);              // writes the durable header through
@@ -173,7 +173,7 @@ public final class WorkspaceModel {
         locator.snapshot(shared, space);         // rewrite state.snap = current content (pending now empty)
         workspace.removeHandle(old.localName());
         workspace.addHandle(shared);
-        ProjectNode sharedNode = local.rehandle(shared, ProjectState.SHARED);
+        ProjectSpaceView sharedNode = local.rehandle(shared, ProjectState.SHARED);
         projects.replaceAll(p -> p == local ? sharedNode : p);
         persist();
         fire(WorkspaceEvent.stateChanged(sharedNode));
@@ -187,7 +187,7 @@ public final class WorkspaceModel {
      * promotes it to v0), is checkpointed so it survives a restart, and fires {@link WorkspaceEvent#added} so the
      * Model Explorer shows it. This is the source a {@link #share} then acts on.
      */
-    public ProjectNode createLocal(String projectId, String localName, Project base) {
+    public ProjectSpaceView createLocal(String projectId, String localName, Project base) {
         requireLoaded();
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(localName, "localName");
@@ -198,7 +198,7 @@ public final class WorkspaceModel {
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
         space.close();                               // release the pending-log handle: the node reopens its own lazily
-        ProjectNode node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
+        ProjectSpaceView node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
         persist();
         return node;
     }
@@ -214,9 +214,9 @@ public final class WorkspaceModel {
      * <p>Durable: the base-version reset is written through to the project's on-disk header and the demoted,
      * origin-less handle is flushed to the registry, so the demotion survives a restart. A project already
      * {@link ProjectState#LOCAL} is returned unchanged. Fires {@link WorkspaceEvent#stateChanged}. Returns the demoted
-     * node (a fresh {@link ProjectNode} over the local handle).
+     * node (a fresh {@link ProjectSpaceView} over the local handle).
      */
-    public ProjectNode makeLocal(ProjectNode node) {
+    public ProjectSpaceView makeLocal(ProjectSpaceView node) {
         requireLoaded();
         Objects.requireNonNull(node, "node");
         if (node.state() == ProjectState.LOCAL) {
@@ -233,7 +233,7 @@ public final class WorkspaceModel {
         workspace.addHandle(demoted);
         // Adopt the live space (node.open() above materialized it) so an editor open across the demotion keeps
         // recording into the same space rather than being orphaned onto a freshly reopened one.
-        ProjectNode localNode = node.rehandle(demoted, ProjectState.LOCAL);
+        ProjectSpaceView localNode = node.rehandle(demoted, ProjectState.LOCAL);
         projects.replaceAll(p -> p == node ? localNode : p);
         persist();                                    // flush the origin-less handle to the registry
         fire(WorkspaceEvent.stateChanged(localNode));
@@ -245,7 +245,7 @@ public final class WorkspaceModel {
      * into the managed store under {@code projectId} (so it survives a restart and reopens on demand), register the
      * handle with {@code state}, flush the registry, and fire {@link WorkspaceEvent#added}.
      */
-    private ProjectNode register(String projectId, String localName, Project base, VersionId version,
+    private ProjectSpaceView register(String projectId, String localName, Project base, VersionId version,
                                  ServerRef origin, ProjectState state) {
         requireLoaded();
         Objects.requireNonNull(projectId, "projectId");
@@ -258,7 +258,7 @@ public final class WorkspaceModel {
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateDir);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
         space.close();                               // release the pending-log handle: the node reopens its own lazily
-        ProjectNode node = addProject(handle, state); // registers handle + node, fires added
+        ProjectSpaceView node = addProject(handle, state); // registers handle + node, fires added
         persist();                                    // flush the workspace registry
         return node;
     }
@@ -268,12 +268,12 @@ public final class WorkspaceModel {
      * managed store, and forget the node. This is local-only — a {@link ProjectState#SHARED}/{@link
      * ProjectState#CHECKED_OUT} project's copy on its server is untouched (re-check-out to get it back). The registry
      * drop is flushed durably before the (best-effort) state deletion, so the removal survives a restart even if a
-     * locked file leaves orphan bytes behind. The node's open project space is {@linkplain ProjectNode#close closed}
+     * locked file leaves orphan bytes behind. The node's open project space is {@linkplain ProjectSpaceView#close closed}
      * first so its durable pending-log handle is released — otherwise that handle keeps {@code pending.log} locked
      * (notably on Windows), which both defeats the delete and blocks re-creating a project in the same directory.
      * Fires {@link WorkspaceEvent#removed}.
      */
-    public void remove(ProjectNode node) {
+    public void remove(ProjectSpaceView node) {
         requireLoaded();
         Objects.requireNonNull(node, "node");
         workspace.removeHandle(node.localName());
@@ -289,9 +289,9 @@ public final class WorkspaceModel {
      * ({@code projectId}) and durable state directory are unchanged, so a shared/checked-out project keeps the same
      * project on its server; this only relabels the local copy. Rejects a name already used by another project.
      * Swaps the registry handle, flushes the registry, and fires {@link WorkspaceEvent#renamed}. Returns the renamed
-     * node (a fresh {@link ProjectNode} over the new handle).
+     * node (a fresh {@link ProjectSpaceView} over the new handle).
      */
-    public ProjectNode rename(ProjectNode node, String newLocalName) {
+    public ProjectSpaceView rename(ProjectSpaceView node, String newLocalName) {
         requireLoaded();
         Objects.requireNonNull(node, "node");
         Objects.requireNonNull(newLocalName, "newLocalName");
@@ -306,7 +306,7 @@ public final class WorkspaceModel {
                 old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateDir());
         workspace.removeHandle(old.localName());
         workspace.addHandle(renamed);
-        ProjectNode renamedNode = new ProjectNode(renamed, node.state(), locator);
+        ProjectSpaceView renamedNode = new ProjectSpaceView(renamed, node.state(), locator);
         projects.replaceAll(p -> p == node ? renamedNode : p);
         persist();
         fire(WorkspaceEvent.renamed(renamedNode));
@@ -314,14 +314,14 @@ public final class WorkspaceModel {
     }
 
     /** Transition a project's lifecycle state (e.g. Share promotes LOCAL → SHARED). Fires state-changed. */
-    public void setState(ProjectNode node, ProjectState state) {
+    public void setState(ProjectSpaceView node, ProjectState state) {
         Objects.requireNonNull(node, "node");
         node.setState(state);
         fire(WorkspaceEvent.stateChanged(node));
     }
 
     /** Materialize a node's project space through the model so listeners learn of it. Fires opened. */
-    public void open(ProjectNode node) {
+    public void open(ProjectSpaceView node) {
         Objects.requireNonNull(node, "node");
         boolean wasOpen = node.isOpen();
         node.open();

@@ -3,8 +3,8 @@ package com.vellum.workbench.tests;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.model.Project;
@@ -82,7 +82,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
 
     @Test
     public void theViewShowsOneRootPerConnectedServer() {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         // 1. Two independent in-process servers, each with its own session, connected over localhost.
@@ -214,9 +214,9 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         return new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
     }
 
-    private static void shareTo(RepositorySession session, WorkspaceModel workspace, String projectId) {
+    private static void shareTo(RepositorySession session, WorkspaceView workspace, String projectId) {
         provisionLocalModel(workspace, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
+        ProjectSpaceView node = workspace.project(projectId).orElseThrow();
         UIThreadRunnable.syncExec((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is shared", workspace.project(projectId).orElseThrow().state().isOnServer());
@@ -259,7 +259,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         };
     }
 
-    private static void provisionLocalModel(WorkspaceModel workspace, String projectId) {
+    private static void provisionLocalModel(WorkspaceView workspace, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI(projectId + ".xmi"));
@@ -273,7 +273,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         workspace.createLocal(projectId, projectId, project);
     }
 
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

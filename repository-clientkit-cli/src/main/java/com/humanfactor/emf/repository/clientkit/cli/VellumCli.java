@@ -7,7 +7,7 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
 import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
@@ -81,7 +81,7 @@ public final class VellumCli {
     private RepositoryHttpClient client; // null until login
     private String user;
     private ServerSession connection;
-    private WorkspaceModel workspace;
+    private WorkspaceView workspace;
     private final Map<String, Checkout> checkouts = new LinkedHashMap<>();
     private final Map<String, AutoUpdater> watchers = new LinkedHashMap<>();
     private final Map<String, Queue<String>> notifications = new ConcurrentHashMap<>();
@@ -155,7 +155,7 @@ public final class VellumCli {
                 new ServerInfo("cli", baseUri.getHost(), baseUri.getPort(), Protocol.HTTPS, null));
         SessionAuthenticator authenticator = credentials -> new SessionId(sid);
         conn.login(new Credentials(user, password), authenticator);
-        WorkspaceModel ws = WorkspaceModel.atRoot(workspaceRoot);
+        WorkspaceView ws = WorkspaceView.atRoot(workspaceRoot);
         ws.restore();
 
         closeWatchers();

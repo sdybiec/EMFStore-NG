@@ -24,7 +24,7 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.acl.HttpAclGateway;
 import com.humanfactor.emf.repository.clientkit.acl.LastAdminException;
 import com.humanfactor.emf.repository.clientkit.acl.PermissionsModel;
@@ -102,7 +102,7 @@ class WorkbenchGatewaysOverHttpTest {
         alice.share("P1", withElement(), LOG);
         alice.share("P2", withElement(), LOG);
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(workspaceRoot);
+        WorkspaceView workspace = WorkspaceView.atRoot(workspaceRoot);
         workspace.restore();
         ModelRepositoriesModel repos = new ModelRepositoriesModel(
                 connectionFor(alice, "alice"), new HttpRepositoryGateway(alice), workspace);

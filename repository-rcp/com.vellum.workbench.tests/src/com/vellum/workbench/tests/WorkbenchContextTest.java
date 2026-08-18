@@ -87,7 +87,7 @@ public final class WorkbenchContextTest {
         Runnable listener = fired::incrementAndGet;
 
         ctx.addSessionListener(listener);
-        ctx.setWorkspaceModel(null);                          // model publish notifies
+        ctx.setWorkspaceView(null);                          // model publish notifies
         ctx.setRepositorySession(session("A"));               // session publish notifies
         ctx.removeRepositorySession(ctx.repositorySession()); // session clear notifies
         assertEquals(3, fired.get());

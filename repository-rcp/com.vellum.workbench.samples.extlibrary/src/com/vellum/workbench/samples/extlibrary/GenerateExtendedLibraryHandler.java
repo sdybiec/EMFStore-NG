@@ -1,7 +1,7 @@
 package com.vellum.workbench.samples.extlibrary;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -43,7 +43,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         if (workspace == null || !workspace.isLoaded()) {
             MessageDialog.openError(shell, "Generate Extended Library", "The workspace is not ready yet.");
             return null;
@@ -59,7 +59,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
         }
 
         String projectId = uniqueProjectId(workspace, DEFAULT_PROJECT_ID);
-        ProjectNode[] created = new ProjectNode[1];
+        ProjectSpaceView[] created = new ProjectSpaceView[1];
         try {
             new ProgressMonitorDialog(shell).run(true, false, monitor -> {
                 monitor.beginTask("Generating the Extended Library sample…", IProgressMonitor.UNKNOWN);
@@ -87,7 +87,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
      * Generate the model and provision it as a LOCAL project: build the graph into an XMI resource, map it to a
      * versioned {@code Project} (each EObject's XMI id becomes its stable element id), and create the local project.
      */
-    private static ProjectNode provision(WorkspaceModel workspace, GeneratorParameters params, String projectId) {
+    private static ProjectSpaceView provision(WorkspaceView workspace, GeneratorParameters params, String projectId) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = (XMIResource) resourceSet.createResource(URI.createURI("extended-library.xmi"));
@@ -97,7 +97,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
     }
 
     /** After a successful local generation, offer to promote it to the connected server (or guide when offline). */
-    private static void offerShare(Shell shell, WorkspaceModel workspace, ProjectNode node, String projectId) {
+    private static void offerShare(Shell shell, WorkspaceView workspace, ProjectSpaceView node, String projectId) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             MessageDialog.openInformation(shell, "Generate Extended Library",
@@ -123,7 +123,7 @@ public final class GenerateExtendedLibraryHandler extends AbstractHandler {
     }
 
     /** {@code base}, or {@code base-2}, {@code base-3}, … so a re-run does not collide with an earlier generation. */
-    private static String uniqueProjectId(WorkspaceModel workspace, String base) {
+    private static String uniqueProjectId(WorkspaceView workspace, String base) {
         if (workspace.project(base).isEmpty()) {
             return base;
         }

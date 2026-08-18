@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.realtime;
 
 import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
@@ -43,7 +43,7 @@ public final class PresenceManager implements AutoCloseable {
      * loaded and its checked-out projects, the heartbeat interval, whether presence is enabled in the host, and the
      * local username. The {@code client} doubles as the connection identity used to reset on connect/disconnect.
      */
-    public record World(RepositoryHttpClient client, boolean workspaceLoaded, List<ProjectNode> serverProjects,
+    public record World(RepositoryHttpClient client, boolean workspaceLoaded, List<ProjectSpaceView> serverProjects,
                         Duration heartbeat, boolean enabled, String username) {
     }
 
@@ -102,7 +102,7 @@ public final class PresenceManager implements AutoCloseable {
             return; // disconnected, no workspace, or the server does not offer presence
         }
         Set<String> wanted = ConcurrentHashMap.newKeySet();
-        for (ProjectNode node : now.serverProjects()) {
+        for (ProjectSpaceView node : now.serverProjects()) {
             if (node.state() == ProjectState.LOCAL) {
                 continue; // a purely local project is on no server — no one to be present with
             }

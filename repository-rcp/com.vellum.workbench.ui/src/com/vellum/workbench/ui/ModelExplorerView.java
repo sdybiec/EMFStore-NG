@@ -1,13 +1,13 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.providers.WorkspaceContentProvider;
 import com.vellum.workbench.ui.providers.WorkspaceLabelProvider;
-import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
+import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -46,7 +46,7 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 /**
  * The workspace navigator (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §7). A lazy {@link TreeViewer}
- * over the {@link WorkspaceModel}; it refreshes on workspace events and exposes a context menu whose
+ * over the {@link WorkspaceView}; it refreshes on workspace events and exposes a context menu whose
  * {@code additions} group later milestones contribute Share/Checkout/Commit/Update/Permissions/Attach into,
  * without editing this view.
  *
@@ -66,7 +66,7 @@ public final class ModelExplorerView extends ViewPart {
     private StackLayout stackLayout;
     private Composite emptyPane;
     private TreeViewer viewer;
-    private WorkspaceModel model;
+    private WorkspaceView model;
     private WorkspaceListener listener;
     private Runnable sessionListener;
     private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
@@ -198,14 +198,14 @@ public final class ModelExplorerView extends ViewPart {
 
     /** Selects (and reveals) the project the given editor is showing, when Link-with-Editor is on. */
     private void linkToEditor(IWorkbenchPart part) {
-        if (!linkWithEditor || model == null || !(part instanceof WorkspaceModelEditor editor)) {
+        if (!linkWithEditor || model == null || !(part instanceof WorkspaceViewEditor editor)) {
             return;
         }
         String projectId = editor.editingProjectId();
         if (projectId == null) {
             return;
         }
-        for (ProjectNode node : model.projects()) {
+        for (ProjectSpaceView node : model.projects()) {
             if (node.projectId().equals(projectId)) {
                 viewer.setSelection(new StructuredSelection(node), true);
                 return;
@@ -225,7 +225,7 @@ public final class ModelExplorerView extends ViewPart {
         Object first = structured.getFirstElement();
         if (first instanceof StructuredEntry entry && entry.project().state().isOnServer()) {
             PresenceService.get().announceHere(entry.project().projectId(), entry.node().id());
-        } else if (first instanceof ProjectNode project && project.state().isOnServer()) {
+        } else if (first instanceof ProjectSpaceView project && project.state().isOnServer()) {
             PresenceService.get().announceHere(project.projectId(), null); // present at the project, no element
         }
     }
@@ -243,9 +243,9 @@ public final class ModelExplorerView extends ViewPart {
         });
     }
 
-    /** (Re)binds the viewer and workspace listener to the current {@link WorkbenchSession#workspaceModel()}. */
+    /** (Re)binds the viewer and workspace listener to the current {@link WorkbenchSession#workspaceView()}. */
     private void bindModel() {
-        WorkspaceModel current = WorkbenchSession.workspaceModel();
+        WorkspaceView current = WorkbenchSession.workspaceView();
         if (model != null && listener != null) {
             model.removeListener(listener);
             listener = null;
@@ -369,13 +369,13 @@ public final class ModelExplorerView extends ViewPart {
 
     /**
      * Subscribe a repaint to each currently-open project's space so editing a model repaints its dirty badge at once,
-     * and drop subscriptions for projects that closed or left the workspace. A peek only ({@link ProjectNode#openedSpace})
+     * and drop subscriptions for projects that closed or left the workspace. A peek only ({@link ProjectSpaceView#openedSpace})
      * — it never opens a project, so it does not defeat lazy loading. Runs on the UI thread as part of every refresh.
      */
     private void reconcileDirtyListeners() {
         java.util.Set<String> live = new java.util.HashSet<>();
         if (model != null) {
-            for (ProjectNode node : model.projects()) {
+            for (ProjectSpaceView node : model.projects()) {
                 ProjectSpace space = node.isOpen() ? node.openedSpace().orElse(null) : null;
                 if (space == null) {
                     continue;

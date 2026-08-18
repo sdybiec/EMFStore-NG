@@ -3,7 +3,7 @@ package com.vellum.workbench.ui.handlers;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
@@ -39,7 +39,7 @@ public final class CommitHandler extends AbstractHandler {
             MessageDialog.openInformation(shell, "Commit", "Connect to a server first.");
             return null;
         }
-        ProjectNode project = BlobActions.selectedProject(event);
+        ProjectSpaceView project = BlobActions.selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "Commit", "Select a checked-out project.");
             return null;

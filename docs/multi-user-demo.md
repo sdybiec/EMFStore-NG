@@ -13,7 +13,7 @@ each with its **own workspace**:
   `ServerLauncher` node (below), or use one workbench's **Local Vellum** and have the other client **Connect** to it.
 - **Isolated workspaces.** The workbench roots its workspace at the Eclipse instance area (`-data` /
   `-Dosgi.instance.area`), and Eclipse single-instances that area — so **two workbenches need two different `-data`
-  directories**. (`WorkbenchAdvisor.postStartup()` → `WorkspaceModel.atRoot(instanceArea)`.)
+  directories**. (`WorkbenchAdvisor.postStartup()` → `WorkspaceView.atRoot(instanceArea)`.)
 
 > **The #1 trap:** do **not** click *Start Local Vellum* in *both* workbenches. Each Local Vellum spawns its own child
 > server with its own per-workspace H2 database (`ChildProcessServerLauncher` sets

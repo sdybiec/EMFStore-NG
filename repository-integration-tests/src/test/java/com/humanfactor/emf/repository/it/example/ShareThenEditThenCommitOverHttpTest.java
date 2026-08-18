@@ -5,9 +5,9 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
@@ -68,7 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The bug was that Share used to swap the project's live space out from under the open editor for a brand-new one:
  * the recorder kept writing to the discarded space while Commit resolved a fresh, empty one, so the just-made edits
- * were invisible ("Nothing to commit"). {@link WorkspaceModel#share} now promotes an existing LOCAL project <em>in
+ * were invisible ("Nothing to commit"). {@link WorkspaceView#share} now promotes an existing LOCAL project <em>in
  * place</em> — same node, same space — so an edit recorded after the Share is committed over the wire. Every share,
  * commit and checkout below is a real request to a {@link RepositoryHttpServer}.
  */
@@ -109,9 +109,9 @@ class ShareThenEditThenCommitOverHttpTest {
         buildLibrary(library, authored, WRITERS);
         Project structured = mapper.toStructuredProject(authored, PROJECT, library.getNsURI());
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+        WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
-        ProjectNode local = workspace.createLocal(PROJECT, PROJECT, structured);
+        ProjectSpaceView local = workspace.createLocal(PROJECT, PROJECT, structured);
         say("imported a LOCAL project with " + WRITERS + " writers: " + local);
 
         // 2) Open Model: materialize the live resource off the local space and install the change recorder on it —
@@ -127,7 +127,7 @@ class ShareThenEditThenCommitOverHttpTest {
         // 3) Share over HTTP while the editor is open — the order that stranded edits before the fix.
         RepositoryHttpClient alice = login("alice");
         VersionId root0 = alice.share(PROJECT, editorSpace.project(), LOG);
-        ProjectNode shared = workspace.share(PROJECT, PROJECT, editorSpace.project(), root0, new ServerRef("srv"));
+        ProjectSpaceView shared = workspace.share(PROJECT, PROJECT, editorSpace.project(), root0, new ServerRef("srv"));
         say("shared to the server at " + root0.value() + " → " + shared.state());
         assertTrue(shared.state() == ProjectState.SHARED, "the project is now SHARED");
         assertSame(editorSpace, shared.open(),

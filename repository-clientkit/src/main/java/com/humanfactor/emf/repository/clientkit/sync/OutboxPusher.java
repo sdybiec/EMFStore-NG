@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.clientkit.sync;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
@@ -32,7 +32,7 @@ public final class OutboxPusher implements SyncEngine.Pusher {
         RepositoryHttpClient client();
 
         /** The workspace node for {@code projectId}, or {@code null} if it is not in the workspace. */
-        ProjectNode project(String projectId);
+        ProjectSpaceView project(String projectId);
 
         /** The username to attribute the retried commit to (empty string if unknown). */
         String author();
@@ -54,7 +54,7 @@ public final class OutboxPusher implements SyncEngine.Pusher {
         if (client == null) {
             return PushOutcome.FAILED; // disconnected — keep it queued for the next reconnect
         }
-        ProjectNode node = source.project(projectId);
+        ProjectSpaceView node = source.project(projectId);
         if (node == null || !node.state().isOnServer()) {
             return PushOutcome.NOTHING_TO_PUSH;
         }

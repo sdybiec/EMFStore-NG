@@ -2,7 +2,7 @@ package com.vellum.workbench.dev;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
 import com.humanfactor.emf.repository.clientkit.diag.TraceCorrelation;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
@@ -91,7 +91,7 @@ public final class ChangePackageInspectorView extends ViewPart {
         Object first = firstElement(selection);
         if (first instanceof TraceEntry entry) {
             correlateToVersion(entry); // a Sync Trace row → the change package it sent (M10 §5)
-        } else if (first instanceof ProjectNode || first instanceof StructuredEntry) {
+        } else if (first instanceof ProjectSpaceView || first instanceof StructuredEntry) {
             bind(resolveProject(selection));
         }
         // Any other selection leaves the current view untouched, so glancing elsewhere does not wipe it.
@@ -102,9 +102,9 @@ public final class ChangePackageInspectorView extends ViewPart {
                 ? structured.getFirstElement() : null;
     }
 
-    private static ProjectNode resolveProject(ISelection selection) {
+    private static ProjectSpaceView resolveProject(ISelection selection) {
         Object first = firstElement(selection);
-        if (first instanceof ProjectNode project) {
+        if (first instanceof ProjectSpaceView project) {
             return project;
         }
         if (first instanceof StructuredEntry entry) {
@@ -114,7 +114,7 @@ public final class ChangePackageInspectorView extends ViewPart {
     }
 
     /** Binds the inspector to a project's pending change set (or clears it when nothing suitable is selected). */
-    private void bind(ProjectNode project) {
+    private void bind(ProjectSpaceView project) {
         versionOps = null; // leave any correlated-version view for the live pending set
         versionLabel = null;
         // Bind only to an already-open project — never force project.open() here. bind() runs on the UI thread for

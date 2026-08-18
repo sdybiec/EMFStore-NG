@@ -4,8 +4,8 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -46,14 +46,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the snapshot on the UI thread — and swap in the real children once a background thread has materialized it.
  *
  * <p>The on-disk snapshot is genuine: a structured project is shared and checked out <em>over the wire</em> into
- * a durable {@link WorkspaceModel}, then the workbench is "restarted" (a fresh {@code WorkspaceModel} restored
- * from the same directory) so the {@link ProjectNode} is unopened exactly as it is when the tree first paints.
+ * a durable {@link WorkspaceView}, then the workbench is "restarted" (a fresh {@code WorkspaceView} restored
+ * from the same directory) so the {@link ProjectSpaceView} is unopened exactly as it is when the tree first paints.
  *
  * <p>The RCP tier ({@code WorkspaceContentProvider} / {@code WorkspaceLabelProvider}) is SWT/JFace and cannot run
  * headless, so this test drives the same decision it makes — {@code node.isOpen() ? real children : placeholder +
  * schedule background open} — and maps the result through the same labels ({@code LoadingNode → "Loading…"},
- * {@code StructuredEntry → node.name()}). It exercises the production {@link ProjectNode#isOpen()} /
- * {@link ProjectNode#open()} seam the provider relies on.
+ * {@code StructuredEntry → node.name()}). It exercises the production {@link ProjectSpaceView#isOpen()} /
+ * {@link ProjectSpaceView#open()} seam the provider relies on.
  */
 class AsyncProjectOpenOverHttpTest {
 
@@ -91,7 +91,7 @@ class AsyncProjectOpenOverHttpTest {
         alice.login("alice", "pw");
         alice.share(PROJECT, structuredGutenberg(), LOG);
 
-        WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+        WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
         CheckoutResult checkout = alice.checkout(PROJECT, Branch.DEFAULT);
         workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv")); // writes state.snap
@@ -99,9 +99,9 @@ class AsyncProjectOpenOverHttpTest {
 
         // 2) "Restart" the workbench: a fresh workspace restored from the same directory. The node is present but
         //    UNOPENED — restore reads the registry, never the per-project snapshot — exactly as the tree first paints.
-        WorkspaceModel restarted = WorkspaceModel.atRoot(root);
+        WorkspaceView restarted = WorkspaceView.atRoot(root);
         restarted.restore();
-        ProjectNode node = restarted.project(PROJECT).orElseThrow();
+        ProjectSpaceView node = restarted.project(PROJECT).orElseThrow();
         assertFalse(node.isOpen(), "a freshly restored project is not opened until the tree expands it");
 
         // 3) Drive the content provider's decision. A gate holds the background open so the placeholder frame is
@@ -162,7 +162,7 @@ class AsyncProjectOpenOverHttpTest {
      * The content provider's getChildren(project) mapped through the label provider: an open project renders its
      * real child names; an unopened one renders the placeholder and schedules the background open (once).
      */
-    private static List<String> render(ProjectNode node, Runnable scheduleOpen) {
+    private static List<String> render(ProjectSpaceView node, Runnable scheduleOpen) {
         if (node.isOpen()) {
             return node.list("").stream().map(DirNode::name).toList(); // StructuredEntry -> node.name()
         }

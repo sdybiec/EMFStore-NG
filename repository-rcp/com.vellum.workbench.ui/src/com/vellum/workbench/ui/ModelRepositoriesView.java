@@ -2,7 +2,7 @@ package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.vellum.workbench.ui.actions.RemoteRoles;
@@ -39,7 +39,7 @@ import org.eclipse.ui.services.IEvaluationService;
  * tree — a server root node whose children are its projects (id, and whether the project is checked out locally) —
  * over the kit's {@link ModelRepositoriesModel}. It observes {@link WorkbenchSession#addSessionListener the
  * session}: empty until a user connects, then it builds the model from the published {@link RepositorySession} and
- * the local {@link WorkspaceModel} and refreshes when either changes.
+ * the local {@link WorkspaceView} and refreshes when either changes.
  *
  * <p>The tree shape mirrors a collaboration server: <b>one root per connected server</b> (P1 multi-server; drill-down
  * {@code vellum-rcp-model-repositories-vs-emfstore.md} §9), projects beneath. Each root is backed by its own
@@ -170,7 +170,7 @@ public final class ModelRepositoriesView extends ViewPart {
     private void bindSession() {
         detachModels();
         RemoteRoles.clear(); // roles are per-connection; drop them and re-resolve for whatever we bind to now
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
         List<RepositorySession> sessions = WorkbenchSession.repositorySessions();
         if (workspace == null) {
             setInput(null);
@@ -200,7 +200,7 @@ public final class ModelRepositoriesView extends ViewPart {
     }
 
     /** Binds one server: a listing model when connected, or a bare saved-server root when disconnected. */
-    private void bind(SavedServer saved, RepositorySession session, WorkspaceModel workspace) {
+    private void bind(SavedServer saved, RepositorySession session, WorkspaceView workspace) {
         if (session == null) {
             bound.add(new Bound(saved, null, null));
             return;

@@ -3,7 +3,7 @@ package com.vellum.workbench.ui.actions;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -33,7 +33,7 @@ final public class BlobActions {
     }
 
     /** The per-project blob service for {@code project}, or {@code null} (after a message) if not connected. */
-    public static BlobService blobsFor(Shell shell, ProjectNode project) {
+    public static BlobService blobsFor(Shell shell, ProjectSpaceView project) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             MessageDialog.openInformation(shell, "Attachments", "Connect to a server first.");
@@ -63,9 +63,9 @@ final public class BlobActions {
     }
 
     /** The project the current selection belongs to (a project node, or a node under one), else {@code null}. */
-    public static ProjectNode selectedProject(ExecutionEvent event) {
+    public static ProjectSpaceView selectedProject(ExecutionEvent event) {
         Object first = firstElement(event);
-        if (first instanceof ProjectNode project) {
+        if (first instanceof ProjectSpaceView project) {
             return project;
         }
         return first instanceof StructuredEntry entry ? entry.project() : null;

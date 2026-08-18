@@ -882,7 +882,7 @@
          <with variable="selection">
             <iterate ifEmpty="false">
                <or>
-                  <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectNode"/>
+                  <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectSpaceView"/>
                   <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
                </or>
             </iterate>
@@ -940,7 +940,7 @@
       <!-- Role gates: the selected remote project's cached role satisfies the required role (RemoteProjectRoleTester).
            The instanceof guard is essential: a <test> on a receiver type with no registered tester throws a
            CoreException, and handler enablement is evaluated against every workbench selection — including Model
-           Explorer ProjectNode/StructuredEntry rows. The <and> short-circuits, so the tester runs only for a
+           Explorer ProjectSpaceView/StructuredEntry rows. The <and> short-circuits, so the tester runs only for a
            RemoteProjectEntry; every other selection resolves to false without touching the tester. -->
       <definition id="com.vellum.workbench.remoteProjectAdmin">
          <with variable="selection">
@@ -973,7 +973,7 @@
       <definition id="com.vellum.workbench.projectNodeSelected">
          <with variable="selection">
             <iterate ifEmpty="false">
-               <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectNode"/>
+               <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectSpaceView"/>
             </iterate>
          </with>
       </definition>

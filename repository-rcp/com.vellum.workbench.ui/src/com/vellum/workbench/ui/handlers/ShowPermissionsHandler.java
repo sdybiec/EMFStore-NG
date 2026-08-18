@@ -1,6 +1,6 @@
 package com.vellum.workbench.ui.handlers;
 
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.vellum.workbench.ui.PermissionsView;
 import com.vellum.workbench.ui.actions.BlobActions;
 import org.eclipse.core.commands.AbstractHandler;
@@ -20,7 +20,7 @@ public final class ShowPermissionsHandler extends AbstractHandler {
 
     @Override
     public Object execute(ExecutionEvent event) {
-        ProjectNode project = BlobActions.selectedProject(event);
+        ProjectSpaceView project = BlobActions.selectedProject(event);
         try {
             IWorkbenchPage page = HandlerUtil.getActiveWorkbenchWindowChecked(event).getActivePage();
             IViewPart view = page.showView(PermissionsView.ID);

@@ -1,7 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import java.util.Map;
@@ -33,7 +33,7 @@ public final class ExportModelHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        ProjectNode project = selectedProject(event);
+        ProjectSpaceView project = selectedProject(event);
         if (project == null) {
             MessageDialog.openInformation(shell, "Export Model", "Select a project in the Model Explorer to export.");
             return null;
@@ -70,11 +70,11 @@ public final class ExportModelHandler extends AbstractHandler {
         return null;
     }
 
-    private static ProjectNode selectedProject(ExecutionEvent event) {
+    private static ProjectSpaceView selectedProject(ExecutionEvent event) {
         ISelection selection = HandlerUtil.getCurrentSelection(event);
         if (selection instanceof IStructuredSelection structured && !structured.isEmpty()) {
             Object first = structured.getFirstElement();
-            if (first instanceof ProjectNode project) {
+            if (first instanceof ProjectSpaceView project) {
                 return project;
             }
             if (first instanceof StructuredEntry entry) {

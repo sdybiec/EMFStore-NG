@@ -5,8 +5,8 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectNode;
-import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -61,10 +61,10 @@ class PendingDeleteCommitRegressionTest {
             RepositoryHttpClient alice = login(baseUri, "alice");
             alice.share(PROJECT, seed(), LOG);
 
-            WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+            WorkspaceView workspace = WorkspaceView.atRoot(root);
             workspace.restore();
             CheckoutResult checkout = alice.checkout(PROJECT, Branch.DEFAULT);
-            ProjectNode node = workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv"));
+            ProjectSpaceView node = workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv"));
             workspace.persist();
 
             // Uncommitted deletes of both writers (recorded straight onto the space, as the durable pending log holds
@@ -74,7 +74,7 @@ class PendingDeleteCommitRegressionTest {
             space.record(new CreateDeleteOperation(space.project().element(W2), true));
 
             // Restart: recover from the durable store; the deletes replay onto the base.
-            WorkspaceModel restarted = WorkspaceModel.atRoot(root);
+            WorkspaceView restarted = WorkspaceView.atRoot(root);
             restarted.restore();
             ProjectSpace restored = restarted.project(PROJECT).orElseThrow().open();
             assertFalse(restored.project().contains(W1) || restored.project().contains(W2),
@@ -103,10 +103,10 @@ class PendingDeleteCommitRegressionTest {
             RepositoryHttpClient alice = login(baseUri, "alice");
             alice.share(PROJECT, seed(), LOG);
 
-            WorkspaceModel workspace = WorkspaceModel.atRoot(root);
+            WorkspaceView workspace = WorkspaceView.atRoot(root);
             workspace.restore();
             CheckoutResult checkout = alice.checkout(PROJECT, Branch.DEFAULT);
-            ProjectNode node = workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv"));
+            ProjectSpaceView node = workspace.checkout(PROJECT, PROJECT, checkout, new ServerRef("srv"));
             ProjectSpace space = node.open();
 
             // A pending log that already holds the SAME element deleted twice (the shape recorded before the fix,

@@ -169,7 +169,7 @@ public final class SyncEngine implements AutoCloseable {
 
     /**
      * The current {@link ProjectSyncStatus} for {@code projectId}, given whether it has pending changes ({@code dirty},
-     * supplied by the caller from {@code ProjectNode.hasUncommittedChanges()}). Combines the engine's transient
+     * supplied by the caller from {@code ProjectSpaceView.hasUncommittedChanges()}). Combines the engine's transient
      * syncing/conflicted signals with the monitor's reachability.
      */
     public ProjectSyncStatus status(String projectId, boolean dirty) {
