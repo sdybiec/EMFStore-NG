@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>An EMF-free JSON metamodel</title>
+<style>
+  :root {
+    --ground: #f6f8f8;
+    --ground-2: #eef2f2;
+    --surface: #ffffff;
+    --ink: #14212a;
+    --muted: #566772;
+    --faint: #8494a0;
+    --line: #e0e6e9;
+    --accent: #0d6e78;
+    --accent-tint: #e7f2f2;
+    --accent-ink: #0a565e;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --good: #2f6f4f;
+    --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d1319;
+      --ground-2: #121a21;
+      --surface: #131c23;
+      --ink: #e8eef2;
+      --muted: #90a1ad;
+      --faint: #6c7d89;
+      --line: #24303a;
+      --accent: #2fb3bd;
+      --accent-tint: #10343a;
+      --accent-ink: #7fd6dc;
+      --caution: #d5a24a;
+      --caution-tint: #2c2413;
+      --good: #6fbf95;
+      --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  /* ---- masthead ---- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 1rem;
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 680;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+    font-size: clamp(2rem, 5.4vw, 3rem);
+    line-height: 1.04;
+    margin: 0 0 .7rem;
+  }
+  .dek {
+    font-size: 1.12rem;
+    color: var(--muted);
+    max-width: 40rem;
+    margin: 0 0 1.4rem;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: .5rem .9rem;
+    font-family: var(--mono); font-size: .74rem; color: var(--faint);
+    padding-top: 1.1rem; border-top: 1px solid var(--line);
+  }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  /* ---- thesis ---- */
+  .thesis {
+    font-family: var(--serif);
+    font-size: clamp(1.3rem, 3.2vw, 1.72rem);
+    line-height: 1.34;
+    letter-spacing: -.01em;
+    color: var(--ink);
+    margin: clamp(2.2rem, 6vw, 3.4rem) 0;
+    text-wrap: pretty;
+  }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  /* ---- spine + sections ---- */
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 {
+    position: relative;
+    font-size: 1.28rem;
+    font-weight: 660;
+    letter-spacing: -.01em;
+    margin: 0 0 .3rem;
+    text-wrap: balance;
+  }
+  h2::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px);
+    top: .5em;
+    width: 7px; height: 7px;
+    transform: translateX(-50%);
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); margin: 0 0 1.1rem;
+  }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* ---- coupling cards ---- */
+  .cards { display: grid; gap: .9rem; margin-top: 1.4rem; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1.05rem 1.15rem;
+  }
+  .card .head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .55rem; }
+  .card .n {
+    font-family: var(--mono); font-size: .74rem; color: var(--accent-ink);
+    background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none;
+  }
+  .card h3 { font-size: 1.02rem; font-weight: 640; margin: 0; letter-spacing: -.005em; }
+  .card p { font-size: .95rem; color: var(--muted); margin: 0; }
+  .card .swap {
+    display: block; font-family: var(--mono); font-size: .82rem; color: var(--ink);
+    margin-top: .7rem; padding: .5rem .65rem; background: var(--ground-2); border-radius: 5px;
+  }
+  .card .swap .to { color: var(--accent-ink); }
+  .flag {
+    display: inline-flex; align-items: center; gap: .4rem;
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .04em;
+    padding: .5rem .7rem; border-radius: 5px; margin-top: .7rem;
+  }
+  .flag.caution { color: var(--caution); background: var(--caution-tint); }
+  .flag .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+  /* ---- tables ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: .9rem; }
+  thead th {
+    font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; text-align: left;
+    padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td { padding: .75rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th {
+    padding: .75rem .9rem; border-bottom: 1px solid var(--line);
+    text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap;
+    font-family: var(--mono); font-size: .8rem;
+  }
+  tbody tr:last-child th { border-bottom: 0; }
+  tbody tr.spot th, tbody tr.spot td { background: var(--accent-tint); }
+  td .opt-k { font-weight: 640; color: var(--ink); }
+
+  /* ---- verdict pills ---- */
+  .v { font-family: var(--mono); font-size: .74rem; font-weight: 600; white-space: nowrap; padding: .1em .5em; border-radius: 4px; }
+  .v.ok { color: var(--good); background: var(--good-tint); }
+  .v.warn { color: var(--caution); background: var(--caution-tint); }
+
+  /* ---- lists ---- */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  /* ---- code ---- */
+  pre.code {
+    margin: 1.3rem 0 0; padding: 1rem 1.15rem; overflow-x: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    font-family: var(--mono); font-size: .82rem; line-height: 1.6; color: var(--ink);
+  }
+  pre.code .c { color: var(--faint); }
+  pre.code .k { color: var(--accent-ink); }
+
+  /* ---- bottom line ---- */
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer {
+    margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: .72rem; color: var(--faint);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Metamodel mapping · Design sketch</p>
+    <h1>An EMF-free JSON metamodel</h1>
+    <p class="dek">Whether a variant of Eclipse EMF.cloud's <span class="mono">emfjson</span> format can be a first-class Vellum JSON metamodel — and what it takes to lift it off EMF.</p>
+    <div class="meta">
+      <span><b>Subject</b> the emfjson shape → the <code class="mono">ModelMapper</code> seam</span>
+      <span><b>Refs</b> ADR 0008 · ADR 0009</span>
+      <span><b>Status</b> Proposal — not implemented</span>
+    </div>
+  </header>
+
+  <p class="thesis">emfjson is <span class="lead">Ecore's structural kernel already rendered as JSON</span> — the same kernel Vellum's neutral graph was distilled from. So the work is not reshaping the JSON; it is severing two Ecore couplings and giving the format the metamodel description it admits it lacks.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The six-point contract</p>
+      <h2>Why the emfjson shape fits where plain JSON doesn't</h2>
+      <p>ADR&nbsp;0008 demands six things of any mapping format, because operation-based merge depends on them: stable position-independent <b>identity</b>, a named <b>type</b>, named typed <b>features</b> (attribute vs reference), <b>containment</b> as a distinguished kind, <b>multiplicity + ordering</b>, and an identifiable <b>metamodel</b>. ADR&nbsp;0009 scored plain JSON&nbsp;+&nbsp;Schema at <strong>3&nbsp;✅ / 1&nbsp;❌ / 2&nbsp;⚠️</strong> — identity absent, type and attribute-vs-reference under-determined.</p>
+      <p>emfjson (in id-mode) sits at a different point on that scorecard, and the reason is structural, not lucky: <strong>it was built to round-trip EMF, and Vellum's neutral <code>Project</code> is Ecore's structural core with the framework filed off.</strong> Two renderings of the same model-of-models — so emfjson carries, in-band per instance, exactly the feature set Vellum distilled its operation model from.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Contract point</th><th scope="col">emfjson · id-mode</th><th scope="col">Note</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">1 · identity</th><td><span class="v ok">✅ present</span></td><td><code class="mono">@id</code> — <em>when configured for id-based refs</em> (coupling&nbsp;2)</td></tr>
+            <tr><th scope="row">2 · type</th><td><span class="v ok">✅ present</span></td><td><code class="mono">eClass</code> — but an Ecore <code class="mono">nsURI#//Fragment</code> (coupling&nbsp;1)</td></tr>
+            <tr><th scope="row">3 · attr vs ref</th><td><span class="v ok">✅ present</span></td><td>scalar ⇒ attribute; <code class="mono">$ref</code>/nested ⇒ reference</td></tr>
+            <tr><th scope="row">4 · containment</th><td><span class="v ok">✅ present</span></td><td>nested/inlined ⇒ containment; <code class="mono">$ref</code> ⇒ cross-reference</td></tr>
+            <tr><th scope="row">5 · order + multiplicity</th><td><span class="v ok">✅ present</span></td><td>ordered JSON arrays — matches Vellum's default (no RDF set-inversion)</td></tr>
+            <tr><th scope="row">6 · metamodel id</th><td><span class="v warn">⚠️ EMF-bound</span></td><td>the <code class="mono">EPackage</code> nsURIs the <code class="mono">eClass</code> values name — present but coupled</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1.1rem">So the emfjson shape scores ~<strong>6/6 on structure</strong> where plain JSON scored 3/6 — it does not need the identity, type, and attr/ref repairs the plain-JSON sketch is about. It needs <em>decoupling</em> (points&nbsp;2 and&nbsp;6 lean on Ecore) and a <em>portable metamodel description</em> (point&nbsp;6 has no artifact). That is the whole of the work.</p>
+    </section>
+
+    <section>
+      <p class="kicker">What actually blocks it</p>
+      <h2>Two couplings to sever</h2>
+      <div class="cards">
+        <div class="card">
+          <div class="head"><span class="n">1</span><h3>Type naming</h3></div>
+          <p><code>eClass</code> is an Ecore <code>nsURI#//Fragment</code> that must resolve against an <code>EPackage.Registry</code>. Decouple to an opaque pair — a canonical id Vellum already persists, needing no EMF registry to read. A pure vocabulary swap; the JSON position is unchanged.</p>
+          <span class="swap"><code>{ "eClass": "http://…#//Book" }</code> &nbsp;→&nbsp; <span class="to"><code>{ "metamodelId": "…", "type": "Book" }</code></span></span>
+        </div>
+        <div class="card">
+          <div class="head"><span class="n">2</span><h3>Reference addressing</h3></div>
+          <p>emfjson's <em>default</em> cross-references are EMF resource fragment paths (<code>//@children.2</code>) — <strong>positional</strong>. Insert one element on a branch and every downstream reference renumbers, so identity does not survive concurrent edits. emfjson already supports id-based refs; a Vellum variant must <em>mandate</em> them and forbid fragments.</p>
+          <span class="swap"><code>{ "$ref": "//@children.2" }</code> &nbsp;→&nbsp; <span class="to"><code>{ "$ref": "&lt;element-id&gt;" }</code></span></span>
+          <span class="flag caution"><span class="dot"></span>Not optional — this is a merge-correctness requirement, not just decoupling.</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Closing the sixth point</p>
+      <h2>Options for the metamodel description</h2>
+      <p>emfjson has none; Vellum needs <code>metamodelId()</code> <em>and</em> needs <code>toModel</code> to resolve type/feature names back to feature <em>kinds</em> (is <code>authors</code> ordered? containment? single?). Once Ecore is gone, that knowledge comes from one of three places — the same layering Vellum's binding chain already uses.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Option</th><th scope="col">Where feature-kind lives</th><th scope="col">Trade-off</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="opt-k">A · Self-describing</span></td>
+              <td>in-band markers per value</td>
+              <td>zero external metamodel; verbose — every instance re-states its structure; no closed schema, no validation, nothing distributable</td>
+            </tr>
+            <tr class="spot">
+              <th scope="row">B · Companion schema</th>
+              <td>a small plain-JSON "Ecore-lite"</td>
+              <td><strong>literally the EMF-free JSON metamodel the question asks for.</strong> Its id <em>is</em> <code class="mono">metamodelId()</code>; it is the <code class="mono">toModel</code> resolution target; and it distributes like an <code class="mono">.ecore</code> through the existing catalog seam. Strongest fit</td>
+            </tr>
+            <tr>
+              <td><span class="opt-k">C · Inference</span></td>
+              <td>read from instance shape</td>
+              <td>runs schema-free but lossy — can't tell ordered-vs-unordered many, required-vs-optional, opposites, or an inlined cross-ref. One rung above <code class="mono">PositionalBinding</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1.1rem">The pragmatic answer is <strong>B, with C as the schema-free fallback</strong> — "first-class when bound, gracefully-degrading-and-loud when not." Keep "Ecore-lite in JSON" minimal: classes (+ inheritance/abstract), attributes (eType, bounds, ordered), references (containment, ordered, bounds, opposite), enums, a small datatype vocabulary. Resist full Ecore parity — opposites, custom datatypes, and feature-maps are the first in-or-out decisions.</p>
+    </section>
+
+    <section>
+      <p class="kicker">In Vellum's binding chain</p>
+      <h2>It lands as a source, not a new mapper</h2>
+      <p><code>repository-clientkit-jsonld</code> already has the machinery: <code>JsonLift</code> lifts a plain-JSON tree into a <code>JsonLdDocument</code> and reuses <code>JsonLdModelMapping</code> to reach a <code>Project</code>, fed by a layered <code>JsonBinding</code> chain. An emfjson variant slots in as one more recognized profile — an <code>EmfJson</code> value-inspecting lifter (like <code>JsonApi</code>) that reads identity/type/ref from the decoupled shape, optionally backed by the companion JSON metamodel. No new <code>ModelMapper</code>; the neutral round-trip is never re-implemented.</p>
+      <pre class="code"><span class="c">// strongest resolver that applies wins</span>
+JsonBinding binding = LayeredBinding.<span class="k">of</span>(
+    EmfJsonMetamodel.<span class="k">ifPresent</span>(schema),  <span class="c">// companion JSON metamodel → full fidelity (B)</span>
+    EmfJson.<span class="k">ifApplicable</span>(document),      <span class="c">// else recognize the emfjson shape in-band (C)</span>
+    <span class="k">new</span> PositionalBinding());          <span class="c">// else assigned identity + a fidelity warning</span></pre>
+    </section>
+
+    <section>
+      <p class="kicker">Trade-offs</p>
+      <h2>Considerations</h2>
+      <ul class="notes">
+        <li><b>Reuse emfjson-jackson, or not?</b> It wants an <code>EPackage</code>. Either write a standalone reader/writer (zero EMF dependency), or synthesize a dynamic <code>EPackage</code> from the JSON metamodel and drive emfjson-jackson with it — EMF confined to one adapter while the format and metamodel on the wire stay EMF-free.</li>
+        <li><b>Round-trip losslessness</b> must hold against the JSON metamodel, no EMF in the loop. Watch the EMF-isms that don't survive decoupling: default values, transient/derived features, feature-maps, wildcards.</li>
+        <li><b>Merge is the whole point.</b> id refs + JSON arrays give stable identity, stable feature addressing, and ordered-index ops — the ideal substrate, and exactly where JSON-LD (RDF sets) and default emfjson (positional fragments) both fail.</li>
+        <li><b>Distribution symmetry.</b> A companion JSON metamodel travels through the same catalog / per-project attachment seam as an <code>.ecore</code> — no new distribution machinery.</li>
+        <li><b>Fidelity report, as ever.</b> Record which layer each object used, so a schema-free/inferred import is loud, not silent.</li>
+      </ul>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">The honest caveat</p>
+        <p>A companion schema <em>plus</em> mandated id-refs is very close to "JSON-LD with a schema" — most of what the existing <code class="mono">x-vellum-*</code> annotation path already is. The net-new value of the emfjson route is narrow but real: <strong>an existing tested wire format, Java tooling (emfjson-jackson), and a shape modelers arriving from EMF already recognize.</strong> Decide that fork first — it sets whether this is a weekend <code class="mono">EmfJson</code> lifter or a new metamodel-description spec.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · emfjson-binding-seam.md</span>
+    <span>ADR 0008 · ADR 0009</span>
+  </footer>
+</div>
+
+</body>
+</html>

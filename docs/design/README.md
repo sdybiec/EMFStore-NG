@@ -70,6 +70,7 @@ same six-point structural contract (identity, type, features, containment, order
   (proposal). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
   answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
   refs) and supplying an "Ecore-lite in JSON" companion schema — landing as one more source in the `JsonBinding` chain.
+  · [rendered one-page version](rendered/emfjson-binding-seam.html) · [live ↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e)
 
 ## Conflict detection & merge
 
