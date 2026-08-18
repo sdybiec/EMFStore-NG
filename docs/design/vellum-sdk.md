@@ -7,8 +7,8 @@
   phases are **complete**: the `WorkspaceSdk` façade is finished (phase 1), the workbench session is de-static and the
   services lifted onto injectable seams (phase 2), the `MetamodelBinding` bundle is formalized over the `ModelMapper`
   SPI (phase 3), and the phase-4 cleanups are closed out (§6). This note now tracks the shipped design rather than a
-  proposal; the one deferred item is the JPMS module-name graph (§7), and the remaining phase-2 operation-primitive
-  relocation (§4.3) is an incremental follow-on.
+  proposal; the sole deferred item is the JPMS module-name graph (§7) — including the phase-2 operation-primitive
+  relocation (§4.3), now landed in the kit behind thin RCP adapters.
 - **Audience:** Vellum platform developers planning the SDK extraction, and integrators evaluating what the SDK will
   offer.
 - **Related:**
@@ -263,15 +263,27 @@ marshalled behind `Display`/`PlatformUI`:
 
 ### 4.3 Move the operation primitives (mechanical once 4.1 lands)
 
-- `ShareActions.shareLocal` — a pure `client.share → workspace.share → publish-metamodel` sequence; drop one
-  `ModelRepositoriesView.refreshAllAsync()` line into the caller.
-- The non-UI half of `Checkouts` — `ensureMetamodel`/`fetchMetamodel`/`checkedOutFrom`; leave the `Shell`/`HandlerUtil`
-  selection helpers in the handler.
-- `HistoryPortability` — the self-contained export/import core; move once its `RepositorySession`/`WorkbenchMetamodels`
-  dependencies are SDK types.
-- `WorkbenchMetamodels` — the metamodel-registry singleton bound to the OSGi plugin state location → SDK
-  `MetamodelManager` over a pluggable store dir; the underlying `MetamodelRegistry`/`MetamodelStore` are already
-  headless.
+**Done (ADR 0011 phase 2, §4.3).** The four SWT-free operation cores now live in the kit, each behind a thin RCP
+adapter that unpacks the view session and keeps only the genuinely UI-bound wiring:
+
+- `ShareActions.shareLocal` → kit `clientkit.repo.WorkspaceActions.shareLocal` (the pure
+  `client.share → publish-metamodel → workspace.share` sequence, taking the transport client + `ServerSession`); the RCP
+  `ShareActions` keeps the one `ModelRepositoriesView.refreshAllAsync()` line after it.
+- The non-UI half of `Checkouts` — `ensureMetamodel`/`fetchMetamodel`/`checkedOutFrom` → `WorkspaceActions`; the RCP
+  `Checkouts` keeps the `Shell`/`HandlerUtil` selection helpers and the checkout progress dialog and delegates the two
+  cores.
+- `HistoryPortability` — the self-contained export/import core → kit `clientkit.emf.HistoryPortability` (taking
+  `ServerSession` + `RepositoryGateway` + the transport client + a `MetamodelManager`); the RCP `HistoryPortability`
+  unpacks the view session and supplies the workbench metamodel manager.
+- `WorkbenchMetamodels` — the metamodel-registry singleton bound to the OSGi plugin state location → kit
+  `clientkit.emf.MetamodelManager` over a pluggable store dir; the underlying `MetamodelRegistry`/`MetamodelStore` were
+  already headless. The RCP `WorkbenchMetamodels` is now a thin binding that passes the plugin state location and keeps
+  its `registry()`/`store()` accessors, so its callers are untouched.
+
+`RepositoryConnector`/`RepositorySession` (ADR phase 2) stay in the workbench: `RepositorySession` is already a pure
+SDK-typed record but is the workbench's *connected-session view value* (it carries the `ClientSession` state machine
+and `ConnectivityMonitor` the views observe), so the kit primitives take the SDK types it holds rather than the record
+itself.
 
 ### 4.4 Promote the IoC seams (already the right shape)
 
@@ -411,9 +423,9 @@ The highest-value, lowest-risk first steps:
    `ProjectSpaceView`, in one dialect with the SDK spine. The **only** deferred item is JPMS module names for a clean
    `requires` graph (§7) — an open question, not a blocker, since the repo declares no `module-info` today.
 
-The remaining incremental follow-on is the operation-primitive relocation from ADR **phase 2** — `ShareActions`, the
-non-UI half of `Checkouts`, `HistoryPortability`, `WorkbenchMetamodels` → an SDK `MetamodelManager` (§4.3) — each a
-mechanical move behind the conformance TCK that already guards the seams, and independent of the phase-4 close-out.
+The ADR **phase 2** operation-primitive relocation is also **done** (§4.3): `ShareActions`, the non-UI half of
+`Checkouts`, `HistoryPortability`, and `WorkbenchMetamodels` → `MetamodelManager` now live in the kit behind thin RCP
+adapters. Every phase of ADR 0011 is complete; the sole remaining open item is the JPMS module-name graph (§7).
 
 ## 7. Non-goals / open questions
 

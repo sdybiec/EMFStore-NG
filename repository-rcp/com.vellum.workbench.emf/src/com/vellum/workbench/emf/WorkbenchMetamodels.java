@@ -1,5 +1,6 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.clientkit.emf.MetamodelManager;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
 import com.humanfactor.emf.repository.clientkit.emf.MetamodelStore;
 import java.nio.file.Path;
@@ -7,27 +8,35 @@ import org.eclipse.core.runtime.Platform;
 import org.osgi.framework.FrameworkUtil;
 
 /**
- * The workbench-wide {@link MetamodelRegistry} (M2; drill-down {@code vellum-rcp-emf-onboarding.md} §2): the single
+ * The workbench-wide {@link MetamodelManager} (M2; drill-down {@code vellum-rcp-emf-onboarding.md} §2): the single
  * registry the reflective editor resolves metamodels through and the Register-Metamodel action loads {@code .ecore}
- * files into. Generated metamodels resolve through its global-registry fallback for free; dynamic {@code .ecore}
- * metamodels become resolvable once registered here.
+ * files into, plus the cross-session store that remembers dynamic registrations across launches.
  *
- * <p>Dynamic registrations are remembered across sessions through the {@link #store()}: the Register action records
- * each loaded {@code .ecore}, and the start-up registrar re-loads them (alongside the bundled samples) so the same
- * metamodels are available next launch without re-registering. The store lives in the plugin state location.
+ * <p>A thin workbench binding over the headless kit {@link MetamodelManager} (ADR 0011 phase 2, §4.3): all this adds
+ * is the OSGi state location as the store directory. The registry/store logic lives in the kit, so a headless EMF
+ * consumer manages metamodels the same way without the workbench.
  */
 public final class WorkbenchMetamodels {
 
-    private static final MetamodelRegistry REGISTRY = new MetamodelRegistry();
     private static final String STORE_DIR = "metamodels";
 
-    private static MetamodelStore store;
+    private static MetamodelManager manager;
 
     private WorkbenchMetamodels() {
     }
 
+    /** The workbench's metamodel manager, rooted at this bundle's OSGi state location. */
+    public static synchronized MetamodelManager manager() {
+        if (manager == null) {
+            Path stateDir = Platform.getStateLocation(FrameworkUtil.getBundle(WorkbenchMetamodels.class))
+                    .toFile().toPath();
+            manager = new MetamodelManager(stateDir.resolve(STORE_DIR));
+        }
+        return manager;
+    }
+
     public static MetamodelRegistry registry() {
-        return REGISTRY;
+        return manager().registry();
     }
 
     /**
@@ -35,12 +44,7 @@ public final class WorkbenchMetamodels {
      * location into which {@link MetamodelStore#register} copies each registered metamodel, so it survives the
      * original file moving or being deleted.
      */
-    public static synchronized MetamodelStore store() {
-        if (store == null) {
-            Path stateDir = Platform.getStateLocation(FrameworkUtil.getBundle(WorkbenchMetamodels.class))
-                    .toFile().toPath();
-            store = new MetamodelStore(stateDir.resolve(STORE_DIR));
-        }
-        return store;
+    public static MetamodelStore store() {
+        return manager().store();
     }
 }

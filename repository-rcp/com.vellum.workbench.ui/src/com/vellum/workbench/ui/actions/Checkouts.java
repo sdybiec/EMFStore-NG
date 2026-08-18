@@ -1,12 +1,10 @@
 package com.vellum.workbench.ui.actions;
 
-import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
-
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
-import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
+import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -18,10 +16,10 @@ import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 
 /**
- * Shared checkout wiring for the M4 Model Repositories actions (drill-down {@code vellum-rcp-share-checkout.md}
- * §7.3): resolves the selected server project and materializes a checkout into the local {@link WorkspaceView} so
- * the Model Explorer shows it and the M5/M6/M9/M2 flows have something to act on. The durable-checkout logic lives
- * in the kit ({@link WorkspaceView#checkout}); this only performs the transport {@code checkout} and hands the
+ * Checkout wiring for the M4 Model Repositories actions (drill-down {@code vellum-rcp-share-checkout.md} §7.3): the
+ * workbench half — {@link Shell}/{@link HandlerUtil} selection resolution and the checkout progress dialog. The
+ * SWT-free durable-checkout and metamodel-distribution logic lives in the kit ({@link WorkspaceView#checkout},
+ * {@link WorkspaceActions}); this only resolves the selection, performs the transport {@code checkout}, and hands the
  * result over.
  */
 final public class Checkouts {
@@ -57,20 +55,10 @@ final public class Checkouts {
 
     /**
      * Whether any workspace project was checked out from the server at {@code host} — the Remove-Server guard (P3).
-     * Origin is tracked per {@code ServerRef} (host-scoped), so this is conservative for two servers sharing a host:
-     * it reports {@code true} while any checkout from that host exists.
+     * Delegates to the kit primitive ({@link WorkspaceActions#checkedOutFrom}).
      */
     public static boolean checkedOutFrom(WorkspaceView workspace, String host) {
-        if (workspace == null || host == null) {
-            return false;
-        }
-        for (ProjectSpaceView node : workspace.projects()) {
-            ServerRef origin = node.handle().origin();
-            if (origin != null && host.equals(origin.serverId())) {
-                return true;
-            }
-        }
-        return false;
+        return WorkspaceActions.checkedOutFrom(workspace, host);
     }
 
     /**
@@ -97,44 +85,11 @@ final public class Checkouts {
     }
 
     /**
-     * Ensures the workbench has the checked-out project's metamodel (Option B(i)): when the workbench cannot resolve the
-     * project's recorded metamodel id, downloads the {@code .ecore} the server holds for it and registers it — so the
-     * project opens in the reflective editor even on a workbench that never had its metamodel. Best-effort — checkout
-     * succeeds regardless (the model can still be opened after registering the metamodel by hand). Package-free of any
-     * UI so it is callable off the UI thread; {@link #checkout} invokes it between the transport checkout and the
-     * workspace materialization.
+     * Ensures the workbench has the checked-out project's metamodel (Option B(i)) — delegates to the kit primitive
+     * ({@link WorkspaceActions#ensureMetamodel}). Best-effort; callable off the UI thread. {@link #checkout} invokes it
+     * between the transport checkout and the workspace materialization.
      */
     public static void ensureMetamodel(RepositorySession session, String projectId) {
-        MetamodelDistribution.access().ifPresent(access -> {
-            try {
-                String nsUri = session.client().metamodelOf(projectId);
-                if (nsUri == null || nsUri.isBlank() || access.isRegistered(nsUri)) {
-                    return;
-                }
-                byte[] ecore = fetchMetamodel(session, projectId, nsUri);
-                if (ecore != null) {
-                    access.register(ecore);
-                }
-            } catch (RuntimeException fetchFailed) {
-                // best-effort — the checkout still lands; the metamodel can be registered manually if needed
-            }
-        });
-    }
-
-    /**
-     * The project's metamodel bytes, <b>preferring the server-wide catalog</b> (Option B(ii), fetched by nsURI) and
-     * falling back to the <b>per-project attachment</b> (Option B(i)) when the catalog has no entry or the server has
-     * no catalog. Returns {@code null} when neither has it.
-     */
-    private static byte[] fetchMetamodel(RepositorySession session, String projectId, String nsUri) {
-        try {
-            byte[] fromCatalog = session.client().catalogMetamodel(nsUri);
-            if (fromCatalog != null) {
-                return fromCatalog;
-            }
-        } catch (RuntimeException noCatalog) {
-            // fall through to the per-project attachment
-        }
-        return session.client().downloadMetamodel(projectId);
+        WorkspaceActions.ensureMetamodel(session.client(), projectId);
     }
 }
