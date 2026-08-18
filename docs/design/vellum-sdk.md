@@ -224,9 +224,19 @@ the RCP:
 publishes the `com.vellum.workbench.connected` core-expression variable command `enabledWhen`s bind to) no longer
 reaches the static session. It holds an injectable `WorkbenchContext`: the Eclipse framework instantiates it through
 the no-arg constructor and it binds the installed context at `initialize`, while a test constructs it with its own
-context (`SourceProviderInjectionTest` pins that the variable follows the injected context, not a global). *Remaining*
-to fully complete phase 2: the KV-store/logger seams for `ConflictPolicyService`, and (optional) lifting
-`PresenceService`'s orchestration into a kit manager the same way.
+context (`SourceProviderInjectionTest` pins that the variable follows the injected context, not a global).
+
+**Done (step 6 — `ConflictPolicyService` KV-store/logger seams).** The conflict-policy logic is relocated into a kit
+`ConflictPolicyManager` (`clientkit.merge`) over two toolkit-free seams in `clientkit.host`: a `KeyValueStore` (the
+best-effort namespaced settings store — the RCP binds `EclipsePreferenceStore` over instance-scoped preferences,
+a headless embedder binds `InMemoryKeyValueStore`) and a `Logger` (`warn(msg, cause)`; the RCP binds `PlatformLog`,
+a headless embedder binds `Logger.noop()`). The manager owns the `ConflictPolicyStore`, the feature joins, the merge
+audit trail, and the `resolve` entry; the RCP `ConflictPolicyService` is now a thin adapter that binds the two seams
+and delegates every method. The manager is unit-tested headless (`ConflictPolicyManagerTest`: overrides/default,
+persistence round-trip across a fresh manager over the same store, feature-join persistence, null-seam rejection).
+
+With that, phase 2 is complete for the auto-update / sync / conflict-policy services. The one remaining optional item
+is lifting `PresenceService`'s orchestration into a kit manager the same way (it is already SWT-free).
 
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
 marshalled behind `Display`/`PlatformUI`:
@@ -338,8 +348,9 @@ The highest-value, lowest-risk first steps:
    `Display`/`PlatformUI` coupling is behind injected SWT-free seams (`UiExecutor` + `AutoUpdateReactions`). *Step 4
    done:* the auto-update and sync-outbox orchestration is relocated into kit SDK managers (`AutoUpdateManager`,
    `OutboxPusher`), leaving the RCP services as thin seam-binding adapters. *Step 5 done:* the
-   `WorkbenchSessionSourceProvider` is injected with a `WorkbenchContext`; remaining is the `ConflictPolicyService`
-   KV-store/logger seams.
+   `WorkbenchSessionSourceProvider` is injected with a `WorkbenchContext`. *Step 6 done:* the conflict-policy logic is
+   relocated into a kit `ConflictPolicyManager` over `KeyValueStore` + `Logger` seams, leaving `ConflictPolicyService`
+   a thin binding — phase 2 is complete but for the optional `PresenceService` manager lift.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
