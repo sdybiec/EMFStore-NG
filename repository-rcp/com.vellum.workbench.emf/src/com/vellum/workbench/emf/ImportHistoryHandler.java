@@ -1,15 +1,10 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
-import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
-import com.humanfactor.emf.repository.security.SessionId;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.InputDialog;
@@ -56,20 +51,12 @@ public final class ImportHistoryHandler extends AbstractHandler {
         String projectId = idDialog.getValue().trim();
         try {
             byte[] fileBytes = Files.readAllBytes(Path.of(source));
-            byte[] history = fileBytes;
-            Set<String> registered = Set.of();
-            if (PortableHistoryBundle.isPortable(fileBytes)) {
-                PortableHistoryBundle.Contents contents = PortableHistoryBundle.unpack(fileBytes);
-                registered = EmfMetamodels.registerInto(WorkbenchMetamodels.registry(), contents.metamodels());
-                persist(contents.metamodels(), registered);
-                history = contents.history();
-            }
-
-            SessionId sessionId = session.connection().session().orElseThrow().session();
-            session.repositories().importHistory(sessionId, projectId, history);
+            // Register a bundled metamodel (if any) and import the history onto the selected server.
+            HistoryPortability.Imported imported = HistoryPortability.importBytes(session, projectId, fileBytes);
             ModelRepositoriesView.refreshAllAsync();
 
-            String metamodelNote = registered.isEmpty() ? "" : "\n\nRegistered its metamodel: " + registered + ".";
+            String metamodelNote = imported.registeredMetamodels().isEmpty()
+                    ? "" : "\n\nRegistered its metamodel: " + imported.registeredMetamodels() + ".";
             MessageDialog.openInformation(shell, "Import Project History",
                     "Imported '" + projectId + "' from\n" + source + "." + metamodelNote);
         } catch (Exception failed) {
@@ -77,20 +64,6 @@ public final class ImportHistoryHandler extends AbstractHandler {
                     "Could not import '" + projectId + "'.\n\n" + failed.getMessage());
         }
         return null;
-    }
-
-    /** Persists the newly registered metamodels so they survive a restart (best-effort). */
-    private static void persist(Map<String, byte[]> metamodels, Set<String> registered) {
-        for (String nsUri : registered) {
-            try {
-                Path ecore = Files.createTempFile("vellum-metamodel", ".ecore");
-                Files.write(ecore, metamodels.get(nsUri));
-                WorkbenchMetamodels.store().register(ecore);
-                Files.deleteIfExists(ecore);
-            } catch (Exception ignored) {
-                // registered in-memory this session; persistence is best-effort
-            }
-        }
     }
 
     private static String suggestId(String path) {

@@ -1,13 +1,9 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
-import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
-import com.humanfactor.emf.repository.security.SessionId;
 import com.vellum.workbench.ui.actions.Checkouts;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -44,18 +40,14 @@ public final class ExportHistoryHandler extends AbstractHandler {
             return null;
         }
         try {
-            SessionId sessionId = session.connection().session().orElseThrow().session();
-            byte[] history = session.repositories().exportHistory(sessionId, projectId);
-
-            // Bundle the project's metamodel when the workbench has it, so the export is self-contained.
-            Map<String, byte[]> metamodels = metamodelsFor(session, projectId);
-            byte[] fileBytes = metamodels.isEmpty() ? history : PortableHistoryBundle.pack(history, metamodels);
+            // Assemble the export (self-contained when the workbench has the project's metamodel) and write it.
+            byte[] fileBytes = HistoryPortability.exportBytes(session, projectId);
             Files.write(Path.of(target), fileBytes);
 
-            String withMetamodel = metamodels.isEmpty()
-                    ? "\n\nThe metamodel was not bundled (not available in this workbench); the target must already "
-                            + "have it."
-                    : "\n\nIts metamodel is bundled, so it can be imported on a workbench that does not have it.";
+            String withMetamodel = HistoryPortability.isSelfContained(fileBytes)
+                    ? "\n\nIts metamodel is bundled, so it can be imported on a workbench that does not have it."
+                    : "\n\nThe metamodel was not bundled (not available in this workbench); the target must already "
+                            + "have it.";
             MessageDialog.openInformation(shell, "Export Project History",
                     "Exported " + projectId + " (" + fileBytes.length + " bytes) to\n" + target + "." + withMetamodel);
         } catch (Exception failed) {
@@ -63,18 +55,5 @@ public final class ExportHistoryHandler extends AbstractHandler {
                     "Could not export the history of '" + projectId + "'.\n\n" + failed.getMessage());
         }
         return null;
-    }
-
-    /** The project's metamodel as {@code .ecore} blobs (by nsURI), or empty when the workbench cannot resolve it. */
-    private static Map<String, byte[]> metamodelsFor(RepositorySession session, String projectId) {
-        try {
-            String nsUri = session.client().metamodelOf(projectId);
-            if (nsUri == null || nsUri.isBlank()) {
-                return Map.of();
-            }
-            return WorkbenchMetamodels.registry().resolve(nsUri).map(EmfMetamodels::toEcore).orElse(Map.of());
-        } catch (RuntimeException unavailable) {
-            return Map.of(); // fall back to a metamodel-less (id-only) export
-        }
     }
 }

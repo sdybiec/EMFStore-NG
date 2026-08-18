@@ -379,9 +379,13 @@ holds an `.ecore`. So the bundle is assembled and unpacked **entirely on the cli
   ever serialized or executed.
 - **RCP.** Because bundling needs the workbench metamodel registry, the **Export/Import History** handlers moved from
   the UI bundle into the EMF layer (`com.vellum.workbench.emf`, which may depend on the EMF client-kit; the UI bundle
-  cannot). On export, when the workbench can resolve the project's metamodel it is bundled and the user is told the
-  export is self-contained; on import, a bundled metamodel is **registered (and persisted) first**, then the history is
-  sent to the server — so the imported project is openable immediately.
+  cannot). Their non-UI core is a single collaborator, **`HistoryPortability`**: `exportBytes(session, projectId)`
+  assembles the (self-contained or plain) export, and `importBytes(session, projectId, fileBytes)` registers a bundled
+  metamodel into the workbench (and persists it) **before** the history reaches the server, returning which nsURIs it
+  registered. The handlers own only the `FileDialog`/message interaction and delegate everything that touches the
+  session, the bundle, and the registry — so the whole wiring is exercised end-to-end without driving a native dialog.
+  On export, when the workbench can resolve the project's metamodel it is bundled and the user is told the export is
+  self-contained; on import, the imported project is openable immediately even if the workbench lacked its metamodel.
 
 `PortableHistoryBundleTest` (kit) proves the fresh-client path with a **dynamic** metamodel absent from the global
 registry: a bundled metamodel registers on a client that lacked it and its structure resolves, while a client that
@@ -402,6 +406,13 @@ metamodel-agnostic server, and captures both the original and the self-contained
 *Self-contained history in the live view — a project on a dynamic metamodel the workbench does not have is exported to a
 portable `.vellumhistory` file that carries the metamodel, then re-imported (`notes-scenario-shared`) with the metamodel
 registered from the file alone (`SelfContainedHistoryLiveTest`).*
+
+`HistoryHandlersEndToEndLiveTest` (RCP) closes the loop through the handlers' **own** code: it drives
+`HistoryPortability.exportBytes`/`importBytes` — the exact core the Export/Import commands run — over the real gateway →
+HTTP → secured server and the **live `WorkbenchMetamodels` registry**. Exporting a project whose metamodel the workbench
+*has* (extlibrary) yields a self-contained bundle; importing a bundle whose metamodel the workbench *lacks* (a dynamic
+metamodel) registers it into the workbench registry before the history reaches the server, and the imported project then
+resolves its structure and lands on the server.
 
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
