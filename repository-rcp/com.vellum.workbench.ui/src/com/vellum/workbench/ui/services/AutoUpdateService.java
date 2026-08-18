@@ -23,9 +23,11 @@ import com.vellum.workbench.ui.dialogs.MergeWizard;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -56,12 +58,13 @@ import org.eclipse.ui.PlatformUI;
  */
 public final class AutoUpdateService {
 
-    private static final AutoUpdateService INSTANCE = new AutoUpdateService();
+    private static volatile AutoUpdateService instance;
 
     /** One live watcher per project: the updater plus the gateway/space a conflict hands to the Merge Wizard. */
     private record Watch(AutoUpdater updater, SyncGateway sync, ProjectSpace space) {
     }
 
+    private final WorkbenchContext context;
     private final Map<String, Watch> watches = new ConcurrentHashMap<>();
     // Project ids whose watch is being set up on the background opener — so resync does not schedule a second start
     // for the same project while its (potentially slow) open() is in flight.
@@ -85,11 +88,24 @@ public final class AutoUpdateService {
     private boolean started;
     private boolean enabled = true; // the realtime toggle; when false no watchers run
 
-    private AutoUpdateService() {
+    /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
+    public AutoUpdateService(WorkbenchContext context) {
+        this.context = Objects.requireNonNull(context, "context");
     }
 
+    /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} on first use. */
     public static AutoUpdateService get() {
-        return INSTANCE;
+        AutoUpdateService local = instance;
+        if (local == null) {
+            synchronized (AutoUpdateService.class) {
+                local = instance;
+                if (local == null) {
+                    local = new AutoUpdateService(WorkbenchSession.current());
+                    instance = local;
+                }
+            }
+        }
+        return local;
     }
 
     /** Whether realtime auto-update is currently on (the toggle state). */
@@ -116,8 +132,8 @@ public final class AutoUpdateService {
             return;
         }
         started = true;
-        WorkbenchSession.addSessionListener(sessionListener);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        context.addSessionListener(sessionListener);
+        WorkspaceModel workspace = context.workspaceModel();
         if (workspace != null) {
             workspace.addListener(workspaceListener);
         }
@@ -127,8 +143,8 @@ public final class AutoUpdateService {
     /** Stop every watcher and detach the listeners. Idempotent. */
     public synchronized void shutdown() {
         started = false;
-        WorkbenchSession.removeSessionListener(sessionListener);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        context.removeSessionListener(sessionListener);
+        WorkspaceModel workspace = context.workspaceModel();
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
         }
@@ -140,8 +156,8 @@ public final class AutoUpdateService {
 
     /** Reconcile the live watchers with the currently checked-out projects under the current connection. */
     private synchronized void resync() {
-        RepositorySession session = WorkbenchSession.repositorySession();
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        RepositorySession session = context.repositorySession();
+        WorkspaceModel workspace = context.workspaceModel();
         if (!enabled || session == null || workspace == null || !workspace.isLoaded()) {
             stopAll(); // toggled off, disconnected, or no workspace: nothing to watch
             return;
@@ -195,7 +211,7 @@ public final class AutoUpdateService {
         if (watch == null) {
             return; // open/subscribe failed — the next resync retries
         }
-        if (enabled && WorkbenchSession.repositorySession() == session && isCheckedOut(projectId)
+        if (enabled && context.repositorySession() == session && isCheckedOut(projectId)
                 && !watches.containsKey(projectId)) {
             watches.put(projectId, watch);
         } else {
@@ -204,8 +220,8 @@ public final class AutoUpdateService {
     }
 
     /** True when {@code projectId} is still a server-backed (non-LOCAL) project in the current workspace. */
-    private static boolean isCheckedOut(String projectId) {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+    private boolean isCheckedOut(String projectId) {
+        WorkspaceModel workspace = context.workspaceModel();
         return workspace != null && workspace.projects().stream()
                 .anyMatch(n -> n.projectId().equals(projectId) && n.state() != ProjectState.LOCAL);
     }

@@ -14,9 +14,11 @@ import java.time.Duration;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -45,12 +47,24 @@ public final class PresenceService {
      */
     private static final ModelElementId ROOT = ModelElementId.fromString("workbench:root");
 
-    private static final PresenceService INSTANCE = new PresenceService();
+    private static volatile PresenceService instance;
 
+    /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} on first use. */
     public static PresenceService get() {
-        return INSTANCE;
+        PresenceService local = instance;
+        if (local == null) {
+            synchronized (PresenceService.class) {
+                local = instance;
+                if (local == null) {
+                    local = new PresenceService(WorkbenchSession.current());
+                    instance = local;
+                }
+            }
+        }
+        return local;
     }
 
+    private final WorkbenchContext context;
     private final Runnable sessionListener = this::resync;
     private final com.humanfactor.emf.repository.clientkit.WorkspaceListener workspaceListener = event -> resync();
     private final List<Runnable> uiListeners = new CopyOnWriteArrayList<>();
@@ -72,7 +86,9 @@ public final class PresenceService {
     private volatile Boolean available; // null = unprobed; TRUE = server offers presence; FALSE = it does not
     private boolean started;
 
-    private PresenceService() {
+    /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
+    public PresenceService(WorkbenchContext context) {
+        this.context = Objects.requireNonNull(context, "context");
     }
 
     /** Begin following the session and workspace. Idempotent. Called from {@code postStartup}. */
@@ -81,8 +97,8 @@ public final class PresenceService {
             return;
         }
         started = true;
-        WorkbenchSession.addSessionListener(sessionListener);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        context.addSessionListener(sessionListener);
+        WorkspaceModel workspace = context.workspaceModel();
         if (workspace != null) {
             workspace.addListener(workspaceListener);
         }
@@ -92,8 +108,8 @@ public final class PresenceService {
     /** Close every channel and detach the listeners. Idempotent. Called from {@code preShutdown}. */
     public synchronized void shutdown() {
         started = false;
-        WorkbenchSession.removeSessionListener(sessionListener);
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        context.removeSessionListener(sessionListener);
+        WorkspaceModel workspace = context.workspaceModel();
         if (workspace != null) {
             workspace.removeListener(workspaceListener);
         }
@@ -103,7 +119,7 @@ public final class PresenceService {
 
     /** Reconcile the open presence channels with the currently checked-out projects under the current connection. */
     private synchronized void resync() {
-        RepositorySession session = WorkbenchSession.repositorySession();
+        RepositorySession session = context.repositorySession();
         if (session != boundSession) {
             // A new connection (or a disconnect): drop everything and start fresh — a new registry, unprobed.
             closeAll();
@@ -120,7 +136,7 @@ public final class PresenceService {
             }
             return;
         }
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        WorkspaceModel workspace = context.workspaceModel();
         if (session == null || workspace == null || !workspace.isLoaded() || Boolean.FALSE.equals(available)) {
             return; // disconnected, no workspace, or the server does not offer presence
         }
@@ -175,7 +191,7 @@ public final class PresenceService {
         if (channel == null) {
             return;
         }
-        if (WorkbenchSession.repositorySession() == session && isCheckedOut(projectId)
+        if (context.repositorySession() == session && isCheckedOut(projectId)
                 && !channels.containsKey(projectId)) {
             channels.put(projectId, channel);
             // Announce the user's presence at the current location for this project (its selected element, or the
@@ -195,8 +211,8 @@ public final class PresenceService {
         }
     }
 
-    private static boolean isCheckedOut(String projectId) {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+    private boolean isCheckedOut(String projectId) {
+        WorkspaceModel workspace = context.workspaceModel();
         return workspace != null && workspace.projects().stream()
                 .anyMatch(n -> n.projectId().equals(projectId) && n.state() != ProjectState.LOCAL);
     }
@@ -226,7 +242,7 @@ public final class PresenceService {
     }
 
     /** Usernames from a peer list, minus the local user, distinct and in list order. */
-    private static List<String> others(List<Presence> peers) {
+    private List<String> others(List<Presence> peers) {
         String me = me();
         return peers.stream()
                 .map(Presence::username)
@@ -235,10 +251,10 @@ public final class PresenceService {
                 .toList();
     }
 
-    private static String me() {
-        return WorkbenchSession.clientSession() == null
+    private String me() {
+        return context.clientSession() == null
                 ? null
-                : WorkbenchSession.clientSession().username().orElse(null);
+                : context.clientSession().username().orElse(null);
     }
 
     /**

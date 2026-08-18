@@ -14,9 +14,11 @@ import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine;
 import com.vellum.workbench.ui.session.RepositorySession;
+import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,12 +42,24 @@ import org.eclipse.swt.widgets.Display;
  */
 public final class SyncEngineService {
 
-    private static final SyncEngineService INSTANCE = new SyncEngineService();
+    private static volatile SyncEngineService instance;
 
+    /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} on first use. */
     public static SyncEngineService get() {
-        return INSTANCE;
+        SyncEngineService local = instance;
+        if (local == null) {
+            synchronized (SyncEngineService.class) {
+                local = instance;
+                if (local == null) {
+                    local = new SyncEngineService(WorkbenchSession.current());
+                    instance = local;
+                }
+            }
+        }
+        return local;
     }
 
+    private final WorkbenchContext context;
     private final Runnable sessionListener = this::onSessionChanged;
     private final List<BiConsumer<String, ProjectSyncStatus>> listeners = new CopyOnWriteArrayList<>();
 
@@ -55,7 +69,9 @@ public final class SyncEngineService {
     private ExecutorService drainExecutor;
     private boolean started;
 
-    private SyncEngineService() {
+    /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
+    public SyncEngineService(WorkbenchContext context) {
+        this.context = Objects.requireNonNull(context, "context");
     }
 
     /** Begin following the session; idempotent. Called from {@code postStartup}. */
@@ -64,13 +80,13 @@ public final class SyncEngineService {
             return;
         }
         started = true;
-        WorkbenchSession.addSessionListener(sessionListener);
+        context.addSessionListener(sessionListener);
         rebind();
     }
 
     /** Stop following the session and tear down the engine. Called from {@code preShutdown}. */
     public synchronized void stop() {
-        WorkbenchSession.removeSessionListener(sessionListener);
+        context.removeSessionListener(sessionListener);
         unbind();
         started = false;
     }
@@ -80,7 +96,7 @@ public final class SyncEngineService {
     }
 
     private synchronized void rebind() {
-        RepositorySession session = WorkbenchSession.repositorySession();
+        RepositorySession session = context.repositorySession();
         if (session == boundSession) {
             return;
         }
@@ -122,8 +138,8 @@ public final class SyncEngineService {
      * the user to merge.
      */
     private PushOutcome push(String projectId, String message) {
-        RepositorySession session = WorkbenchSession.repositorySession();
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        RepositorySession session = context.repositorySession();
+        WorkspaceModel workspace = context.workspaceModel();
         if (session == null || workspace == null) {
             return PushOutcome.FAILED;
         }

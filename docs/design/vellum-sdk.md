@@ -185,6 +185,15 @@ simply *misfiled* in the UI bundle.
 
 ### 4.2 Lift the four services — where the real client logic is trapped
 
+**Done (step 2 — session injection).** The three session-following services — `AutoUpdateService`, `SyncEngineService`,
+`PresenceService` — no longer reach the static session. Each takes a `WorkbenchContext` in its constructor and reads
+the workspace model / session registry / `ClientSession` off that injected instance; their `get()` singletons remain
+but merely bootstrap once over `WorkbenchSession.current()`, so the bodies are context-agnostic and unit-testable
+(`InjectedServicesTest`). `ConflictPolicyService` has **no** session coupling (it is preferences + the kit's
+`ConflictPolicyStore`/`PolicyMerge`/audit log), so it takes no context. *Remaining* for these services is the second
+axis of the lift below: the `Display`/`PlatformUI` seams (executor, view/editor reactions, KV-store, logger) that make
+them fully headless SDK managers.
+
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
 marshalled behind `Display`/`PlatformUI`:
 
@@ -290,7 +299,9 @@ The highest-value, lowest-risk first steps:
    (`WorkspaceSdkLifecycleTest`); still to write the §3.3 example gallery as runnable samples pinned by tests.
 2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
    *Step 1 done:* the state and behaviour now live on an injectable `WorkbenchContext`, with `WorkbenchSession` kept as
-   a thin locator over it; still to migrate the services/source-provider onto constructor-injected contexts.
+   a thin locator over it. *Step 2 done:* the three session-following services (`AutoUpdateService`,
+   `SyncEngineService`, `PresenceService`) are constructor-injected with a `WorkbenchContext`; still to lift their
+   `Display`/`PlatformUI` seams into headless SDK managers and to inject the source provider.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
