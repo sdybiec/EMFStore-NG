@@ -256,6 +256,27 @@ discriminator and its identity from `@id` (or, for `Book`, optionally its intrin
 Everything the contract requires is declarable; nothing the contract does *not* require is in the grammar. That is the
 whole design rule.
 
+## The grammar as a JSON Schema meta-schema
+
+The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
+[`ecore-lite.schema.json`](ecore-lite.schema.json) — an Ecore-lite metamodel document validates against it, so "is this
+a well-formed metamodel?" is a machine check rather than prose. The meta-schema encodes the whole shape: the closed
+top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` `const` pinning the dialect, the built-in
+datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
+`oneOf[attribute, reference]` where each branch is a closed object requiring `attr` xor `ref`, so a feature carrying both
+or neither is invalid. The `conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
+`keyed:<attr>` / `join:<lattice>` forms; `bounds` is a two-item tuple whose upper is a positive integer or `"*"`.
+
+What JSON Schema **cannot** express is called out in the meta-schema's own `description` and stays a loader
+responsibility: a `typeRef` actually naming a declared type or built-in, `id`/`opposite` naming real features, no
+inheritance cycle, `lower <= upper`, and an instance's type being concrete. JSON Schema validates *shape*; those are
+*referential/semantic* rules. The split is deliberate — the meta-schema is the fast structural gate, the loader is the
+semantic one.
+
+The meta-schema is verified against this note's own example: the ExtendedLibrary document above validates, and a
+document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a both-`attr`-and-`ref` feature, an
+`attr`-less feature, a bad `conflict`, and a zero upper bound is rejected with a distinct error at each site.
+
 ## Reserved / out of scope for v1
 
 - **Feature maps / mixed content.** EMF's `EFeatureMapEntry` (and emfjson's EMF-shaped encoding of it) is the sharpest
@@ -273,8 +294,9 @@ whole design rule.
 It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`enums`/`classes`), the built-in datatype
 vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
 declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
-and a validator could check an instance. It does **not** pick a JSON Schema *meta-schema* to formally validate an
-Ecore-lite document (the grammar could itself be expressed as a JSON Schema — a natural next step), settle the
-feature-map rendering, define the `imports`/qualified-name syntax, or specify the distribution artifact's media type.
-Those are the module's real work; this fixes the shape so each is an incremental decision. The grammar's own rule keeps
+and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
+Ecore-lite document. It does **not** implement the loader's semantic checks (cross-reference resolution, cycle
+detection, concreteness), settle the feature-map rendering, define the `imports`/qualified-name syntax, or specify the
+distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
+decision. The grammar's own rule keeps
 it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**

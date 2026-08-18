@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vellum.dev/schema/ecore-lite/1.json",
+  "title": "Vellum Ecore-lite metamodel (v1)",
+  "description": "Meta-schema validating an 'Ecore-lite in JSON' metamodel document. Companion to docs/design/ecore-lite-json-grammar.md. This validates STRUCTURE only; referential and semantic rules (a typeRef names a declared type or built-in, `id`/`opposite` name real features, no inheritance cycle, bounds lower<=upper, an instance's type is concrete) are checked by the loader, not by this schema.",
+  "type": "object",
+  "required": ["$grammar", "id", "classes"],
+  "additionalProperties": false,
+  "properties": {
+    "$grammar": {
+      "description": "Pins the dialect of this grammar. A future revision uses a new value and relaxes this meta-schema.",
+      "const": "vellum/ecore-lite/1"
+    },
+    "id": {
+      "description": "The metamodel's own canonical identifier (an IRI or reverse-dotted name); persisted as ModelMapper.metamodelId().",
+      "type": "string",
+      "minLength": 1
+    },
+    "name": { "type": "string", "minLength": 1 },
+    "datatypes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/datatype" }
+    },
+    "enums": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/enum" }
+    },
+    "classes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/class" }
+    }
+  },
+
+  "$defs": {
+    "identifier": {
+      "description": "A type or feature name — the key under which it is declared.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+
+    "typeRef": {
+      "description": "A string naming a built-in datatype or a key in datatypes/enums/classes. Cross-reference resolution is a loader check, not expressible here.",
+      "type": "string",
+      "minLength": 1
+    },
+
+    "builtin": {
+      "description": "The closed built-in datatype vocabulary.",
+      "enum": ["string", "boolean", "int", "long", "float", "double", "decimal", "date", "bytes"]
+    },
+
+    "datatype": {
+      "description": "A custom datatype: a built-in base plus an optional lexical constraint.",
+      "type": "object",
+      "required": ["base"],
+      "additionalProperties": false,
+      "properties": {
+        "base": { "$ref": "#/$defs/builtin" },
+        "pattern": { "type": "string", "format": "regex" },
+        "format": { "type": "string" }
+      }
+    },
+
+    "enum": {
+      "description": "A closed literal set — the array form, or the object form pinning explicit integer values.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": { "$ref": "#/$defs/identifier" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "type": "integer" }
+        }
+      ]
+    },
+
+    "class": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "abstract": { "type": "boolean" },
+        "superTypes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/typeRef" },
+          "uniqueItems": true
+        },
+        "id": {
+          "description": "Names an own attribute feature carrying intrinsic identity; absent means identity is the extrinsic @id.",
+          "$ref": "#/$defs/identifier"
+        },
+        "features": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "$ref": "#/$defs/feature" }
+        }
+      }
+    },
+
+    "feature": {
+      "description": "Exactly one of attribute (has `attr`) or reference (has `ref`); the closed shapes make a feature carrying both, or neither, invalid.",
+      "oneOf": [
+        { "$ref": "#/$defs/attribute" },
+        { "$ref": "#/$defs/reference" }
+      ]
+    },
+
+    "attribute": {
+      "type": "object",
+      "required": ["attr"],
+      "additionalProperties": false,
+      "properties": {
+        "attr": { "$ref": "#/$defs/typeRef" },
+        "many": { "type": "boolean" },
+        "ordered": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "default": true,
+        "conflict": { "$ref": "#/$defs/conflict" }
+      }
+    },
+
+    "reference": {
+      "type": "object",
+      "required": ["ref"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": { "$ref": "#/$defs/typeRef" },
+        "containment": { "type": "boolean" },
+        "many": { "type": "boolean" },
+        "ordered": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "opposite": { "$ref": "#/$defs/identifier" },
+        "conflict": { "$ref": "#/$defs/conflict" }
+      }
+    },
+
+    "bounds": {
+      "description": "[lower, upper]; upper is a positive integer or \"*\" (unbounded). lower<=upper is a loader check.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        { "type": "integer", "minimum": 0 },
+        { "oneOf": [ { "type": "integer", "minimum": 1 }, { "const": "*" } ] }
+      ],
+      "items": false
+    },
+
+    "conflict": {
+      "description": "The per-feature conflict policy, mapping onto FeatureConflictPolicy / JoinMergePolicy. An open vocabulary; v1 pins the known forms.",
+      "type": "string",
+      "pattern": "^(ordered|unordered|keyed:[A-Za-z_][A-Za-z0-9_]*|join:[A-Za-z][A-Za-z0-9_-]*)$"
+    }
+  }
+}
