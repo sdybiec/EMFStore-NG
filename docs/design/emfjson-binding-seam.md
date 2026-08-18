@@ -1,6 +1,12 @@
 # Design sketch — an EMF-free JSON metamodel from the emfjson shape (the `EmfJson` binding source)
 
-- **Status:** **Proposal / analysis — not implemented.** [emfjson](https://emfjson.github.io/about/) (Eclipse EMF.cloud)
+- **Status:** **Lifter built; metamodel binding still proposed.** The instance-level `EmfJson` lifter and its reverse
+  `EmfJsonLower` are implemented in `repository-clientkit-jsonld` (`…clientkit.jsonld.json`) — an id-mode emfjson document
+  lifts to a `JsonLdDocument` and on to a `Project` through the existing `JsonLdModelMapping`, and round-trips
+  (`EmfJsonTest` / `EmfJsonLowerTest`), landing in the same pipeline as `JsonApi` with no new `ModelMapper`. Still
+  proposed: the companion [Ecore-lite JSON metamodel](ecore-lite-json-grammar.md) loader (feature-kind fidelity beyond
+  value-inspection) and its `MetamodelBindingProvider` for the `ecore-lite-json` format. The analysis below stands as the
+  rationale. [emfjson](https://emfjson.github.io/about/) (Eclipse EMF.cloud)
   serializes EMF models to JSON instead of XMI: `EObject`→JSON object, `EAttribute`→key/value, `EList`→array,
   `EReference`→nested child or a `$ref`, with a per-object `eClass` type discriminator. Its own site notes the format
   "does not have a formal metamodel description but has the expressive power to support all the features of a metamodel
@@ -101,13 +107,15 @@ but a neutral rendering must be defined, or the profile declares them out of sco
 lifts a plain-JSON tree into a `JsonLdDocument` and reuses `JsonLdModelMapping` to reach a `Project` (`JsonLower`
 reverses it), fed by a layered `JsonBinding` chain — `ExplicitBinding`, `SchemaAnnotationBinding` (`x-vellum-*`), the
 [`JsonApi`](../../repository-clientkit-jsonld/src/main/java/com/humanfactor/emf/repository/clientkit/jsonld/json/JsonApi.java)
-profile lifter, `PositionalBinding`. An emfjson variant slots straight in as **one more recognized profile**:
+profile lifter, `PositionalBinding`. The emfjson variant slots straight in as **one more recognized profile**:
 
-- an **`EmfJson`** value-inspecting lifter (like `JsonApi`) that recognizes the `eClass` / `$ref` scaffolding and supplies
-  the three answers — identity from `@id`, type from a *decoupled* `eClass`, attr-vs-ref from scalar-vs-`$ref` — then hands
-  off to the existing lift→map path. High-fidelity, EMF-free instance encoding essentially for free.
+- **`EmfJson`** — *built* — a value-inspecting lifter (like `JsonApi`) that recognizes the `@id` / `type` / `$ref`
+  scaffolding and supplies the three answers — identity from `@id`, type from a *decoupled* `type` (falling back to a
+  decoupled `eClass`), attr-vs-ref-vs-containment from scalar-vs-`$ref`-vs-nested-object — then hands off to the existing
+  lift→map path; `EmfJsonLower` reverses it. High-fidelity, EMF-free instance encoding for free.
 - when a **companion JSON metamodel** (option B) is present, that schema *is* the binding declaration — the same role
-  `SchemaAnnotationBinding` plays when a schema carries `x-vellum-*` — resolving feature kinds the instance leaves implicit.
+  `SchemaAnnotationBinding` plays when a schema carries `x-vellum-*` — resolving feature kinds the instance leaves
+  implicit. This loader is still proposed.
 
 Either way there is **no new `ModelMapper`** and the neutral round-trip is never re-implemented — the same lift-then-reuse
 discipline the plain-JSON seam settled on.
@@ -156,8 +164,8 @@ metamodel-description spec (option B, "Ecore-lite in JSON").
 It commits an **analysis and a shape**: that the emfjson instance format is a 6/6 structural fit modulo two Ecore
 couplings; that severing them (opaque type ids, mandatory id-refs) plus a small companion JSON metamodel yields an
 EMF-free JSON metamodel that satisfies the ADR 0008 contract; and that it lands as an `EmfJson` source in the existing
-layered `JsonBinding` chain, not a new mapper. The "Ecore-lite in JSON" grammar option&nbsp;B rests on is now drafted in
-[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md). This sketch still does **not** choose route&nbsp;(a) vs&nbsp;(b)
-for tooling, settle the feature-map rendering, or implement the lifter — those are the module's real work. The point of the sketch is that each of those is an incremental decision rather than an
-architectural one, and that the emfjson route proves the `ModelMapper` seam a third time (EMF, JSON-LD, now a
-self-describing JSON metamodel) with almost no new neutral surface.
+layered `JsonBinding` chain, not a new mapper. The "Ecore-lite in JSON" grammar option&nbsp;B rests on is drafted in
+[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md), and the instance-level `EmfJson`/`EmfJsonLower` lifter is now
+**built** (§*How it lands*). What remains proposed is the option-B metamodel loader (feature-kind fidelity beyond
+value-inspection) and its `MetamodelBindingProvider` for the `ecore-lite-json` format. The emfjson route proves the
+`ModelMapper` seam a third time (EMF, JSON-LD, now the emfjson shape) with almost no new neutral surface.
