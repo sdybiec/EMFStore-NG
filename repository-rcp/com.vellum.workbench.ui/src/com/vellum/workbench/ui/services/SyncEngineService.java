@@ -23,8 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
-import java.util.function.Supplier;
-import org.eclipse.swt.widgets.Display;
 
 /**
  * Owns the offline-first {@link SyncEngine} for the running workbench (ADR&nbsp;0006, Phase&nbsp;3) — the RCP
@@ -51,7 +49,7 @@ public final class SyncEngineService {
             synchronized (SyncEngineService.class) {
                 local = instance;
                 if (local == null) {
-                    local = new SyncEngineService(WorkbenchSession.current());
+                    local = new SyncEngineService(WorkbenchSession.current(), new DisplayUiExecutor());
                     instance = local;
                 }
             }
@@ -60,6 +58,7 @@ public final class SyncEngineService {
     }
 
     private final WorkbenchContext context;
+    private final UiExecutor ui; // serializes the resolve-then-recommit's model mutation with editing (SWT-free seam)
     private final Runnable sessionListener = this::onSessionChanged;
     private final List<BiConsumer<String, ProjectSyncStatus>> listeners = new CopyOnWriteArrayList<>();
 
@@ -69,9 +68,14 @@ public final class SyncEngineService {
     private ExecutorService drainExecutor;
     private boolean started;
 
-    /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
-    public SyncEngineService(WorkbenchContext context) {
+    /**
+     * Injects the session {@code context} this service follows and the {@link UiExecutor} its rejected-commit
+     * resolve-then-recommit serializes model mutation through. The workbench installs the SWT bindings; a test passes
+     * its own.
+     */
+    public SyncEngineService(WorkbenchContext context, UiExecutor ui) {
         this.context = Objects.requireNonNull(context, "context");
+        this.ui = Objects.requireNonNull(ui, "ui");
     }
 
     /** Begin following the session; idempotent. Called from {@code postStartup}. */
@@ -181,7 +185,7 @@ public final class SyncEngineService {
         if (!ConflictPolicyService.get().policyFor(projectId).isAutomatic()) {
             return PushOutcome.CONFLICT; // ASK — hand the rejection to the user to update/merge
         }
-        return onUiThread(() -> {
+        return ui.sync(() -> {
             String base = space.baseVersion().value(); // the version the merge audit records moving from
             UpdateResult update = gateway.update();
             if (update.isConflict()) {
@@ -203,17 +207,6 @@ public final class SyncEngineService {
                     ? PushOutcome.NOTHING_TO_PUSH
                     : PushOutcome.CONFLICT;
         });
-    }
-
-    /** Run {@code work} on the UI thread (serializing model mutation with editing); inline if already there/headless. */
-    private static PushOutcome onUiThread(Supplier<PushOutcome> work) {
-        Display display = Display.getCurrent() != null ? Display.getCurrent() : Display.getDefault();
-        if (display == null || display.isDisposed() || Thread.currentThread() == display.getThread()) {
-            return work.get();
-        }
-        PushOutcome[] box = new PushOutcome[1];
-        display.syncExec(() -> box[0] = work.get());
-        return box[0];
     }
 
     // ---- accessors the handlers, label provider, and views use ----------------

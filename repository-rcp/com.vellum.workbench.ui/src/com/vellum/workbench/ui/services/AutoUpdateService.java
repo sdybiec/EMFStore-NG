@@ -1,11 +1,9 @@
 package com.vellum.workbench.ui.services;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
-import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.merge.PolicyMerge;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
@@ -17,11 +15,7 @@ import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.version.Branch;
-import com.vellum.workbench.ui.HistoryBrowserView;
-import com.vellum.workbench.ui.ModelExplorerView;
-import com.vellum.workbench.ui.dialogs.MergeWizard;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
-import com.vellum.workbench.ui.providers.WorkspaceModelEditor;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -32,15 +26,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.eclipse.jface.wizard.WizardDialog;
-import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Shell;
-import org.eclipse.ui.IEditorPart;
-import org.eclipse.ui.IEditorReference;
-import org.eclipse.ui.IViewPart;
-import org.eclipse.ui.IWorkbenchPage;
-import org.eclipse.ui.IWorkbenchWindow;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Realtime auto-update wiring for the running workbench (spec: event-based real-time updates; drill-down mirror of
@@ -50,11 +35,12 @@ import org.eclipse.ui.PlatformUI;
  * {@link WorkspaceModel workspace}: watchers start when a project becomes checked out under a live connection and stop
  * on disconnect or when the project goes away.
  *
- * <p>The update itself runs on the UI thread (an {@link UpdateGuard} marshals it there, serializing it with editing),
- * and the reaction — refreshing the History Browser and Model Explorer, or opening the Merge Wizard on a conflict —
- * is marshaled onto the UI thread too. It never merges silently: a {@code CONFLICT} leaves the workspace untouched and
- * hands off to the same {@link MergeWizard} the manual Update uses. The {@link WorkbenchAdvisor} starts it at
- * {@code postStartup} and stops it at {@code preShutdown}.
+ * <p>The update itself runs through an injected {@link UiExecutor} (an {@link UpdateGuard} marshals it onto the UI
+ * loop, serializing it with editing), and the reaction — refreshing the History Browser and Model Explorer, or opening
+ * the Merge Wizard on a conflict — goes through the injected {@link AutoUpdateReactions} (all {@code PlatformUI}/JFace
+ * code lives in {@link WorkbenchAutoUpdateReactions}). It never merges silently: a {@code CONFLICT} leaves the
+ * workspace untouched and hands off to the same Merge Wizard the manual Update uses. The {@code WorkbenchAdvisor}
+ * starts it at {@code postStartup} and stops it at {@code preShutdown}.
  */
 public final class AutoUpdateService {
 
@@ -65,6 +51,8 @@ public final class AutoUpdateService {
     }
 
     private final WorkbenchContext context;
+    private final UiExecutor ui;                 // serializes the model-mutating update with editing (SWT-free seam)
+    private final AutoUpdateReactions reactions; // the workbench reactions (view/editor refresh, Merge Wizard)
     private final Map<String, Watch> watches = new ConcurrentHashMap<>();
     // Project ids whose watch is being set up on the background opener — so resync does not schedule a second start
     // for the same project while its (potentially slow) open() is in flight.
@@ -88,19 +76,26 @@ public final class AutoUpdateService {
     private boolean started;
     private boolean enabled = true; // the realtime toggle; when false no watchers run
 
-    /** Injects the session context this service follows (the workbench installs one; a test passes its own). */
-    public AutoUpdateService(WorkbenchContext context) {
+    /**
+     * Injects the collaborators this service is orchestration over: the session {@code context} it follows, the
+     * {@link UiExecutor} it hops the model-mutating update onto, and the {@link AutoUpdateReactions} it shows the
+     * outcome through. The workbench installs the SWT bindings; a headless embedder or test passes its own.
+     */
+    public AutoUpdateService(WorkbenchContext context, UiExecutor ui, AutoUpdateReactions reactions) {
         this.context = Objects.requireNonNull(context, "context");
+        this.ui = Objects.requireNonNull(ui, "ui");
+        this.reactions = Objects.requireNonNull(reactions, "reactions");
     }
 
-    /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} on first use. */
+    /** The workbench-wide singleton, bootstrapped over the installed {@link WorkbenchContext} and SWT bindings. */
     public static AutoUpdateService get() {
         AutoUpdateService local = instance;
         if (local == null) {
             synchronized (AutoUpdateService.class) {
                 local = instance;
                 if (local == null) {
-                    local = new AutoUpdateService(WorkbenchSession.current());
+                    local = new AutoUpdateService(WorkbenchSession.current(),
+                            new DisplayUiExecutor(), new WorkbenchAutoUpdateReactions());
                     instance = local;
                 }
             }
@@ -256,13 +251,9 @@ public final class AutoUpdateService {
         watches.values().forEach(watch -> watch.updater().retryDeferred());
     }
 
-    /** Fires on the SSE delivery thread after an update attempt; marshal the UI reaction onto the display thread. */
+    /** Fires on the SSE delivery thread after an update attempt; marshal the UI reaction onto the UI loop. */
     private void onAutoUpdate(AutoUpdateEvent event) {
-        Display display = display();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> react(event));
+        ui.async(() -> react(event));
     }
 
     private void react(AutoUpdateEvent event) {
@@ -276,15 +267,18 @@ public final class AutoUpdateService {
             // Phase 4: an automatic per-project policy resolves the conflict headlessly (recorded in the merge audit
             // trail); the default ASK — or a policy that declines/aborts — falls back to the interactive Merge Wizard.
             if (!resolveByPolicy(event.projectId())) {
-                openMergeWizard(event.projectId()); // applies the merge on finish, advancing the project space
+                Watch watch = watches.get(event.projectId());
+                if (watch != null && reactions.openMergeWizard(event.projectId(), watch.sync(), watch.space())) {
+                    SyncEngineService.get().clearConflicted(event.projectId()); // the merge was resolved and applied
+                }
             }
         } else if (event.wasApplied()) {
             SyncEngineService.get().clearConflicted(event.projectId()); // a clean auto-update leaves no conflict
         }
         // Refresh regardless: an applied update advances History/Explorer; a conflict may have moved the server head.
-        refreshViews();
+        reactions.refreshViews();
         if (event.wasApplied() || event.isConflict()) {
-            reloadEditors(event.projectId()); // re-materialize open editors from the advanced project space
+            reactions.reloadEditors(event.projectId()); // re-materialize open editors from the advanced project space
         }
     }
 
@@ -311,82 +305,16 @@ public final class AutoUpdateService {
         return false; // policy declined / merge aborted — fall back to the interactive wizard
     }
 
-    private void openMergeWizard(String projectId) {
-        Watch watch = watches.get(projectId);
-        IWorkbenchWindow window = activeWindow();
-        if (watch == null || window == null) {
-            return;
-        }
-        Shell shell = window.getShell();
-        com.humanfactor.emf.repository.client.workspace.ConflictInbox inbox = watch.sync().conflicts();
-        MergeSession merge = new MergeSession(inbox,
-                com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions.forInbox(watch.space().project(), inbox));
-        if (new WizardDialog(shell, new MergeWizard(projectId, merge, watch.sync())).open()
-                == org.eclipse.jface.window.Window.OK) {
-            SyncEngineService.get().clearConflicted(projectId); // the merge was resolved and applied
-        }
-    }
-
-    private void refreshViews() {
-        IWorkbenchWindow window = activeWindow();
-        if (window == null || window.getActivePage() == null) {
-            return;
-        }
-        IWorkbenchPage page = window.getActivePage();
-        IViewPart explorer = page.findView(ModelExplorerView.ID);
-        if (explorer instanceof ModelExplorerView view) {
-            view.refresh();
-        }
-        IViewPart history = page.findView(HistoryBrowserView.ID);
-        if (history instanceof HistoryBrowserView view) {
-            view.refresh();
-        }
-    }
-
     /**
      * Re-materialize open editors live-editing {@code projectId} from the current project space — e.g. after a Revert
      * discards the pending edits, so the editor rebuilds from the restored base state. UI-thread.
      */
     public void reloadProjectEditors(String projectId) {
-        reloadEditors(projectId);
+        reactions.reloadEditors(projectId);
     }
 
-    /** Re-materialize any open editor that is live-editing {@code projectId} (WorkspaceModelEditor). UI-thread. */
-    private void reloadEditors(String projectId) {
-        IWorkbenchWindow window = activeWindow();
-        if (window == null || window.getActivePage() == null) {
-            return;
-        }
-        for (IEditorReference reference : window.getActivePage().getEditorReferences()) {
-            IEditorPart editor = reference.getEditor(false); // don't restore editors that were never opened
-            if (editor instanceof WorkspaceModelEditor workspaceEditor) {
-                workspaceEditor.reloadIfShowing(projectId);
-            }
-        }
-    }
-
-    /** A guard that runs the update on the UI thread, serializing it with editing (drill-down realtime UpdateGuard). */
-    private static UpdateGuard uiThreadGuard() {
-        return update -> {
-            Display display = display();
-            if (display == null || display.isDisposed() || Thread.currentThread() == display.getThread()) {
-                return update.get();
-            }
-            UpdateResult[] box = new UpdateResult[1];
-            display.syncExec(() -> box[0] = update.get());
-            return box[0];
-        };
-    }
-
-    private static Display display() {
-        Display current = Display.getCurrent();
-        return current != null ? current : Display.getDefault();
-    }
-
-    private static IWorkbenchWindow activeWindow() {
-        if (!PlatformUI.isWorkbenchRunning()) {
-            return null;
-        }
-        return PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+    /** A guard that runs the update through the injected {@link UiExecutor}, serializing it with editing. */
+    private UpdateGuard uiThreadGuard() {
+        return ui::sync;
     }
 }

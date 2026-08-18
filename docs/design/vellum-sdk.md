@@ -190,9 +190,20 @@ simply *misfiled* in the UI bundle.
 the workspace model / session registry / `ClientSession` off that injected instance; their `get()` singletons remain
 but merely bootstrap once over `WorkbenchSession.current()`, so the bodies are context-agnostic and unit-testable
 (`InjectedServicesTest`). `ConflictPolicyService` has **no** session coupling (it is preferences + the kit's
-`ConflictPolicyStore`/`PolicyMerge`/audit log), so it takes no context. *Remaining* for these services is the second
-axis of the lift below: the `Display`/`PlatformUI` seams (executor, view/editor reactions, KV-store, logger) that make
-them fully headless SDK managers.
+`ConflictPolicyStore`/`PolicyMerge`/audit log), so it takes no context.
+
+**Done (step 3 — Display/PlatformUI seams).** The two services that touched the UI toolkit no longer name `Display`,
+`PlatformUI`, JFace, the views, editors, or the Merge Wizard. Two SWT-free seams were extracted and injected:
+`UiExecutor` (the single-writer serializing executor — `async`/`sync`, the one place `Display.syncExec`/`asyncExec`
+lives, in `DisplayUiExecutor`; a run-inline `DirectUiExecutor` for headless/tests) and, for the auto-updater,
+`AutoUpdateReactions` (`refreshViews`/`reloadEditors`/`openMergeWizard`, with all `PlatformUI`/JFace/wizard code in
+`WorkbenchAutoUpdateReactions` and a `NoUiAutoUpdateReactions` no-op for headless). `SyncEngineService`'s
+rejected-commit rebase runs through `UiExecutor.sync`; `AutoUpdateService`'s update guard is `UiExecutor::sync` and its
+post-update reaction goes through the reactions seam. `PresenceService` was already SWT-free, so it needed no seam.
+The service bodies are now headless orchestration; the workbench `get()` singletons bootstrap the SWT bindings.
+*Remaining* to complete the lift: relocate the headless orchestration into SDK managers in the client tiers (leaving
+only the SWT bindings and the singleton wiring in the RCP bundle), the KV-store/logger seams for
+`ConflictPolicyService`, and injecting the source provider.
 
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
 marshalled behind `Display`/`PlatformUI`:
@@ -300,8 +311,9 @@ The highest-value, lowest-risk first steps:
 2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
    *Step 1 done:* the state and behaviour now live on an injectable `WorkbenchContext`, with `WorkbenchSession` kept as
    a thin locator over it. *Step 2 done:* the three session-following services (`AutoUpdateService`,
-   `SyncEngineService`, `PresenceService`) are constructor-injected with a `WorkbenchContext`; still to lift their
-   `Display`/`PlatformUI` seams into headless SDK managers and to inject the source provider.
+   `SyncEngineService`, `PresenceService`) are constructor-injected with a `WorkbenchContext`. *Step 3 done:* their
+   `Display`/`PlatformUI` coupling is behind injected SWT-free seams (`UiExecutor` + `AutoUpdateReactions`), so the
+   service bodies are headless; still to relocate the orchestration into SDK managers and inject the source provider.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 

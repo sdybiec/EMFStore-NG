@@ -2,8 +2,11 @@ package com.vellum.workbench.tests;
 
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.vellum.workbench.ui.services.AutoUpdateService;
+import com.vellum.workbench.ui.services.DirectUiExecutor;
+import com.vellum.workbench.ui.services.NoUiAutoUpdateReactions;
 import com.vellum.workbench.ui.services.PresenceService;
 import com.vellum.workbench.ui.services.SyncEngineService;
+import com.vellum.workbench.ui.services.UiExecutor;
 import com.vellum.workbench.ui.session.WorkbenchContext;
 
 import org.junit.Test;
@@ -14,24 +17,35 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Proves the three session-following services (ADR 0011 phase 2) are constructor-injected with a
- * {@link WorkbenchContext} rather than reaching a process-wide static: each constructs against a caller-supplied
- * context, rejects a null one, and — with an unconnected context — yields the disconnected defaults without touching
+ * Proves the three session-following services (ADR 0011 phase 2) are constructor-injected — with a
+ * {@link WorkbenchContext}, and (for the two that touch the UI loop) a {@link UiExecutor} and reactions seam —
+ * rather than reaching process-wide statics or {@code Display}: each constructs against caller-supplied headless
+ * bindings, rejects null ones, and — with an unconnected context — yields the disconnected defaults without touching
  * any global state. The workbench-wide {@code get()} singletons remain and are exercised live by the SWTBot suite.
  */
 public final class InjectedServicesTest {
 
+    private static UiExecutor direct() {
+        return new DirectUiExecutor();
+    }
+
     @Test
-    public void servicesRejectANullContext() {
-        assertThrows(NullPointerException.class, () -> new SyncEngineService(null));
-        assertThrows(NullPointerException.class, () -> new AutoUpdateService(null));
+    public void servicesRejectNullCollaborators() {
+        assertThrows(NullPointerException.class, () -> new SyncEngineService(null, direct()));
+        assertThrows(NullPointerException.class, () -> new SyncEngineService(new WorkbenchContext(), null));
+        assertThrows(NullPointerException.class,
+                () -> new AutoUpdateService(null, direct(), new NoUiAutoUpdateReactions()));
+        assertThrows(NullPointerException.class,
+                () -> new AutoUpdateService(new WorkbenchContext(), null, new NoUiAutoUpdateReactions()));
+        assertThrows(NullPointerException.class,
+                () -> new AutoUpdateService(new WorkbenchContext(), direct(), null));
         assertThrows(NullPointerException.class, () -> new PresenceService(null));
     }
 
     @Test
     public void syncEngineFollowsTheInjectedContext() {
         WorkbenchContext ctx = new WorkbenchContext();
-        SyncEngineService engine = new SyncEngineService(ctx);
+        SyncEngineService engine = new SyncEngineService(ctx, direct());
         engine.start(); // registers on the injected context; no session there → no engine bound
         try {
             // No engine (unconnected) → the status falls back purely from the dirty flag.
@@ -45,7 +59,7 @@ public final class InjectedServicesTest {
     @Test
     public void autoUpdateFollowsTheInjectedContext() {
         WorkbenchContext ctx = new WorkbenchContext();
-        AutoUpdateService updater = new AutoUpdateService(ctx);
+        AutoUpdateService updater = new AutoUpdateService(ctx, direct(), new NoUiAutoUpdateReactions());
         updater.start(); // unconnected context → no watchers, no throw
         try {
             assertTrue(updater.isEnabled());
