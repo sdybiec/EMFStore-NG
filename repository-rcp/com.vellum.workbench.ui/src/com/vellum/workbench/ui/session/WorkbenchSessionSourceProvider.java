@@ -11,8 +11,12 @@ import org.eclipse.ui.services.IServiceLocator;
  * Publishes the workbench's connection state as a core-expression variable ({@value #CONNECTED}) so command
  * {@code enabledWhen} expressions can grey out the connection-dependent actions (Commit, Update, Checkout, Share,
  * Delete, Compare, Disconnect) when no server is connected, and enable Connect only when it isn't — instead of every
- * action staying live and popping a "connect first" dialog. Tracks {@link WorkbenchSession#addSessionListener the
- * session} and re-fires on the UI thread (session changes may arrive off it).
+ * action staying live and popping a "connect first" dialog. Tracks the {@link WorkbenchContext session context} and
+ * re-fires on the UI thread (session changes may arrive off it).
+ *
+ * <p>Injected over an SWT-free {@link WorkbenchContext} (ADR&nbsp;0011 phase 2): a test constructs it with its own
+ * context, while the Eclipse framework instantiates it through the no-arg constructor and it binds the installed
+ * context at {@link #initialize}.
  */
 public final class WorkbenchSessionSourceProvider extends AbstractSourceProvider {
 
@@ -20,15 +24,35 @@ public final class WorkbenchSessionSourceProvider extends AbstractSourceProvider
     public static final String CONNECTED = "com.vellum.workbench.connected";
 
     private final Runnable sessionListener = this::onSessionChanged;
+    private WorkbenchContext context;
+
+    /** Framework constructor: the context is bound lazily from the installed one at {@link #initialize}. */
+    public WorkbenchSessionSourceProvider() {
+    }
+
+    /** Injects the session context this provider observes (a test passes its own). */
+    public WorkbenchSessionSourceProvider(WorkbenchContext context) {
+        this.context = context;
+    }
 
     @Override
     public void initialize(IServiceLocator locator) {
-        WorkbenchSession.addSessionListener(sessionListener);
+        context().addSessionListener(sessionListener);
     }
 
     @Override
     public void dispose() {
-        WorkbenchSession.removeSessionListener(sessionListener);
+        if (context != null) {
+            context.removeSessionListener(sessionListener);
+        }
+    }
+
+    /** The bound context, resolved from the installed one on first use if the framework did not inject one. */
+    private WorkbenchContext context() {
+        if (context == null) {
+            context = WorkbenchSession.current();
+        }
+        return context;
     }
 
     @Override
@@ -56,7 +80,7 @@ public final class WorkbenchSessionSourceProvider extends AbstractSourceProvider
         fireSourceChanged(ISources.WORKBENCH, CONNECTED, connected());
     }
 
-    private static boolean connected() {
-        return WorkbenchSession.repositorySession() != null;
+    private boolean connected() {
+        return context().repositorySession() != null;
     }
 }

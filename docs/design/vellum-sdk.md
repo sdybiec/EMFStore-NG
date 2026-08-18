@@ -218,8 +218,14 @@ the RCP:
   the session/workspace, and delegate. `WorkbenchConflictResolution` binds the shared `ConflictResolution` seam once
   for both. The managers are unit-tested headless (`SdkManagerHeadlessTest`, no workbench / no server).
 
-`PresenceService` was already SWT-free (needs no manager relocation yet). *Remaining* to fully complete phase 2:
-the KV-store/logger seams for `ConflictPolicyService`, injecting the source provider, and (optional) lifting
+`PresenceService` was already SWT-free (needs no manager relocation yet).
+
+**Done (step 5 — inject the source provider).** `WorkbenchSessionSourceProvider` (the `AbstractSourceProvider` that
+publishes the `com.vellum.workbench.connected` core-expression variable command `enabledWhen`s bind to) no longer
+reaches the static session. It holds an injectable `WorkbenchContext`: the Eclipse framework instantiates it through
+the no-arg constructor and it binds the installed context at `initialize`, while a test constructs it with its own
+context (`SourceProviderInjectionTest` pins that the variable follows the injected context, not a global). *Remaining*
+to fully complete phase 2: the KV-store/logger seams for `ConflictPolicyService`, and (optional) lifting
 `PresenceService`'s orchestration into a kit manager the same way.
 
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
@@ -331,8 +337,9 @@ The highest-value, lowest-risk first steps:
    `SyncEngineService`, `PresenceService`) are constructor-injected with a `WorkbenchContext`. *Step 3 done:* their
    `Display`/`PlatformUI` coupling is behind injected SWT-free seams (`UiExecutor` + `AutoUpdateReactions`). *Step 4
    done:* the auto-update and sync-outbox orchestration is relocated into kit SDK managers (`AutoUpdateManager`,
-   `OutboxPusher`), leaving the RCP services as thin seam-binding adapters; still to inject the source provider and
-   add the `ConflictPolicyService` KV-store/logger seams.
+   `OutboxPusher`), leaving the RCP services as thin seam-binding adapters. *Step 5 done:* the
+   `WorkbenchSessionSourceProvider` is injected with a `WorkbenchContext`; remaining is the `ConflictPolicyService`
+   KV-store/logger seams.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
