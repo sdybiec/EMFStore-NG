@@ -75,4 +75,18 @@ public interface PersistenceProvider {
     default java.util.Optional<String> metamodel(String projectId) {
         return java.util.Optional.empty();
     }
+
+    /**
+     * Records the project's metamodel <b>content</b> (Option B(i); metamodel distribution) — the {@code .ecore} bytes
+     * of the schema the model conforms to — stored <b>opaquely</b>: the server never parses or executes it, preserving
+     * the metamodel-agnostic invariant (ADR 0004/0008). A client that lacks the metamodel can fetch it (see
+     * {@link #metamodelContent}) and dynamically register it on checkout. {@code null} clears it. Default: a no-op.
+     */
+    default void setMetamodelContent(String projectId, byte[] ecore) {
+    }
+
+    /** The project's recorded metamodel content (Option B(i)) as opaque {@code .ecore} bytes, or empty when none. */
+    default java.util.Optional<byte[]> metamodelContent(String projectId) {
+        return java.util.Optional.empty();
+    }
 }

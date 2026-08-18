@@ -98,4 +98,14 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
     public void importHistory(SessionId session, String projectId, byte[] bundle) {
         client.importHistory(projectId, bundle);
     }
+
+    @Override
+    public void uploadMetamodel(SessionId session, String projectId, byte[] ecore) {
+        client.uploadMetamodel(projectId, ecore);
+    }
+
+    @Override
+    public byte[] downloadMetamodel(SessionId session, String projectId) {
+        return client.downloadMetamodel(projectId);
+    }
 }

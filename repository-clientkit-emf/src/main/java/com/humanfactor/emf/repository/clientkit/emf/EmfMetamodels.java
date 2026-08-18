@@ -47,7 +47,32 @@ public final class EmfMetamodels {
         return byNsUri;
     }
 
-    /** Loads the {@link EPackage}s in an {@code .ecore} blob (as produced by {@link #serialize}). */
+    /**
+     * The metamodel and every package it reaches serialized into a <b>single</b> {@code .ecore} blob (excluding the
+     * Ecore datatype library) — the per-project metamodel attachment for Option B(i). Unlike {@link #toEcore} (one blob
+     * per package, keyed by nsURI, for a portable bundle), this keeps a multi-package metamodel in one self-consistent
+     * resource so {@link #fromEcore} reads it back whole. Copies are serialized so the live packages are never detached.
+     */
+    public static byte[] toEcoreBundle(EPackage metamodel) {
+        List<EPackage> reachable = new ArrayList<>();
+        for (EPackage p : EmfTypes.reachable(metamodel)) {
+            if (p.getNsURI() != null && !EcorePackageNsUri.ECORE.equals(p.getNsURI())) {
+                reachable.add(p);
+            }
+        }
+        ResourceSet resourceSet = MAPPER.newResourceSet();
+        Resource resource = resourceSet.createResource(URI.createURI("metamodel.ecore"));
+        resource.getContents().addAll(EcoreUtil.copyAll(reachable)); // copyAll preserves cross-package references
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            resource.save(out, Map.of());
+        } catch (IOException impossible) {
+            throw new UncheckedIOException("serializing an .ecore metamodel bundle to memory should not fail", impossible);
+        }
+        return out.toByteArray();
+    }
+
+    /** Loads the {@link EPackage}s in an {@code .ecore} blob (as produced by {@link #serialize} or {@link #toEcoreBundle}). */
     public static List<EPackage> fromEcore(byte[] ecore) {
         ResourceSet resourceSet = MAPPER.newResourceSet();
         Resource resource = resourceSet.createResource(URI.createURI("portable-metamodel.ecore"));

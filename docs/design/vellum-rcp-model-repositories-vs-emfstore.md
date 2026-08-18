@@ -13,8 +13,11 @@
   Server lifecycle, a Permissions… command scopes the M8 ACL view to a remote project, a project's whole history
   exports to a file and re-imports as a new project, and a managed truststore of pinned certificates gates TLS trust
   (§9.1–§9.6). A history export is now also **self-contained** — it bundles the project's `.ecore` metamodel (B(iii),
-  §9.7), so it can be re-imported on a workbench that lacks that metamodel. Of the remaining EPackage-registry work
-  (#7), only full dynamic-EPackage registration is still out of scope (likely won't-do).
+  §9.7), so it can be re-imported on a workbench that lacks that metamodel; and the **server can serve a project's
+  metamodel** on demand (B(i), §9.8) — stored as opaque bytes, uploaded at share, fetched-and-registered by a client
+  that lacks it (server → transport → kit prototyped; RCP share/checkout wiring pending). Of the remaining
+  EPackage-registry work (#7), only the server-wide catalog (B(ii)) and full dynamic-EPackage registration remain
+  (likely won't-do).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -441,11 +444,42 @@ selecting the server root runs `importHistory` back (`command-scenario-copy`), a
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
 
-### 9.8 Remaining items (not yet started)
+### 9.8 Per-project metamodel attachment (B(i)) — **prototyped (server → transport → kit)**
 
-7. **Full dynamic-EPackage registration (likely won't-do).** With B(iii) (§9.7) covering the self-contained-export
-   slice, what remains of #7 is EMFStore's general dynamic-EPackage registration UI. Vellum's metamodel story (ADR
-   0008, per-project metamodel id) differs; port only if editing arbitrary dynamic models becomes a goal.
+B(iii) makes an *export file* self-contained; B(i) makes the *server* able to hand a client the metamodel it lacks, so
+a checkout of a project whose metamodel this workbench never had can still resolve. It generalizes B(iii) from a file
+to a per-project attachment, and it holds the **metamodel-agnostic invariant** (ADR 0004/0008) exactly: the server
+stores the `.ecore` as **opaque bytes and never parses them** — the wrapping and the dynamic registration stay on the
+client, around the server's opaque store.
+
+- **Server.** `PersistenceProvider.setMetamodelContent`/`metamodelContent` (default no-op; `InMemoryPersistenceProvider`
+  keeps a defensive-copied `byte[]` per project, cleared on delete). `RepositoryService.uploadMetamodel`/
+  `downloadMetamodel` pass the bytes through; `SecuredRepositoryService` gates **upload on ADMINISTER** (the metamodel
+  defines the shape of every model in the project) and **download on READ** (the checkout-time fetch).
+- **Transport.** A `metamodelContent` route — `POST` uploads, `GET` downloads — base64-in-JSON on the existing path (as
+  `exportHistory` does), with matching `RepositoryHttpClient.uploadMetamodel`/`downloadMetamodel`.
+- **Kit.** `RepositoryGateway.uploadMetamodel`/`downloadMetamodel` (default-unsupported; the HTTP binding delegates to
+  the client). `EmfMetamodels.toEcoreBundle(EPackage)` serializes a metamodel and every package it reaches into one
+  self-consistent `.ecore` blob (via `EcoreUtil.copyAll`, so cross-package references survive), the mirror of
+  `fromEcore`.
+
+`MetamodelAttachmentOverHttpTest` (integration) proves the whole path over a real `RepositoryHttpServer`: a project is
+shared with a **dynamic** metamodel absent from the global registry and its `.ecore` uploaded; the server serves the
+bytes back **verbatim** (it never parsed them); a fresh client-side `MetamodelRegistry` that could not resolve the
+nsURI gains it — with its `Note` structure — after registering the downloaded content; a project with no upload reports
+no content; and download/upload are refused for a user without READ/ADMINISTER.
+
+**Next (RCP wiring, not yet done):** upload the project's `.ecore` at **share** (owner is ADMIN) and, on **checkout**,
+fetch-and-register when the workbench cannot resolve the project's metamodel id — the user-facing payoff of B(i). The
+transport, security, and kit seam are in place for it.
+
+### 9.9 Remaining items (not yet started)
+
+7. **Server-wide metamodel catalog (B(ii)) / full dynamic-EPackage registration (likely won't-do).** With B(iii) (§9.7)
+   and B(i) (§9.8) covering self-contained export and per-project attachment, what remains of #7 is a server-wide
+   content-addressed catalog keyed by nsURI (B(ii)) — a de-duplication optimization over B(i) — and EMFStore's general
+   dynamic-EPackage registration UI. Vellum's metamodel story (ADR 0008, per-project metamodel id) differs; pursue only
+   if editing arbitrary dynamic models becomes a goal.
 
 Deliberately **not** recommended for this view: double-click-to-checkout (both products omit it; keep checkout explicit),
 a Refresh button (programmatic refresh already covers session changes), and folding the admin console in wholesale

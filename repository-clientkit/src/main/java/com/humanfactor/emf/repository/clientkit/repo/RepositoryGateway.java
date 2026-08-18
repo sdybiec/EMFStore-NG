@@ -74,4 +74,22 @@ public interface RepositoryGateway {
     default void importHistory(SessionId session, String projectId, byte[] bundle) {
         throw new UnsupportedOperationException("history import is not supported by this gateway");
     }
+
+    /**
+     * Upload the project's metamodel content (Option B(i)) — opaque {@code .ecore} bytes the server stores but never
+     * interprets, so a client that lacks the metamodel can fetch and register it. Requires ADMINISTER. The default is
+     * unsupported; the HTTP binding implements it.
+     */
+    default void uploadMetamodel(SessionId session, String projectId, byte[] ecore) {
+        throw new UnsupportedOperationException("metamodel upload is not supported by this gateway");
+    }
+
+    /**
+     * The project's metamodel content (Option B(i)) as {@code .ecore} bytes, or {@code null} when none was uploaded.
+     * Requires READ — a client fetches it on checkout when it cannot resolve the project's metamodel id. The default is
+     * unsupported; the HTTP binding implements it.
+     */
+    default byte[] downloadMetamodel(SessionId session, String projectId) {
+        throw new UnsupportedOperationException("metamodel download is not supported by this gateway");
+    }
 }

@@ -154,6 +154,19 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return engine.provider().metamodel(projectId);
     }
 
+    /**
+     * Records the project's metamodel content (Option B(i)) — opaque {@code .ecore} bytes stored but never interpreted
+     * server-side, so a client that lacks the metamodel can fetch and dynamically register it. {@code null} clears it.
+     */
+    public void uploadMetamodel(String projectId, byte[] ecore) {
+        engine.provider().setMetamodelContent(projectId, ecore);
+    }
+
+    /** The project's metamodel content (Option B(i)) as opaque {@code .ecore} bytes, or empty when none was uploaded. */
+    public java.util.Optional<byte[]> downloadMetamodel(String projectId) {
+        return engine.provider().metamodelContent(projectId);
+    }
+
     /** Checks out the head of the default branch. */
     public CheckoutResult checkout(String projectId) {
         return checkout(projectId, Branch.DEFAULT);

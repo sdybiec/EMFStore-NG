@@ -243,6 +243,18 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return (String) get("/projects/" + seg(projectId) + "/metamodel").get("metamodel");
     }
 
+    /** Uploads the project's metamodel content (Option B(i)) — opaque {@code .ecore} bytes; requires ADMINISTER. */
+    public void uploadMetamodel(String projectId, byte[] ecore) {
+        post("/projects/" + seg(projectId) + "/metamodelContent",
+                Json.obj("content", java.util.Base64.getEncoder().encodeToString(ecore)));
+    }
+
+    /** The project's metamodel content (Option B(i)), or {@code null} when none was uploaded; requires READ. */
+    public byte[] downloadMetamodel(String projectId) {
+        Object content = get("/projects/" + seg(projectId) + "/metamodelContent").get("content");
+        return content == null ? null : java.util.Base64.getDecoder().decode((String) content);
+    }
+
     public CheckoutResult checkout(String projectId, String branch) {
         return decodeCheckout(get("/projects/" + seg(projectId) + "/checkout?branch=" + q(branch)));
     }

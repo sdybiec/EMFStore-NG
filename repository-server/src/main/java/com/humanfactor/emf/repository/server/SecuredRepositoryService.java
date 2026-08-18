@@ -355,6 +355,21 @@ public final class SecuredRepositoryService {
         return delegate.metamodel(projectId);
     }
 
+    /**
+     * Uploads the project's metamodel content (Option B(i)) — opaque {@code .ecore} bytes. Requires ADMINISTER: the
+     * metamodel defines the shape of every model in the project, so only the project's admin may set it.
+     */
+    public void uploadMetamodel(SessionId sid, String projectId, byte[] ecore) {
+        guard(sid, projectId, Action.ADMINISTER);
+        delegate.uploadMetamodel(projectId, ecore);
+    }
+
+    /** The project's metamodel content (Option B(i)), or empty; requires READ — the checkout-time fetch. */
+    public java.util.Optional<byte[]> downloadMetamodel(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.downloadMetamodel(projectId);
+    }
+
     public CheckoutResult checkout(SessionId sid, String projectId) {
         guard(sid, projectId, Action.READ);
         return delegate.checkout(projectId);

@@ -657,6 +657,20 @@ public final class RepositoryHttpServer {
                         return Json.obj("metamodel", server.metamodel(sid, projectId).orElse(null));
                     }
                     break;
+                case "metamodelContent":
+                    // Option B(i): the project's metamodel .ecore bytes, stored/served opaquely (the server never
+                    // parses them). base64-in-JSON keeps it on the existing request/response path, as exportHistory does.
+                    if (method.equals("GET")) {
+                        byte[] content = server.downloadMetamodel(sid, projectId).orElse(null);
+                        return Json.obj("content",
+                                content == null ? null : java.util.Base64.getEncoder().encodeToString(content));
+                    }
+                    if (method.equals("POST")) {
+                        server.uploadMetamodel(sid, projectId,
+                                java.util.Base64.getDecoder().decode((String) body(ex).get("content")));
+                        return Json.obj("uploaded", projectId);
+                    }
+                    break;
                 case "commit":
                     if (method.equals("POST")) {
                         return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);

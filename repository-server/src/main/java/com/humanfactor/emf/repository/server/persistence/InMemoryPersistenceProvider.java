@@ -23,6 +23,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
 
     private final Map<String, Store> projects = new LinkedHashMap<>();
     private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
+    private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
 
     private Store store(String projectId) {
         Store s = projects.get(projectId);
@@ -69,6 +70,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     public void deleteProject(String projectId) {
         projects.remove(projectId);
         metamodels.remove(projectId);
+        metamodelContents.remove(projectId);
     }
 
     @Override
@@ -83,6 +85,20 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public java.util.Optional<String> metamodel(String projectId) {
         return java.util.Optional.ofNullable(metamodels.get(projectId));
+    }
+
+    @Override
+    public void setMetamodelContent(String projectId, byte[] ecore) {
+        if (ecore == null) {
+            metamodelContents.remove(projectId);
+        } else {
+            metamodelContents.put(projectId, ecore.clone()); // defensive copy — the server never interprets these bytes
+        }
+    }
+
+    @Override
+    public java.util.Optional<byte[]> metamodelContent(String projectId) {
+        return java.util.Optional.ofNullable(metamodelContents.get(projectId)).map(byte[]::clone);
     }
 
     @Override
