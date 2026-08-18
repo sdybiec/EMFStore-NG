@@ -3,12 +3,15 @@ package com.humanfactor.emf.repository.clientkit.realtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.host.DirectUiExecutor;
 import com.humanfactor.emf.repository.clientkit.sync.OutboxPusher;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -83,6 +86,22 @@ class SdkManagerHeadlessTest {
                 () -> new OutboxPusher(source, null, new DirectUiExecutor()));
         assertThrows(NullPointerException.class,
                 () -> new OutboxPusher(source, ConflictResolution.manual(), null));
+    }
+
+    @Test
+    void presenceManagerWithDisconnectedWorldIsQuiet() {
+        PresenceManager.World disconnected =
+                new PresenceManager.World(null, false, List.of(), Duration.ofSeconds(20), true, "me");
+        PresenceManager m = new PresenceManager(() -> disconnected);
+        m.resync();                       // no connection → no channels opened, no throw
+        assertTrue(m.peersIn("proj").isEmpty());
+        m.announceHere("proj", null);     // safe with no open channel
+        m.close();
+    }
+
+    @Test
+    void presenceManagerRejectsNullWorld() {
+        assertThrows(NullPointerException.class, () -> new PresenceManager(null));
     }
 
     @Test

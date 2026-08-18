@@ -235,8 +235,17 @@ audit trail, and the `resolve` entry; the RCP `ConflictPolicyService` is now a t
 and delegates every method. The manager is unit-tested headless (`ConflictPolicyManagerTest`: overrides/default,
 persistence round-trip across a fresh manager over the same store, feature-join persistence, null-seam rejection).
 
-With that, phase 2 is complete for the auto-update / sync / conflict-policy services. The one remaining optional item
-is lifting `PresenceService`'s orchestration into a kit manager the same way (it is already SWT-free).
+**Done (step 7 — `PresenceService` manager lift).** For symmetry, the presence orchestration is relocated into a kit
+`PresenceManager` (`clientkit.realtime`): the presence WebSocket per checked-out project, the feature-probe
+(READ-denied ⇒ available, other failure ⇒ unavailable), the `PresenceRegistry`, per-element/character locations, and
+the change-listener fan-out. It follows a `WorldSource` the host supplies (connection + checked-out projects +
+heartbeat + enabled flag + username) and is unit-tested headless (`SdkManagerHeadlessTest`). The RCP `PresenceService`
+is now a thin adapter over it, exactly like `AutoUpdateService`.
+
+With that, **phase 2 is complete**: every session-following service (`AutoUpdateService`, `SyncEngineService`,
+`PresenceService`) and the conflict-policy service are constructor-injected thin adapters over kit SDK managers
+(`AutoUpdateManager`, `OutboxPusher`, `PresenceManager`, `ConflictPolicyManager`) that run headless behind toolkit-free
+seams, and the source provider is injected.
 
 The genuinely reusable offline-first / realtime / conflict orchestration lives in `com.vellum.workbench.ui.services.*`,
 marshalled behind `Display`/`PlatformUI`:
@@ -350,7 +359,8 @@ The highest-value, lowest-risk first steps:
    `OutboxPusher`), leaving the RCP services as thin seam-binding adapters. *Step 5 done:* the
    `WorkbenchSessionSourceProvider` is injected with a `WorkbenchContext`. *Step 6 done:* the conflict-policy logic is
    relocated into a kit `ConflictPolicyManager` over `KeyValueStore` + `Logger` seams, leaving `ConflictPolicyService`
-   a thin binding — phase 2 is complete but for the optional `PresenceService` manager lift.
+   a thin binding. *Step 7 done:* `PresenceService`'s orchestration is relocated into a kit `PresenceManager` over a
+   `WorldSource` — **phase 2 is complete**.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
