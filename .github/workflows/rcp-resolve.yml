@@ -19,18 +19,12 @@ name: rcp-resolve
 
 # Trigger policy is cost-aware (the Tycho resolve downloads p2 repos, compiles every bundle, and
 # materializes the product — minutes per run). During active local iteration a developer already
-# runs `mvn -Ptycho ... verify` by hand, so CI does NOT repeat the expensive resolve on every push:
-#   - push  -> fast manifest-lint only (seconds), and only when RCP files change;
-#   - PR / manual dispatch -> full lint + Tycho resolve, the authoritative pre-merge gate.
+# runs `mvn -Ptycho ... verify` by hand, so CI does NOT run on every push: the authoritative gate is
+# the full lint + Tycho resolve on a PR or a manual dispatch. Push runs are intentionally not wired —
+# the per-push manifest-lint was noisy (it cannot see transitively-provided platform packages, so it
+# reported failures the authoritative Tycho resolve did not), so it no longer runs on push.
 # concurrency cancels a superseded in-flight run when you push again in quick succession.
 on:
-  push:
-    # The repo's default/trunk branch is the working branch below; main is kept for when a
-    # conventional mainline exists.
-    branches: [main, claude/emf-repository-spec-g0h856]
-    paths:
-      - 'repository-rcp/**'
-      - '.github/workflows/rcp-resolve.yml'
   pull_request:
   workflow_dispatch:
 
