@@ -89,4 +89,29 @@ public interface PersistenceProvider {
     default java.util.Optional<byte[]> metamodelContent(String projectId) {
         return java.util.Optional.empty();
     }
+
+    /**
+     * Puts a metamodel into the <b>server-wide catalog</b> (Option B(ii); metamodel distribution) — keyed by namespace
+     * URI, <b>content-addressed</b> so identical {@code .ecore} bytes are stored once no matter how many projects share
+     * the metamodel. Stored opaquely (never parsed server-side), preserving the metamodel-agnostic invariant. Returns
+     * the content hash. Default: a no-op returning the empty string.
+     */
+    default String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        return "";
+    }
+
+    /** The catalog metamodel for {@code nsUri} (Option B(ii)) as opaque {@code .ecore} bytes, or empty when absent. */
+    default java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        return java.util.Optional.empty();
+    }
+
+    /** The content hash recorded for {@code nsUri} in the catalog (Option B(ii)), or empty when absent. */
+    default java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        return java.util.Optional.empty();
+    }
+
+    /** The namespace URIs present in the server-wide catalog (Option B(ii)). */
+    default java.util.Set<String> catalogNsUris() {
+        return java.util.Set.of();
+    }
 }

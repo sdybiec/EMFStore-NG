@@ -167,6 +167,29 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return engine.provider().metamodelContent(projectId);
     }
 
+    /**
+     * Puts a metamodel into the server-wide catalog (Option B(ii)) — keyed by nsURI, content-addressed by hash, stored
+     * opaquely so identical {@code .ecore} bytes are kept once across projects. Returns the content hash.
+     */
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        return engine.provider().putCatalogMetamodel(nsUri, ecore);
+    }
+
+    /** The catalog metamodel for {@code nsUri} (Option B(ii)) as opaque {@code .ecore} bytes, or empty when absent. */
+    public java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        return engine.provider().catalogMetamodel(nsUri);
+    }
+
+    /** The content hash recorded for {@code nsUri} in the catalog (Option B(ii)), or empty when absent. */
+    public java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        return engine.provider().catalogMetamodelHash(nsUri);
+    }
+
+    /** The namespace URIs present in the server-wide catalog (Option B(ii)). */
+    public java.util.Set<String> catalogNsUris() {
+        return engine.provider().catalogNsUris();
+    }
+
     /** Checks out the head of the default branch. */
     public CheckoutResult checkout(String projectId) {
         return checkout(projectId, Branch.DEFAULT);

@@ -15,8 +15,10 @@
   (§9.1–§9.6). A history export is now also **self-contained** — it bundles the project's `.ecore` metamodel (B(iii),
   §9.7), so it can be re-imported on a workbench that lacks that metamodel; and the **server can serve a project's
   metamodel** on demand (B(i), §9.8) — stored as opaque bytes, uploaded at **share** and fetched-and-registered on
-  **checkout** by a workbench that lacks it (server → transport → kit → RCP). Of the remaining EPackage-registry work
-  (#7), only the server-wide catalog (B(ii)) and full dynamic-EPackage registration remain (likely won't-do).
+  **checkout** by a workbench that lacks it (server → transport → kit → RCP); and a **server-wide, content-addressed
+  metamodel catalog** (B(ii), §9.9) de-duplicates that content — identical `.ecore` bytes are stored once and fetchable
+  by nsURI server-wide (server → transport → kit). Of the remaining EPackage-registry work (#7), only full
+  dynamic-EPackage registration remains (likely won't-do).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -488,13 +490,39 @@ the metamodel it renders in the Model Explorer and appears under the server root
 *B(i) in the live view — a project on a metamodel the workbench lacked is checked out; its `Notes` model renders because
 checkout fetched-and-registered the metamodel from the server (`MetamodelDistributionLiveViewTest`).*
 
-### 9.9 Remaining items (not yet started)
+### 9.9 Server-wide metamodel catalog (B(ii)) — **prototyped (server → transport → kit)**
 
-7. **Server-wide metamodel catalog (B(ii)) / full dynamic-EPackage registration (likely won't-do).** With B(iii) (§9.7)
-   and B(i) (§9.8) covering self-contained export and per-project attachment, what remains of #7 is a server-wide
-   content-addressed catalog keyed by nsURI (B(ii)) — a de-duplication optimization over B(i) — and EMFStore's general
-   dynamic-EPackage registration UI. Vellum's metamodel story (ADR 0008, per-project metamodel id) differs; pursue only
-   if editing arbitrary dynamic models becomes a goal.
+B(i) attaches a metamodel to each project; B(ii) is the <b>de-duplication</b> layer over it — one server-wide catalog,
+keyed by nsURI and <b>content-addressed by hash</b>, so identical {@code .ecore} bytes are stored once however many
+projects share the metamodel (and a client can fetch a metamodel by nsURI server-wide, not only per project). It keeps
+the metamodel-agnostic invariant exactly: the server stores the bytes opaquely and never parses them.
+
+- **Server.** `PersistenceProvider.putCatalogMetamodel`/`catalogMetamodel`/`catalogMetamodelHash`/`catalogNsUris`
+  (default no-op; `InMemoryPersistenceProvider` keeps a `hash → bytes` blob map plus a `nsURI → hash` index, so
+  `putCatalogMetamodel` SHA-256s the bytes and stores the blob only if that hash is new — the content-addressed dedup).
+  `RepositoryService` passes them through; `SecuredRepositoryService` requires only an **authenticated session** (the
+  catalog is a shared schema store, not project data — unlike B(i), which is READ-gated per project).
+- **Transport.** A top-level `metamodels` route (not project-scoped): `POST` publishes `{nsUri, content}` → `{hash}`,
+  `GET /metamodels?nsUri=…` → `{content, hash}`, `GET /metamodels` → `{nsUris}`. Matching
+  `RepositoryHttpClient.putCatalogMetamodel`/`catalogMetamodel`/`catalogMetamodelHash`/`catalogNsUris`.
+- **Kit.** `RepositoryGateway.publishMetamodel`/`fetchCatalogMetamodel` (default-unsupported; the HTTP binding
+  delegates).
+
+`MetamodelCatalogOverHttpTest` (integration) proves it over a real server: re-publishing the same metamodel is
+idempotent, the **same bytes published under two nsURIs get the same content hash** (the blob is stored once), the
+server serves the bytes back verbatim and a fresh `MetamodelRegistry` gains the metamodel from them, and the catalog is
+**server-wide** — a second authenticated user with no project role reads it (contrast B(i)'s per-project READ gate), via
+both the client and the kit gateway.
+
+**Deferred:** garbage-collecting catalog blobs no project references, and wiring share/checkout to prefer the catalog
+over B(i)'s per-project copy (the natural next step — publish to the catalog at share, fetch from it on checkout).
+
+### 9.10 Remaining items (not yet started)
+
+7. **Full dynamic-EPackage registration (likely won't-do).** With B(iii) (§9.7), B(i) (§9.8), and B(ii) (§9.9) covering
+   self-contained export, per-project attachment, and the server-wide content-addressed catalog, what remains of #7 is
+   EMFStore's general dynamic-EPackage registration UI. Vellum's metamodel story (ADR 0008, per-project metamodel id)
+   differs; pursue only if editing arbitrary dynamic models becomes a goal.
 
 Deliberately **not** recommended for this view: double-click-to-checkout (both products omit it; keep checkout explicit),
 a Refresh button (programmatic refresh already covers session changes), and folding the admin console in wholesale

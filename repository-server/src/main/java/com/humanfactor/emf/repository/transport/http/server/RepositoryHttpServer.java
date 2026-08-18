@@ -604,6 +604,26 @@ public final class RepositoryHttpServer {
                 return getBlob(ex, p[1]);
             }
         }
+        if (p.length == 1 && p[0].equals("metamodels")) {
+            // Option B(ii): the server-wide, content-addressed metamodel catalog. Not project-scoped — a metamodel is a
+            // shared schema — so only an authenticated session is required. base64-in-JSON, as the B(i) endpoint uses.
+            SessionId sid = requireSession(ex);
+            if (method.equals("GET")) {
+                if (q.containsKey("nsUri")) {
+                    String nsUri = q.get("nsUri");
+                    byte[] content = server.catalogMetamodel(sid, nsUri).orElse(null);
+                    return Json.obj("content", content == null ? null : java.util.Base64.getEncoder().encodeToString(content),
+                            "hash", server.catalogMetamodelHash(sid, nsUri).orElse(null));
+                }
+                return Json.obj("nsUris", new ArrayList<>(server.catalogNsUris(sid)));
+            }
+            if (method.equals("POST")) {
+                Map<String, Object> body = body(ex);
+                String hash = server.putCatalogMetamodel(sid, (String) body.get("nsUri"),
+                        java.util.Base64.getDecoder().decode((String) body.get("content")));
+                return Json.obj("hash", hash);
+            }
+        }
         if (p.length == 1 && p[0].equals("projects") && method.equals("GET")) {
             return Json.obj("projects", server.listProjects(requireSession(ex)));
         }

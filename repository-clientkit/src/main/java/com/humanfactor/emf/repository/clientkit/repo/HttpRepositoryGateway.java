@@ -108,4 +108,14 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
     public byte[] downloadMetamodel(SessionId session, String projectId) {
         return client.downloadMetamodel(projectId);
     }
+
+    @Override
+    public String publishMetamodel(SessionId session, String nsUri, byte[] ecore) {
+        return client.putCatalogMetamodel(nsUri, ecore);
+    }
+
+    @Override
+    public byte[] fetchCatalogMetamodel(SessionId session, String nsUri) {
+        return client.catalogMetamodel(nsUri);
+    }
 }

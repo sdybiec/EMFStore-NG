@@ -255,6 +255,36 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return content == null ? null : java.util.Base64.getDecoder().decode((String) content);
     }
 
+    /**
+     * Puts a metamodel into the server-wide catalog (Option B(ii)), keyed by nsURI and content-addressed. Returns the
+     * content hash. Requires an authenticated session.
+     */
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        Map<String, Object> resp = post("/metamodels",
+                Json.obj("nsUri", nsUri, "content", java.util.Base64.getEncoder().encodeToString(ecore)));
+        return (String) resp.get("hash");
+    }
+
+    /** The catalog metamodel for {@code nsUri} (Option B(ii)), or {@code null} when absent; requires a session. */
+    public byte[] catalogMetamodel(String nsUri) {
+        Object content = get("/metamodels?nsUri=" + q(nsUri)).get("content");
+        return content == null ? null : java.util.Base64.getDecoder().decode((String) content);
+    }
+
+    /** The content hash recorded for {@code nsUri} in the catalog (Option B(ii)), or {@code null} when absent. */
+    public String catalogMetamodelHash(String nsUri) {
+        return (String) get("/metamodels?nsUri=" + q(nsUri)).get("hash");
+    }
+
+    /** The namespace URIs present in the server-wide catalog (Option B(ii)). */
+    public List<String> catalogNsUris() {
+        List<String> out = new ArrayList<>();
+        for (Object nsUri : asList(get("/metamodels").get("nsUris"))) {
+            out.add((String) nsUri);
+        }
+        return out;
+    }
+
     public CheckoutResult checkout(String projectId, String branch) {
         return decodeCheckout(get("/projects/" + seg(projectId) + "/checkout?branch=" + q(branch)));
     }

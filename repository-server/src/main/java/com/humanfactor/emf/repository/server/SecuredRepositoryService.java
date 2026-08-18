@@ -370,6 +370,34 @@ public final class SecuredRepositoryService {
         return delegate.downloadMetamodel(projectId);
     }
 
+    /**
+     * Puts a metamodel into the server-wide catalog (Option B(ii)). The catalog is not project-scoped — a metamodel is
+     * a shared schema, not project data — so this requires only an authenticated session (any logged-in user may
+     * publish a metamodel). Returns the content hash.
+     */
+    public String putCatalogMetamodel(SessionId sid, String nsUri, byte[] ecore) {
+        sessions.resolve(sid); // must be authenticated
+        return delegate.putCatalogMetamodel(nsUri, ecore);
+    }
+
+    /** The catalog metamodel for {@code nsUri} (Option B(ii)), or empty; requires only an authenticated session. */
+    public java.util.Optional<byte[]> catalogMetamodel(SessionId sid, String nsUri) {
+        sessions.resolve(sid);
+        return delegate.catalogMetamodel(nsUri);
+    }
+
+    /** The content hash recorded for {@code nsUri} in the catalog (Option B(ii)); requires an authenticated session. */
+    public java.util.Optional<String> catalogMetamodelHash(SessionId sid, String nsUri) {
+        sessions.resolve(sid);
+        return delegate.catalogMetamodelHash(nsUri);
+    }
+
+    /** The namespace URIs in the server-wide catalog (Option B(ii)); requires an authenticated session. */
+    public java.util.Set<String> catalogNsUris(SessionId sid) {
+        sessions.resolve(sid);
+        return delegate.catalogNsUris();
+    }
+
     public CheckoutResult checkout(SessionId sid, String projectId) {
         guard(sid, projectId, Action.READ);
         return delegate.checkout(projectId);

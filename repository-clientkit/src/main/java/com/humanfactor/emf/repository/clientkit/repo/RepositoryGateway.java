@@ -92,4 +92,22 @@ public interface RepositoryGateway {
     default byte[] downloadMetamodel(SessionId session, String projectId) {
         throw new UnsupportedOperationException("metamodel download is not supported by this gateway");
     }
+
+    /**
+     * Publishes a metamodel into the <b>server-wide catalog</b> (Option B(ii)), keyed by nsURI and content-addressed —
+     * so identical {@code .ecore} bytes are stored once no matter how many projects share the metamodel. Returns the
+     * content hash. The default is unsupported; the HTTP binding implements it.
+     */
+    default String publishMetamodel(SessionId session, String nsUri, byte[] ecore) {
+        throw new UnsupportedOperationException("metamodel catalog is not supported by this gateway");
+    }
+
+    /**
+     * The catalog metamodel for {@code nsUri} (Option B(ii)) as {@code .ecore} bytes, or {@code null} when absent — a
+     * client can fetch a metamodel server-wide by nsURI, not only per project. The default is unsupported; the HTTP
+     * binding implements it.
+     */
+    default byte[] fetchCatalogMetamodel(SessionId session, String nsUri) {
+        throw new UnsupportedOperationException("metamodel catalog is not supported by this gateway");
+    }
 }

@@ -4,10 +4,14 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reference {@link PersistenceProvider}: keeps each project's version tree and branch
@@ -24,6 +28,8 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     private final Map<String, Store> projects = new LinkedHashMap<>();
     private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
     private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
+    private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
+    private final Map<String, String> catalogByNsUri = new LinkedHashMap<>(); // nsURI → content hash (B(ii))
 
     private Store store(String projectId) {
         Store s = projects.get(projectId);
@@ -99,6 +105,45 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public java.util.Optional<byte[]> metamodelContent(String projectId) {
         return java.util.Optional.ofNullable(metamodelContents.get(projectId)).map(byte[]::clone);
+    }
+
+    @Override
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        String hash = sha256(ecore);
+        catalogBlobs.putIfAbsent(hash, ecore.clone()); // content-addressed: identical bytes are stored exactly once
+        catalogByNsUri.put(nsUri, hash);
+        return hash;
+    }
+
+    @Override
+    public java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        String hash = catalogByNsUri.get(nsUri);
+        return hash == null ? java.util.Optional.empty()
+                : java.util.Optional.ofNullable(catalogBlobs.get(hash)).map(byte[]::clone);
+    }
+
+    @Override
+    public java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        return java.util.Optional.ofNullable(catalogByNsUri.get(nsUri));
+    }
+
+    @Override
+    public Set<String> catalogNsUris() {
+        return new LinkedHashSet<>(catalogByNsUri.keySet());
+    }
+
+    /** The lowercase hex SHA-256 of {@code bytes} — the catalog's content address (B(ii)). */
+    private static String sha256(byte[] bytes) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 must be available", impossible);
+        }
     }
 
     @Override
