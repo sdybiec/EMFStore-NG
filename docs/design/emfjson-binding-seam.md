@@ -4,10 +4,10 @@
   `repository-clientkit-jsonld` (`…clientkit.jsonld.json`) — an id-mode emfjson document lifts to a `JsonLdDocument` and
   on to a `Project` through the existing `JsonLdModelMapping`, and round-trips (`EmfJsonTest` / `EmfJsonLowerTest`),
   landing in the same pipeline as `JsonApi` with no new `ModelMapper`. The companion metamodel side is built too: the
-  [Rubric JSON metamodel](rubric-metamodel-grammar.md) loader (`…clientkit.jsonld.rubric`) and a
-  `RubricMetamodelBindingProvider` for the `rubric-json` format. The one enhancement left is feeding the Rubric's
-  resolved feature kinds *into the lift itself* (declarative kinds instead of value-inspection). The analysis below
-  stands as the rationale. [emfjson](https://emfjson.github.io/about/) (Eclipse EMF.cloud)
+  [Rubric JSON metamodel](rubric-metamodel-grammar.md) loader (`…clientkit.jsonld.rubric`), a
+  `RubricMetamodelBindingProvider` for the `rubric-json` format, and `RubricLift` — the schema-driven lift that feeds
+  the Rubric's resolved feature kinds into the pipeline (declarative kinds where the Rubric covers a field,
+  value-inspection where it does not). The analysis below stands as the rationale. [emfjson](https://emfjson.github.io/about/) (Eclipse EMF.cloud)
   serializes EMF models to JSON instead of XMI: `EObject`→JSON object, `EAttribute`→key/value, `EList`→array,
   `EReference`→nested child or a `$ref`, with a per-object `eClass` type discriminator. Its own site notes the format
   "does not have a formal metamodel description but has the expressive power to support all the features of a metamodel
