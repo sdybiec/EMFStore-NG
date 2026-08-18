@@ -392,12 +392,15 @@ Do **not** fold CRDT into the mapper. ADR 0009 keeps live-edit CRDT as a merge t
 not a `ModelMapper` target — the SDK's merge story stays operation-based, with CRDT as an optional intra-version
 co-editing layer for a future ADR.
 
-## 6. Recommended sequencing
+## 6. Implementation phases — all complete
 
-The highest-value, lowest-risk first steps:
+All four ADR 0011 phases have landed, each behind the conformance TCK; this section records how, in the order they were
+sequenced (highest-value, lowest-risk first):
 
 1. **Finish `WorkspaceSdk`** (the stubbed phases) so there is one documented façade — *done*
-   (`WorkspaceSdkLifecycleTest`); still to write the §3.3 example gallery as runnable samples pinned by tests.
+   (`WorkspaceSdkLifecycleTest`), and the runnable example gallery (§3.3) exists as the `repository-integration-tests`
+   `it/example/` suite — the whole core loop headless (`EmfOnboardingOverKitTest`, `HistoryAndDiffSyncTest`,
+   `BranchMergeSyncTest`, …) plus `WorkspaceSdkTest`, each pinned by tests over the HTTP path.
 2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
    *Step 1 done:* the state and behaviour now live on an injectable `WorkbenchContext`, with `WorkbenchSession` kept as
    a thin locator over it. *Step 2 done:* the three session-following services (`AutoUpdateService`,
