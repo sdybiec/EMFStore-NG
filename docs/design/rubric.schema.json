@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://vellum.dev/schema/ecore-lite/1.json",
-  "title": "Vellum Ecore-lite metamodel (v1)",
-  "description": "Meta-schema validating an 'Ecore-lite in JSON' metamodel document. Companion to docs/design/ecore-lite-json-grammar.md. This validates STRUCTURE only; referential and semantic rules (a typeRef names a declared type or built-in, `id`/`opposite` name real features, no inheritance cycle, bounds lower<=upper, an instance's type is concrete) are checked by the loader, not by this schema.",
+  "$id": "https://vellum.dev/schema/rubric/1.json",
+  "title": "Vellum Rubric metamodel (v1)",
+  "description": "Meta-schema validating an 'Rubric' metamodel document. Companion to docs/design/rubric-metamodel-grammar.md. This validates STRUCTURE only; referential and semantic rules (a typeRef names a declared type or built-in, `id`/`opposite` name real features, no inheritance cycle, bounds lower<=upper, an instance's type is concrete) are checked by the loader, not by this schema.",
   "type": "object",
   "required": ["$grammar", "id", "classes"],
   "additionalProperties": false,
   "properties": {
     "$grammar": {
       "description": "Pins the dialect of this grammar. A future revision uses a new value and relaxes this meta-schema.",
-      "const": "vellum/ecore-lite/1"
+      "const": "vellum/rubric/1"
     },
     "id": {
       "description": "The metamodel's own canonical identifier (an IRI or reverse-dotted name); persisted as ModelMapper.metamodelId().",

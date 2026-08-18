@@ -69,16 +69,16 @@ same six-point structural contract (identity, type, features, containment, order
 - **[emfjson-binding-seam.md](emfjson-binding-seam.md)** — *An EMF-free JSON metamodel from the emfjson shape*
   (proposal). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
   answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
-  refs) and supplying an "Ecore-lite in JSON" companion schema — landing as one more source in the `JsonBinding` chain.
+  refs) and supplying a Rubric companion schema — landing as one more source in the `JsonBinding` chain.
   · [rendered one-page version](rendered/emfjson-binding-seam.html) · [live ↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e)
-- **[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md)** — *The "Ecore-lite in JSON" metamodel grammar.* The
+- **[rubric-metamodel-grammar.md](rubric-metamodel-grammar.md)** — *The Rubric metamodel grammar.* The
   concrete draft of the companion JSON metamodel option B above rests on: a small, EMF-free plain-JSON schema language
   (document / datatypes / enums / classes + features) that declares exactly the six facts ADR 0008's contract needs and
   refuses to grow past them, with a worked ExtendedLibrary example, a per-feature conflict-policy hook, and an
   `imports` / qualified-name (`alias:Type`) syntax for cross-metamodel type reuse, and a `featureMap` feature kind that
   renders EMF ordered mixed content as an array of single-key `{member: value}` entries (mapping onto the core's
   `FeatureMapEntry` / `FeatureMapOperation`), including a wildcard `any` member (`##local`/`##other`/`##any`) for open
-  content. The grammar is itself expressed as a JSON Schema meta-schema — [`ecore-lite.schema.json`](ecore-lite.schema.json)
+  content. The grammar is itself expressed as a JSON Schema meta-schema — [`rubric.schema.json`](rubric.schema.json)
   — verified to accept the worked examples (cross-metamodel pair, feature maps, wildcard members) and reject malformed
   documents.
 

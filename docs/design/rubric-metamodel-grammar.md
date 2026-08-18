@@ -1,12 +1,16 @@
-# Design sketch — the "Ecore-lite in JSON" metamodel grammar
+# Rubric — Vellum's JSON metamodel grammar
 
-- **Status:** **Proposal / analysis — not implemented.** A concrete draft of the companion JSON metamodel that
-  [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B — a small, plain-JSON, **EMF-free** schema
-  language that declares the classes, features, and datatypes an instance conforms to, so a Vellum `ModelMapper` can
-  resolve type/feature *kinds* (ordered? containment? single?) without an `EPackage` on the classpath. It is Ecore's
-  *structural kernel* expressed as JSON and nothing more — no `EObject` runtime, no notifications, no reflection API,
-  no OCL. Its canonical `id` is the value Vellum persists as `metamodelId()`; the document is a distributable artifact
-  exactly like an `.ecore`.
+> *Rubric* (n.) — in a vellum manuscript, the authoritative rules and headings a scribe set down in red ink; by
+> extension, a set of rules to follow. A metamodel is exactly that: the rules a conforming model obeys.
+
+- **Status:** **Proposal / analysis — not implemented.** **Rubric** is Vellum's own JSON metamodel language — the
+  companion metamodel [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B, here given a name of its
+  own rather than borrowing EMF's. A Rubric is a small, plain-JSON, **EMF-free** schema that declares the classes,
+  features, and datatypes an instance conforms to, so a Vellum `ModelMapper` can resolve type/feature *kinds* (ordered?
+  containment? single?) without an `EPackage` on the classpath. It carries Ecore's *structural kernel* and nothing more —
+  no `EObject` runtime, no notifications, no reflection API, no OCL — which is exactly why it needs a name that isn't
+  "Ecore". Its canonical `id` is the value Vellum persists as `metamodelId()`; the document is a distributable artifact
+  exactly like an `.ecore` (its own `MetamodelArtifact.format` is `rubric-json`).
 - **Related:** [emfjson-binding-seam.md](emfjson-binding-seam.md) (where this grammar is option&nbsp;B; the instance
   encoding it describes), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the
   six-point structural contract this grammar exists to satisfy),
@@ -36,7 +40,7 @@ canonical identifier — an IRI or reverse-dotted name — and is what a shared/
 
 ```json
 {
-  "$grammar": "vellum/ecore-lite/1",
+  "$grammar": "vellum/rubric/1",
   "id": "https://example.org/metamodels/extlibrary/1.0",
   "name": "extlibrary",
   "datatypes": { "...": "..." },
@@ -178,12 +182,12 @@ author's responsibility to assert truthfully — the grammar surfaces that asymm
 
 ## A worked example — ExtendedLibrary
 
-The Eclipse ExtendedLibrary sample, in full, as Ecore-lite JSON — abstract supertype, containment tree, a cross-reference
+The Eclipse ExtendedLibrary sample, in full, as Rubric JSON — abstract supertype, containment tree, a cross-reference
 with an opposite, an enum, a custom datatype, and one keyed feature:
 
 ```json
 {
-  "$grammar": "vellum/ecore-lite/1",
+  "$grammar": "vellum/rubric/1",
   "id": "https://example.org/metamodels/extlibrary/1.0",
   "name": "extlibrary",
 
@@ -302,7 +306,7 @@ The imported metamodel:
 
 ```json
 {
-  "$grammar": "vellum/ecore-lite/1",
+  "$grammar": "vellum/rubric/1",
   "id": "https://example.org/metamodels/org/2.1",
   "name": "org",
   "classes": {
@@ -321,7 +325,7 @@ side-by-side:
 
 ```json
 {
-  "$grammar": "vellum/ecore-lite/1",
+  "$grammar": "vellum/rubric/1",
   "id": "https://example.org/metamodels/extlibrary/1.1",
   "name": "extlibrary",
   "imports": {
@@ -433,7 +437,7 @@ are a read convenience, not storage — the map is authoritative, so they are no
 ## The grammar as a JSON Schema meta-schema
 
 The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
-[`ecore-lite.schema.json`](ecore-lite.schema.json) — an Ecore-lite metamodel document validates against it, so "is this
+[`rubric.schema.json`](rubric.schema.json) — a Rubric metamodel document validates against it, so "is this
 a well-formed metamodel?" is a machine check rather than prose. The meta-schema encodes the whole shape: the closed
 top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` `const` pinning the dialect, the built-in
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
@@ -458,7 +462,7 @@ document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a 
 
 ## Distribution — the artifact envelope
 
-An Ecore-lite metamodel ships through the **same** seam that distributes any metamodel: it is a
+An Rubric metamodel ships through the **same** seam that distributes any metamodel: it is a
 [`MetamodelArtifact`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelArtifact.java)`(metamodelId, format, bytes)`
 published to the server's catalog / per-project attachment (Option&nbsp;B), which a peer fetches on checkout and a
 [`MetamodelBindingProvider`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelBindingProvider.java)
@@ -467,14 +471,14 @@ tell *whether it can parse the bytes without opening them*:
 
 | | value |
 |---|---|
-| `MetamodelArtifact.format` | `"ecore-lite-json"` (alongside the existing `MetamodelArtifact.ECORE = "ecore"`) |
-| media type (HTTP `Content-Type` from the catalog) | `application/vnd.vellum.ecore-lite+json` (the `+json` structured-syntax suffix lets generic tooling treat it as JSON) |
-| file extension | `.ecore-lite.json` |
+| `MetamodelArtifact.format` | `"rubric-json"` (alongside the existing `MetamodelArtifact.ECORE = "ecore"`) |
+| media type (HTTP `Content-Type` from the catalog) | `application/vnd.vellum.rubric+json` (the `+json` structured-syntax suffix lets generic tooling treat it as JSON) |
+| file extension | `.rubric.json` |
 
 The `format` tag / media type is the **out-of-band envelope**; the document's own `$grammar` is its **in-band** dialect
 version — the same two-level scheme `.ecore` (envelope) and the Ecore XML's nsURI (in-band) already use. `metamodelId`
-on the artifact is the document's `id`. No new distribution machinery: the future Ecore-lite / `EmfJson`
-`MetamodelBindingProvider` claims `bind(artifact)` when `format` is `"ecore-lite-json"` and returns empty otherwise, so
+on the artifact is the document's `id`. No new distribution machinery: the future Rubric / `EmfJson`
+`MetamodelBindingProvider` claims `bind(artifact)` when `format` is `"rubric-json"` and returns empty otherwise, so
 the `ServiceLoader` fan-out routes each artifact to the one provider that understands it — exactly as the EMF provider
 claims `"ecore"` today.
 
@@ -497,8 +501,8 @@ claims `"ecore"` today.
 It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`enums`/`classes`), the built-in datatype
 vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
 declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
-and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
-Ecore-lite document, the `imports` / qualified-name syntax for cross-metamodel type reuse, the feature-map rendering for
+and a validator could check an instance — plus the [meta-schema](rubric.schema.json) that formally validates an
+Rubric document, the `imports` / qualified-name syntax for cross-metamodel type reuse, the feature-map rendering for
 ordered mixed content (with wildcard open content), and the distribution `format` tag / media type. It does **not**
 implement the loader's semantic checks (cross-reference resolution, cycle detection, concreteness, wildcard-constraint
 satisfaction), settle schemaless content or open attributes, or define cross-*project* references. Those are the

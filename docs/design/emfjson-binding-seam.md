@@ -4,8 +4,8 @@
   `EmfJsonLower` are implemented in `repository-clientkit-jsonld` (`…clientkit.jsonld.json`) — an id-mode emfjson document
   lifts to a `JsonLdDocument` and on to a `Project` through the existing `JsonLdModelMapping`, and round-trips
   (`EmfJsonTest` / `EmfJsonLowerTest`), landing in the same pipeline as `JsonApi` with no new `ModelMapper`. Still
-  proposed: the companion [Ecore-lite JSON metamodel](ecore-lite-json-grammar.md) loader (feature-kind fidelity beyond
-  value-inspection) and its `MetamodelBindingProvider` for the `ecore-lite-json` format. The analysis below stands as the
+  proposed: the companion [Rubric JSON metamodel](rubric-metamodel-grammar.md) loader (feature-kind fidelity beyond
+  value-inspection) and its `MetamodelBindingProvider` for the `rubric-json` format. The analysis below stands as the
   rationale. [emfjson](https://emfjson.github.io/about/) (Eclipse EMF.cloud)
   serializes EMF models to JSON instead of XMI: `EObject`→JSON object, `EAttribute`→key/value, `EList`→array,
   `EReference`→nested child or a `$ref`, with a per-object `eClass` type discriminator. Its own site notes the format
@@ -79,15 +79,15 @@ Three options, increasing fidelity — the same layering the plain-JSON seam alr
 | Option | Where feature-kind knowledge lives | Trade-off |
 |---|---|---|
 | **A — Self-describing instances** | in-band markers per value (containment / ordered / ref), JSON-LD-style but richer | zero external metamodel; verbose — every instance re-states its structure; the "metamodel" is only ever the union of what instances happen to show (no closed schema, no validation, nothing distributable) |
-| **B — Companion JSON metamodel** ([Ecore-lite in JSON](ecore-lite-json-grammar.md)) | a small plain-JSON schema declaring classes, features (kind + eType + bounds + ordered), enums, datatypes, inheritance | **literally the "JSON-based metamodel with no coupling to EMF" the question asks for.** Its canonical id *is* `metamodelId()`; it is the `toModel` resolution target; and it is a distributable artifact exactly like an `.ecore` — shippable through the existing metamodel-catalog seam ([`MetamodelDistribution`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelDistribution.java) B(i)/B(ii)) under its own `MetamodelArtifact.format` tag (`ecore-lite-json`, media type `application/vnd.vellum.ecore-lite+json`). Strongest fit; the cost is defining and versioning a schema language |
+| **B — Companion JSON metamodel** ([Rubric](rubric-metamodel-grammar.md)) | a small plain-JSON schema declaring classes, features (kind + eType + bounds + ordered), enums, datatypes, inheritance | **literally the "JSON-based metamodel with no coupling to EMF" the question asks for.** Its canonical id *is* `metamodelId()`; it is the `toModel` resolution target; and it is a distributable artifact exactly like an `.ecore` — shippable through the existing metamodel-catalog seam ([`MetamodelDistribution`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelDistribution.java) B(i)/B(ii)) under its own `MetamodelArtifact.format` tag (`rubric-json`, media type `application/vnd.vellum.rubric+json`). Strongest fit; the cost is defining and versioning a schema language |
 | **C — Convention / inference** | inferred from instance shape (nested ⇒ containment, `$ref` ⇒ cross-ref, array ⇒ many, scalar ⇒ attribute) | runs schema-free but *lossy*: cannot distinguish ordered-vs-unordered many, required-vs-optional, opposite/bidirectional refs, or an inlined cross-ref. This is one rung above what `PositionalBinding` already does (it keeps identity + type + ref instead of discarding them) |
 
 The pragmatic answer is **B, with C as the schema-free fallback** — matching Vellum's "first-class when bound,
 gracefully-degrading-and-loud when not" philosophy.
 
-### What "Ecore-lite in JSON" should and shouldn't contain
+### What Rubric should and shouldn't contain
 
-The grammar is drafted in full in [ecore-lite-json-grammar.md](ecore-lite-json-grammar.md); in brief, resist full Ecore
+The grammar is drafted in full in [rubric-metamodel-grammar.md](rubric-metamodel-grammar.md); in brief, resist full Ecore
 parity — a minimal structural profile covers the six-point contract:
 
 - **class** — name, `abstract`, `superTypes` (inheritance)
@@ -157,15 +157,15 @@ value of the emfjson route is therefore narrow but real: **(1)** an existing, te
 tooling (emfjson-jackson), and **(3)** a shape modelers arriving from EMF already recognize. If the target embedders care
 about none of those three, the schema-annotation path likely meets the need without a new profile. **Decide that fork
 first** — it determines whether this is a weekend `EmfJson` lifter (options C / reuse the profile machinery) or a new
-metamodel-description spec (option B, "Ecore-lite in JSON").
+metamodel-description spec (option B, Rubric).
 
 ## What this sketch commits to (and doesn't)
 
 It commits an **analysis and a shape**: that the emfjson instance format is a 6/6 structural fit modulo two Ecore
 couplings; that severing them (opaque type ids, mandatory id-refs) plus a small companion JSON metamodel yields an
 EMF-free JSON metamodel that satisfies the ADR 0008 contract; and that it lands as an `EmfJson` source in the existing
-layered `JsonBinding` chain, not a new mapper. The "Ecore-lite in JSON" grammar option&nbsp;B rests on is drafted in
-[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md), and the instance-level `EmfJson`/`EmfJsonLower` lifter is now
+layered `JsonBinding` chain, not a new mapper. The Rubric grammar option&nbsp;B rests on is drafted in
+[rubric-metamodel-grammar.md](rubric-metamodel-grammar.md), and the instance-level `EmfJson`/`EmfJsonLower` lifter is now
 **built** (§*How it lands*). What remains proposed is the option-B metamodel loader (feature-kind fidelity beyond
-value-inspection) and its `MetamodelBindingProvider` for the `ecore-lite-json` format. The emfjson route proves the
+value-inspection) and its `MetamodelBindingProvider` for the `rubric-json` format. The emfjson route proves the
 `ModelMapper` seam a third time (EMF, JSON-LD, now the emfjson shape) with almost no new neutral surface.
