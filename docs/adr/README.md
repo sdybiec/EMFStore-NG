@@ -17,4 +17,4 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0008](0008-framework-neutral-model-mapper-seam.md) | Framework-neutral model core and the `ModelMapper` seam (+ persist a metamodel id per project) | Proposed |
 | [0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) | Non-EMF mapper targets (JSON-LD / JSON) and the live-edit / CRDT boundary | Accepted |
 | [0010](0010-adding-eclipse-features-without-split-packages.md) | Adding Eclipse platform features to the Workbench without split packages | Proposed |
-| [0011](0011-headless-vellum-sdk.md) | A headless, offline, metamodel-agnostic Vellum SDK (package the existing client tiers behind one façade) | Proposed |
+| [0011](0011-headless-vellum-sdk.md) | A headless, offline, metamodel-agnostic Vellum SDK (package the existing client tiers behind one façade) | Accepted |

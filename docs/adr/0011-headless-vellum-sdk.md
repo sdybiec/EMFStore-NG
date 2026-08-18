@@ -1,6 +1,6 @@
 # ADR 0011 — A headless, offline, metamodel-agnostic Vellum SDK
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-08-18
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
