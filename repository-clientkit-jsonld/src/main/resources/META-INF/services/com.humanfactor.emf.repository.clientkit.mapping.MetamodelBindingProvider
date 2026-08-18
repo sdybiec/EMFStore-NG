@@ -1,1 +1,2 @@
 com.humanfactor.emf.repository.clientkit.jsonld.JsonLdMetamodelBindingProvider
+com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBindingProvider

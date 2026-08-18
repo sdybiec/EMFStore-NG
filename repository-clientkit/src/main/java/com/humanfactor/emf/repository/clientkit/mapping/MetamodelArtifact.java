@@ -15,4 +15,7 @@ public record MetamodelArtifact(String metamodelId, String format, byte[] bytes)
 
     /** EMF Ecore serialization (an {@code .ecore} bundle produced by {@code EmfMetamodels.toEcoreBundle}). */
     public static final String ECORE = "ecore";
+
+    /** A Rubric metamodel — Vellum's EMF-free JSON metamodel ({@code docs/design/rubric-metamodel-grammar.md}). */
+    public static final String RUBRIC_JSON = "rubric-json";
 }

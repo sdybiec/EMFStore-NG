@@ -80,9 +80,9 @@ same six-point structural contract (identity, type, features, containment, order
   `FeatureMapEntry` / `FeatureMapOperation`), including a wildcard `any` member (`##local`/`##other`/`##any`) for open
   content. The grammar is itself expressed as a JSON Schema meta-schema — [`rubric.schema.json`](rubric.schema.json)
   — verified to accept the worked examples (cross-metamodel pair, feature maps, wildcard members) and reject malformed
-  documents. The loader is **built** in `repository-clientkit-jsonld` (`…clientkit.jsonld.rubric`): `RubricParser` +
-  the `Rubric` model/resolver enforce the grammar at runtime, and `RubricConflictPolicy` derives a
-  `FeatureConflictPolicy` from it.
+  documents. **Built** in `repository-clientkit-jsonld` (`…clientkit.jsonld.rubric`): `RubricParser` + the `Rubric`
+  model/resolver enforce the grammar at runtime, `RubricConflictPolicy` derives a `FeatureConflictPolicy`, and a
+  `RubricMetamodelBinding` + self-registered provider bind a distributed `rubric-json` `MetamodelArtifact`.
 
 ## Conflict detection & merge
 
