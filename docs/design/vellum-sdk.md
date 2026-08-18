@@ -332,6 +332,19 @@ really four things, and the SDK should package them so a developer adds **one** 
 `ModelMapperResolver` under its `metamodelId()`. "Add EMF support" becomes one dependency and one `ServiceLoader`
 registration, and it gives a clean template for the next binding (protobuf, LinkML, Ecore-less UML, …).
 
+**Done (ADR 0011 phase 3 — the bundle is formalized).** `clientkit.mapping` now carries the SPI:
+`MetamodelBinding<M>` bundles the four collaborators — `mapper()`, `changeFidelity()` + `liveRecorder(model)`
+(`LIVE_RECORDER` / `SNAPSHOT_DIFF`), `conflictPolicy(model)` (a `FeatureConflictPolicy`), and `metamodelArtifact()`
+(a `MetamodelArtifact` = id + format + bytes, or empty). Bindings self-register a `MetamodelBindingProvider` via
+`META-INF/services`, discovered by `MetamodelBindings` — a concrete home for the previously-abstract
+`ModelMapperResolver` (`MetamodelBindings.asModelMapperResolver()`), resolving a binding from a bare id
+(`forId`, JSON-LD's `@context`) or a distributed definition (`forMetamodel`, EMF's `.ecore` bytes), memoizing the
+result; an unknown id resolves to empty (the neutral fallback). The two reference bindings retrofit the existing
+mappers: `EmfMetamodelBinding` (`LIVE_RECORDER` via `NotificationChangeRecorder`, schema-derived conflict policy,
+`.ecore` artifact via `EmfMetamodels.toEcoreBundle`) and `JsonLdMetamodelBinding` (`SNAPSHOT_DIFF`, `@list`-derived
+conflict policy, no artifact). Each is conformance-tested, including `ServiceLoader` discovery and the EMF
+artifact round-trip.
+
 ### 5.2 Keep the universal fallback
 
 A developer with **no** binding can still use Vellum by working directly on the neutral `Project`/`AbstractOperation`
@@ -362,7 +375,9 @@ The highest-value, lowest-risk first steps:
    a thin binding. *Step 7 done:* `PresenceService`'s orchestration is relocated into a kit `PresenceManager` over a
    `WorldSource` — **phase 2 is complete**.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
-   bindings as the two reference implementations (§5.1).
+   bindings as the two reference implementations (§5.1). *Done* — `MetamodelBinding`/`MetamodelBindingProvider`/
+   `MetamodelBindings` in `clientkit.mapping`, with `EmfMetamodelBinding` and `JsonLdMetamodelBinding` self-registered
+   via `META-INF/services`.
 
 Then the mechanical relocations (§4.3), the IoC-seam promotions (§4.4), and the naming cleanups (§4.6) can follow
 incrementally, each behind the conformance TCK that already guards the seams.
