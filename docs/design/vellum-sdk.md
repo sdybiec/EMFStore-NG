@@ -3,7 +3,8 @@
 - **Status:** **Design note / proposal.** How to package Vellum's existing client tiers into a documented,
   headless, offline-first SDK that developers embed in their own applications, what UI-coupled logic must be
   refactored down into it, and how the metamodel-specific "fast path" (EMF, JSON-LD, …) should be layered. This note
-  describes a *direction* grounded in what already exists; it does not itself change code.
+  describes a *direction* grounded in what already exists; it does not itself change code. The decision it argues for
+  is recorded as [ADR 0011](../adr/0011-headless-vellum-sdk.md); this note is its companion detail.
 - **Audience:** Vellum platform developers planning the SDK extraction, and integrators evaluating what the SDK will
   offer.
 - **Related:**
