@@ -37,12 +37,35 @@ public final class ShareActions {
                 message == null || message.isBlank() ? "share " + projectId : message);
         // ADR 0008: persist the project's metamodel id at share time, so Open Version / Open Model resolve it later
         // with no prompt. Derived from the models' recorded metamodel; null (no id recorded) when it can't be determined.
-        VersionId root = session.client().share(projectId, project, log, ProjectMetamodel.idOf(project));
+        String metamodelId = ProjectMetamodel.idOf(project);
+        VersionId root = session.client().share(projectId, project, log, metamodelId);
+        uploadMetamodel(session, projectId, metamodelId);
         ServerRef origin = session.connection().server().ref();
         workspace.share(projectId, projectId, project, root, origin);
         // The server now holds a new project; re-list the Model Repositories view so it appears there too. Safe from
         // any thread (it hops to the UI thread itself) and a no-op when the view is closed or running headless.
         ModelRepositoriesView.refreshAllAsync();
         return root;
+    }
+
+    /**
+     * Attaches the project's metamodel to the server (Option B(i)): uploads its {@code .ecore} content, when the
+     * workbench can produce it, so a client that lacks the metamodel can fetch and register it on checkout. Best-effort
+     * — the project is shared even if the metamodel cannot be attached (older server, no EMF layer, or upload refused).
+     */
+    private static void uploadMetamodel(RepositorySession session, String projectId, String metamodelId) {
+        if (metamodelId == null || metamodelId.isBlank()) {
+            return;
+        }
+        MetamodelDistribution.access().ifPresent(access -> {
+            try {
+                byte[] ecore = access.ecoreFor(metamodelId);
+                if (ecore != null) {
+                    session.client().uploadMetamodel(projectId, ecore);
+                }
+            } catch (RuntimeException attachFailed) {
+                // best-effort — sharing succeeds regardless; the target may still supply the metamodel by other means
+            }
+        });
     }
 }

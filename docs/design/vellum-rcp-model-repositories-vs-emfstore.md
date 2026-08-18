@@ -14,10 +14,9 @@
   exports to a file and re-imports as a new project, and a managed truststore of pinned certificates gates TLS trust
   (§9.1–§9.6). A history export is now also **self-contained** — it bundles the project's `.ecore` metamodel (B(iii),
   §9.7), so it can be re-imported on a workbench that lacks that metamodel; and the **server can serve a project's
-  metamodel** on demand (B(i), §9.8) — stored as opaque bytes, uploaded at share, fetched-and-registered by a client
-  that lacks it (server → transport → kit prototyped; RCP share/checkout wiring pending). Of the remaining
-  EPackage-registry work (#7), only the server-wide catalog (B(ii)) and full dynamic-EPackage registration remain
-  (likely won't-do).
+  metamodel** on demand (B(i), §9.8) — stored as opaque bytes, uploaded at **share** and fetched-and-registered on
+  **checkout** by a workbench that lacks it (server → transport → kit → RCP). Of the remaining EPackage-registry work
+  (#7), only the server-wide catalog (B(ii)) and full dynamic-EPackage registration remain (likely won't-do).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -444,7 +443,7 @@ selecting the server root runs `importHistory` back (`command-scenario-copy`), a
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
 
-### 9.8 Per-project metamodel attachment (B(i)) — **prototyped (server → transport → kit)**
+### 9.8 Per-project metamodel attachment (B(i)) — **prototyped (server → transport → kit → RCP)**
 
 B(iii) makes an *export file* self-contained; B(i) makes the *server* able to hand a client the metamodel it lacks, so
 a checkout of a project whose metamodel this workbench never had can still resolve. It generalizes B(iii) from a file
@@ -469,9 +468,18 @@ bytes back **verbatim** (it never parsed them); a fresh client-side `MetamodelRe
 nsURI gains it — with its `Note` structure — after registering the downloaded content; a project with no upload reports
 no content; and download/upload are refused for a user without READ/ADMINISTER.
 
-**Next (RCP wiring, not yet done):** upload the project's `.ecore` at **share** (owner is ADMIN) and, on **checkout**,
-fetch-and-register when the workbench cannot resolve the project's metamodel id — the user-facing payoff of B(i). The
-transport, security, and kit seam are in place for it.
+- **RCP.** The share/checkout flows drive it through a `MetamodelDistribution` seam that the EMF layer binds at start-up
+  (the inversion the change-tree icons use — the `ui` bundle can't depend on the `emf` layer that owns the registry).
+  `ShareActions.shareLocal` **uploads** the project's `.ecore` after sharing when the workbench can produce it;
+  `Checkouts.checkout` calls `ensureMetamodel`, which **fetches-and-registers** the metamodel (and persists it) when the
+  workbench cannot resolve the checked-out project's metamodel id — so a checkout of a project whose metamodel this
+  workbench never had opens in the reflective editor. Both steps are best-effort: share/checkout succeed unchanged when
+  the EMF layer is absent (headless) or the server is older.
+
+`MetamodelDistributionLiveTest` (RCP) proves both call sites over the real stack with dynamic metamodels absent from the
+global registry: sharing a project uploads its `.ecore` (the server serves it back byte-for-byte), and
+`Checkouts.ensureMetamodel` on a project whose metamodel the workbench lacks fetches-and-registers it — the workbench
+then resolves it with its `Note` structure.
 
 ### 9.9 Remaining items (not yet started)
 

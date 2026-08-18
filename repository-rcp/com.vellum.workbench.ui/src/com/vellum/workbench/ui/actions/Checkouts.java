@@ -83,6 +83,7 @@ final public class Checkouts {
         }
         try {
             CheckoutResult result = session.client().checkout(projectId, branch);
+            ensureMetamodel(session, projectId);
             ServerRef origin = session.connection().server().ref();
             workspace.checkout(projectId, projectId, result, origin);
             MessageDialog.openInformation(shell, "Checkout",
@@ -91,5 +92,30 @@ final public class Checkouts {
             MessageDialog.openError(shell, "Checkout failed",
                     "Could not check out " + projectId + ".\n\n" + failed.getMessage());
         }
+    }
+
+    /**
+     * Ensures the workbench has the checked-out project's metamodel (Option B(i)): when the workbench cannot resolve the
+     * project's recorded metamodel id, downloads the {@code .ecore} the server holds for it and registers it — so the
+     * project opens in the reflective editor even on a workbench that never had its metamodel. Best-effort — checkout
+     * succeeds regardless (the model can still be opened after registering the metamodel by hand). Package-free of any
+     * UI so it is callable off the UI thread; {@link #checkout} invokes it between the transport checkout and the
+     * workspace materialization.
+     */
+    public static void ensureMetamodel(RepositorySession session, String projectId) {
+        MetamodelDistribution.access().ifPresent(access -> {
+            try {
+                String nsUri = session.client().metamodelOf(projectId);
+                if (nsUri == null || nsUri.isBlank() || access.isRegistered(nsUri)) {
+                    return;
+                }
+                byte[] ecore = session.client().downloadMetamodel(projectId);
+                if (ecore != null) {
+                    access.register(ecore);
+                }
+            } catch (RuntimeException fetchFailed) {
+                // best-effort — the checkout still lands; the metamodel can be registered manually if needed
+            }
+        });
     }
 }
