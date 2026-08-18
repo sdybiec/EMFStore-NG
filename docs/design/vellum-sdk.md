@@ -159,6 +159,17 @@ blobs.uploadPending();                              // push cache-only blobs bef
 Everything above is neutral — no EMF, no UI. That is the SDK's spine; a typed metamodel binding (§5) only changes step
 3's *edit* surface and step 2's model↔`Project` projection.
 
+**Runnable gallery.** Each step above is exercised end-to-end, over a real HTTP/Jetty server, by a test in the
+`repository-integration-tests` suite — the example gallery this snippet abbreviates:
+
+- **Whole loop via the façade** — [`WorkspaceSdkTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/client/workspace/WorkspaceSdkTest.java) (a `SynchronizationController` per handle, sync routed) and [`WorkspaceSdkLifecycleTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/client/workspace/WorkspaceSdkLifecycleTest.java) (the later-phase `edit`/`resolve`/`checkoutVersion`/`forget`/`removeServer`).
+- **Step 1 — connect + transparent re-auth** — [`SessionExpiryReauthOverHttpTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/SessionExpiryReauthOverHttpTest.java) (a session expires between share and commit; the client re-authenticates and the commit lands).
+- **Step 2 — share / checkout** — [`StructuredShareCheckoutOverHttpsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/StructuredShareCheckoutOverHttpsTest.java) and [`EmfOnboardingOverKitTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/EmfOnboardingOverKitTest.java) (map → share → checkout by a second client).
+- **Step 3 — headless edit through the recorder** — [`ShareThenEditThenCommitOverHttpTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/ShareThenEditThenCommitOverHttpTest.java) (edits recorded onto the durable pending log, then committed).
+- **Step 4 — update, conflict resolution, commit** — [`ConflictResolutionSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/ConflictResolutionSyncTest.java) and [`TwoClientSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/TwoClientSyncTest.java); the offline-outbox variant is [`OfflineReconnectSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/OfflineReconnectSyncTest.java) (edits while disconnected drain on reconnect).
+- **Step 5 — live events + presence** — [`AutoUpdateOverSseTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/AutoUpdateOverSseTest.java) (SSE version events) and [`RealtimeSyncOverJettyTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/RealtimeSyncOverJettyTest.java) (two clients over the real network).
+- **Step 6 — content-addressed attachments** — [`WorkbenchAttachmentsOverHttpTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/WorkbenchAttachmentsOverHttpTest.java) and [`BlobStoreLargeValueSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/BlobStoreLargeValueSyncTest.java).
+
 ## 4. Refactoring UI-coupled logic into the SDK
 
 Much of the reusable client logic is *already* SWT-free (27 files in the UI bundle and 12 in the EMF bundle import no UI
