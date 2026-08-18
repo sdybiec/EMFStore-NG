@@ -479,7 +479,14 @@ no content; and download/upload are refused for a user without READ/ADMINISTER.
 `MetamodelDistributionLiveTest` (RCP) proves both call sites over the real stack with dynamic metamodels absent from the
 global registry: sharing a project uploads its `.ecore` (the server serves it back byte-for-byte), and
 `Checkouts.ensureMetamodel` on a project whose metamodel the workbench lacks fetches-and-registers it — the workbench
-then resolves it with its `Note` structure.
+then resolves it with its `Note` structure. `MetamodelDistributionLiveViewTest` then shows it in the **live** view: a
+project shared on a dynamic metamodel this workbench never had is checked out, and because checkout fetched-and-registered
+the metamodel it renders in the Model Explorer and appears under the server root:
+
+![The live workbench after a B(i) checkout: the Model Explorer shows "dist-liveview-scenario [CHECKED_OUT]" expanded to its "Notes" model (a dynamic metamodel this workbench did not have, now rendered because checkout fetched it), and the Model Repositories view lists "dist-liveview-scenario (checked out)" under the server root localhost:33773.](images/model-metamodel-distribution-checkout.png)
+
+*B(i) in the live view — a project on a metamodel the workbench lacked is checked out; its `Notes` model renders because
+checkout fetched-and-registered the metamodel from the server (`MetamodelDistributionLiveViewTest`).*
 
 ### 9.9 Remaining items (not yet started)
 
