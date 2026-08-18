@@ -17,6 +17,12 @@
       "minLength": 1
     },
     "name": { "type": "string", "minLength": 1 },
+    "imports": {
+      "description": "Alias -> imported metamodel id. A qualified type reference `alias:Type` resolves against these. That the alias is declared, the metamodel resolvable, and the type present, are loader checks.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/importRef" }
+    },
     "datatypes": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/identifier" },
@@ -42,7 +48,13 @@
     },
 
     "typeRef": {
-      "description": "A string naming a built-in datatype or a key in datatypes/enums/classes. Cross-reference resolution is a loader check, not expressible here.",
+      "description": "A local name (a built-in datatype or a key in datatypes/enums/classes) or a qualified name `alias:Type` naming a type from an imported metamodel. This validates the lexical SHAPE; whether the name resolves is a loader check.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z_][A-Za-z0-9_]*)?$"
+    },
+
+    "importRef": {
+      "description": "The canonical id of an imported metamodel (the same string it persists as metamodelId).",
       "type": "string",
       "minLength": 1
     },

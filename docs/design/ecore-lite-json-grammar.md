@@ -256,6 +256,101 @@ discriminator and its identity from `@id` (or, for `Book`, optionally its intrin
 Everything the contract requires is declarable; nothing the contract does *not* require is in the grammar. That is the
 whole design rule.
 
+## Cross-metamodel references — `imports` and qualified names
+
+A metamodel may reuse types declared in **another** metamodel — a shared `org` metamodel's `Person`, a common
+`money` metamodel's `Currency`. Two constructs cover it, and nothing else changes.
+
+**`imports`** is a top-level map from a local **alias** to the imported metamodel's canonical `id` (the same string it
+persists as `metamodelId()`). The alias is local to this document — the same imported metamodel can be aliased
+differently by different importers:
+
+```json
+"imports": {
+  "org": "https://example.org/metamodels/org/2.1"
+}
+```
+
+**A qualified name** — `alias:Type` — names a type from an imported metamodel, and is valid **anywhere a type is named**:
+an `attr` (an imported datatype/enum), a `ref` target, or a `superTypes` entry. An unqualified name resolves locally (a
+built-in, or a key in this document) exactly as before, so every existing metamodel stays valid unchanged.
+
+```jsonc
+"reviewer":   { "ref": "org:Person" }          // cross-metamodel reference
+"superTypes": ["org:NamedEntity"]              // extend an imported class
+"salary":     { "attr": "money:Amount" }       // imported datatype
+```
+
+**Resolution** (a loader step, not expressible in JSON Schema): an unqualified name → a built-in or a local
+`datatypes`/`enums`/`classes` key; a qualified `a:T` → look up alias `a` in `imports` for the metamodel id, resolve that
+metamodel through the same catalog / attachment seam that distributes any metamodel (§ MetamodelDistribution), then `T`
+in *its* declarations. **Imports are non-transitive**: to use a third metamodel's types, import it directly — an alias
+only ever names a metamodel this document lists.
+
+**What this composes — and what it does not.** This is **schema-level composition within one project**: the importing
+metamodel is the project's persisted `metamodelId()`, its graph is one project, and an element typed by an imported class
+carries a **qualified `type`** (`"type": "org:Person"`) so the loader resolves the right class. A cross-metamodel
+`$ref` is an ordinary same-graph id reference — identity is a metamodel-agnostic `ModelElementId`, so nothing about merge
+changes. Two things stay out of scope: a cross-metamodel reference **may not declare an `opposite`** (a bidirectional
+pair needs both ends declared, and you do not own the imported metamodel — so cross-metamodel refs are unidirectional in
+v1.1; the meta-schema enforces this by typing `opposite` as a single-segment identifier), and **cross-*project*
+references** — a `$ref` into a *different* checked-out project — are a separate, larger feature, not this.
+
+### A worked example — extlibrary importing `org`
+
+The imported metamodel:
+
+```json
+{
+  "$grammar": "vellum/ecore-lite/1",
+  "id": "https://example.org/metamodels/org/2.1",
+  "name": "org",
+  "classes": {
+    "Person": {
+      "features": {
+        "fullName": { "attr": "string", "required": true },
+        "email":    { "attr": "string" }
+      }
+    }
+  }
+}
+```
+
+The importing metamodel — a qualified supertype, a qualified (unidirectional) reference, and local references
+side-by-side:
+
+```json
+{
+  "$grammar": "vellum/ecore-lite/1",
+  "id": "https://example.org/metamodels/extlibrary/1.1",
+  "name": "extlibrary",
+  "imports": {
+    "org": "https://example.org/metamodels/org/2.1"
+  },
+  "classes": {
+    "Writer": {
+      "superTypes": ["org:Person"],
+      "features": {
+        "books": { "ref": "Book", "many": true, "opposite": "author" }
+      }
+    },
+    "Book": {
+      "features": {
+        "name":     { "attr": "string", "required": true },
+        "author":   { "ref": "Writer", "opposite": "books" },
+        "reviewer": { "ref": "org:Person" }
+      }
+    }
+  }
+}
+```
+
+A `Book`'s `reviewer` points at an element typed by the imported class — its instance carries the qualified type:
+
+```json
+{ "@id": "p1", "type": "org:Person", "fullName": "Ada Lovelace", "email": "ada@example.org" }
+```
+
 ## The grammar as a JSON Schema meta-schema
 
 The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
@@ -265,11 +360,14 @@ top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` 
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
 `oneOf[attribute, reference]` where each branch is a closed object requiring `attr` xor `ref`, so a feature carrying both
 or neither is invalid. The `conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
-`keyed:<attr>` / `join:<lattice>` forms; `bounds` is a two-item tuple whose upper is a positive integer or `"*"`.
+`keyed:<attr>` / `join:<lattice>` forms; `bounds` is a two-item tuple whose upper is a positive integer or `"*"`; and a
+`typeRef` is `pattern`-checked to the local-or-qualified shape (`Type` or `alias:Type`), while `opposite` is a bare
+identifier — so a cross-metamodel `opposite` is rejected structurally.
 
 What JSON Schema **cannot** express is called out in the meta-schema's own `description` and stays a loader
-responsibility: a `typeRef` actually naming a declared type or built-in, `id`/`opposite` naming real features, no
-inheritance cycle, `lower <= upper`, and an instance's type being concrete. JSON Schema validates *shape*; those are
+responsibility: a `typeRef` actually *resolving* (a declared type, a built-in, or an `alias:Type` whose alias is imported
+and whose type exists), `id`/`opposite` naming real features, no inheritance cycle, `lower <= upper`, and an instance's
+type being concrete. JSON Schema validates *shape*; those are
 *referential/semantic* rules. The split is deliberate — the meta-schema is the fast structural gate, the loader is the
 semantic one.
 
@@ -283,9 +381,10 @@ document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a 
   edge. Vellum *has* `FeatureMapOperation`, so it can round-trip — but the neutral JSON rendering is not drafted here. A
   `"featureMap"` feature kind grouping a set of member features is the forward hook; **v1 declares mixed content out of
   scope** rather than under-specifying it.
-- **Cross-metamodel references / imports.** A feature targeting a type in *another* metamodel needs an `imports` block
-  and qualified names. v1 is single-metamodel; qualified type references (`"ref": "other:Type"`) are the reserved
-  extension point.
+- **Cross-*project* references.** A `$ref` into a *different* checked-out project (not merely a different *metamodel* —
+  those are covered above by `imports`) is a separate, larger feature (referential integrity across repositories) and is
+  out of scope. So is a *bidirectional* cross-metamodel reference, which would need the imported metamodel to declare the
+  matching end.
 - **Behavioural Ecore.** `EOperation`s, derived/volatile/transient features, `changeable`, OCL invariants, and generics
   are deliberately excluded — they describe a programming model, not versionable structure.
 
@@ -295,8 +394,8 @@ It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`e
 vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
 declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
 and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
-Ecore-lite document. It does **not** implement the loader's semantic checks (cross-reference resolution, cycle
-detection, concreteness), settle the feature-map rendering, define the `imports`/qualified-name syntax, or specify the
-distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
+Ecore-lite document, and the `imports` / qualified-name syntax for cross-metamodel type reuse. It does **not** implement
+the loader's semantic checks (cross-reference resolution, cycle detection, concreteness), settle the feature-map
+rendering, define cross-*project* references, or specify the distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
 decision. The grammar's own rule keeps
 it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**

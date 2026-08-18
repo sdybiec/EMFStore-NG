@@ -74,9 +74,10 @@ same six-point structural contract (identity, type, features, containment, order
 - **[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md)** — *The "Ecore-lite in JSON" metamodel grammar.* The
   concrete draft of the companion JSON metamodel option B above rests on: a small, EMF-free plain-JSON schema language
   (document / datatypes / enums / classes + features) that declares exactly the six facts ADR 0008's contract needs and
-  refuses to grow past them, with a worked ExtendedLibrary example and a per-feature conflict-policy hook. The grammar
-  is itself expressed as a JSON Schema meta-schema — [`ecore-lite.schema.json`](ecore-lite.schema.json) — verified to
-  accept the worked example and reject malformed documents.
+  refuses to grow past them, with a worked ExtendedLibrary example, a per-feature conflict-policy hook, and an
+  `imports` / qualified-name (`alias:Type`) syntax for cross-metamodel type reuse. The grammar is itself expressed as a
+  JSON Schema meta-schema — [`ecore-lite.schema.json`](ecore-lite.schema.json) — verified to accept the worked examples
+  (including the cross-metamodel pair) and reject malformed documents.
 
 ## Conflict detection & merge
 
