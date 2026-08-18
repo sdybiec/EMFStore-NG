@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk-jsonld</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Vellum SDK — JSON-LD binding (aggregate)</name>
+  <description>The Vellum SDK bound to JSON-LD (ADR 0011). An aggregate over the neutral `vellum-sdk` spine plus
+    repository-clientkit-jsonld — the ModelMapper SPI's non-EMF implementation that projects a JSON-LD document to and
+    from the repository's neutral Project. One `vellum-sdk-jsonld` dependency gives a headless JSON-LD client the full
+    offline-versioning surface with no EMF on the classpath, demonstrating the binding seam is genuinely
+    framework-agnostic. Pure `pom` aggregate — no code of its own.</description>
+
+  <dependencies>
+    <!-- The neutral SDK spine (repository-core + repository-client + repository-clientkit), re-exported. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>vellum-sdk</artifactId>
+      <type>pom</type>
+    </dependency>
+
+    <!-- The JSON-LD binding of the ModelMapper SPI; binds no JSON-LD parsing library (expansion is upstream). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-jsonld</artifactId>
+    </dependency>
+  </dependencies>
+</project>

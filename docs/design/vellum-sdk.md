@@ -299,7 +299,9 @@ seam `client.workspace.ServerConnection` (endpoint + share/checkout/sync). The b
 export bundle is now **`client.workspace.exchange.BundledBlob`**, distinct from the transport `api.BlobRef` (the bare
 content-addressed reference). Still open: the neutral layer has no `WorkspaceModel`/`ProjectNode` — those names are
 RCP-only; the neutral equivalents are `Workspace` + `ProjectSpaceHandle`/`ProjectSpace`, which the façade should
-unify under one workspace API. The public artifact/module boundary and JPMS names remain an open decision.
+unify under one workspace API. The public artifact/module boundary is **settled** (ADR 0011 phase 4): a `vellum-sdk`
+aggregate now re-exports the neutral spine as one dependency, with `vellum-sdk-emf`/`vellum-sdk-jsonld` adding a
+binding (§7). JPMS module names remain an open decision.
 
 ## 5. The metamodel-specific "fast path" layer
 
@@ -399,8 +401,13 @@ incrementally, each behind the conformance TCK that already guards the seams.
 
 - **Non-goal:** a new wire protocol or a rewrite of the client tiers — the SDK is a packaging and de-coupling exercise
   over `repository-core`/`repository-client`/`repository-clientkit`.
-- **Open:** the public artifact/module boundary (one `vellum-sdk` aggregate vs. the current fine-grained modules), and
-  JPMS module names for a clean `requires` graph.
+- **Settled** (ADR 0011 phase 4): the public artifact/module boundary. A `vellum-sdk` `pom` aggregate re-exports the
+  neutral spine (`repository-core` + `repository-client` + `repository-clientkit`) as one compile dependency, so an
+  embedder writes a single `vellum-sdk` and gets the whole framework-neutral surface transitively. Two binding
+  aggregates layer on top — `vellum-sdk-emf` (adds `repository-clientkit-emf`, hence Ecore) and `vellum-sdk-jsonld`
+  (adds `repository-clientkit-jsonld`) — each re-exporting `vellum-sdk` plus its metamodel binding. The fine-grained
+  modules stay as the build units; the aggregates are the consumption surface, the same way `repository-dist` bundles
+  the server tier. **Still open:** JPMS module names for a clean `requires` graph.
 - **Open:** whether the SDK ships its own minimal logging/metrics SPI or adopts the existing `PlatformLog`-shaped seam
   generically.
 - **Open:** how much of the RCP `services/*` lifecycle (start/stop/restore) becomes an opinionated SDK bootstrap vs. a

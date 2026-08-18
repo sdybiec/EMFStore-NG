@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Vellum SDK (aggregate)</name>
+  <description>The single public dependency for the headless, offline, metamodel-agnostic Vellum SDK (ADR 0011). An
+    aggregate over the neutral spine — repository-core (the operation algebra), repository-client (the SDK spine:
+    WorkspaceSdk, ProjectSpace, SynchronizationController, the change recorders) and repository-clientkit (the
+    injectable seams, view-models and the ModelMapper SPI) — so an embedder writes one `vellum-sdk` dependency and gets
+    the whole framework-neutral surface transitively, rather than wiring the three fine-grained modules by hand. This
+    aggregate stays metamodel-agnostic: bind a metamodel by adding `vellum-sdk-emf` or `vellum-sdk-jsonld` (each of
+    which re-exports this one plus its binding). Pure `pom` aggregate — it carries no code of its own, only the
+    compile-scoped closure, exactly like repository-dist bundles the server tier.</description>
+
+  <dependencies>
+    <!-- The operation algebra — the neutral Project/Operation model every layer versions. Brought transitively by
+         repository-client, but named here so the aggregate's public surface is explicit. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+    </dependency>
+
+    <!-- The headless SDK spine: WorkspaceSdk, ProjectSpace, SynchronizationController, ApiChangeRecorder. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+    </dependency>
+
+    <!-- The offline client-kit: injectable seams, presentation-agnostic view-models and the ModelMapper SPI
+         (clientkit.mapping). SWT-free and server-free; the metamodel binding is added by vellum-sdk-emf/-jsonld. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+    </dependency>
+  </dependencies>
+</project>
