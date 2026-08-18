@@ -546,6 +546,10 @@
          <separator
                name="destructive"
                visible="true"/>
+         <!-- Export/Import History accept optional command parameters (exportHistory.path; importHistory.path /
+              .projectId) so they can be driven headlessly through the command service (HistoryCommandServiceLiveTest).
+              These menu items intentionally pass NO parameters: leaving them unset makes the handler prompt via the
+              Save/Open/id dialogs, which is the interactive behaviour a menu invocation should have. -->
          <command
                commandId="com.vellum.workbench.ui.exportHistory"
                label="Export History…"
@@ -557,6 +561,7 @@
          <separator
                name="server"
                visible="true"/>
+         <!-- Interactive invocation (no parameters → Open/id dialogs prompt); see the exportHistory note above. -->
          <command
                commandId="com.vellum.workbench.ui.importHistory"
                label="Import History…"
