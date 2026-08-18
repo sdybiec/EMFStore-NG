@@ -64,7 +64,7 @@ public final class MetamodelStartup implements IStartup {
         try {
             // Option B(i): let share upload, and checkout fetch-and-register, a project's .ecore metamodel through the
             // workbench registry — without the UI bundle depending on this EMF layer.
-            com.vellum.workbench.ui.actions.MetamodelDistribution.bind(new WorkbenchMetamodelDistribution());
+            com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution.bind(new WorkbenchMetamodelDistribution());
         } catch (RuntimeException failed) {
             LOG.warn("Could not install metamodel distribution: " + failed.getMessage());
         }

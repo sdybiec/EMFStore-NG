@@ -275,6 +275,16 @@ marshalled behind `Display`/`PlatformUI`:
 SWT-free inversion-of-control interfaces the EMF layer binds at startup. Promote the interfaces into the SDK; keep the
 static-bind or replace with injection.
 
+**Done (ADR 0011 phase 4).** `MetamodelDistribution` moved to the neutral kit
+(`clientkit.mapping.MetamodelDistribution`) with its capability neutralized — `metamodelFor(id)` instead of the
+EMF-flavored `ecoreFor(nsUri)` — so a non-UI consumer binds a distribution provider the same way the workbench does;
+the RCP keeps the `WorkbenchMetamodelDistribution` binding and the share/checkout consumers. `MetamodelResolver`
+(`Optional<EPackage> resolve(nsUri)`) moved to the EMF SDK layer (`clientkit.emf.MetamodelResolver`), so a headless EMF
+consumer resolves metamodels for `toResource` without the RCP; the RCP keeps `RegistryMetamodelResolver` and its editor
+consumers. Both static-bind locators are retained. (The richer `MetamodelArtifact`/`MetamodelBinding` path from phase 3
+is the structured successor to the raw-bytes `MetamodelDistribution` seam.) `ElementTypeIcons` is an SWT/image seam and
+stays RCP-only.
+
 ### 4.5 What stays in the workbench
 
 All views, handlers, dialogs, wizards, preferences, the reflective editor, and the app-shell advisors — including

@@ -1,7 +1,7 @@
 package com.vellum.workbench.emf;
 
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
-import com.vellum.workbench.ui.actions.MetamodelDistribution;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -22,7 +22,7 @@ public final class WorkbenchMetamodelDistribution implements MetamodelDistributi
     }
 
     @Override
-    public byte[] ecoreFor(String nsUri) {
+    public byte[] metamodelFor(String nsUri) {
         return WorkbenchMetamodels.registry().resolve(nsUri).map(EmfMetamodels::toEcoreBundle).orElse(null);
     }
 

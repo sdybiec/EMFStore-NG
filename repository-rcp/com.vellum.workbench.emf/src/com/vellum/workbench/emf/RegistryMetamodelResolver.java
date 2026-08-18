@@ -1,5 +1,7 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.clientkit.emf.MetamodelResolver;
+
 import java.util.Optional;
 import org.eclipse.emf.ecore.EPackage;
 

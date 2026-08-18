@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui.actions;
 
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
+
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
@@ -59,7 +61,7 @@ public final class ShareActions {
             return;
         }
         MetamodelDistribution.access().ifPresent(access -> {
-            byte[] ecore = access.ecoreFor(metamodelId);
+            byte[] ecore = access.metamodelFor(metamodelId);
             if (ecore == null) {
                 return;
             }

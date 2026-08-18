@@ -23,7 +23,7 @@ import com.vellum.workbench.emf.WorkbenchMetamodelDistribution;
 import com.vellum.workbench.emf.WorkbenchMetamodels;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.actions.Checkouts;
-import com.vellum.workbench.ui.actions.MetamodelDistribution;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;

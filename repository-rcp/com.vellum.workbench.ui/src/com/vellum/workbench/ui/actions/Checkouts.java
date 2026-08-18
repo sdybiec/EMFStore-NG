@@ -1,5 +1,7 @@
 package com.vellum.workbench.ui.actions;
 
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
+
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
