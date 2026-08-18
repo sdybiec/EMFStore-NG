@@ -73,7 +73,7 @@ Three options, increasing fidelity — the same layering the plain-JSON seam alr
 | Option | Where feature-kind knowledge lives | Trade-off |
 |---|---|---|
 | **A — Self-describing instances** | in-band markers per value (containment / ordered / ref), JSON-LD-style but richer | zero external metamodel; verbose — every instance re-states its structure; the "metamodel" is only ever the union of what instances happen to show (no closed schema, no validation, nothing distributable) |
-| **B — Companion JSON metamodel** ("Ecore-lite in JSON") | a small plain-JSON schema declaring classes, features (kind + eType + bounds + ordered), enums, datatypes, inheritance | **literally the "JSON-based metamodel with no coupling to EMF" the question asks for.** Its canonical id *is* `metamodelId()`; it is the `toModel` resolution target; and it is a distributable artifact exactly like an `.ecore` — shippable through the existing metamodel-catalog seam ([`MetamodelDistribution`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelDistribution.java) B(i)/B(ii)). Strongest fit; the cost is defining and versioning a schema language |
+| **B — Companion JSON metamodel** ([Ecore-lite in JSON](ecore-lite-json-grammar.md)) | a small plain-JSON schema declaring classes, features (kind + eType + bounds + ordered), enums, datatypes, inheritance | **literally the "JSON-based metamodel with no coupling to EMF" the question asks for.** Its canonical id *is* `metamodelId()`; it is the `toModel` resolution target; and it is a distributable artifact exactly like an `.ecore` — shippable through the existing metamodel-catalog seam ([`MetamodelDistribution`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelDistribution.java) B(i)/B(ii)). Strongest fit; the cost is defining and versioning a schema language |
 | **C — Convention / inference** | inferred from instance shape (nested ⇒ containment, `$ref` ⇒ cross-ref, array ⇒ many, scalar ⇒ attribute) | runs schema-free but *lossy*: cannot distinguish ordered-vs-unordered many, required-vs-optional, opposite/bidirectional refs, or an inlined cross-ref. This is one rung above what `PositionalBinding` already does (it keeps identity + type + ref instead of discarding them) |
 
 The pragmatic answer is **B, with C as the schema-free fallback** — matching Vellum's "first-class when bound,
@@ -81,7 +81,8 @@ gracefully-degrading-and-loud when not" philosophy.
 
 ### What "Ecore-lite in JSON" should and shouldn't contain
 
-Resist full Ecore parity. A minimal structural profile covers the six-point contract:
+The grammar is drafted in full in [ecore-lite-json-grammar.md](ecore-lite-json-grammar.md); in brief, resist full Ecore
+parity — a minimal structural profile covers the six-point contract:
 
 - **class** — name, `abstract`, `superTypes` (inheritance)
 - **attribute** — name, `eType` (a datatype-vocabulary name), `ordered`, `lowerBound`/`upperBound` (single vs many; multi-valued attributes are a first-class Vellum op, so `upperBound > 1` on an attribute is legal — see `MultiAttributeOperation`)
@@ -155,8 +156,8 @@ metamodel-description spec (option B, "Ecore-lite in JSON").
 It commits an **analysis and a shape**: that the emfjson instance format is a 6/6 structural fit modulo two Ecore
 couplings; that severing them (opaque type ids, mandatory id-refs) plus a small companion JSON metamodel yields an
 EMF-free JSON metamodel that satisfies the ADR 0008 contract; and that it lands as an `EmfJson` source in the existing
-layered `JsonBinding` chain, not a new mapper. It does **not** define the "Ecore-lite in JSON" keyword grammar, decide
-opposite-refs / custom-datatypes / feature-maps in-or-out, choose route (a) vs (b) for tooling, or implement the lifter —
-those are the module's real work. The point of the sketch is that each of those is an incremental decision rather than an
+layered `JsonBinding` chain, not a new mapper. The "Ecore-lite in JSON" grammar option&nbsp;B rests on is now drafted in
+[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md). This sketch still does **not** choose route&nbsp;(a) vs&nbsp;(b)
+for tooling, settle the feature-map rendering, or implement the lifter — those are the module's real work. The point of the sketch is that each of those is an incremental decision rather than an
 architectural one, and that the emfjson route proves the `ModelMapper` seam a third time (EMF, JSON-LD, now a
 self-describing JSON metamodel) with almost no new neutral surface.

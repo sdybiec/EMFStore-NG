@@ -71,6 +71,10 @@ same six-point structural contract (identity, type, features, containment, order
   answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
   refs) and supplying an "Ecore-lite in JSON" companion schema — landing as one more source in the `JsonBinding` chain.
   · [rendered one-page version](rendered/emfjson-binding-seam.html) · [live ↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e)
+- **[ecore-lite-json-grammar.md](ecore-lite-json-grammar.md)** — *The "Ecore-lite in JSON" metamodel grammar.* The
+  concrete draft of the companion JSON metamodel option B above rests on: a small, EMF-free plain-JSON schema language
+  (document / datatypes / enums / classes + features) that declares exactly the six facts ADR 0008's contract needs and
+  refuses to grow past them, with a worked ExtendedLibrary example and a per-feature conflict-policy hook.
 
 ## Conflict detection & merge
 

@@ -1,0 +1,280 @@
+# Design sketch — the "Ecore-lite in JSON" metamodel grammar
+
+- **Status:** **Proposal / analysis — not implemented.** A concrete draft of the companion JSON metamodel that
+  [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B — a small, plain-JSON, **EMF-free** schema
+  language that declares the classes, features, and datatypes an instance conforms to, so a Vellum `ModelMapper` can
+  resolve type/feature *kinds* (ordered? containment? single?) without an `EPackage` on the classpath. It is Ecore's
+  *structural kernel* expressed as JSON and nothing more — no `EObject` runtime, no notifications, no reflection API,
+  no OCL. Its canonical `id` is the value Vellum persists as `metamodelId()`; the document is a distributable artifact
+  exactly like an `.ecore`.
+- **Related:** [emfjson-binding-seam.md](emfjson-binding-seam.md) (where this grammar is option&nbsp;B; the instance
+  encoding it describes), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the
+  six-point structural contract this grammar exists to satisfy),
+  [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (non-EMF mapper targets),
+  [jsonschema-binding-seam.md](jsonschema-binding-seam.md) (the sibling that declares *per-instance* what the data omits;
+  this declares it *per-metamodel*), [customizing-conflict-detection.md](customizing-conflict-detection.md) and
+  [join-merge-policy-seam.md](join-merge-policy-seam.md) (the conflict-policy seams the per-feature `conflict` hook
+  drives).
+
+## The one idea: declare exactly the six facts the contract needs, nothing more
+
+ADR 0008's `ModelMapper` contract needs six facts about every object: stable **identity**, a named **type**, named typed
+**features** (attribute vs reference), **containment** as a distinguished kind, **multiplicity + ordering**, and an
+identifiable **metamodel**. The emfjson *instance* shape already carries five of them in-band; the sixth — a portable
+description of the metamodel, so `toModel` can turn a type/feature *name* back into a *kind* — has no artifact. This
+grammar is that artifact, and it is scoped to *exactly* those six facts. Every construct below exists because an operation
+needs it: containment because an element has one container; `ordered` because an ordered feature's operations carry an
+index and a `move`; `keyed` because a uniqueness conflict must be raised. Anything Ecore carries that no Vellum operation
+consults (derived/transient/volatile flags, `changeable`, OCL constraints, generics, operations/methods) is **out** — the
+grammar describes *structure for versioning*, not a programming model.
+
+## The document
+
+A metamodel is one JSON object. `$grammar` pins the dialect version of *this* grammar; `id` is the metamodel's own
+canonical identifier — an IRI or reverse-dotted name — and is what a shared/checked-out project persists as
+`metamodelId()`.
+
+```json
+{
+  "$grammar": "vellum/ecore-lite/1",
+  "id": "https://example.org/metamodels/extlibrary/1.0",
+  "name": "extlibrary",
+  "datatypes": { "...": "..." },
+  "enums":     { "...": "..." },
+  "classes":   { "...": "..." }
+}
+```
+
+`datatypes`, `enums`, and `classes` are **name-keyed maps** (not arrays): a type is addressed by name, matching how
+Vellum's neutral model names element types and features, and making the three namespaces flat and de-duplicated. A
+simple type reference anywhere below is just a string naming a built-in datatype, or a key in one of these three maps.
+Names are unique across all three maps within a metamodel.
+
+## Datatypes
+
+A closed set of **built-ins** covers the scalar values Vellum attributes carry; they are reserved names, never
+redeclared:
+
+| Built-in | JSON form | Notes |
+|---|---|---|
+| `string` | string | |
+| `boolean` | `true` / `false` | |
+| `int` · `long` | number (integer) | `long` may be a string when it exceeds 2⁵³ |
+| `float` · `double` | number | |
+| `decimal` | string | arbitrary precision, to avoid binary-float drift |
+| `date` | string | ISO-8601 (`2026-08-18` or full timestamp) |
+| `bytes` | string | base64 |
+
+A **custom datatype** wraps a built-in base with a lexical form the binding round-trips through — the neutral analogue
+of an EMF custom `EDataType` conversion (`EmfEnums`/factory conversion). It never introduces a new JSON primitive; it
+only names a constrained string/number:
+
+```json
+"datatypes": {
+  "ISBN": { "base": "string", "pattern": "^97[89]-\\d{10}$" }
+}
+```
+
+`base` is required; `pattern` (a regular expression) and `format` (a free-form hint, e.g. `"uuid"`) are optional
+validation the mapper may enforce on `toModel`.
+
+## Enums
+
+An enum is a datatype whose values are a closed list of literals. The array form is the common case; the object form
+pins explicit integer values when they matter (wire compatibility, ordinal storage):
+
+```json
+"enums": {
+  "BookCategory": ["Mystery", "ScienceFiction", "Biography"],
+  "Priority":     { "LOW": 0, "NORMAL": 10, "HIGH": 20 }
+}
+```
+
+An attribute typed by an enum carries the **literal name** as a JSON string in the instance.
+
+## Classes
+
+A class declares its abstractness, its supertypes, and its features. Multiple inheritance is allowed (as in Ecore);
+feature names must be unique across a class and all its supertypes. An instance's `type` must name a **concrete**
+(non-abstract) class.
+
+```json
+"classes": {
+  "NamedElement": {
+    "abstract": true,
+    "features": { "name": { "attr": "string" } }
+  },
+  "Writer": {
+    "superTypes": ["NamedElement"],
+    "features": {
+      "books": { "ref": "Book", "many": true, "opposite": "author" }
+    }
+  }
+}
+```
+
+### Features — attribute or reference
+
+A feature is one entry in the `features` map, keyed by the feature name. Its **kind is discriminated by which target
+key it carries** — `attr` for a datatype/enum-valued attribute, `ref` for a class-valued reference — mirroring the
+attribute-vs-reference split the instance encoding also makes (scalar vs `$ref`/nested). Exactly one of `attr` / `ref`
+is present.
+
+```jsonc
+// attribute
+"pages": { "attr": "int" }
+"tags":  { "attr": "string", "many": true, "ordered": false, "conflict": "unordered" }
+
+// reference (cross-reference by default)
+"author": { "ref": "Writer" }
+// containment reference
+"books":  { "ref": "Book", "containment": true, "many": true }
+```
+
+Shared modifiers, with defaults chosen to match Vellum's operation model:
+
+| Modifier | Applies to | Default | Meaning |
+|---|---|---|---|
+| `many` | both | `false` | single- vs multi-valued. Multi-valued **attributes** are legal (Vellum has `MultiAttributeOperation`) |
+| `ordered` | many | `true` | ordered ⇒ operations carry an index and a `move`; `false` ⇒ set semantics. Vellum's default is ordered, and JSON arrays are ordered — so the default needs no inversion |
+| `required` | both | `false` | lower bound ≥ 1 |
+| `bounds` | both | derived | `[lower, upper]`, `upper` an integer or `"*"`; overrides `many`/`required` when both are given |
+| `default` | attribute | none | value applied when the instance omits the feature |
+| `containment` | reference | `false` | a distinguished reference kind: one container per object. Nested/inlined in the instance |
+| `opposite` | reference | none | the feature name on the target class that is this reference's inverse (bidirectional) |
+| `id` | — | — | *class-level, see below* |
+| `conflict` | many | `"ordered"` | the per-feature conflict policy — see below |
+
+## Identity
+
+Every Vellum element has a stable `ModelElementId`; the instance encoding supplies it (the id-mode `@id`). A class may
+optionally declare that identity is carried by one of its **own attributes** rather than an extrinsic id — the neutral
+analogue of Ecore's `eIDAttribute`:
+
+```json
+"Book": { "id": "isbn", "features": { "isbn": { "attr": "ISBN" } } }
+```
+
+`id` names an attribute feature whose value is the element's stable identity. When absent, identity is the extrinsic
+`@id` the binding assigns and persists — which is the default and the recommendation, because an *intrinsic* id is only
+safe when it is immutable (a mutable business key breaks operation-based merge exactly as a positional reference does).
+The grammar lets a metamodel *declare* an intrinsic id; it does not make one mandatory.
+
+## The conflict-policy hook (optional)
+
+Because the grammar already knows a feature's ordering and multiplicity, it is the natural place to also declare its
+**merge** behaviour — the dividend the JSON-Schema sketch noted (`uniqueItems`→`unordered`). `conflict` on a many-valued
+feature maps onto the existing seams; it is an open, extensible vocabulary, not a closed enum:
+
+| `conflict` value | Maps to | Effect |
+|---|---|---|
+| `"ordered"` (default) | the default fine-grained tables | order is significant; concurrent inserts at the same index conflict |
+| `"unordered"` | `FeatureConflictPolicy.unordered(f)` | *lowers* severity — order is insignificant. **Author's assertion**: safe only when true |
+| `"keyed:<attr>"` | `FeatureConflictPolicy` keyed + server `KeyedUniquenessConstraint` | *raises* severity — two elements sharing `<attr>` under this feature conflict. Always safe |
+| `"join:<lattice>"` | the [`JoinMergePolicy`](join-merge-policy-seam.md) seam | auto-resolve by a CvRDT join (`gset`, `gcounter`, `lww`, …) instead of flagging |
+
+Declaring `keyed`/`join` *raises or resolves* and is always safe; declaring `unordered` *lowers* and is the schema
+author's responsibility to assert truthfully — the grammar surfaces that asymmetry as loudly as the seams do.
+
+## A worked example — ExtendedLibrary
+
+The Eclipse ExtendedLibrary sample, in full, as Ecore-lite JSON — abstract supertype, containment tree, a cross-reference
+with an opposite, an enum, a custom datatype, and one keyed feature:
+
+```json
+{
+  "$grammar": "vellum/ecore-lite/1",
+  "id": "https://example.org/metamodels/extlibrary/1.0",
+  "name": "extlibrary",
+
+  "datatypes": {
+    "ISBN": { "base": "string", "pattern": "^97[89]-\\d{10}$" }
+  },
+
+  "enums": {
+    "BookCategory": ["Mystery", "ScienceFiction", "Biography"]
+  },
+
+  "classes": {
+    "NamedElement": {
+      "abstract": true,
+      "features": {
+        "name": { "attr": "string", "required": true }
+      }
+    },
+
+    "Library": {
+      "superTypes": ["NamedElement"],
+      "features": {
+        "books":   { "ref": "Book",   "containment": true, "many": true,
+                     "conflict": "keyed:isbn" },
+        "writers": { "ref": "Writer", "containment": true, "many": true }
+      }
+    },
+
+    "Book": {
+      "id": "isbn",
+      "superTypes": ["NamedElement"],
+      "features": {
+        "isbn":     { "attr": "ISBN", "required": true },
+        "pages":    { "attr": "int", "default": 0 },
+        "category": { "attr": "BookCategory" },
+        "author":   { "ref": "Writer", "opposite": "books" }
+      }
+    },
+
+    "Writer": {
+      "superTypes": ["NamedElement"],
+      "features": {
+        "books": { "ref": "Book", "many": true, "opposite": "author" }
+      }
+    }
+  }
+}
+```
+
+A conforming instance (the emfjson id-mode shape the companion note describes) reads its type from the decoupled
+discriminator and its identity from `@id` (or, for `Book`, optionally its intrinsic `isbn`):
+
+```json
+{ "@id": "b1", "type": "Book", "name": "Analytical Engine",
+  "isbn": "978-0000000001", "pages": 410, "category": "ScienceFiction",
+  "author": { "$ref": "w1" } }
+```
+
+## What each construct buys — mapped to the six-point contract
+
+| Contract point | Grammar construct |
+|---|---|
+| identity | the extrinsic `@id` (default) or a class-level `id` attribute |
+| named type | a key in `classes`; the instance's `type` resolves against it |
+| named typed features, attr vs ref | the `features` map; `attr` vs `ref` discriminator + target-type name |
+| containment | `"containment": true` on a `ref` |
+| multiplicity + ordering | `many` / `bounds` / `ordered` |
+| identifiable metamodel | the document's `id` → `metamodelId()` |
+
+Everything the contract requires is declarable; nothing the contract does *not* require is in the grammar. That is the
+whole design rule.
+
+## Reserved / out of scope for v1
+
+- **Feature maps / mixed content.** EMF's `EFeatureMapEntry` (and emfjson's EMF-shaped encoding of it) is the sharpest
+  edge. Vellum *has* `FeatureMapOperation`, so it can round-trip — but the neutral JSON rendering is not drafted here. A
+  `"featureMap"` feature kind grouping a set of member features is the forward hook; **v1 declares mixed content out of
+  scope** rather than under-specifying it.
+- **Cross-metamodel references / imports.** A feature targeting a type in *another* metamodel needs an `imports` block
+  and qualified names. v1 is single-metamodel; qualified type references (`"ref": "other:Type"`) are the reserved
+  extension point.
+- **Behavioural Ecore.** `EOperation`s, derived/volatile/transient features, `changeable`, OCL invariants, and generics
+  are deliberately excluded — they describe a programming model, not versionable structure.
+
+## What this drafts (and doesn't)
+
+It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`enums`/`classes`), the built-in datatype
+vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
+declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
+and a validator could check an instance. It does **not** pick a JSON Schema *meta-schema* to formally validate an
+Ecore-lite document (the grammar could itself be expressed as a JSON Schema — a natural next step), settle the
+feature-map rendering, define the `imports`/qualified-name syntax, or specify the distribution artifact's media type.
+Those are the module's real work; this fixes the shape so each is an incremental decision. The grammar's own rule keeps
+it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**
