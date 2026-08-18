@@ -163,12 +163,25 @@ at all); the tangle is mostly global static state and lifecycle wiring, not UI e
 
 ### 4.1 The keystone — de-static the session
 
-`com.vellum.workbench.ui.session.WorkbenchSession` is a **static god-singleton referenced by ~61 files**. It holds the
+`com.vellum.workbench.ui.session.WorkbenchSession` was a **static god-singleton referenced by ~61 files**. It held the
 reusable workspace model, the connected-session registry, `ClientSession`, `ConnectivityMonitor`, and diagnostics as
-process-global state. Turning it into an **injectable `VellumClientContext`/session** is the pivot that unblocks
-everything else. Alongside it, relocate the already-SWT-free `RepositorySession` (a plain record) and
-`RepositoryConnector` (login + re-auth + gateways; its only UI ties are a preference read and the trust store — pass
-both as parameters). These are simply *misfiled* in the UI bundle.
+process-global state. Turning it into an **injectable context** is the pivot that unblocks everything else.
+
+**Done (step 1 of the keystone).** All of that mutable state and behaviour now lives on an ordinary instance,
+`WorkbenchContext` (registry add/remove/active, listeners, `traced`/`tracedVersioned` + the connectivity-reporting
+wrapper, the workspace-model and diagnostics holders). `WorkbenchSession` is reduced to a **thin process-wide locator**
+over the one context the application installs — `install(ctx)` / `current()` / `reset()` plus a delegating facade — so
+the call sites the Eclipse command framework instantiates with no constructor of their own (handlers, the
+`AbstractSourceProvider`, framework-created views) still reach it through a stable static entry point, while services,
+tests, and future embedders can hold or construct a `WorkbenchContext` directly. The context is unit-tested off the
+workbench (`WorkbenchContextTest`); all ~61 call sites and the SWTBot suite are unchanged (state moved, behaviour
+identical). *Remaining:* migrate the long-lived consumers (the four services, the source provider) to take an injected
+`WorkbenchContext` in their constructor rather than routing through the locator — a mechanical follow-up that lets the
+static facade eventually retire.
+
+Alongside it, relocate the already-SWT-free `RepositorySession` (a plain record) and `RepositoryConnector` (login +
+re-auth + gateways; its only UI ties are a preference read and the trust store — pass both as parameters). These are
+simply *misfiled* in the UI bundle.
 
 ### 4.2 Lift the four services — where the real client logic is trapped
 
@@ -276,6 +289,8 @@ The highest-value, lowest-risk first steps:
 1. **Finish `WorkspaceSdk`** (the stubbed phases) so there is one documented façade — *done*
    (`WorkspaceSdkLifecycleTest`); still to write the §3.3 example gallery as runnable samples pinned by tests.
 2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
+   *Step 1 done:* the state and behaviour now live on an injectable `WorkbenchContext`, with `WorkbenchSession` kept as
+   a thin locator over it; still to migrate the services/source-provider onto constructor-injected contexts.
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).
 
