@@ -32,6 +32,10 @@ public final class InProcessServerConnection {
                 return service.checkout(projectId);
             }
 
+            @Override public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+                return service.checkoutVersion(projectId, version);
+            }
+
             @Override public VersionId share(String projectId, Project initial, LogMessage log) {
                 return service.share(projectId, initial, log).id();
             }

@@ -31,7 +31,8 @@ import java.util.Map;
  * The single façade over the registries, locator, and Core SDK (spec §11). It constructs a
  * {@code SynchronizationController} per project space from its origin {@link ServerInfo} + active
  * {@link UserSession}, routes commit/update/sync through it, and persists the registry on every
- * mutation. P1–P3 are wired; later-phase methods remain stubs.
+ * mutation. The full lifecycle is wired: add/remove servers, login/logout, share/checkout,
+ * edit/commit/update/resolve, version checkout, and self-contained bundle export/import.
  */
 public final class WorkspaceSdk {
 
@@ -217,20 +218,98 @@ public final class WorkspaceSdk {
 
     private void persist() { locator.persist(workspace); }
 
-    // --- not yet implemented (later phases) ---
+    // --- lifecycle, removal & version checkout ---
 
     /** Releases open project spaces (their durable pending-log handles); the registry is persisted on every mutation. */
     public void close() {
         openSpaces.values().forEach(ProjectSpace::close);
         openSpaces.clear();
+        controllers.clear();
     }
-    public void removeServer(String id) { throw new UnsupportedOperationException("stub: removeServer — spec §13.8"); }
-    public void logout(String serverId) { throw new UnsupportedOperationException("stub: logout — spec §13.8"); }
-    public void forget(String localName, boolean purge) { throw new UnsupportedOperationException("stub: forget — spec §11"); }
-    public ApiChangeRecorder edit(String localName) { throw new UnsupportedOperationException("stub: edit — spec §7.3"); }
-    public MergeResult resolve(String localName, HeadlessMergePolicy policy) { throw new UnsupportedOperationException("stub: resolve — spec §8.6 (resolution is update(localName, policy))"); }
+
+    /**
+     * Drop a registered server and every session held against it (spec §13.8). Project spaces checked out from
+     * it must be {@link #forget forgotten} first — a server with live handles cannot be removed (their origin
+     * would dangle).
+     */
+    public void removeServer(String id) {
+        boolean inUse = workspace.projectSpaces().stream()
+                .anyMatch(h -> h.origin().serverId().equals(id));
+        if (inUse) {
+            throw new IllegalStateException(
+                    "server " + id + " still has checked-out project spaces — forget them first");
+        }
+        workspace.removeSessionsFor(id);
+        workspace.removeServer(id);
+        persist();
+    }
+
+    /** Clear the local session(s) held against a server (spec §13.8); the server registration itself is kept. */
+    public void logout(String serverId) {
+        workspace.removeSessionsFor(serverId);
+        persist(); // the in-memory token is discarded with the UserSession; nothing secret was ever persisted (spec §13.2)
+    }
+
+    /**
+     * Remove a project space from the workspace (spec §11): close it if open and drop its handle. When
+     * {@code purge} is set, its durable on-disk state (snapshot + pending log) is deleted too; otherwise the
+     * files are left in place and only the registry entry is removed.
+     */
+    public void forget(String localName, boolean purge) {
+        ProjectSpaceHandle handle = workspace.handle(localName).orElseThrow(
+                () -> new IllegalArgumentException("no project space named " + localName));
+        closeSpace(localName);
+        workspace.removeHandle(localName);
+        if (purge) {
+            locator.deleteProject(handle.projectId());
+        }
+        persist();
+    }
+
+    /**
+     * A metamodel-agnostic change recorder installed on a project space (spec §7.3): edits made through it
+     * mutate the model and append the matching operations to the durable pending log in one step. An EMF or
+     * JSON-LD binding records the same operations automatically from framework notifications.
+     */
+    public ApiChangeRecorder edit(String localName) {
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(use(localName));
+        return recorder;
+    }
+
+    /**
+     * Resolve the divergence against the server head through an operation-based merge (spec §8.6), returning
+     * the raw {@link MergeResult} (its decision record and the rebased pending). On {@code MERGED} the base
+     * snapshot and handle are advanced; {@code ABORTED} leaves the workspace untouched.
+     */
+    public MergeResult resolve(String localName, HeadlessMergePolicy policy) {
+        use(localName);
+        MergeResult result = controllers.get(localName).resolve(policy);
+        if (result.isMerged()) {
+            advance(localName);
+        }
+        return result;
+    }
+
     public DirectoryFacade dir(String localName) { return new DirectoryFacade(use(localName)); }
-    public ProjectSpace checkoutVersion(String localName, VersionId version) { throw new UnsupportedOperationException("stub: checkoutVersion — spec §8.1"); }
+
+    /**
+     * Re-checkout an existing project space at a specific historical version (spec §8.1). Any local pending
+     * edits are discarded: the working copy is reset to that version's committed state under the same local
+     * name. The origin server must support version-addressed checkout (HTTP and in-process bindings do).
+     */
+    public ProjectSpace checkoutVersion(String localName, VersionId version) {
+        ProjectSpaceHandle handle = workspace.handle(localName).orElseThrow(
+                () -> new IllegalArgumentException("no project space named " + localName));
+        String serverId = handle.origin().serverId();
+        ServerConnection conn = connect(serverId);
+        CheckoutResult r = conn.checkoutVersion(handle.projectId(), version);
+        closeSpace(localName);
+        return register(serverId, handle.projectId(), localName, r.project(), r.version(), conn);
+    }
+
+    // --- bundle exchange ---
+
     public WorkspaceExport export(Path target) {
         WorkspaceExport export = new com.humanfactor.emf.repository.client.workspace.exchange.WorkspaceExporter().export(workspace);
         try {
@@ -240,5 +319,38 @@ public final class WorkspaceSdk {
         }
         return export;
     }
-    public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest) { throw new UnsupportedOperationException("stub: importBundle — spec §9.6"); }
+
+    /** Import a self-contained workspace bundle into {@code into} and open it with the default HTTPS provider (spec §9.6). */
+    public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest) {
+        return importBundle(bundle, into, expectedDigest, ConnectionProvider.httpDefault());
+    }
+
+    /**
+     * Import a self-contained workspace bundle (spec §9.6): the bytes pass the full import trust boundary
+     * (seal + digest verify, format gate, structural validation) before anything is written under {@code into},
+     * then the reconstituted workspace is opened with the given connection provider. A bad bundle yields no
+     * live workspace.
+     */
+    public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest, ConnectionProvider connections) {
+        byte[] bytes;
+        try {
+            bytes = java.nio.file.Files.readAllBytes(bundle);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("cannot read import bundle " + bundle, e);
+        }
+        new com.humanfactor.emf.repository.client.workspace.exchange.WorkspaceImporter()
+                .importInto(bytes, into, expectedDigest);
+        return open(into, connections);
+    }
+
+    // --- internals ---
+
+    /** Release an open project space and forget its controller, without touching the registry or disk. */
+    private void closeSpace(String localName) {
+        ProjectSpace ps = openSpaces.remove(localName);
+        if (ps != null) {
+            ps.close();
+        }
+        controllers.remove(localName);
+    }
 }

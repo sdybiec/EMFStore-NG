@@ -78,9 +78,15 @@ Offer both, lead with the façade:
   `BlobTransport`), `ProjectSpace`, `SynchronizationController`, `ChangeRecorder`. Exposed for embedding, advanced
   control, and testing (e.g. running against an in-process server).
 
-The **main gap** is that `WorkspaceSdk`'s later-phase methods are `UnsupportedOperationException` stubs
-(`removeServer`, `logout`, `forget`, `edit`, `resolve`, `checkoutVersion`, `importBundle`). *Finishing those is the
-SDK-productization work* — the architecture and the low-level path are already in place.
+The façade's later-phase methods (`removeServer`, `logout`, `forget`, `edit`, `resolve`, `checkoutVersion`,
+`importBundle`) were `UnsupportedOperationException` stubs; they are now **implemented** over the existing spine —
+`edit` installs an `ApiChangeRecorder` on the space, `resolve` drives a new `SynchronizationController.resolve` that
+rebases the durable pending onto the merged head, `checkoutVersion` re-checks-out a handle at a historical version
+(a `ServerConnection.checkoutVersion` seam, backed by the HTTP and in-process bindings), `forget`/`removeServer`/
+`logout` maintain the registry (with a guard that a server with live handles cannot be removed), and `importBundle`
+runs the full import trust boundary before opening the reconstituted workspace. Each is covered by
+`WorkspaceSdkLifecycleTest`. The remaining productization work is the injectable threading contract (§3.2) and the
+example gallery; the architecture and the low-level path were already in place.
 
 ### 3.2 Considerations that shape the API
 
@@ -267,8 +273,8 @@ co-editing layer for a future ADR.
 
 The highest-value, lowest-risk first steps:
 
-1. **Finish `WorkspaceSdk`** (the eight stubbed phases) so there is one documented façade, and write the §3.3 example
-   gallery as runnable samples pinned by tests.
+1. **Finish `WorkspaceSdk`** (the stubbed phases) so there is one documented façade — *done*
+   (`WorkspaceSdkLifecycleTest`); still to write the §3.3 example gallery as runnable samples pinned by tests.
 2. **De-static `WorkbenchSession`** into an injectable context — the keystone that frees the four services (§4.1–4.2).
 3. **Formalize the `MetamodelBinding` bundle** over the existing `ModelMapper` SPI, retrofitting the EMF and JSON-LD
    bindings as the two reference implementations (§5.1).

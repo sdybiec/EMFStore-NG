@@ -212,6 +212,35 @@ public final class SynchronizationController {
         return merged(head);
     }
 
+    /**
+     * Resolves the current divergence against the server head through an operation-based merge
+     * (spec §8.6), returning the raw {@link MergeResult} for callers that need the decision record
+     * (not just the update outcome {@link #update(HeadlessMergePolicy)} exposes). On {@code MERGED},
+     * the workspace is rebased onto head: pending is replaced with the merged operations and the base
+     * is advanced. On {@code ABORTED}, nothing is touched. When the local base already matches head
+     * there is nothing to merge — the pending list is returned unchanged as a trivially-merged result.
+     */
+    public MergeResult resolve(HeadlessMergePolicy policy) {
+        requireBase();
+        String projectId = projectSpace.projectId();
+        VersionId base = projectSpace.baseVersion();
+        VersionId head = server.headOf(projectId, branch);
+        boolean upToDate = head.equals(base);
+        List<AbstractOperation> pending = canonizedPending();
+        // Merge against the incoming span (empty when already at head, so the merge is trivially clean).
+        List<AbstractOperation> incoming = upToDate ? List.of() : incomingChanges(projectId, base, head);
+        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, policy);
+        // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
+        if (result.isMerged() && !upToDate) {
+            projectSpace.clearPending();
+            for (AbstractOperation op : result.mergedPending()) {
+                projectSpace.record(op);
+            }
+            projectSpace.setBaseVersion(head);
+        }
+        return result;
+    }
+
     /** Locked update + commit in one step (spec §7.3). */
     public SyncResult sync(LogMessage log) {
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);

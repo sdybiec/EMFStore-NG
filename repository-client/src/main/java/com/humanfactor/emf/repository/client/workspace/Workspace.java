@@ -42,6 +42,16 @@ public final class Workspace {
         handles.removeIf(h -> h.localName().equals(localName));
     }
 
+    /** Drop a registered server by id (spec §13.8 server removal); sessions are cleared separately. */
+    public void removeServer(String id) {
+        servers.removeIf(s -> s.id().equals(id));
+    }
+
+    /** Drop every session held against the given server (spec §13.8 logout / server removal). */
+    public void removeSessionsFor(String serverId) {
+        sessions.removeIf(u -> u.server().serverId().equals(serverId));
+    }
+
     // --- registry accessors (immutable views) ---
     public List<ProjectSpaceHandle> projectSpaces() { return List.copyOf(handles); }
     public List<ServerInfo> servers() { return List.copyOf(servers); }

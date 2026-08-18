@@ -23,6 +23,15 @@ public interface ServerConnection {
     /** Fetch a project's head into a local base state (spec §7). */
     CheckoutResult checkout(String projectId);
 
+    /**
+     * Fetch a specific historical version into a local base state (spec §8.1). Optional: a binding that
+     * cannot address versions directly throws {@link UnsupportedOperationException}. The HTTP and in-process
+     * bindings both support it.
+     */
+    default CheckoutResult checkoutVersion(String projectId, VersionId version) {
+        throw new UnsupportedOperationException("checkoutVersion is not supported by this connection");
+    }
+
     /** Publish a new project, returning its root version (spec §6.1). */
     VersionId share(String projectId, Project initial, LogMessage log);
 
@@ -31,6 +40,7 @@ public interface ServerConnection {
         return new ServerConnection() {
             @Override public RepositoryEndpoint endpoint() { return client; }
             @Override public CheckoutResult checkout(String projectId) { return client.checkout(projectId, Branch.DEFAULT); }
+            @Override public CheckoutResult checkoutVersion(String projectId, VersionId version) { return client.checkoutVersion(projectId, version); }
             @Override public VersionId share(String projectId, Project initial, LogMessage log) {
                 return client.share(projectId, initial, log);
             }
