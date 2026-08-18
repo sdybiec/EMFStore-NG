@@ -64,7 +64,11 @@ integration-verified. History export is also now **self-contained** — B(iii) (
 metamodel so it re-imports on a workbench that lacks it, assembled client-side around the metamodel-agnostic server.
 The Export/Import History handlers delegate their bundling/registration to a single `HistoryPortability` collaborator,
 wired end-to-end (real gateway → HTTP → secured server + the live workbench metamodel registry) by
-`HistoryHandlersEndToEndLiveTest`. Only full dynamic-EPackage registration (the rest of #7, likely won't-do) remains.
+`HistoryHandlersEndToEndLiveTest`, and their commands take optional `path`/`projectId` parameters so they are
+scriptable through the command service (`HistoryCommandServiceLiveTest`). A **Quick Export History** menu item reuses
+that seam — the same `exportHistory` command with an `@default` path parameter — to one-click export to
+`~/vellum-exports/<project>.vellumhistory` with no Save dialog. Only full dynamic-EPackage registration (the rest of #7,
+likely won't-do) remains.
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated
