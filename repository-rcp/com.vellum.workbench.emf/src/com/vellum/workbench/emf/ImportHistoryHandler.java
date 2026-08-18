@@ -1,11 +1,15 @@
-package com.vellum.workbench.ui.handlers;
+package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
+import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.vellum.workbench.ui.ModelRepositoriesView;
 import com.vellum.workbench.ui.session.RepositoryServerNode;
 import com.vellum.workbench.ui.session.RepositorySession;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.InputDialog;
@@ -18,9 +22,11 @@ import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 
 /**
- * Import project history (spec §13.4; drill-down {@code vellum-rcp-model-repositories-vs-emfstore.md} §9.5): reads a
- * {@code .vellumhistory} bundle and re-materializes it on the selected server as a <b>new</b> project (the caller
- * becomes its owner). Runs on the selected server root's session; the server refuses an id that already exists.
+ * Import project history (B(iii); drill-down {@code vellum-rcp-model-repositories-vs-emfstore.md} §9.7): reads a
+ * {@code .vellumhistory} file and re-materializes it on the selected server as a new project. When the file is a
+ * self-contained {@link PortableHistoryBundle}, the bundled metamodel is <b>registered</b> into the workbench first
+ * (and persisted), so the imported project is openable even if this workbench did not previously have its metamodel.
+ * A plain (metamodel-less) bundle imports unchanged.
  */
 public final class ImportHistoryHandler extends AbstractHandler {
 
@@ -49,12 +55,23 @@ public final class ImportHistoryHandler extends AbstractHandler {
         }
         String projectId = idDialog.getValue().trim();
         try {
-            byte[] bundle = Files.readAllBytes(Path.of(source));
+            byte[] fileBytes = Files.readAllBytes(Path.of(source));
+            byte[] history = fileBytes;
+            Set<String> registered = Set.of();
+            if (PortableHistoryBundle.isPortable(fileBytes)) {
+                PortableHistoryBundle.Contents contents = PortableHistoryBundle.unpack(fileBytes);
+                registered = EmfMetamodels.registerInto(WorkbenchMetamodels.registry(), contents.metamodels());
+                persist(contents.metamodels(), registered);
+                history = contents.history();
+            }
+
             SessionId sessionId = session.connection().session().orElseThrow().session();
-            session.repositories().importHistory(sessionId, projectId, bundle);
+            session.repositories().importHistory(sessionId, projectId, history);
             ModelRepositoriesView.refreshAllAsync();
+
+            String metamodelNote = registered.isEmpty() ? "" : "\n\nRegistered its metamodel: " + registered + ".";
             MessageDialog.openInformation(shell, "Import Project History",
-                    "Imported '" + projectId + "' from\n" + source + ".");
+                    "Imported '" + projectId + "' from\n" + source + "." + metamodelNote);
         } catch (Exception failed) {
             MessageDialog.openError(shell, "Import failed",
                     "Could not import '" + projectId + "'.\n\n" + failed.getMessage());
@@ -62,7 +79,20 @@ public final class ImportHistoryHandler extends AbstractHandler {
         return null;
     }
 
-    /** A default project id from the bundle file name (its stem). */
+    /** Persists the newly registered metamodels so they survive a restart (best-effort). */
+    private static void persist(Map<String, byte[]> metamodels, Set<String> registered) {
+        for (String nsUri : registered) {
+            try {
+                Path ecore = Files.createTempFile("vellum-metamodel", ".ecore");
+                Files.write(ecore, metamodels.get(nsUri));
+                WorkbenchMetamodels.store().register(ecore);
+                Files.deleteIfExists(ecore);
+            } catch (Exception ignored) {
+                // registered in-memory this session; persistence is best-effort
+            }
+        }
+    }
+
     private static String suggestId(String path) {
         String name = Path.of(path).getFileName().toString();
         int dot = name.lastIndexOf('.');

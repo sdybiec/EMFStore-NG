@@ -279,23 +279,10 @@
             </and>
          </enabledWhen>
       </handler>
-      <handler
-            commandId="com.vellum.workbench.ui.exportHistory"
-            class="com.vellum.workbench.ui.handlers.ExportHistoryHandler">
-         <enabledWhen>
-            <and>
-               <reference definitionId="com.vellum.workbench.isConnected"/>
-               <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
-            </and>
-         </enabledWhen>
-      </handler>
-      <handler
-            commandId="com.vellum.workbench.ui.importHistory"
-            class="com.vellum.workbench.ui.handlers.ImportHistoryHandler">
-         <enabledWhen>
-            <reference definitionId="com.vellum.workbench.serverNodeConnected"/>
-         </enabledWhen>
-      </handler>
+      <!-- Export/Import History handlers live in the EMF layer (com.vellum.workbench.emf): a self-contained export
+           bundles the project's .ecore metamodel, which needs the workbench metamodel registry. See that bundle's
+           plugin.xml for the handler bindings against these commands. -->
+
       <handler
             commandId="com.vellum.workbench.ui.newProject"
             class="com.vellum.workbench.ui.handlers.NewProjectHandler">

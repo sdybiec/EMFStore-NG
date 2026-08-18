@@ -12,7 +12,9 @@
   project's owning server, servers persist as saved definitions with an Add-via-Connect / per-node Connect / Remove
   Server lifecycle, a Permissions… command scopes the M8 ACL view to a remote project, a project's whole history
   exports to a file and re-imports as a new project, and a managed truststore of pinned certificates gates TLS trust
-  (§9.1–§9.6). Only #7 (Register EPackage, likely won't-do) remains.
+  (§9.1–§9.6). A history export is now also **self-contained** — it bundles the project's `.ecore` metamodel (B(iii),
+  §9.7), so it can be re-imported on a workbench that lacks that metamodel. Of the remaining EPackage-registry work
+  (#7), only full dynamic-EPackage registration is still out of scope (likely won't-do).
 - **Related notes:** [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) (share/checkout flows),
   [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) (local server + permissions),
   [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) (the sibling history surface),
@@ -108,8 +110,8 @@ folds create-then-share into one **New Project…** and treats a never-shared pr
 | Feature | EMFStore | Vellum |
 |---|---|---|
 | **Manage Users / Groups / ACL** | ✅ `ManageOrgUnitsDialog` via `AdminBroker` — full org-unit + ACL admin, on the server node | ❌ **in this view** — ACL editing lives in the separate `PermissionsView` (`…ui.permissions`), targeted from Model Explorer |
-| **Register EPackage** (dynamic model) | ✅ `UIRegisterEPackageController` on the server node | ❌ |
-| **Export / Import project history** | ✅ admin-gated (`UIExportController`/`UIImportController`) | ✅ prototyped (§9.5) — Export History… / Import History… |
+| **Register EPackage** (dynamic model) | ✅ `UIRegisterEPackageController` on the server node | ◑ partial — no dynamic-EPackage UI, but a history export bundles & registers the project's metamodel (B(iii) §9.7); full registration likely won't-do |
+| **Export / Import project history** | ✅ admin-gated (`UIExportController`/`UIImportController`) | ✅ prototyped (§9.5) — Export History… / Import History…; **self-contained** (bundles the `.ecore` metamodel, B(iii) §9.7) |
 | Export/import project / changes / workspace | ✅ command family (`Export*Handler`/`Import*Handler`) | ❌ |
 | Enablement testers | `serverInfoIsLoggedIn`, `isServerAdmin`, `projectIsShared`, `projectHasLocalChanges`, … | `isConnected`, `remoteProjectSelected/Readable/Admin` (expressions) |
 | **Role resolution** | synchronous property testers | ✅ **async off-thread** (`vellum-remote-roles` daemon → `RemoteRoles` cache → `requestEvaluation`); READER default, re-evaluates when ADMIN lands |
@@ -304,7 +306,8 @@ EMFStore's Export/Import Project History, spanning server → transport → kit 
   client).
 - **RCP.** **Export History…** on a remote project row (admin-gated) writes a `.vellumhistory` file;
   **Import History…** on a connected server root reads one, prompts for a new project id, and creates the project on
-  that server (P2 session-aware — both act on the selected node's owning server).
+  that server (P2 session-aware — both act on the selected node's owning server). The export is now **self-contained** —
+  it also bundles the project's `.ecore` metamodel (§9.7), so it re-imports on a workbench that lacks that metamodel.
 
 `ProjectHistoryExportImportTest` (server) round-trips a trunk+branch+merge graph verbatim into a fresh server;
 `HistoryExportImportLiveTest` (RCP) exports over the real gateway → HTTP → secured server, writes/reads the bundle
@@ -354,10 +357,47 @@ truststore is workbench-wide; and no in-page X.509 detail view or default-certif
 convenience over the JDK default trust, appropriate now that TLS + a self-hosted deployment mode is exercised end to
 end.
 
-### 9.7 Remaining items (not yet started)
+### 9.7 Self-contained history export — bundle the metamodel (B(iii)) — **prototyped**
 
-7. **Register EPackage / dynamic metamodels (likely won't-do).** Vellum's metamodel story (ADR 0008, per-project
-   metamodel id) differs from EMFStore's dynamic-EPackage registration; port only if dynamic models become a goal.
+The history export (§9.5) is now **self-contained**: it carries the project's metamodel with it, so a `.vellumhistory`
+file can be imported on a workbench that has never seen that metamodel — the narrow, high-value slice of the
+EPackage-registry question (#7) worth taking now, without adopting EMFStore's full dynamic-EPackage story.
+
+The server stays **metamodel-agnostic** (ADR 0004/0008): it stores neutral string-typed structured projects and never
+holds an `.ecore`. So the bundle is assembled and unpacked **entirely on the client**, wrapped *around* the server's
+`exportHistory`/`importHistory` — the server sees only opaque history bytes, exactly as before.
+
+- **Container (`PortableHistoryBundle`, client-kit EMF).** Wraps the server's opaque history bytes together with the
+  project's metamodel content — one or more `.ecore` blobs keyed by namespace URI. Format: `'V' 'P'` + version byte,
+  length-prefixed history, then a count and, per metamodel, its nsURI and length-prefixed `.ecore`. `isPortable(bytes)`
+  lets an importer accept either a wrapped bundle or a plain (metamodel-less) history, so old exports still import.
+- **Metamodel serialization (`EmfMetamodels`, client-kit EMF).** `toEcore(EPackage)` serializes the metamodel and every
+  package it reaches (a *copy*, never detaching the live one; the ubiquitous Ecore package is skipped) to `.ecore`
+  bytes; `fromEcore` reloads them reflectively. `registerInto(MetamodelRegistry, blobs)` registers only the nsURIs the
+  client cannot already resolve — a client that already has a metamodel keeps its own, richer generated one. A
+  metamodel is **data** (EClasses/EAttributes), so it round-trips as XMI and loads reflectively; no generated code is
+  ever serialized or executed.
+- **RCP.** Because bundling needs the workbench metamodel registry, the **Export/Import History** handlers moved from
+  the UI bundle into the EMF layer (`com.vellum.workbench.emf`, which may depend on the EMF client-kit; the UI bundle
+  cannot). On export, when the workbench can resolve the project's metamodel it is bundled and the user is told the
+  export is self-contained; on import, a bundled metamodel is **registered (and persisted) first**, then the history is
+  sent to the server — so the imported project is openable immediately.
+
+`PortableHistoryBundleTest` (kit) proves the fresh-client path with a **dynamic** metamodel absent from the global
+registry: a bundled metamodel registers on a client that lacked it and its structure resolves, while a client that
+already has the metamodel keeps its own. `HistoryExportImportLiveTest.bundlesTheProjectsMetamodelIntoASelfContainedHistoryExport`
+(RCP) proves it over the **real** server stack: real exported history + the real extlibrary metamodel pack → file →
+unpack recovers the exact history bytes plus the metamodel, the bundled bytes alone reconstruct the metamodel's
+structure (no registry involved), and the unpacked history still imports onto the metamodel-agnostic server.
+
+**Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
+has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
+
+### 9.8 Remaining items (not yet started)
+
+7. **Full dynamic-EPackage registration (likely won't-do).** With B(iii) (§9.7) covering the self-contained-export
+   slice, what remains of #7 is EMFStore's general dynamic-EPackage registration UI. Vellum's metamodel story (ADR
+   0008, per-project metamodel id) differs; port only if editing arbitrary dynamic models becomes a goal.
 
 Deliberately **not** recommended for this view: double-click-to-checkout (both products omit it; keep checkout explicit),
 a Refresh button (programmatic refresh already covers session changes), and folding the admin console in wholesale

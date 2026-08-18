@@ -9,7 +9,10 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectNode;
 import com.humanfactor.emf.repository.clientkit.WorkspaceModel;
+import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.MetamodelRegistry;
+import com.humanfactor.emf.repository.clientkit.emf.PortableHistoryBundle;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -32,7 +35,10 @@ import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
@@ -74,34 +80,12 @@ public class HistoryExportImportLiveTest extends WorkbenchBotTest {
 
     @Test
     public void exportsAndImportsAProjectHistoryOverTheWire() throws Exception {
-        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
-        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
-
-        // Boot a server, connect, and share a project (alice becomes its ADMIN — export requires ADMINISTER).
-        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
-        SessionManager sessions = new SessionManager(users);
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
-        server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
-        RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
-
-        String projectId = uniqueProjectId(workspace, "export-scenario");
-        provisionLocalModel(workspace, projectId);
-        ProjectNode node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
-                ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
-
-        // Commit an edit so the history has more than the empty baseline.
-        ProjectSpace space = node.open();
-        ModelElementId libraryId = elementOfType(space.project(), "Library");
-        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
-        Version committed = service.commit(projectId, "trunk",
-                new ChangePackage(List.of((AbstractOperation) new AttributeOperation(libraryId, "name", null, "Renamed")), log), log);
-        assertNotNull(committed);
-
-        RepositoryGateway gateway = session.repositories();
-        SessionId sessionId = session.connection().session().orElseThrow().session();
+        Shared shared = bootShareAndCommit("export-scenario");
+        RepositoryGateway gateway = shared.gateway();
+        SessionId sessionId = shared.sessionId();
+        RepositoryService service = shared.service();
+        String projectId = shared.projectId();
+        Version committed = shared.committed();
 
         // Export the full history, round-trip it through a file (as the handlers do).
         byte[] bundle = gateway.exportHistory(sessionId, projectId);
@@ -135,6 +119,107 @@ public class HistoryExportImportLiveTest extends WorkbenchBotTest {
         bot.waitUntil(condition(() -> serverRootHas(tree, projectId) && serverRootHas(tree, importedId),
                 "the original and imported projects did not both appear under the server root"));
         SWTUtils.captureScreenshot("target/screenshots/model-repositories-history-export-import.png");
+    }
+
+    /**
+     * B(iii) over the real stack: a history export bundles the project's {@code .ecore} metamodel, so the file is
+     * self-contained. Exports real server history, packs it with the project's metamodel (as
+     * {@link ExportHistoryHandler} does), round-trips through a file, and confirms the bundle is portable, that unpack
+     * recovers the exact history bytes plus the metamodel, that the bundled bytes alone reconstruct the metamodel's
+     * structure (independent of any registry the importer happens to have), and that importing the unpacked history
+     * still lands the project on the metamodel-agnostic server.
+     */
+    @Test
+    public void bundlesTheProjectsMetamodelIntoASelfContainedHistoryExport() throws Exception {
+        Shared shared = bootShareAndCommit("portable-scenario");
+        RepositoryGateway gateway = shared.gateway();
+        SessionId sessionId = shared.sessionId();
+        RepositoryService service = shared.service();
+        String projectId = shared.projectId();
+
+        byte[] history = gateway.exportHistory(sessionId, projectId);
+        assertNotNull(history);
+        assertFalse("plain server history is not itself a portable bundle", PortableHistoryBundle.isPortable(history));
+
+        // Pack the metamodel alongside the history — the exact assembly the export handler performs.
+        Map<String, byte[]> metamodels = EmfMetamodels.toEcore(EXTLibraryPackage.eINSTANCE);
+        assertTrue("the project's metamodel is bundled by nsURI",
+                metamodels.containsKey(EXTLibraryPackage.eNS_URI));
+        byte[] packed = PortableHistoryBundle.pack(history, metamodels);
+
+        bundleFile = Files.createTempFile("vellum-portable", ".vellumhistory");
+        Files.write(bundleFile, packed);
+        byte[] readBack = Files.readAllBytes(bundleFile);
+        assertTrue("the written file is a portable bundle", PortableHistoryBundle.isPortable(readBack));
+
+        PortableHistoryBundle.Contents contents = PortableHistoryBundle.unpack(readBack);
+        assertTrue("unpack recovers the exact history bytes", Arrays.equals(history, contents.history()));
+        assertTrue("unpack recovers the bundled metamodel",
+                contents.metamodels().containsKey(EXTLibraryPackage.eNS_URI));
+
+        // The bundled bytes alone reconstruct the metamodel — no dependency on a registry the importer already has.
+        EPackage reconstructed = onlyPackage(contents.metamodels().get(EXTLibraryPackage.eNS_URI));
+        assertTrue("the reconstructed metamodel keeps its nsURI",
+                EXTLibraryPackage.eNS_URI.equals(reconstructed.getNsURI()));
+        assertNotNull("the reconstructed metamodel keeps its Library classifier",
+                reconstructed.getEClassifier("Library"));
+
+        // registerInto is a no-op for a client that already has the metamodel (it keeps its own, richer one) — but the
+        // registry can still resolve it, so the imported project is openable.
+        MetamodelRegistry registry = new MetamodelRegistry();
+        assertTrue("the workbench already resolves this metamodel", registry.isRegistered(EXTLibraryPackage.eNS_URI));
+        assertTrue("nothing new is registered when the client already has it",
+                EmfMetamodels.registerInto(registry, contents.metamodels()).isEmpty());
+
+        // The unpacked history still imports onto the metamodel-agnostic server as a fresh project.
+        String importedId = projectId + "-portable";
+        gateway.importHistory(sessionId, importedId, contents.history());
+        assertTrue("the imported project is listed on the server",
+                gateway.listProjects(sessionId).stream().anyMatch(p -> p.projectId().equals(importedId)));
+        assertTrue("the imported trunk history matches the source length",
+                service.getHistory(importedId, "trunk").size() == service.getHistory(projectId, "trunk").size());
+    }
+
+    /** The sole {@link EPackage} in an {@code .ecore} blob, reconstructed from its bytes with no registry involved. */
+    private static EPackage onlyPackage(byte[] ecore) {
+        List<EPackage> packages = EmfMetamodels.fromEcore(ecore);
+        assertTrue("exactly one package in the bundled metamodel", packages.size() == 1);
+        return packages.get(0);
+    }
+
+    /** Boots a secured HTTP server, connects as alice (ADMIN of the shared project), shares a model, and commits once. */
+    private Shared bootShareAndCommit(String base) throws Exception {
+        WorkspaceModel workspace = WorkbenchSession.workspaceModel();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("alice", "pw");
+        SessionManager sessions = new SessionManager(users);
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+        server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
+        RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
+        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+
+        String projectId = uniqueProjectId(workspace, base);
+        provisionLocalModel(workspace, projectId);
+        ProjectNode node = workspace.project(projectId).orElseThrow();
+        UIThreadRunnable.syncExec((VoidResult) () ->
+                ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
+
+        // Commit an edit so the history has more than the empty baseline.
+        ProjectSpace space = node.open();
+        ModelElementId libraryId = elementOfType(space.project(), "Library");
+        LogMessage log = new LogMessage("alice", Instant.EPOCH, "seed");
+        Version committed = service.commit(projectId, "trunk",
+                new ChangePackage(List.of((AbstractOperation) new AttributeOperation(libraryId, "name", null, "Renamed")), log), log);
+        assertNotNull(committed);
+        return new Shared(session, service, session.repositories(),
+                session.connection().session().orElseThrow().session(), projectId, committed);
+    }
+
+    /** Handles from a booted-and-shared fixture, so both round-trip tests share the same setup. */
+    private record Shared(RepositorySession session, RepositoryService service, RepositoryGateway gateway,
+            SessionId sessionId, String projectId, Version committed) {
     }
 
     /** Whether the (single) server root lists a project whose row contains {@code projectId}. */

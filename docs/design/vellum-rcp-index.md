@@ -60,7 +60,9 @@ comparison of the M4 **Model Repositories** view against EMFStore's **EMFStore B
 prioritized roadmap for the gaps. **Roadmap #1–#6 prototyped** (§9.1–§9.6): multi-server roots, per-node
 connect + session-aware handlers, saved-servers registry, Permissions from the project row, project history
 export/import, and certificate management (a managed truststore that gates TLS trust) — each SWTBot- or
-integration-verified. Only Register EPackage (#7, likely won't-do) remains.
+integration-verified. History export is also now **self-contained** — B(iii) (§9.7) bundles the project's `.ecore`
+metamodel so it re-imports on a workbench that lacks it, assembled client-side around the metamodel-agnostic server.
+Only full dynamic-EPackage registration (the rest of #7, likely won't-do) remains.
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated

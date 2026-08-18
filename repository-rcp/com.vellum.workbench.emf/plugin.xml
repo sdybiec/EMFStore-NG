@@ -61,6 +61,25 @@
             <reference definitionId="com.vellum.workbench.workspaceProjectSelected"/>
          </enabledWhen>
       </handler>
+      <!-- Export/Import History (commands declared in com.vellum.workbench.ui): handled here because a self-contained
+           export bundles the project's .ecore metamodel (B(iii)), which needs the workbench metamodel registry. -->
+      <handler
+            commandId="com.vellum.workbench.ui.exportHistory"
+            class="com.vellum.workbench.emf.ExportHistoryHandler">
+         <enabledWhen>
+            <and>
+               <reference definitionId="com.vellum.workbench.isConnected"/>
+               <reference definitionId="com.vellum.workbench.remoteProjectAdmin"/>
+            </and>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.importHistory"
+            class="com.vellum.workbench.emf.ImportHistoryHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.serverNodeConnected"/>
+         </enabledWhen>
+      </handler>
       <handler
             commandId="com.vellum.workbench.emf.openVersion"
             class="com.vellum.workbench.emf.OpenVersionHandler">
