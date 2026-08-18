@@ -74,7 +74,9 @@ seam the EMF layer binds — the same inversion the change-tree icons use), so a
 never had opens after checkout (`MetamodelDistributionLiveTest`, `MetamodelDistributionLiveViewTest`). Those two flows
 now **prefer the server-wide, content-addressed catalog** (B(ii), §9.9) — publishing to it at share, fetching from it on
 checkout, so identical metamodels are stored once across projects — and fall back to the per-project attachment when the
-server has no catalog. Only full dynamic-EPackage registration (the rest of #7, likely won't-do) remains.
+server has no catalog. `RepositoryService.collectCatalogGarbage` reclaims catalog blobs no project references (an
+operator maintenance op, keeping a blob a live metamodel still shares by content address). Only full dynamic-EPackage
+registration (the rest of #7, likely won't-do) remains.
 
 **Runbooks:** [../multi-user-demo.md](../multi-user-demo.md) — demonstrating two clients against one shared server:
 divergent edits → rejected commit → Merge Wizard, plus live auto-update over SSE (one shared server, isolated
