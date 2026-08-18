@@ -2,7 +2,12 @@
 
 Working notes that sit beside [`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md): each takes
 one decision, records the options considered, and says what was built. They are grounded in the source tree, so
-a note and the code it describes stay in step.
+a note and the code it describes stay in step. The architectural *decisions* they turn on are recorded as
+[ADRs](../adr/); these notes are the companion detail.
+
+This page indexes every note by theme. Two families have their own sub-indexes — the Vellum Workbench (RCP)
+drill-downs under [vellum-rcp-index.md](vellum-rcp-index.md), and the rendered one-page HTML versions under
+[`rendered/README.md`](rendered/README.md).
 
 ## Client tiers
 
@@ -44,20 +49,30 @@ Tier A gets true offline because the model is local; the moment the EMF runtime 
 away entirely (C), offline is gone and the gateway becomes the client's only door in. That one invariant is
 what both notes turn on.
 
-## Other notes
+## The headless SDK & metamodel-mapping seams
 
-- **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
-  from a 72-file catch-all into a five-file service facade over seven cohesive sub-packages
-  (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`), the rule for what stays at the
-  top level, and how the two-way persistence coupling is kept as explicit back-imports.
-- **[transport-package-structure.md](transport-package-structure.md)** — the sibling decomposition: how
-  `transport` was split by protocol binding into a five-file shared wire core over `http` and `hessian`, the
-  `top ← http ← hessian` dependency DAG, and why the Hessian white-box tests moved with the code rather than
-  widening its internals to public.
-- **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
-  split from a 39-file catch-all into a four-file control surface over six operator subsystems (`audit`,
-  `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and
-  the three package-private test seams whose white-box tests moved with the code.
+Packaging the client tiers into an embeddable SDK, and the framework-neutral `ModelMapper` seam (ADR 0008) that
+lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All four turn on the
+same six-point structural contract (identity, type, features, containment, ordering, metamodel id).
+
+- **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (ADR 0011). The living
+  status doc for extracting the existing client tiers into one embeddable SDK — the `WorkspaceSdk` façade, the
+  de-static/inject/relocate refactor of the UI-coupled services, the `MetamodelBinding` bundle, and the `vellum-sdk`
+  aggregate. All four implementation phases complete; §3.3 cross-links the runnable example gallery.
+- **[jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md)** — *`ModelMapper<JsonLdDocument>`* (ADR 0009). The
+  identity-first JSON binding: `@id`/`@type`/`@context`/embedding/`@list` mapped onto the neutral graph, and the RDF
+  set-default vs Vellum's ordered-default reconciliation.
+- **[jsonschema-binding-seam.md](jsonschema-binding-seam.md)** — *Making plain JSON Schema first-class (the
+  `JsonBinding` seam).* Where JSON-LD declares identity/type/reference, a schema is the place to declare what raw JSON
+  omits; the layered binding sources (`x-vellum-*` annotations, JSON:API profile, explicit config, positional
+  fallback) that make plain JSON a first-class mapper target.
+- **[emfjson-binding-seam.md](emfjson-binding-seam.md)** — *An EMF-free JSON metamodel from the emfjson shape*
+  (proposal). Whether a variant of Eclipse EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already
+  answers the six-point contract in-band, so the work is severing two Ecore couplings (type-URI naming, positional
+  refs) and supplying an "Ecore-lite in JSON" companion schema — landing as one more source in the `JsonBinding` chain.
+
+## Conflict detection & merge
+
 - **[customizing-conflict-detection.md](customizing-conflict-detection.md)** — adapting conflict detection to
   domain rules via a `FeatureConflictPolicy`: a *relaxed* order-insensitivity rule and a *stricter*
   keyed-uniqueness rule, the latter enforced in two venues (the client merge-time pair rule and the server-side
@@ -73,6 +88,13 @@ what both notes turn on.
   · *"Reservation" here* = a **conflict-detection footprint** (what state an operation claims); distinct from the
   **quota reservations** below (the fleet server's two-phase reserve→confirm/cancel accounting) — same word, two
   unrelated subsystems (`conflict` vs `quota`).
+- **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
+  (CvRDT-on-selected-features).* An opt-in, per-feature convergent-merge policy that resolves selected features by a
+  join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines
+  above.
+
+## Persistence, versioning & history
+
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
   the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the
@@ -84,13 +106,63 @@ what both notes turn on.
   lazy opt-in reencode-on-read) that upgrade a store without ever forcing a rewrite before a read.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
   first CQRS query side).
+
+## Real-time & presence
+
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
-  version-event delivery.
+  version-event delivery (the fan-out behind auto-update).
+- **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
+  presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
+  "also here" co-editing decoration.
+
+## Modeling & project structure
+
 - **[reserved-structure-metamodel.md](reserved-structure-metamodel.md)** — naming & hierarchy for models within
-  a project.
+  a project (the reserved directory-like structure over the neutral graph).
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
+
+## Package structure (decompositions)
+
+- **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
+  from a 72-file catch-all into a five-file service facade over seven cohesive sub-packages
+  (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`), the rule for what stays at the
+  top level, and how the two-way persistence coupling is kept as explicit back-imports.
+- **[transport-package-structure.md](transport-package-structure.md)** — the sibling decomposition: how
+  `transport` was split by protocol binding into a five-file shared wire core over `http` and `hessian`, the
+  `top ← http ← hessian` dependency DAG, and why the Hessian white-box tests moved with the code rather than
+  widening its internals to public.
+- **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
+  split from a 39-file catch-all into a four-file control surface over six operator subsystems (`audit`,
+  `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and
+  the three package-private test seams whose white-box tests moved with the code.
+
+## Operations & readiness
+
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
   backlog in **[production-readiness-checklist.md](production-readiness-checklist.md)**.
+
+## The Vellum Workbench (Eclipse RCP)
+
+The reference Tier A frontend. This family has its own sub-index:
+
+- **[vellum-rcp-index.md](vellum-rcp-index.md)** — the specification index: the master
+  [vellum-rcp-application.md](vellum-rcp-application.md) plus one drill-down per milestone (M0–M11 — scaffolding,
+  EMF onboarding, local server + ACL, share/checkout, commit/update, merge wizard, history browser, file
+  attachments, developer perspective, packaging & tests), and the standalone notes
+  ([model-repositories-vs-emfstore comparison](vellum-rcp-model-repositories-vs-emfstore.md), the
+  [tree-based history browser](vellum-rcp-history-browser-tree.md), the
+  [startup font pre-warm](vellum-rcp-startup-font-prewarm.md)).
+
+## Specifications & references
+
+- **[vellum-offline-client.md](vellum-offline-client.md)** — *Specification: Vellum Offline Client.* The
+  offline-first client architecture (ADR 0006) the SDK notes build on.
+- **[../EMFStore-NG-Specification.md](../EMFStore-NG-Specification.md)** — the master specification these notes
+  sit beside.
+- **[../adr/](../adr/)** — the architecture decision records the notes are the companion detail to.
+
+## Testing
+
 - **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
