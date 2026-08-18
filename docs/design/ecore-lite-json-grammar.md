@@ -351,6 +351,60 @@ A `Book`'s `reviewer` points at an element typed by the imported class — its i
 { "@id": "p1", "type": "org:Person", "fullName": "Ada Lovelace", "email": "ada@example.org" }
 ```
 
+## Feature maps — ordered mixed content
+
+A **feature map** is EMF's mechanism for *mixed content*: a single feature holding an **ordered, heterogeneous**
+sequence where each entry belongs to one of several *member* features — the interleaving of text and elements in
+document-like models (`"The " <b>quick</b> " fox"`), or an XSD group. Vellum already versions this natively — the core
+stores each entry as a `FeatureMapEntry(memberFeature, value)` and edits the sequence with an index-addressed
+`FeatureMapOperation` (add / remove) plus a `FeatureMapMoveOperation` — so the grammar only has to *declare* the map and
+its members, and the instance only has to render the ordered entry list.
+
+**Declaration** — a third feature kind, discriminated by a `featureMap` key (alongside `attr` and `ref`). Its value is a
+name-keyed map of **members**; each member is a datatype `attr` or an object `ref` (optionally `containment`) — exactly
+the two entry-value kinds a `FeatureMapEntry` carries. Members take *no* multiplicity or policy modifiers: the map is the
+ordered container, so cardinality and ordering live on the map, not the member.
+
+```json
+"Paragraph": {
+  "features": {
+    "content": {
+      "featureMap": {
+        "text":     { "attr": "string" },
+        "bold":     { "ref": "Bold",     "containment": true },
+        "emphasis": { "ref": "Emphasis", "containment": true }
+      }
+    }
+  }
+}
+```
+
+**Instance encoding** — the feature-map feature's value is an **ordered array of single-key objects**, each
+`{ "<member>": <value> }`. Order is global across the array (that is the whole point of mixed content), and the value is
+a scalar for an `attr` member, or a nested object / `{ "$ref": … }` for a `ref` member — the same value forms ordinary
+features use. Each array element is exactly one `FeatureMapEntry`:
+
+```json
+"content": [
+  { "text": "The " },
+  { "bold": { "@id": "b1", "type": "Bold", "weight": 700 } },
+  { "text": " quick " },
+  { "emphasis": { "@id": "e1", "type": "Emphasis" } },
+  { "text": " fox." }
+]
+```
+
+**Merge.** A feature map is inherently ordered, so its entries diff and merge through the index-addressed
+`FeatureMapOperation`/`FeatureMapMoveOperation` the core already provides — a `move` preserves a repositioned entry (and
+any element it contains) rather than delete-then-re-add. There is no `conflict` knob: `unordered` would contradict mixed
+content, and `keyed` does not apply to a heterogeneous sequence.
+
+**What stays out.** EMF's projected *derived* views of a map (the `text`/`elements` accessors that filter it) are a
+read convenience, not storage — the map is authoritative, so they are not declared (like any derived feature). And
+**open / wildcard content** — the `##other` / `##any` wildcards that let a map hold elements from *any* type — is the
+reserved sub-edge: the named-member map above is the drafted form; a wildcard member (a map that accepts unknown
+element types) would need an open-content escape hatch and is left for a later revision.
+
 ## The grammar as a JSON Schema meta-schema
 
 The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
@@ -358,8 +412,9 @@ The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
 a well-formed metamodel?" is a machine check rather than prose. The meta-schema encodes the whole shape: the closed
 top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` `const` pinning the dialect, the built-in
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
-`oneOf[attribute, reference]` where each branch is a closed object requiring `attr` xor `ref`, so a feature carrying both
-or neither is invalid. The `conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
+`oneOf[attribute, reference, featureMap]` where each branch is a closed object requiring exactly one of `attr` / `ref` /
+`featureMap`, so a feature carrying more than one, or none, is invalid (a feature-map member is likewise a closed
+`attr`-or-`ref` shape). The `conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
 `keyed:<attr>` / `join:<lattice>` forms; `bounds` is a two-item tuple whose upper is a positive integer or `"*"`; and a
 `typeRef` is `pattern`-checked to the local-or-qualified shape (`Type` or `alias:Type`), while `opposite` is a bare
 identifier — so a cross-metamodel `opposite` is rejected structurally.
@@ -377,10 +432,9 @@ document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a 
 
 ## Reserved / out of scope for v1
 
-- **Feature maps / mixed content.** EMF's `EFeatureMapEntry` (and emfjson's EMF-shaped encoding of it) is the sharpest
-  edge. Vellum *has* `FeatureMapOperation`, so it can round-trip — but the neutral JSON rendering is not drafted here. A
-  `"featureMap"` feature kind grouping a set of member features is the forward hook; **v1 declares mixed content out of
-  scope** rather than under-specifying it.
+- **Open / wildcard content.** The named-member feature map above is drafted; a *wildcard* map — EMF's `##other` /
+  `##any` open content, which admits elements of types the metamodel does not enumerate — is the reserved sub-edge, since
+  it needs an open-content escape hatch that the closed member map deliberately lacks.
 - **Cross-*project* references.** A `$ref` into a *different* checked-out project (not merely a different *metamodel* —
   those are covered above by `imports`) is a separate, larger feature (referential integrity across repositories) and is
   out of scope. So is a *bidirectional* cross-metamodel reference, which would need the imported metamodel to declare the
@@ -394,8 +448,9 @@ It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`e
 vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
 declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
 and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
-Ecore-lite document, and the `imports` / qualified-name syntax for cross-metamodel type reuse. It does **not** implement
-the loader's semantic checks (cross-reference resolution, cycle detection, concreteness), settle the feature-map
-rendering, define cross-*project* references, or specify the distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
+Ecore-lite document, the `imports` / qualified-name syntax for cross-metamodel type reuse, and the feature-map
+rendering for ordered mixed content. It does **not** implement the loader's semantic checks (cross-reference resolution,
+cycle detection, concreteness), settle open/wildcard content, define cross-*project* references, or specify the
+distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
 decision. The grammar's own rule keeps
 it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**

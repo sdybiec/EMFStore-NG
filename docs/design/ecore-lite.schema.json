@@ -117,10 +117,47 @@
     },
 
     "feature": {
-      "description": "Exactly one of attribute (has `attr`) or reference (has `ref`); the closed shapes make a feature carrying both, or neither, invalid.",
+      "description": "Exactly one of attribute (has `attr`), reference (has `ref`), or feature map (has `featureMap`); the closed shapes make a feature carrying more than one, or none, invalid.",
       "oneOf": [
         { "$ref": "#/$defs/attribute" },
-        { "$ref": "#/$defs/reference" }
+        { "$ref": "#/$defs/reference" },
+        { "$ref": "#/$defs/featureMap" }
+      ]
+    },
+
+    "featureMap": {
+      "description": "A feature holding an ORDERED, heterogeneous sequence of (member feature, value) entries — EMF mixed content / group features. The member map names each channel and types its value; the map itself is the storage. Cardinality is the map's ordering, so members carry no many/bounds; ordering is always significant, so no per-member conflict policy.",
+      "type": "object",
+      "required": ["featureMap"],
+      "additionalProperties": false,
+      "properties": {
+        "featureMap": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "$ref": "#/$defs/member" }
+        }
+      }
+    },
+
+    "member": {
+      "description": "One channel of a feature map: a datatype attribute (`attr`) or an object reference (`ref`, optionally `containment`). No multiplicity or policy modifiers — those belong to the map, not the member.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["attr"],
+          "additionalProperties": false,
+          "properties": { "attr": { "$ref": "#/$defs/typeRef" } }
+        },
+        {
+          "type": "object",
+          "required": ["ref"],
+          "additionalProperties": false,
+          "properties": {
+            "ref": { "$ref": "#/$defs/typeRef" },
+            "containment": { "type": "boolean" }
+          }
+        }
       ]
     },
 
