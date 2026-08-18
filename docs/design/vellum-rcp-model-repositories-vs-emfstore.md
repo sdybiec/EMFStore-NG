@@ -390,6 +390,19 @@ already has the metamodel keeps its own. `HistoryExportImportLiveTest.bundlesThe
 unpack recovers the exact history bytes plus the metamodel, the bundled bytes alone reconstruct the metamodel's
 structure (no registry involved), and the unpacked history still imports onto the metamodel-agnostic server.
 
+`SelfContainedHistoryLiveTest` (RCP) then shows it in the **live** Model Repositories view, using a *dynamic* metamodel
+(`http://vellum.test/selfcontained/1.0`) that is **absent from the global registry** — so "a workbench that lacks the
+metamodel" is literally true, not staged. It shares a project of that type, exports and packs it to a
+`.vellumhistory` file (asserting the file on disk `isPortable`), proves a fresh `MetamodelRegistry` that could **not**
+resolve the metamodel gains it — with its `Note` structure — from the file alone, imports the history onto the
+metamodel-agnostic server, and captures both the original and the self-contained copy under the server root:
+
+![The live Model Repositories view after a self-contained export/import round-trip: under the server root localhost:36639, the original "notes-scenario (checked out)" and its re-imported "notes-scenario-shared" both appear — the copy was imported from a .vellumhistory file that carried its dynamic metamodel, on a workbench that did not otherwise have it.](images/model-repositories-self-contained-history.png)
+
+*Self-contained history in the live view — a project on a dynamic metamodel the workbench does not have is exported to a
+portable `.vellumhistory` file that carries the metamodel, then re-imported (`notes-scenario-shared`) with the metamodel
+registered from the file alone (`SelfContainedHistoryLiveTest`).*
+
 **Deferred:** the metamodel is bundled by value on every export — no de-duplication against what the importer already
 has (the importer decides at register time instead); and persistence of a newly registered metamodel is best-effort.
 
