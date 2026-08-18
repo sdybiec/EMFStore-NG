@@ -141,7 +141,7 @@
     },
 
     "member": {
-      "description": "One channel of a feature map: a datatype attribute (`attr`) or an object reference (`ref`, optionally `containment`). No multiplicity or policy modifiers — those belong to the map, not the member.",
+      "description": "One channel of a feature map: a datatype attribute (`attr`), an object reference (`ref`, optionally `containment`), or a wildcard (`any`) that contains elements of any allowed type. No multiplicity or policy modifiers — those belong to the map, not the member.",
       "oneOf": [
         {
           "type": "object",
@@ -157,8 +157,19 @@
             "ref": { "$ref": "#/$defs/typeRef" },
             "containment": { "type": "boolean" }
           }
+        },
+        {
+          "type": "object",
+          "required": ["any"],
+          "additionalProperties": false,
+          "properties": { "any": { "$ref": "#/$defs/wildcard" } }
         }
       ]
+    },
+
+    "wildcard": {
+      "description": "An open-content namespace constraint (a metamodel is the namespace): ##any (any resolvable type), ##other (only imported metamodels' types), ##local (only this metamodel's types). The entry element carries its own `type`; that it satisfies the constraint and resolves is a loader check.",
+      "enum": ["##any", "##other", "##local"]
     },
 
     "attribute": {

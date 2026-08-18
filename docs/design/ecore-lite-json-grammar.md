@@ -399,11 +399,36 @@ features use. Each array element is exactly one `FeatureMapEntry`:
 any element it contains) rather than delete-then-re-add. There is no `conflict` knob: `unordered` would contradict mixed
 content, and `keyed` does not apply to a heterogeneous sequence.
 
-**What stays out.** EMF's projected *derived* views of a map (the `text`/`elements` accessors that filter it) are a
-read convenience, not storage — the map is authoritative, so they are not declared (like any derived feature). And
-**open / wildcard content** — the `##other` / `##any` wildcards that let a map hold elements from *any* type — is the
-reserved sub-edge: the named-member map above is the drafted form; a wildcard member (a map that accepts unknown
-element types) would need an open-content escape hatch and is left for a later revision.
+**Open content — a wildcard member.** Alongside named members, a map may hold a **wildcard** member that admits
+elements of *any* allowed type — EMF's `xsd:any` open content. It is a third member shape, `{ "any": <constraint> }`,
+where the constraint borrows XSD's namespace tokens with a metamodel standing in for a namespace: `##local` (only this
+metamodel's types), `##other` (only imported metamodels' types), `##any` (either). Because the type is *not* pinned by
+the metamodel, the **entry element carries its own `type`** — which the loader checks against the constraint and
+resolves (qualified names reach imported metamodels exactly as elsewhere):
+
+```json
+"content": {
+  "featureMap": {
+    "text": { "attr": "string" },
+    "any":  { "any": "##other" }
+  }
+}
+```
+
+```json
+"content": [
+  { "text": "See also: " },
+  { "any": { "@id": "x1", "type": "org:Person", "fullName": "Ada Lovelace" } }
+]
+```
+
+A wildcard member contains its elements (open content is containment), and it merges through the same index-addressed
+feature-map operations — nothing about the ordered-sequence story changes; only the *type* of an entry's element is
+open rather than fixed. What stays out is genuinely *schemaless* content — an element whose type resolves to no
+metamodel at all — which cannot be a typed Vellum element and belongs on the untyped/positional fallback, not here.
+
+**What stays out otherwise.** EMF's projected *derived* views of a map (the `text`/`elements` accessors that filter it)
+are a read convenience, not storage — the map is authoritative, so they are not declared (like any derived feature).
 
 ## The grammar as a JSON Schema meta-schema
 
@@ -414,7 +439,8 @@ top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` 
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
 `oneOf[attribute, reference, featureMap]` where each branch is a closed object requiring exactly one of `attr` / `ref` /
 `featureMap`, so a feature carrying more than one, or none, is invalid (a feature-map member is likewise a closed
-`attr`-or-`ref` shape). The `conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
+`attr` / `ref` / `any` shape, the wildcard's constraint pinned to the `##local` / `##other` / `##any` tokens). The
+`conflict` string is `pattern`-checked against the known `ordered` / `unordered` /
 `keyed:<attr>` / `join:<lattice>` forms; `bounds` is a two-item tuple whose upper is a positive integer or `"*"`; and a
 `typeRef` is `pattern`-checked to the local-or-qualified shape (`Type` or `alias:Type`), while `opposite` is a bare
 identifier — so a cross-metamodel `opposite` is rejected structurally.
@@ -432,9 +458,11 @@ document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a 
 
 ## Reserved / out of scope for v1
 
-- **Open / wildcard content.** The named-member feature map above is drafted; a *wildcard* map — EMF's `##other` /
-  `##any` open content, which admits elements of types the metamodel does not enumerate — is the reserved sub-edge, since
-  it needs an open-content escape hatch that the closed member map deliberately lacks.
+- **Schemaless content and open *attributes*.** The feature-map wildcard member (`any`) covers open *element* content of
+  any resolvable type. What remains reserved is genuinely *schemaless* content — an element whose type resolves to no
+  metamodel (that is the untyped/positional fallback, not a typed feature) — and EMF's `anyAttribute` (open
+  *attributes*, undeclared datatype keys on a class), which would loosen a class's closed feature set and is a separate
+  decision.
 - **Cross-*project* references.** A `$ref` into a *different* checked-out project (not merely a different *metamodel* —
   those are covered above by `imports`) is a separate, larger feature (referential integrity across repositories) and is
   out of scope. So is a *bidirectional* cross-metamodel reference, which would need the imported metamodel to declare the
@@ -450,7 +478,7 @@ declaration, and the conflict-policy hook — enough that an `EmfJson` binding c
 and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
 Ecore-lite document, the `imports` / qualified-name syntax for cross-metamodel type reuse, and the feature-map
 rendering for ordered mixed content. It does **not** implement the loader's semantic checks (cross-reference resolution,
-cycle detection, concreteness), settle open/wildcard content, define cross-*project* references, or specify the
+cycle detection, concreteness, wildcard-constraint satisfaction), settle schemaless content or open attributes, define cross-*project* references, or specify the
 distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
 decision. The grammar's own rule keeps
 it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**

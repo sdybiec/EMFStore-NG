@@ -77,9 +77,10 @@ same six-point structural contract (identity, type, features, containment, order
   refuses to grow past them, with a worked ExtendedLibrary example, a per-feature conflict-policy hook, and an
   `imports` / qualified-name (`alias:Type`) syntax for cross-metamodel type reuse, and a `featureMap` feature kind that
   renders EMF ordered mixed content as an array of single-key `{member: value}` entries (mapping onto the core's
-  `FeatureMapEntry` / `FeatureMapOperation`). The grammar is itself expressed as a JSON Schema meta-schema —
-  [`ecore-lite.schema.json`](ecore-lite.schema.json) — verified to accept the worked examples (cross-metamodel pair and
-  feature-map declaration) and reject malformed documents.
+  `FeatureMapEntry` / `FeatureMapOperation`), including a wildcard `any` member (`##local`/`##other`/`##any`) for open
+  content. The grammar is itself expressed as a JSON Schema meta-schema — [`ecore-lite.schema.json`](ecore-lite.schema.json)
+  — verified to accept the worked examples (cross-metamodel pair, feature maps, wildcard members) and reject malformed
+  documents.
 
 ## Conflict detection & merge
 
