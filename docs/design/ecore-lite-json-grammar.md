@@ -456,6 +456,28 @@ The meta-schema is verified against this note's own example: the ExtendedLibrary
 document with a wrong `$grammar`, an unknown top-level key, a bad identifier, a both-`attr`-and-`ref` feature, an
 `attr`-less feature, a bad `conflict`, and a zero upper bound is rejected with a distinct error at each site.
 
+## Distribution — the artifact envelope
+
+An Ecore-lite metamodel ships through the **same** seam that distributes any metamodel: it is a
+[`MetamodelArtifact`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelArtifact.java)`(metamodelId, format, bytes)`
+published to the server's catalog / per-project attachment (Option&nbsp;B), which a peer fetches on checkout and a
+[`MetamodelBindingProvider`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/mapping/MetamodelBindingProvider.java)
+recognizes by `format` and parses. It needs one thing an `.ecore` already has — a **format tag** — so a provider can
+tell *whether it can parse the bytes without opening them*:
+
+| | value |
+|---|---|
+| `MetamodelArtifact.format` | `"ecore-lite-json"` (alongside the existing `MetamodelArtifact.ECORE = "ecore"`) |
+| media type (HTTP `Content-Type` from the catalog) | `application/vnd.vellum.ecore-lite+json` (the `+json` structured-syntax suffix lets generic tooling treat it as JSON) |
+| file extension | `.ecore-lite.json` |
+
+The `format` tag / media type is the **out-of-band envelope**; the document's own `$grammar` is its **in-band** dialect
+version — the same two-level scheme `.ecore` (envelope) and the Ecore XML's nsURI (in-band) already use. `metamodelId`
+on the artifact is the document's `id`. No new distribution machinery: the future Ecore-lite / `EmfJson`
+`MetamodelBindingProvider` claims `bind(artifact)` when `format` is `"ecore-lite-json"` and returns empty otherwise, so
+the `ServiceLoader` fan-out routes each artifact to the one provider that understands it — exactly as the EMF provider
+claims `"ecore"` today.
+
 ## Reserved / out of scope for v1
 
 - **Schemaless content and open *attributes*.** The feature-map wildcard member (`any`) covers open *element* content of
@@ -476,9 +498,9 @@ It drafts the **grammar**: the document skeleton (`$grammar`/`id`/`datatypes`/`e
 vocabulary and custom-datatype form, the class/feature model with its full modifier set and defaults, the identity
 declaration, and the conflict-policy hook — enough that an `EmfJson` binding could resolve every feature kind against it
 and a validator could check an instance — plus the [meta-schema](ecore-lite.schema.json) that formally validates an
-Ecore-lite document, the `imports` / qualified-name syntax for cross-metamodel type reuse, and the feature-map
-rendering for ordered mixed content. It does **not** implement the loader's semantic checks (cross-reference resolution,
-cycle detection, concreteness, wildcard-constraint satisfaction), settle schemaless content or open attributes, define cross-*project* references, or specify the
-distribution artifact's media type. Those are the module's real work; this fixes the shape so each is an incremental
-decision. The grammar's own rule keeps
-it honest: **declare exactly the six facts the contract needs, and refuse to grow past them.**
+Ecore-lite document, the `imports` / qualified-name syntax for cross-metamodel type reuse, the feature-map rendering for
+ordered mixed content (with wildcard open content), and the distribution `format` tag / media type. It does **not**
+implement the loader's semantic checks (cross-reference resolution, cycle detection, concreteness, wildcard-constraint
+satisfaction), settle schemaless content or open attributes, or define cross-*project* references. Those are the
+module's real work; this fixes the shape so each is an incremental decision. The grammar's own rule keeps it honest:
+**declare exactly the six facts the contract needs, and refuse to grow past them.**
