@@ -1,11 +1,12 @@
 # An offline multi-user torture / stress test harness
 
-**Status:** proposed (design note). Nothing built yet — this records the options and the seams a harness would
-stand on. Its whole substrate already exists as headless, injectable pieces (the offline-first client runtime,
-the operation algebra, the conflict/merge engine, the in-process server), and several existing tests are two-thirds
-of the way there ([`ConcurrencyInvariantTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/server/ConcurrencyInvariantTest.java),
+**Status:** design note + **Tier-A skeleton prototyped and green.** This records the options and the seams a
+harness stands on. Its whole substrate already exists as headless, injectable pieces (the offline-first client
+runtime, the operation algebra, the conflict/merge engine, the in-process server), and several existing tests are
+two-thirds of the way there ([`ConcurrencyInvariantTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/server/ConcurrencyInvariantTest.java),
 [`TwoClientSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/TwoClientSyncTest.java),
-the [harvest](emfstore-test-harvest.md) corpus). This note names what to reuse and what to add.
+the [harvest](emfstore-test-harvest.md) corpus). The **recommended-shape spine is built** — see
+[§Prototype status](#prototype-status).
 
 **Related:** [emfstore-test-harvest.md](emfstore-test-harvest.md) (the difficulty corpus a harness seeds from),
 [vellum-offline-client.md](vellum-offline-client.md) / [ADR 0006](../adr/0006-offline-first-client-architecture.md)
@@ -223,6 +224,33 @@ Share one `RepositoryService(new InMemoryPersistenceProvider()).withNotification
 auto-update; simulate a crash by discarding the actor and calling
 `ProjectSpace.recover(dir, service.checkoutVersion(id, cachedBase).project())`. Nothing is asynchronous unless you
 choose Tier C / mode 3b.
+
+## Prototype status
+
+The Tier-A spine is built and green under
+[`repository-integration-tests/.../it/torture/`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/)
+— the six pieces of the recommended shape, in ~350 lines:
+
+- **`ScenarioSpec`** — the seeded, configurable run description (clients / rounds / edits / model size / sync
+  probability / seed), with wither knobs.
+- **`LogicalScheduler`** — `plan(spec)` returns the whole interleaving as a flat `List<Step>`, a pure function of the
+  seed (so it is already replay-ready; shrinking is the next increment).
+- **`ClientActor`** — the Tier-A trio (`ProjectSpace` + `ApiChangeRecorder` + `SynchronizationController`) with the
+  optimistic-commit-**with-rebase** loop (`PreferLocalPolicy` on `REJECTED`) that drives divergent actors back to one
+  history.
+- **`TortureHarness`** — shares a seeded `GutenbergFixture.small(...)` model on one in-process
+  `RepositoryService(InMemoryPersistenceProvider)`, checks out N actors, runs the plan, drains everyone to a common
+  head, and invokes the oracle. Single-threaded, wall-clock-free, seed-deterministic.
+- **`ConvergenceOracle`** — asserts every drained actor's `Project` equals a fresh `checkout(head)` (the headline
+  convergence invariant; `InMemoryProject` has value equality).
+- **`TierATortureTest`** — convergence across six seeds, a deep-divergence ("offline longer") case, and a
+  `-Dvellum.torture=true`-gated soak (8 clients × 60 rounds × 50 seeds, ~2.4 s).
+
+What this locks in is the spine — *seed → schedule → actors over a shared server → convergence oracle* — with the
+default-cases running in ~1 s. What is deliberately still stubbed maps onto the options above: the literal offline
+seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the EMF driver, the richer op-type
+generator (only attribute edits so far), crash/restart via `enableDurability`, real-thread contention (3b), the
+HTTP/JDBC substrate tiers (C/D), and the serial-replay reference + INV-* oracles are the follow-on increments.
 
 ## Risks & considerations
 

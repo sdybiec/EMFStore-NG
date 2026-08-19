@@ -1,0 +1,68 @@
+package com.humanfactor.emf.repository.it.torture;
+
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.it.client.GutenbergFixture;
+import com.humanfactor.emf.repository.it.torture.LogicalScheduler.Step;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Wires the Tier-A spine together and runs one scenario end to end (design note §"Recommended shape"): share a
+ * seeded model on one in-process server, check out N {@link ClientActor}s, execute the seeded
+ * {@link LogicalScheduler} plan, drain everyone to a common head, and assert convergence with the
+ * {@link ConvergenceOracle}. Everything is single-threaded, wall-clock-free, and a pure function of
+ * {@link ScenarioSpec#seed()} — so a failure reproduces from the seed.
+ */
+final class TortureHarness {
+
+    static final String PROJECT_ID = "torture";
+
+    /** A small run summary (grows into the design note's per-run report / diagnostics trace). */
+    record Result(int steps, int totalCommits, int totalRebases) {}
+
+    private TortureHarness() {
+    }
+
+    static Result run(ScenarioSpec spec) throws Exception {
+        // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
+        // enabling fact"). Seed it with a synthetic Gutenberg library.
+        GutenbergFixture fixture = GutenbergFixture.small(spec.books());
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        service.share(PROJECT_ID, fixture.baseProject().copy(),
+                new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
+
+        List<ClientActor> actors = new ArrayList<>(spec.clients());
+        for (int i = 0; i < spec.clients(); i++) {
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service));
+        }
+
+        // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().
+        long clock = 2_000;
+        for (Step step : LogicalScheduler.plan(spec)) {
+            ClientActor actor = actors.get(step.actor());
+            switch (step.action()) {
+                case EDIT -> actor.edit(fixture, spec.editsPerRound(), step.editSeed());
+                case SYNC -> actor.sync(new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "round sync"));
+            }
+        }
+
+        // Final drain: commit any still-divergent (deferred/"offline") actor, rebasing onto head, then pull
+        // everyone forward to the single common head so the oracle can compare.
+        for (ClientActor actor : actors) {
+            actor.sync(new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "final sync"));
+        }
+        for (ClientActor actor : actors) {
+            actor.drainToHead();
+        }
+
+        ConvergenceOracle.assertConverged(service, PROJECT_ID, actors);
+
+        int commits = actors.stream().mapToInt(ClientActor::commits).sum();
+        int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
+        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases);
+    }
+}
