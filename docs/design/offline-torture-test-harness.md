@@ -287,13 +287,30 @@ Widening past attribute edits immediately turned up two things — the harness w
    (two clients add the same value → converge to `[x, x]`); full `repository-core` suite green.
 
    **2b — ordered-sequence duplicate convergence (still open).** With 2a fixed, the counts converge, but a harder soak
-   (the generator relaxed to allow duplicates, 8×60×50) still finds an **ordering** divergence: a multi-attribute list
-   ending `[kw-1, kw-4, …]` on one replica and `[kw-4, kw-1, …]` on another — same multiset, different order. Concurrent
-   *inserts* into an ordered list with **indistinguishable (duplicate) values** have no total order under an
-   operation-based rebase (reverse→apply→re-apply) that does not transform indices — a distinct, deeper problem from 2a
-   (adds are untouched by the fix). Resolving it needs merge-level sequence reconciliation (OT-style index transform, a
-   CRDT sequence, or a per-feature keyed/uniqueness policy that forbids duplicates). Until then the generator keeps its
-   unique-valued model so the convergence suite stays green, and 2b is the next tracked follow-up.
+   (the generator relaxed to allow duplicates) still finds an **ordering** divergence: same multiset, different order —
+   e.g. head `[x, x, x, y]` but a replica `[y, x, x, x]`.
+
+   **Diagnosis (investigated).** The operations carry **absolute indices** (`add@i`, `move i→j`) recorded against the
+   client's local list; the operation-based rebase (reverse local → apply incoming → re-apply local) re-applies them at
+   those indices **without transforming** them against the concurrent inserts/moves that reshaped the list — the problem
+   operational transformation (OT) or a CRDT sequence (position identifiers instead of indices) solves. Two confirmations
+   from the probe: declaring the feature **`unordered`** via `FeatureConflictPolicy` does *not* converge it (that only
+   lowers conflict *severity* in detection; stored order is still compared with order-sensitive `List.equals`); and the
+   divergence is **allocation-order dependent** — the merge/conflict path keys operations by identity
+   (`IdentityHashMap`), so a seed that diverges inside a long search often *converges* when replayed in isolation (a
+   Heisenbug). A gated reproduction is
+   [`OrderedListConvergenceKnownIssueTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/OrderedListConvergenceKnownIssueTest.java)
+   (`-Dvellum.probe=true`): it searches interleavings and reports the first that fails; off by default (a diagnosis
+   tool, not a CI assertion).
+
+   **Fix landscape (decision-gated — larger than 2a).** Two threads: **(1) determinism** — make the merge independent of
+   object-identity order (replace `IdentityHashMap` iteration in the merge/detection path with stable ordering), so the
+   outcome is reproducible; then **(2) sequence convergence** — add index transformation (OT) or a CRDT sequence so
+   concurrent reordering converges, since determinism alone does not (independent replicas still merge different op
+   sets). A CvRDT `join` on the feature ([join-merge-policy-seam.md](join-merge-policy-seam.md)) is the nearest existing
+   seam but does not yet cover ordered sequences. This is a genuine architectural change; it is documented and gated on a
+   direction decision rather than patched. Until then the generator keeps its unique-valued model so the convergence
+   suite stays green.
 
 ## Risks & considerations
 
