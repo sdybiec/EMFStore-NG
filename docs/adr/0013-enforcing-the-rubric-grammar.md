@@ -31,8 +31,12 @@ All four seams are realized. The validation logic lives once and is invoked at e
   `CommitResult.INVALID` with violations and never contacts the server.
 - **Server trust boundary (reject, opt-in per project).** `RepositoryService.withConformance(ConformanceRegistry)`
   validates the resulting state at `commit.validate` and rejects with `ValidationException` and no state change; the
-  server stays metamodel-agnostic (it holds the registry, not a metamodel). Metamodel-artifact distribution/persistence
-  for the server (so a governed project's schema travels with it) remains the follow-on noted under Option E below.
+  server stays metamodel-agnostic (it holds the registry, not a metamodel). **Self-provisioned** from a shipped
+  artifact via `withConformanceFactory(ConformanceValidatorFactory)`: a client uploads the project's `rubric-json`
+  at share (`uploadMetamodel`, ADR 0008 Option B), and the server reconstructs the validator from those stored,
+  opaque bytes through the injected factory (cached per metamodel id) — so a governed project is enforced from the
+  schema that travelled with it, with no per-project registration. The remaining glue is client-side: having a
+  binding auto-upload `metamodelArtifact()` at share (today the upload is an explicit call).
 
 ## Context
 
@@ -122,11 +126,14 @@ before `commit()`, reject posture, with diagnostics. Well-placed: the client hol
 `SynchronizationController` is already the choke point; the failure is seen by one author pre-share, so reject is safe.
 Catches everything the validator can, at the last moment.
 
-**E — server trust-boundary validation (deferred; opt-in if adopted).** Run the validator inside `commit.validate`.
-The only option that defends against a buggy or malicious client and guarantees conformance-at-rest. Heaviest change:
-the server must hold the metamodel (feasible — the `rubric-json` artifact already ships), which breaks its deliberately
-metamodel-agnostic contract and adds schema-version-skew and per-commit cost. If adopted, make it **per-project opt-in**
-and validate against the pinned metamodel version, so tightening a schema cannot brick existing repositories.
+**E — server trust-boundary validation (implemented, opt-in).** Runs the validator inside `commit.validate` — the only
+option that defends against a buggy or malicious client and guarantees conformance-at-rest. The server stays
+metamodel-agnostic: `withConformance` registers validators per project, or `withConformanceFactory` reconstructs one
+from the project's **stored** `rubric-json` artifact (uploaded at share via `uploadMetamodel`, cached per metamodel id)
+— so a governed project self-provisions from the schema that shipped with it, no per-project registration. Per-project
+opt-in and off by default, so the agnostic contract holds for ungoverned projects; the per-commit cost falls only on
+governed ones. Schema-version skew is bounded by treating a metamodel id as immutable (a new schema is a new id, hence
+a fresh cache entry), so tightening a schema means a new id rather than bricking existing data.
 
 **Rejected framing — enforce inside the operation algebra / neutral core.** Would violate the schema-free core
 ([ADR 0008](0008-framework-neutral-model-mapper-seam.md)) and couple every binding family to Rubric. The operations stay

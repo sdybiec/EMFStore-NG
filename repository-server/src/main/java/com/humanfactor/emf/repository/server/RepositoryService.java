@@ -24,9 +24,11 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.ValidationException;
+import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.validation.ConformanceRegistry;
+import com.humanfactor.emf.repository.validation.ConformanceValidatorFactory;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -38,6 +40,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service-interface skeleton (spec §3.1, §6.3): the remote-facing operations a client
@@ -59,6 +63,8 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private TagStore tags = new InMemoryTagStore();
     private CommitValidator validator = new CommitValidator();
     private ConformanceRegistry conformance = ConformanceRegistry.EMPTY; // opt-in per project (ADR 0013 step 4)
+    private ConformanceValidatorFactory conformanceFactory = ConformanceValidatorFactory.NONE; // from stored artifacts
+    private final Map<String, Optional<ModelValidator>> artifactValidators = new ConcurrentHashMap<>(); // by metamodel id
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
@@ -83,6 +89,20 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public RepositoryService withConformance(ConformanceRegistry conformance) {
         this.conformance = conformance;
+        return this;
+    }
+
+    /**
+     * Installs the factory that reconstructs a project's conformance validator from its <b>stored metamodel artifact</b>
+     * — the bytes a client uploaded at share ({@link #uploadMetamodel}) — so a governed project is enforced from the
+     * schema that travelled with it, without registering a validator per project (ADR 0013 step 4, self-provisioning).
+     * A project is governed when it has a recorded metamodel id and stored content the factory can build a validator
+     * from; the reconstructed validator is cached per metamodel id (parsed once). The explicit {@link #withConformance}
+     * registry takes precedence when both are set. The default builds nothing, so the server stays agnostic.
+     */
+    public RepositoryService withConformanceFactory(ConformanceValidatorFactory factory) {
+        this.conformanceFactory = factory;
+        this.artifactValidators.clear(); // a new factory may build different validators
         return this;
     }
 
@@ -312,22 +332,8 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     try (Span ignored = tracer.start("commit.validate")) {
                         Project base = engine.resolve(projectId, expectedBase);
                         validator.validate(base, cp); // structural trust boundary (§14.1)
-                        conformance.validatorFor(projectId).ifPresent(schema -> {
-                            // Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this
-                            // commit would produce, on a throwaway copy of the base, and reject with no state change if
-                            // it violates the project's schema. Governed projects only; off by default.
-                            Project resulting = base.copy();
-                            for (AbstractOperation op : cp.operations()) {
-                                op.apply(resulting);
-                            }
-                            List<Violation> violations = schema.validate(resulting);
-                            if (!violations.isEmpty()) {
-                                LOG.warn("commit rejected project={} branch={} reason=non-conformant violations={}",
-                                        projectId, branchName, violations.size());
-                                throw new ValidationException("commit rejected: the change would violate the project "
-                                        + "metamodel (" + violations.size() + " violation(s)): " + summarize(violations));
-                            }
-                        });
+                        conformanceValidator(projectId)
+                                .ifPresent(schema -> enforceConformance(schema, base, cp, projectId, branchName));
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
@@ -350,6 +356,44 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             throw e;
         } finally {
             span.end();
+        }
+    }
+
+    /**
+     * The conformance validator governing {@code projectId}: the explicit {@link ConformanceRegistry} entry if any,
+     * else one reconstructed from the project's stored metamodel artifact via the {@link ConformanceValidatorFactory}
+     * (cached per metamodel id). Empty when the project is not schema-governed.
+     */
+    private Optional<ModelValidator> conformanceValidator(String projectId) {
+        Optional<ModelValidator> explicit = conformance.validatorFor(projectId);
+        if (explicit.isPresent()) {
+            return explicit;
+        }
+        if (conformanceFactory == ConformanceValidatorFactory.NONE) {
+            return Optional.empty();
+        }
+        return engine.provider().metamodel(projectId).flatMap(metamodelId ->
+                artifactValidators.computeIfAbsent(metamodelId, id ->
+                        engine.provider().metamodelContent(projectId)
+                                .flatMap(bytes -> conformanceFactory.create(id, bytes))));
+    }
+
+    /**
+     * Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this commit would produce, on
+     * a throwaway copy of the base, and reject with no state change if it violates the project's schema.
+     */
+    private void enforceConformance(ModelValidator schema, Project base, ChangePackage cp,
+                                    String projectId, String branchName) {
+        Project resulting = base.copy();
+        for (AbstractOperation op : cp.operations()) {
+            op.apply(resulting);
+        }
+        List<Violation> violations = schema.validate(resulting);
+        if (!violations.isEmpty()) {
+            LOG.warn("commit rejected project={} branch={} reason=non-conformant violations={}",
+                    projectId, branchName, violations.size());
+            throw new ValidationException("commit rejected: the change would violate the project metamodel ("
+                    + violations.size() + " violation(s)): " + summarize(violations));
         }
     }
 
