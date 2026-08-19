@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.ModelMapper;
+import com.humanfactor.emf.repository.clientkit.mapping.ModelValidator;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 
 import java.util.Optional;
@@ -28,6 +29,7 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
     private final byte[] source;
     private final JsonLdModelMapping mapper;
     private final FeatureConflictPolicy conflictPolicy;
+    private final RubricValidator validator;
 
     /** Builds a binding over {@code rubric}; {@code source} is the {@code rubric-json} bytes it was parsed from, redistributed as-is. */
     public RubricMetamodelBinding(Rubric rubric, byte[] source) {
@@ -35,6 +37,7 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
         this.source = source.clone();
         this.mapper = new JsonLdModelMapping(rubric.id());
         this.conflictPolicy = RubricConflictPolicy.of(rubric);
+        this.validator = RubricValidator.of(rubric); // lenient, self-contained; imports resolve to none here (ADR 0013)
     }
 
     /** The Rubric this binding materializes. */
@@ -70,5 +73,10 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
     @Override
     public Optional<MetamodelArtifact> metamodelArtifact() {
         return Optional.of(new MetamodelArtifact(rubric.id(), MetamodelArtifact.RUBRIC_JSON, source.clone()));
+    }
+
+    @Override
+    public Optional<ModelValidator> validator() {
+        return Optional.of(validator); // instance-conformance against the Rubric (ADR 0013, step 1)
     }
 }

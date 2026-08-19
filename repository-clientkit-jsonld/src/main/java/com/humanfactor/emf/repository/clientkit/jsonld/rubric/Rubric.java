@@ -108,6 +108,24 @@ public record Rubric(String id, String name, Map<String, String> imports,
         return Optional.empty();
     }
 
+    /**
+     * Whether {@code className} is {@code superName} or a (transitive) subtype of it, following local supertypes.
+     * Reflexive ({@code isKindOf(X, X)} is true). A qualified {@code alias:Type} supertype reached through
+     * {@code imports} is not followed here — cross-metamodel subtyping is resolved by the caller with the imported
+     * Rubric in hand.
+     */
+    public boolean isKindOf(String className, String superName) {
+        if (className == null || superName == null) {
+            return false;
+        }
+        for (Clazz c : lineage(className)) {
+            if (c.name().equals(superName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Every feature of {@code className} including inherited ones, in most-derived-first order (own before super). */
     public List<Feature> effectiveFeatures(String className) {
         List<Feature> out = new ArrayList<>();

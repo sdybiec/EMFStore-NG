@@ -59,4 +59,14 @@ public interface MetamodelBinding<M> {
      * blob (a JSON-LD {@code @context} travels as the bare id stamped on the project).
      */
     Optional<MetamodelArtifact> metamodelArtifact();
+
+    /**
+     * A {@link ModelValidator} that checks a neutral {@code Project} for instance-conformance against this binding's
+     * schema (ADR 0013), or empty when the binding contributes no conformance checking. Read-only: a seam that holds
+     * the schema (lift/ingress, a pre-commit gate, or an opt-in server trust boundary) runs it and chooses a posture
+     * from the result. Empty by default so existing bindings need no change.
+     */
+    default Optional<ModelValidator> validator() {
+        return Optional.empty();
+    }
 }

@@ -1,0 +1,240 @@
+package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
+
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Clazz;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Datatype;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.EnumType;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Feature;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Reference;
+import com.humanfactor.emf.repository.clientkit.mapping.ModelValidator;
+import com.humanfactor.emf.repository.clientkit.mapping.Violation;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+
+/**
+ * Checks a neutral {@link Project} for instance-conformance against a {@link Rubric} (ADR 0013) — the read-only
+ * validator step-1 of the enforcement roadmap. It reports {@link Violation}s; it never mutates and never decides a
+ * posture (repair/reject/warn is the calling seam's job). This is the Rubric analogue of EMF's {@code Diagnostician}.
+ *
+ * <p>For each element whose type resolves to a <b>local</b> Rubric class it checks, per declared feature:
+ * <ul>
+ *   <li><b>type</b> — the element's class is declared and not {@code abstract};</li>
+ *   <li><b>multiplicity</b> — the value count honours {@code required}/{@code lower}/{@code upper} (a single-valued
+ *       feature admits at most one);</li>
+ *   <li><b>reference integrity</b> — every target is present (no dangling id) and, when the declared target class is
+ *       local, the target element's type is a kind of it;</li>
+ *   <li><b>reference uniqueness</b> — no target appears twice (references are unique, finding&nbsp;#4);</li>
+ *   <li><b>enum membership</b> — an enum-typed attribute's values are declared literals;</li>
+ *   <li><b>datatype pattern</b> — a custom-datatype attribute's values match the datatype's {@code pattern}.</li>
+ * </ul>
+ *
+ * <p><b>Strictness</b> governs only the unknown case: under {@link Strictness#STRICT} an element whose type is not a
+ * resolvable class is a {@code unknown-type} violation; under {@link Strictness#LENIENT} (the default) it is skipped,
+ * so a project mixing schema-covered and reserved/foreign elements validates the covered part and passes the rest —
+ * the same graceful degradation {@link RubricLift} gives at ingress.
+ *
+ * <p><b>Scope (step 1).</b> Deep, feature-level checks run for classes local to this Rubric. An <em>imported</em>
+ * class ({@code alias:Type}) is checked only for existence via the {@link RubricResolver}; its feature-level and
+ * cross-metamodel subtype checks are a follow-on. Feature maps, {@code idFeature} identity, {@code opposite}
+ * consistency, and built-in datatype value typing are not yet checked (ADR 0013 consequences).
+ */
+public final class RubricValidator implements ModelValidator {
+
+    /** How the validator treats an element whose type does not resolve to a declared class. */
+    public enum Strictness {
+        /** An unresolved type is a {@code unknown-type} violation. */
+        STRICT,
+        /** An unresolved type is skipped (validate the schema-covered part, pass the rest). */
+        LENIENT
+    }
+
+    private final Rubric rubric;
+    private final RubricResolver resolver;
+    private final Strictness strictness;
+
+    private RubricValidator(Rubric rubric, RubricResolver resolver, Strictness strictness) {
+        this.rubric = rubric;
+        this.resolver = resolver;
+        this.strictness = strictness;
+    }
+
+    /** A lenient validator over {@code rubric} with no imported-metamodel resolver — the common self-contained case. */
+    public static RubricValidator of(Rubric rubric) {
+        return new RubricValidator(rubric, RubricResolver.none(), Strictness.LENIENT);
+    }
+
+    /** A validator over {@code rubric} with an explicit import {@code resolver} and {@code strictness}. */
+    public static RubricValidator of(Rubric rubric, RubricResolver resolver, Strictness strictness) {
+        return new RubricValidator(rubric, resolver, strictness);
+    }
+
+    @Override
+    public List<Violation> validate(Project project) {
+        List<Violation> out = new ArrayList<>();
+        for (ModelElementId id : project.elementIds()) {
+            ModelElement element = project.element(id);
+            if (element != null) {
+                validateElement(project, element, out);
+            }
+        }
+        return out;
+    }
+
+    private void validateElement(Project project, ModelElement element, List<Violation> out) {
+        String elementId = element.id().value();
+        Resolved resolved = resolveClass(element.type());
+        if (resolved == null || resolved.rubric() != rubric) {
+            // Unresolved, or an imported class we only existence-check: nothing local to validate against.
+            if (resolved == null && strictness == Strictness.STRICT) {
+                out.add(Violation.element("unknown-type", elementId,
+                        "type '" + element.type() + "' does not resolve to a declared class"));
+            }
+            return;
+        }
+        Clazz clazz = rubric.clazz(resolved.className()).orElseThrow();
+        if (clazz.isAbstract()) {
+            out.add(Violation.element("abstract-type", elementId,
+                    "type '" + resolved.className() + "' is abstract and cannot be instantiated"));
+        }
+        for (Feature feature : rubric.effectiveFeatures(resolved.className())) {
+            if (feature instanceof Attribute attribute) {
+                checkAttribute(element, elementId, attribute, out);
+            } else if (feature instanceof Reference reference) {
+                checkReference(project, element, elementId, reference, out);
+            }
+            // A feature map is not value-checked in step 1.
+        }
+    }
+
+    private void checkAttribute(ModelElement element, String elementId, Attribute a, List<Violation> out) {
+        List<Object> values = attributeValues(element, a);
+        checkMultiplicity(elementId, a.name(), a.many(), a.required(), a.lower(), a.upper(), values.size(), out);
+
+        EnumType enumType = rubric.enums().get(a.type());
+        Datatype datatype = rubric.datatypes().get(a.type());
+        if (enumType != null) {
+            for (Object v : values) {
+                if (v != null && !enumType.literals().contains(String.valueOf(v))) {
+                    out.add(Violation.feature("enum-membership", elementId, a.name(),
+                            "value '" + v + "' is not a literal of enum '" + a.type() + "' " + enumType.literals()));
+                }
+            }
+        } else if (datatype != null && datatype.pattern() != null) {
+            Pattern pattern = compile(datatype.pattern());
+            if (pattern != null) {
+                for (Object v : values) {
+                    if (v != null && !pattern.matcher(String.valueOf(v)).matches()) {
+                        out.add(Violation.feature("pattern", elementId, a.name(),
+                                "value '" + v + "' does not match pattern /" + datatype.pattern()
+                                        + "/ of datatype '" + a.type() + "'"));
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkReference(Project project, ModelElement element, String elementId, Reference r,
+                                List<Violation> out) {
+        List<ModelElementId> targets = element.references(r.name());
+        checkMultiplicity(elementId, r.name(), r.many(), r.required(), r.lower(), r.upper(), targets.size(), out);
+
+        if (new HashSet<>(targets).size() != targets.size()) {
+            out.add(Violation.feature("duplicate-reference", elementId, r.name(),
+                    "reference holds a duplicate target: " + ids(targets) + " (references are unique)"));
+        }
+
+        Resolved declaredTarget = resolveClass(r.type()); // the class the reference is declared to point at
+        for (ModelElementId target : targets) {
+            if (!project.contains(target)) {
+                out.add(Violation.feature("dangling-reference", elementId, r.name(),
+                        "references absent element '" + target.value() + "'"));
+                continue;
+            }
+            // Type conformance only when both the declared and the actual target class are local to this Rubric.
+            if (declaredTarget != null && declaredTarget.rubric() == rubric) {
+                Resolved actual = resolveClass(project.element(target).type());
+                if (actual != null && actual.rubric() == rubric
+                        && !rubric.isKindOf(actual.className(), declaredTarget.className())) {
+                    out.add(Violation.feature("type-mismatch", elementId, r.name(),
+                            "target '" + target.value() + "' is a '" + actual.className() + "', not a '"
+                                    + declaredTarget.className() + "'"));
+                }
+            }
+        }
+    }
+
+    private void checkMultiplicity(String elementId, String feature, boolean many, boolean required,
+                                   int lower, int upper, int count, List<Violation> out) {
+        int lo = Math.max(lower, required ? 1 : 0);
+        int hi = many ? upper : 1; // a single-valued feature admits at most one; upper == -1 means unbounded
+        if (count < lo) {
+            out.add(Violation.feature("multiplicity", elementId, feature,
+                    "has " + count + " value(s), needs at least " + lo));
+        }
+        if (hi >= 0 && count > hi) {
+            out.add(Violation.feature("multiplicity", elementId, feature,
+                    "has " + count + " value(s), allows at most " + hi));
+        }
+    }
+
+    // --- resolution -------------------------------------------------------------------------------------------------
+
+    /** A class resolved to the Rubric that owns it and its local name; {@code null} when no such class resolves. */
+    private record Resolved(Rubric rubric, String className) {}
+
+    /**
+     * Resolves a type string — a local {@code Type} or a qualified {@code alias:Type} — to the Rubric that declares it
+     * and the local class name, or {@code null} when it does not resolve (unknown local class, unknown alias, an
+     * import this resolver cannot supply, or a class absent from the imported Rubric).
+     */
+    private Resolved resolveClass(String type) {
+        if (type == null) {
+            return null;
+        }
+        int colon = type.indexOf(':');
+        if (colon < 0) {
+            return rubric.clazz(type).isPresent() ? new Resolved(rubric, type) : null;
+        }
+        String importedId = rubric.imports().get(type.substring(0, colon));
+        if (importedId == null) {
+            return null;
+        }
+        String local = type.substring(colon + 1);
+        Optional<Rubric> imported = resolver.resolve(importedId);
+        return imported.filter(r -> r.clazz(local).isPresent())
+                .map(r -> new Resolved(r, local))
+                .orElse(null);
+    }
+
+    private static List<Object> attributeValues(ModelElement element, Attribute a) {
+        if (a.many()) {
+            return element.attributeValues(a.name());
+        }
+        Object single = element.getAttribute(a.name());
+        return single == null ? List.of() : List.of(single);
+    }
+
+    private static List<String> ids(List<ModelElementId> ids) {
+        List<String> out = new ArrayList<>(ids.size());
+        for (ModelElementId id : ids) {
+            out.add(id.value());
+        }
+        return out;
+    }
+
+    private static Pattern compile(String regex) {
+        try {
+            return Pattern.compile(regex);
+        } catch (PatternSyntaxException e) {
+            return null; // a malformed datatype pattern is a grammar defect, not an instance violation — skip it here
+        }
+    }
+}
