@@ -77,6 +77,8 @@ final class EditGenerator {
     /** In adversarial mode the harness seeds this many dedicated deletable elements, named {@code victim-0..N}. */
     static final String VICTIM_PREFIX = "victim-";
     static final int VICTIM_COUNT = 4;
+    /** Prefix of elements this generator creates ({@code gen-<tag>-<n>}) — create/delete fodder, never edited. */
+    private static final String GEN_PREFIX = "gen-";
 
     private final ProjectSpace space;
     private final ApiChangeRecorder recorder;
@@ -109,12 +111,38 @@ final class EditGenerator {
         }
         this.victims = new ArrayList<>();
         this.stableSeeds = new ArrayList<>();
+        // Partition the present elements. victim-* are the adversarial deletable pool; gen-* are create/delete fodder
+        // (they can appear here after a crash-recovery replays a create from the durable log) and are never edited as
+        // owners or used as reference targets — matching the pre-crash snapshot, where they did not yet exist. The
+        // remaining stable seeds are the safe edit owners. A recovered generator also resumes the created-id counter
+        // past any of its own gen-* ids, so it never re-creates (then deletes) an id that already exists.
+        String ownGenPrefix = GEN_PREFIX + tag + "-";
+        int maxOwnGen = -1;
         for (ModelElementId id : seedIds) {
-            (id.value().startsWith(VICTIM_PREFIX) ? victims : stableSeeds).add(id);
+            String value = id.value();
+            if (value.startsWith(VICTIM_PREFIX)) {
+                victims.add(id);
+            } else if (value.startsWith(GEN_PREFIX)) {
+                if (value.startsWith(ownGenPrefix)) {
+                    maxOwnGen = Math.max(maxOwnGen, parseIndex(value.substring(ownGenPrefix.length())));
+                }
+            } else {
+                stableSeeds.add(id);
+            }
         }
+        this.createdCounter = maxOwnGen + 1;
         // A small pool shared by every actor, so two actors routinely add the same multi-reference target and a
         // single list accumulates duplicate entries (design note #2b — now convergent).
         this.refTargets = new ArrayList<>(stableSeeds.subList(0, Math.min(MULTI_REF_POOL, stableSeeds.size())));
+    }
+
+    /** The trailing integer of a {@code gen-<tag>-<n>} id, or {@code -1} if it is not a plain integer. */
+    private static int parseIndex(String suffix) {
+        try {
+            return Integer.parseInt(suffix);
+        } catch (NumberFormatException notAnIndex) {
+            return -1;
+        }
     }
 
     /** Emits {@code count} operations, deterministically from {@code seed}. */
@@ -204,7 +232,7 @@ final class EditGenerator {
         }
         boolean create = ownCreated.isEmpty() || (createdCounter < MAX_CREATED && rnd.nextBoolean());
         if (create) {
-            ModelElementId id = ModelElementId.fromString("gen-" + tag + "-" + createdCounter++);
+            ModelElementId id = ModelElementId.fromString(GEN_PREFIX + tag + "-" + createdCounter++);
             ModelElement element = ModelElement.create(id, "Gen");
             element.setAttribute("title", "created-" + tag);
             recorder.create(element);

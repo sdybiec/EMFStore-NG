@@ -11,11 +11,17 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Version;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Wires the Tier-A spine together and runs one scenario end to end (design note §"Recommended shape"): share a
@@ -29,12 +35,22 @@ final class TortureHarness {
     static final String PROJECT_ID = "torture";
 
     /** A small run summary (grows into the design note's per-run report / diagnostics trace). */
-    record Result(int steps, int totalCommits, int totalRebases, Map<OpKind, Integer> coverage) {}
+    record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, Map<OpKind, Integer> coverage) {}
 
     private TortureHarness() {
     }
 
     static Result run(ScenarioSpec spec) throws Exception {
+        Path durabilityRoot = spec.crashProbability() > 0
+                ? Files.createTempDirectory("vellum-torture-") : null;
+        try {
+            return runIn(spec, durabilityRoot);
+        } finally {
+            deleteRecursively(durabilityRoot);
+        }
+    }
+
+    private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
         // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
         // enabling fact"). Seed it with a synthetic Gutenberg library.
         GutenbergFixture fixture = GutenbergFixture.small(spec.books());
@@ -52,7 +68,8 @@ final class TortureHarness {
 
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial()));
+            Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir));
         }
 
         // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().
@@ -62,6 +79,8 @@ final class TortureHarness {
             switch (step.action()) {
                 case EDIT -> actor.edit(spec.editsPerRound(), step.editSeed());
                 case SYNC -> actor.sync(new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "round sync"));
+                // Crash + restart: replace the actor with one recovered from its durable pending log.
+                case CRASH -> actors.set(step.actor(), actor.crashAndRecover());
             }
         }
 
@@ -78,10 +97,27 @@ final class TortureHarness {
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
+        int recoveries = actors.stream().mapToInt(ClientActor::recoveries).sum();
         Map<OpKind, Integer> coverage = new EnumMap<>(OpKind.class);
         for (ClientActor actor : actors) {
             actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
         }
-        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, coverage);
+        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, coverage);
+    }
+
+    /** Best-effort recursive delete of a scenario's durability scratch tree (deepest paths first). */
+    private static void deleteRecursively(Path root) throws IOException {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(root)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        }
     }
 }

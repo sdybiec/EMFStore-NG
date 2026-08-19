@@ -17,7 +17,7 @@ import java.util.Random;
  */
 final class LogicalScheduler {
 
-    enum Action { EDIT, SYNC }
+    enum Action { EDIT, SYNC, CRASH }
 
     /**
      * One scheduled step.
@@ -40,6 +40,11 @@ final class LogicalScheduler {
                 steps.add(new Step(actor, Action.EDIT, rnd.nextLong()));
                 if (rnd.nextDouble() < spec.syncProbability()) {
                     steps.add(new Step(actor, Action.SYNC, 0L));
+                }
+                // Guarded so the draw is skipped entirely when crashes are off — a non-crash plan is byte-identical to
+                // before this axis existed. A crash after a (possible) sync recovers whatever pending survived.
+                if (spec.crashProbability() > 0 && rnd.nextDouble() < spec.crashProbability()) {
+                    steps.add(new Step(actor, Action.CRASH, 0L));
                 }
             }
         }

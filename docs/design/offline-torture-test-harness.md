@@ -251,15 +251,18 @@ The Tier-A spine is built and green under
   (3) **Serial-replay reference** — replaying the accepted commit history (`getChanges(base → head)`) onto the base
   snapshot reproduces head, so the replicas agree on the *right* state, not merely on *a* state.
 - **`TierATortureTest`** — convergence across six seeds, a full-catalog-coverage case, a deep-divergence ("offline
-  longer") case, an **adversarial cross-element** case (delete-vs-reference + double-delete), and two
-  `-Dvellum.torture=true`-gated soaks (8 clients × 60 rounds × 50 seeds, full catalog — one plain, one adversarial).
+  longer") case, an **adversarial cross-element** case (delete-vs-reference + double-delete), a **crash/restart** case
+  (actors crash mid-edit and recover from their durable pending log), and three `-Dvellum.torture=true`-gated soaks
+  (plain, adversarial, and crash+adversarial combined).
 
 What this locks in is the spine — *seed → schedule → actors over a shared server → convergence oracle* — driving the
 whole operation algebra, with the default cases running in ~1 s. The oracle now carries three checks (convergence,
-referential integrity, serial-replay reference). What is deliberately still stubbed maps onto the options above: the
+referential integrity, serial-replay reference), and the chaos axes now include **crash/restart with durable recovery**
+(`ScenarioSpec.crashProbability()`: an actor's `ProjectSpace` is discarded and rebuilt via `ProjectSpace.recover` from
+its on-disk pending log, then must still converge). What is deliberately still stubbed maps onto the options above: the
 literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the EMF driver,
-crash/restart via `enableDurability`, real-thread contention (3b), the HTTP/JDBC substrate tiers (C/D), and the
-remaining INV-* / algebra-axiom / detector-agreement oracles are the follow-on increments.
+real-thread contention (3b), the HTTP/JDBC substrate tiers (C/D), and the remaining INV-* / algebra-axiom /
+detector-agreement oracles are the follow-on increments.
 
 ### Findings surfaced while building the generator
 

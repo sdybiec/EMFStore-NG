@@ -73,6 +73,24 @@ class TierATortureTest {
     }
 
     @Test
+    void convergesUnderCrashAndRestart() throws Exception {
+        // Actors occasionally crash mid-edit and restart from their durable pending log; each recovered actor must
+        // still converge with everyone else after resuming (offline crash-recovery, spec §14.2). Low sync + a real
+        // crash rate means crashes routinely land with un-synced pending — the interesting case.
+        for (long seed : new long[] {1L, 7L, 42L, 99L, 2_024L, 314_159L}) {
+            ScenarioSpec spec = ScenarioSpec.defaults().withClients(5).withRounds(20)
+                    .withSyncProbability(0.35).withCrashProbability(0.25).withSeed(seed);
+            try {
+                TortureHarness.Result result = TortureHarness.run(spec);
+                assertTrue(result.totalRecoveries() > 0,
+                        "the crash scenario should crash+recover at least once — got " + result.totalRecoveries());
+            } catch (AssertionError | RuntimeException failure) {
+                throw new AssertionError("crash/restart scenario failed to converge for seed=" + seed, failure);
+            }
+        }
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
     void soak() throws Exception {
         for (long seed = 0; seed < 50; seed++) {
@@ -87,6 +105,16 @@ class TierATortureTest {
         for (long seed = 0; seed < 50; seed++) {
             TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(8).withRounds(60)
                     .withSyncProbability(0.5).withSeed(seed));
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
+    void crashAndAdversarialSoak() throws Exception {
+        // Every chaos axis at once: cross-element integrity conflicts AND mid-edit crashes with durable recovery.
+        for (long seed = 0; seed < 30; seed++) {
+            TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(40)
+                    .withSyncProbability(0.4).withCrashProbability(0.2).withSeed(seed));
         }
     }
 }
