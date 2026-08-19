@@ -65,6 +65,7 @@ import java.util.function.Supplier;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -166,6 +167,9 @@ public final class ExtendedLibraryTour {
         Project head = server.checkout(PROJECT_ID).project();
         boolean converged = head.equals(ada.state()) && head.equals(bob.state());
         say("   convergence: both replicas equal the server head → " + converged);
+
+        // Scene 4b — the trickier EMF metamodeling features, edited live and driven through the sync loop.
+        emfBreadthScene(server);
 
         // Scene 5 (conflict) and scene 7 (do/undo) run in-process. Scenes 6, 8, 9 need the wire (SSE, blob upload,
         // remote history), so they share one embedded loopback HTTP server; scene 10 (presence) stays scaffolded.
@@ -317,6 +321,67 @@ public final class ExtendedLibraryTour {
     }
 
     // ---- Scenes 5–10: scaffolded, with pointers to the design note and the existing example each mirrors -----------
+
+    /**
+     * The trickier EMF metamodeling features, edited <em>live</em> and driven through the sync loop (not just
+     * round-tripped): the {@code BookCategory} <b>enum</b> on an {@code unsettable} feature (set then unset), a Writer
+     * added through the {@code Library.people} <b>FeatureMap</b> group, and a check that a {@code derived}/{@code volatile}
+     * feature never leaks into the operation model. One EMF client edits reflectively through a
+     * {@link NotificationChangeRecorder} and commits; a fresh checkout confirms each change (or its absence) at head.
+     */
+    private void emfBreadthScene(RepositoryService server) {
+        ModelElementId b0 = ModelElementId.fromString("b0");
+        ModelElementId w0 = ModelElementId.fromString("w0");
+        ModelElementId newWriterId = ModelElementId.fromString("w2");
+
+        CheckoutResult co = server.checkout(PROJECT_ID);
+        ResourceSet rs = mapper.newResourceSet(extlib);
+        XMIResource resource = mapper.toResource(co.project(), extlib, rs, URI.createURI("breadth.xmi"));
+        ProjectSpace space = new ProjectSpace(PROJECT_ID, new EmfProject(resource, extlib), co.version());
+        new NotificationChangeRecorder(resource).install(space);
+        SynchronizationController controller = new SynchronizationController(server, space);
+
+        // (a) Enum on an unsettable feature. b0.category starts unset. Set it to a literal and commit; observe the
+        //     unsettable tri-state EMF-side (eIsSet / eUnset); then commit a change to a different literal. (The neutral
+        //     operation model tracks feature *values*, not EMF's set/unset tri-state, so the unset is shown EMF-side.)
+        EObject book = resource.getEObject("b0");
+        EStructuralFeature category = feature(bookClass, "category");
+        EDataType categoryType = (EDataType) extlib.getEClassifier("BookCategory");
+        book.eSet(category, extlib.getEFactoryInstance().createFromString(categoryType, "ScienceFiction"));
+        require(book.eIsSet(category), "the unsettable category reads as set after eSet");
+        controller.commit(log("Ada", "classify b0 as ScienceFiction"));
+        Object sciFi = server.checkout(PROJECT_ID).project().element(b0).getAttribute("category");
+        require(sciFi != null, "the BookCategory enum committed and maps into the neutral model");
+
+        book.eUnset(category);
+        require(!book.eIsSet(category), "eUnset returns the unsettable feature to its unset state (EMF tri-state)");
+        book.eSet(category, extlib.getEFactoryInstance().createFromString(categoryType, "Biography"));
+        controller.commit(log("Ada", "reclassify b0 as Biography"));
+        Object biography = server.checkout(PROJECT_ID).project().element(b0).getAttribute("category");
+        require(biography != null && !biography.equals(sciFi), "the enum change committed to a different literal");
+
+        // (b) FeatureMap. Add a Writer through the Library.people group (the 'writers' member), commit, confirm it
+        //     reached head as a contained element.
+        EObject library = resource.getEObject("lib");
+        EObject writer = create(resource, "w2", writerClass);
+        writer.eSet(feature(writerClass, "firstName"), "Ursula");
+        writer.eSet(feature(writerClass, "lastName"), "Le Guin");
+        elements(library, "writers").add(writer);
+        controller.commit(log("Ada", "add a writer through the people feature map"));
+        require(server.checkout(PROJECT_ID).project().contains(newWriterId),
+                "the writer added through the FeatureMap group committed and reached head");
+
+        // (c) Derived / volatile. Writer.name is derived+volatile+transient: it must never cross into the operation
+        //     model, while the real firstName/lastName do.
+        var writerAtHead = server.checkout(PROJECT_ID).project().element(w0);
+        require(writerAtHead.getAttribute("firstName") != null, "a real attribute (firstName) is projected");
+        require(writerAtHead.getAttribute("name") == null,
+                "the derived/volatile Writer.name never leaks into the operation model");
+
+        say("4b. Rich EMF features — committed a BookCategory enum change (with the unsettable tri-state shown "
+                + "EMF-side), added a Writer through the Library.people feature map, and confirmed the derived "
+                + "Writer.name never leaks");
+    }
 
     /**
      * Conflict detection and resolution (spec §8, §9). Two clients edit the same {@code Book.title} offline;

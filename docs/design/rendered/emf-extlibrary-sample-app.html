@@ -165,13 +165,14 @@
 
     <section>
       <p class="kicker">The tour · two librarians, one shared library</p>
-      <h2>Ten scenes — all built and asserted</h2>
+      <h2>The scenes — all built and asserted</h2>
       <p>Ada and Bob curate one shared Extended Library. Each Vellum operation is a concrete ExtLibrary edit, chosen so a rich EMF feature rides it. Deterministic scenes run in-process; the wire-only scenes run over an embedded loopback server; presence runs over an embedded Jetty WebSocket — all in one JVM, "clone and run" with only a JDK.</p>
       <div class="scenes">
         <div class="scene"><span class="n">1</span><span class="t"><b>Provision &amp; share</b> <span>— seed a library, map + share</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
         <div class="scene"><span class="n">2</span><span class="t"><b>Two checkouts</b> <span>— write-through <code>EmfProject</code>s</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
         <div class="scene"><span class="n">3</span><span class="t"><b>Offline divergence</b> <span>— collide on a title + disjoint edits</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
         <div class="scene"><span class="n">4</span><span class="t"><b>Commit-with-rebase convergence</b> <span>— both replicas reach one head</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">4b</span><span class="t"><b>Rich EMF features</b> <span>— enum (unsettable), <code>people</code> feature map, derived-doesn't-leak</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
         <div class="scene"><span class="n">5</span><span class="t"><b>Conflict resolution</b> <span>— detect, then keep-local / take-incoming / interactive</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
         <div class="scene"><span class="n">6</span><span class="t"><b>Live auto-update</b> <span>— SSE push, no polling</span></span><span class="where"><span class="v http">HTTP</span></span></div>
         <div class="scene"><span class="n">7</span><span class="t"><b>Do / undo</b> <span>— EMF <code>CommandStack</code>, reverse = inverse op</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
@@ -203,7 +204,7 @@
         <li><b>The SDK spine, not the façade.</b> The EMF write-through path needs the recorder on the very <code>ProjectSpace</code> the actor edits, so the tour drives <code>ProjectSpace</code> + <code>SynchronizationController</code> (and the kit <code>ControllerSyncGateway</code> for HTTP) directly — the layer <code>WorkspaceSdk</code> delegates to — which is the honest wiring an EMF integrator uses.</li>
         <li><b>The fixture is built inline.</b> <code>ExtendedLibraryGenerator</code> lives in a Tycho/OSGi bundle, unreachable from a plain-Maven module, so the tour loads <code>extlibrary.ecore</code> dynamically and builds a small deterministic library reflectively.</li>
         <li><b>Substrate split, as recommended.</b> Deterministic scenes in-process; wire scenes over an embedded HTTP server; presence over an embedded Jetty — still clone-and-run with only a JDK.</li>
-        <li><b>Breadth deferred to the round-trip test.</b> To keep the first-run spine robustly green, the working scenes edit the safe, high-value features; the <code>BookCategory</code> enum, the <code>Library.people</code> feature map, and unsettable/derived features stay pinned by <code>ExtendedLibraryRoundTripTest</code> — the natural next increment is a live editable scene for each.</li>
+        <li><b>The trickier breadth is now edited live (scene 4b).</b> A dedicated scene reflectively edits and commits the <code>BookCategory</code> enum (with the <code>unsettable</code> tri-state shown EMF-side), a Writer added through the <code>Library.people</code> feature map, and asserts the derived/volatile <code>Writer.name</code> never crosses into the operation model. A truthful edge: the neutral op model tracks feature <em>values</em>, not EMF's set/unset tri-state, so unsettable-ness is shown EMF-side; <code>ExtendedLibraryRoundTripTest</code> still pins the finer map fidelity.</li>
       </ul>
     </section>
 

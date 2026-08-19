@@ -253,11 +253,14 @@ Where the build refined the plan:
 - **The fixture is built inline, not via `ExtendedLibraryGenerator`.** That generator lives in a Tycho/OSGi bundle
   (`com.vellum.workbench.samples.extlibrary`), unreachable from a plain-Maven module, so the tour loads
   `extlibrary.ecore` dynamically and builds a small deterministic library reflectively.
-- **Breadth deferred to the round-trip test.** To keep the first-run spine robustly green, the working scenes edit the
-  safe, high-value features (containment, the `Book.author`↔`Writer.books` opposite, scalar attributes, create,
-  title/merge). The trickier breadth items the metamodel carries — the `BookCategory` **enum**, the `Library.people`
-  **feature map**, and `unsettable`/derived features — are exercised for round-trip fidelity by
-  `ExtendedLibraryRoundTripTest` and left as the natural next increment (live editable scenes for each).
+- **The trickier breadth is now edited live (scene 4b).** Beyond the load-bearing features (containment, the
+  `Book.author`↔`Writer.books` opposite, scalar attributes, create, title/merge), a dedicated scene reflectively edits
+  and commits the `BookCategory` **enum** (set a literal, then commit a change to another; the `unsettable` tri-state
+  shown EMF-side via `eIsSet`/`eUnset`), a Writer added through the `Library.people` **FeatureMap** group, and asserts
+  the `derived`/`volatile` `Writer.name` never crosses into the neutral operation model. A truthful edge surfaced:
+  **the neutral operation model tracks feature values, not EMF's set/unset tri-state**, so unsettable-ness is shown
+  EMF-side rather than as a "cleared at head" commit; `ExtendedLibraryRoundTripTest` still pins the finer map fidelity
+  (feature-map ordering, unset-state preservation) a single live edit does not cover.
 
 ## Considerations & pitfalls
 

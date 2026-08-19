@@ -36,6 +36,13 @@ This already exercises containment (`Library.stock`), a bidirectional reference 
 (`Book.author` ↔ `Writer.books`), scalar attributes, element creation, and operation-based merge — the load-bearing
 EMF features, end to end through the sync engine.
 
+**Scene 4b — the trickier EMF features — is edited live.** A client reflectively edits and commits: the
+`BookCategory` **enum** (set a literal, then commit a change to a different one; the `unsettable` tri-state is shown
+EMF-side via `eIsSet`/`eUnset`), a `Writer` added through the `Library.people` **FeatureMap** group, and a check that
+the **derived/volatile** `Writer.name` never crosses into the neutral operation model (while `firstName`/`lastName` do).
+A truthful edge the scene documents: the neutral operation model tracks feature *values*, not EMF's set/unset
+tri-state, so the unsettable-ness is demonstrated EMF-side rather than as a "cleared at head" commit.
+
 **Scene 5 — conflict resolution — is wired.** Two clients edit the same `Book.title` offline;
 `FineGrainedConflictDetection` (per element *and* feature) tells a genuine collision apart from coexisting edits. A
 plain `update()` *reports* the collision and leaves the workspace untouched; the same collision is then resolved three
@@ -69,9 +76,10 @@ socket handshake and push are genuinely asynchronous, the scene awaits the snaps
 **All ten scenes now run and are asserted.** (The tour also embeds a Jetty stack for the presence scene, since
 `repository-server` keeps Jetty at `provided` scope.)
 
-The richer EMF features the metamodel carries but the spine does not yet edit — the `BookCategory` enum, the
-`Library.people` **feature map**, and `unsettable`/derived features — are pinned for round-trip fidelity by
-`ExtendedLibraryRoundTripTest` (in `repository-rcp/com.vellum.workbench.samples.extlibrary.tests`).
+The `BookCategory` enum, the `Library.people` **feature map**, and `unsettable`/derived features are now edited live in
+**scene 4b** (above); `ExtendedLibraryRoundTripTest` (in `repository-rcp/com.vellum.workbench.samples.extlibrary.tests`)
+still pins the finer map fidelity (e.g. the feature-map *ordering* and unset-state preservation) that a live single edit
+does not cover.
 
 ## The one seam to get right
 
