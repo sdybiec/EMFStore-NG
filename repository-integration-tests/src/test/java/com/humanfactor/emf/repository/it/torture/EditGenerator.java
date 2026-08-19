@@ -38,13 +38,12 @@ import java.util.Random;
  * cross-element integrity (delete-vs-reference, concurrent double-delete) is a deliberate later increment — it needs
  * the merge step to reconcile dangling references before the re-commit, not just a rebase.
  *
- * <p><b>Multi-valued features are modelled as unique-valued.</b> Multi-reference <em>targets</em> come from a
- * <b>disjoint per-actor slice</b> of the seed (and an actor never re-adds a value already present), and multi-valued
- * datatype adds (multi-attribute, feature-map) use <b>globally-unique values</b> tagged by actor. So two actors never
- * add the same {@code (element, feature, value)}, which would leave a duplicate entry. (The harness surfaced that
- * concurrent same-value adds to a value-keyed multi-valued feature — reference <em>or</em> attribute — do <em>not</em>
- * converge under the current merge; whether Vellum should converge a would-be-duplicate is a flagged follow-up tracked
- * against this note, not something this Tier-A skeleton asserts.)
+ * <p><b>Multi-valued features carry repeated values on purpose.</b> Multi-reference <em>targets</em> are drawn from a
+ * <b>small shared pool</b> of seed elements (every actor from the same pool, and an add may re-add a value already
+ * present), and multi-valued datatype adds (multi-attribute, feature-map) draw from <b>small shared value pools</b>. So
+ * two actors routinely add the same {@code (element, feature, value)} and a single list accumulates duplicates — the
+ * case that once diverged (design note finding #2b) and now converges. Convergence with repeated values is asserted by
+ * the harness's {@link ConvergenceOracle} on every run and pinned directly by {@link OrderedListConvergenceTest}.
  */
 final class EditGenerator {
 
@@ -62,6 +61,10 @@ final class EditGenerator {
     private static final String MAP = "props";
     private static final String FEATURE_MAP = "content";
     private static final String[] FM_MEMBERS = {"text", "note"};
+    // Small shared value pools (not per-actor-unique): concurrent adds collide, so multi-valued lists gain duplicates.
+    private static final String[] KEYWORD_POOL = {"kw-a", "kw-b", "kw-c"};
+    private static final String[] FM_VALUE_POOL = {"fv-a", "fv-b", "fv-c"};
+    private static final int MULTI_REF_POOL = 4; // seed elements shared as multi-reference targets across all actors
     private static final int MAX_CREATED = 24;
 
     private final ProjectSpace space;
@@ -73,11 +76,11 @@ final class EditGenerator {
     private final EnumMap<OpKind, Integer> counts = new EnumMap<>(OpKind.class);
 
     private int createdCounter;
-    private int valueSeq; // makes multi-valued datatype adds globally unique (tagged), so no duplicate entries arise
 
     /**
-     * @param actorIndex this actor's index in {@code [0, actorCount)}
-     * @param actorCount total actors — used to partition multi-reference targets into disjoint per-actor slices
+     * @param actorIndex this actor's index in {@code [0, actorCount)} — retained for actor-scoped ids, no longer used
+     *     to partition multi-reference targets (those are now a shared pool, so actors collide and lists gain duplicates)
+     * @param actorCount total actors
      */
     EditGenerator(ProjectSpace space, ApiChangeRecorder recorder, String tag, int actorIndex, int actorCount) {
         this.space = space;
@@ -87,13 +90,9 @@ final class EditGenerator {
         for (ModelElementId id : space.project().elementIds()) {
             seedIds.add(id); // snapshotted at checkout: the model before any edit — never deleted by the harness
         }
-        this.refTargets = new ArrayList<>();
-        for (int i = actorIndex; i < seedIds.size(); i += actorCount) {
-            refTargets.add(seedIds.get(i)); // a disjoint slice, so two actors never add the same multi-ref value
-        }
-        if (refTargets.isEmpty()) {
-            refTargets.addAll(seedIds); // degenerate case (more actors than seed elements)
-        }
+        // A small pool shared by every actor, so two actors routinely add the same multi-reference target and a
+        // single list accumulates duplicate entries (design note #2b — now convergent).
+        this.refTargets = new ArrayList<>(seedIds.subList(0, Math.min(MULTI_REF_POOL, seedIds.size())));
     }
 
     /** Emits {@code count} operations, deterministically from {@code seed}. */
@@ -147,29 +146,19 @@ final class EditGenerator {
         String feature = pick(MULTI_REFS, rnd);
         List<ModelElementId> ref = space.project().element(id).references(feature);
         int size = ref.size();
-        ModelElementId addTarget = (size == 0 || rnd.nextInt(3) == 0) ? uniqueTarget(ref, rnd) : null;
-        if (addTarget != null) {
-            recorder.addToReference(id, feature, rnd.nextInt(size + 1), List.of(addTarget));
+        int choice = rnd.nextInt(3);
+        if (size == 0 || choice == 0) {
+            // Draw from the shared pool without excluding present values, so a value may repeat in the list.
+            recorder.addToReference(id, feature, rnd.nextInt(size + 1),
+                    List.of(refTargets.get(rnd.nextInt(refTargets.size()))));
             tick(OpKind.MULTI_REF_ADD);
-        } else if (size >= 2 && rnd.nextBoolean()) {
+        } else if (choice == 1 && size >= 2) {
             recorder.moveReference(id, feature, ref.get(rnd.nextInt(size)), rnd.nextInt(size));
             tick(OpKind.MULTI_REF_MOVE);
-        } else if (size >= 1) {
+        } else {
             recorder.removeFromReference(id, feature, ref.get(rnd.nextInt(size)));
             tick(OpKind.MULTI_REF_REMOVE);
         }
-        // else: empty list and no fresh target this draw — skip (rare); a later step will add.
-    }
-
-    /** A target from this actor's disjoint slice that is not already in {@code ref} (keeps the reference a set). */
-    private ModelElementId uniqueTarget(List<ModelElementId> ref, Random rnd) {
-        for (int attempt = 0; attempt < 6; attempt++) {
-            ModelElementId candidate = refTargets.get(rnd.nextInt(refTargets.size()));
-            if (!ref.contains(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
     }
 
     private void createOrDelete(Random rnd) {
@@ -205,7 +194,8 @@ final class EditGenerator {
         int size = values.size();
         int choice = rnd.nextInt(3);
         if (size == 0 || choice == 0) {
-            applyAndRecord(new MultiAttributeOperation(id, MULTI_ATTR, true, size, List.of(uniqueValue("kw"))));
+            applyAndRecord(new MultiAttributeOperation(id, MULTI_ATTR, true,
+                    rnd.nextInt(size + 1), List.of(pick(KEYWORD_POOL, rnd))));
             tick(OpKind.MULTI_ATTR_ADD);
         } else if (choice == 1 || size < 2) {
             int idx = rnd.nextInt(size);
@@ -233,8 +223,8 @@ final class EditGenerator {
         int size = entries.size();
         int choice = rnd.nextInt(3);
         if (size == 0 || choice == 0) {
-            FeatureMapEntry entry = FeatureMapEntry.datatype(pick(FM_MEMBERS, rnd), uniqueValue("fm"));
-            applyAndRecord(new FeatureMapOperation(id, FEATURE_MAP, true, size, entry));
+            FeatureMapEntry entry = FeatureMapEntry.datatype(pick(FM_MEMBERS, rnd), pick(FM_VALUE_POOL, rnd));
+            applyAndRecord(new FeatureMapOperation(id, FEATURE_MAP, true, rnd.nextInt(size + 1), entry));
             tick(OpKind.FEATUREMAP_ADD);
         } else if (choice == 1 || size < 2) {
             int idx = rnd.nextInt(size);
@@ -263,11 +253,6 @@ final class EditGenerator {
 
     private static String pick(String[] pool, Random rnd) {
         return pool[rnd.nextInt(pool.length)];
-    }
-
-    /** A value unique across all actors and time — {@code prefix-tag-seq} — so multi-valued datatype adds never duplicate. */
-    private String uniqueValue(String prefix) {
-        return prefix + "-" + tag + "-" + valueSeq++;
     }
 
     private void tick(OpKind kind) {
