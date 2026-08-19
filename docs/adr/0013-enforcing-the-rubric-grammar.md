@@ -1,0 +1,139 @@
+# ADR 0013 — Enforcing the Rubric grammar: a reusable validator and a repair-vs-reject posture per seam
+
+- **Status:** Proposed
+- **Date:** 2026-08-19
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the schema-free
+  neutral core this decision must not violate), [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md)
+  (change capture and merge-semantics axes that constrain where enforcement is convergence-safe),
+  [ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md) (the Rubric grammar and its `rubric-json` distribution
+  artifact, whose declarations this ADR proposes to enforce); companion design notes
+  [rubric-metamodel-grammar.md](../design/rubric-metamodel-grammar.md) (the grammar) and
+  [offline-torture-test-harness.md](../design/offline-torture-test-harness.md) (finding #4 — reference uniqueness — the
+  first instance-conformance enforcement, and the convergence reasoning this ADR generalizes).
+
+---
+
+## Context
+
+A [Rubric](0012-emfjson-shape-and-rubric-json-metamodel.md) declares far more about an instance than Vellum currently
+enforces. It names classes (abstract, supertypes, an optional intrinsic-identity `idFeature`), features (attributes and
+references with `type`, `many`, `ordered`, `required`, `lower`/`upper`, `containment`, `opposite`, and a per-feature
+`conflict` token; feature maps over named/wildcard members), enums (literals and values), and custom datatypes (a
+built-in base plus a lexical `pattern`/`format`). Today only a slice of that is acted on:
+
+- **Grammar self-validation** — is the *Rubric document* well-formed (acyclic supertypes, known types)? — is done by
+  `RubricParser`. This ADR is **not** about that.
+- **Feature kinds** (attribute vs reference, containment, ordered) are *consulted* by `RubricLift` to lift plain JSON
+  with fidelity, and by `RubricConflictPolicy` to derive the merge conflict policy.
+- **Reference uniqueness** is *enforced* — the first and only instance-conformance rule so far — at the lift (dedup),
+  the edit producers, and the merge (design-note finding #4).
+
+Everything else a Rubric declares is **unenforced against instances**: multiplicity (`lower`/`upper`/`required`), type
+conformance (a reference target's class; an attribute's datatype/enum), abstract-class non-instantiation, containment
+discipline (single parent, acyclic), opposite/bidirectional consistency, enum membership, datatype `pattern`/`format`,
+`idFeature` identity, and keyed-feature key uniqueness. Nothing rejects or repairs a model that violates them.
+
+Three architectural facts constrain any answer:
+
+1. **The neutral core is schema-free by design** ([ADR 0008](0008-framework-neutral-model-mapper-seam.md)).
+   `InMemoryProject` and the operation algebra carry no metamodel — that is what makes the SDK EMF-optional and
+   binding-pluggable. Schema enforcement therefore cannot live *inside* the operations; it must live at a boundary that
+   holds a `Rubric`.
+2. **The server is metamodel-agnostic.** It runs a change-package validator at the commit trust boundary
+   (`RepositoryService` `commit.validate`, spec §14.1), but that validator is *structural* — use-before-create,
+   delete-of-unknown, dangling references — and knows nothing of types or multiplicities. No Rubric reaches the server;
+   the distributable `rubric-json` artifact (`MetamodelBinding.metamodelArtifact()`) is client-side only.
+3. **Schema knowledge lives in the binding, which has no validation hook.** `RubricMetamodelBinding` exposes
+   `mapper()`, `conflictPolicy()`, and `metamodelArtifact()`, but `MetamodelBinding` declares no `validate`, and no
+   `RubricValidator` exists.
+
+So "enforce the grammar" is really: *where does instance-conformance checking live, and what does it do when a model
+fails?*
+
+## Decision
+
+Adopt a **single reusable validator, invoked at several seams, with the enforcement posture chosen per seam** — and
+sequence the work so each step is independently useful.
+
+1. **Build a pure `RubricValidator` first.** `List<Violation> validate(Project | JsonLdDocument, resolver)` where the
+   `resolver` resolves imported metamodels (`alias:Type`) and a strictness knob decides whether an undeclared
+   type/feature is a violation or a graceful pass-through (Rubric already degrades on unknown types at lift). It is
+   read-only and decides nothing about what to *do* with a violation — that is the caller's posture. This is the EMF
+   analogue of `Diagnostician`/`EValidator`, pinned by a conformance-TCK contract so every binding validates
+   identically. Add a `default Optional<...> validator()` (or `validate(...)`) hook to `MetamodelBinding` so the seam
+   is uniform across binding families, EMF included.
+2. **The load-bearing rule — posture follows the merge horizon:**
+   - **Repair (normalize) at any seam the merge can see** — ingress/lift and operation apply. A deterministic repair
+     (dedup, clamp to `upper`, fill `defaultValue`) keeps replicas convergent because every replica repairs
+     identically. This is exactly how reference uniqueness already works: the merge *drops* a redundant add, it does
+     not reject.
+   - **Reject only where a single actor sees the failure before it enters shared history** — ingress of untrusted
+     external data, and the client-side pre-commit gate. A reject *at or after* the merge boundary is unsafe: if one
+     replica's rebased state validates and another's does not, they diverge or a client wedges.
+3. **Sequence the enforcement seams:** validator (step 1) → ingress repair (generalize the lift's dedup to clamp,
+   defaults, coercion) → a client-side pre-commit gate (reject a non-conformant workspace with diagnostics, before it
+   is shared) → and only then, as a distinct larger decision, **opt-in** server-side validation for repos that need
+   conformance-at-rest against untrusted clients.
+
+The through-line: enforcement logic exists once; the posture is a per-seam policy, with repair everywhere the merge can
+observe it and reject only pre-share.
+
+## Options considered
+
+**A — a standalone `RubricValidator` (chosen as the core).** Read-only, reusable at every seam, testable in isolation,
+and the piece every other option composes. Enforces nothing on its own — which is the point: it separates *detecting*
+violations from *acting* on them. Cost: designing the `Violation` vocabulary and the resolver/strictness surface.
+
+**B — ingress / lift repair (chosen, after A).** Extend the dedup: coerce dirty external instance data to a conformant
+model as it enters (drop past `upper`, dedup, fill defaults, type-coerce scalars). Matches Rubric's purpose of ingesting
+plain business JSON and its graceful-degradation contract. Posture is repair, so it is convergence-safe. Cannot catch
+what ingress does not see (edits made later).
+
+**C — edit-time guards in the binding's editor/recorder.** Reject or normalize an edit that would violate the schema
+(the dedup pattern generalized to multiplicity/enum/type), giving fail-fast UX. Weak for Rubric specifically: its change
+fidelity is `SNAPSHOT_DIFF`, so edits bypass a live recorder — this pays off most for live-recorder bindings (EMF).
+Deferred, not rejected.
+
+**D — a client-side pre-commit gate (chosen, after B).** Run the validator over the workspace (or change package)
+before `commit()`, reject posture, with diagnostics. Well-placed: the client holds the Rubric and the
+`SynchronizationController` is already the choke point; the failure is seen by one author pre-share, so reject is safe.
+Catches everything the validator can, at the last moment.
+
+**E — server trust-boundary validation (deferred; opt-in if adopted).** Run the validator inside `commit.validate`.
+The only option that defends against a buggy or malicious client and guarantees conformance-at-rest. Heaviest change:
+the server must hold the metamodel (feasible — the `rubric-json` artifact already ships), which breaks its deliberately
+metamodel-agnostic contract and adds schema-version-skew and per-commit cost. If adopted, make it **per-project opt-in**
+and validate against the pinned metamodel version, so tightening a schema cannot brick existing repositories.
+
+**Rejected framing — enforce inside the operation algebra / neutral core.** Would violate the schema-free core
+([ADR 0008](0008-framework-neutral-model-mapper-seam.md)) and couple every binding family to Rubric. The operations stay
+metamodel-free; uniqueness (finding #4) was added at the producers and the merge, not to `InMemoryProject`, and that
+precedent holds here.
+
+## Consequences
+
+**Positive.**
+- One validator, many seams: enforcement logic is written and tested once; a conformance TCK keeps all bindings honest.
+- Convergence is preserved by construction — the repair-at-merge / reject-pre-share rule generalizes the reasoning that
+  made reference uniqueness safe, rather than re-deriving it per constraint.
+- Each step ships value alone: a read-only validator is useful as a lint before anything enforces; ingress repair
+  hardens external ingest; the pre-commit gate protects shared history — without touching the server.
+- The server stays metamodel-agnostic by default; schema awareness is an explicit, opt-in escalation, not a baseline
+  coupling.
+
+**Negative / costs.**
+- A `Violation` vocabulary, a metamodel resolver (for `imports`), and a strictness policy are new surface to design and
+  document.
+- Two postures for the "same" rule is a subtlety implementers must respect; the ADR's rule (repair where the merge sees
+  it, reject only pre-share) is the guardrail, and the TCK should encode it.
+- Schema evolution is now a first-class concern: any reject-posture seam must validate against a *known* Rubric version
+  and interact with migration, or a schema tightening breaks conforming-yesterday data.
+- Server-side enforcement (E), if ever adopted, is a genuine architectural change (metamodel-aware server, version skew,
+  per-commit cost) and is deliberately left out of the baseline.
+
+**Neutral.**
+- Enforcement stays declarative-only until a constraint is actually wired at a seam. Notably, a `unique` flag on Rubric
+  *attributes* is intentionally **not** added yet: the neutral model has no attribute-uniqueness enforcement, so the
+  flag would read as enforced while doing nothing. It belongs next to `ordered` in the grammar and in
+  `RubricConflictPolicy` only once attribute-uniqueness is enforced end to end (see finding #4's scoping).
