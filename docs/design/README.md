@@ -91,6 +91,17 @@ same six-point structural contract (identity, type, features, containment, order
   five seams with a repair-vs-reject posture per seam (lift/ingress repair, fail-fast edit guards, the pre-commit gate,
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
+- **[emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md)** — *A sample EMF application over the Workspace SDK
+  (Extended Library)* (proposed). Options and considerations for a runnable sample that walks an EMF developer through
+  the whole offline collaboration loop — share, checkout, offline edit, commit, update, conflict detection/resolution,
+  live auto-update, do/undo, attachments, history — driven through the `WorkspaceSdk` façade and the EMF binding, using
+  the classic Extended Library metamodel so every rich EMF feature (inheritance, enums, bidirectional `eOpposite`s,
+  containment, feature maps, unsettable/derived features) rides the same path. Covers what already exists (the seeded
+  `ExtendedLibraryGenerator`, the round-trip test, the `it/example` gallery), the form/home options (narrated `main`
+  vs asserted gallery vs RCP vs literate doc), the edit-driver choice (`NotificationChangeRecorder` vs the
+  `CommandStackChangeRecorder` do/undo path), the server substrate ladder, a two-librarian scenario mapping each Vellum
+  operation to a concrete ExtLibrary edit, and the one load-bearing seam — suspending the recorder around `update()` on
+  a live write-through `EmfProject`.
 
 ## Conflict detection & merge
 
