@@ -76,7 +76,10 @@ public final class RubricProjectLift {
         for (Object root : asRoots(parsed)) {
             lift.overlay(asObject(root), null); // second pass: feature-map entries onto the elements just built
         }
-        return project;
+        // Ingress repair (ADR 0013): normalize the fully-built project toward Rubric conformance with the
+        // deterministic, convergence-safe repairs — dedup references, clamp multi-valued features to their upper
+        // bound — before it enters the repository. Non-repairable violations are left for the validator / a gate.
+        return RubricNormalizer.of(rubric).repair(project);
     }
 
     /**
