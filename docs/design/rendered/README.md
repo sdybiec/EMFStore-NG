@@ -10,17 +10,19 @@ Open any file directly in a browser.
 The Markdown notes in [`../`](../) remain the source of record; these renderings
 are generated from them and refreshed when a note changes.
 
-| Rendered page | Source note | Live artifact |
-|---|---|---|
-| [design-notes-index.html](design-notes-index.html) | [../README.md](../README.md) | [↗](https://claude.ai/code/artifact/36b94090-3424-475e-98b3-a5e3f40ef371) |
-| [tier-a-client.html](tier-a-client.html) | [tier-a-client.md](../tier-a-client.md) | [↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66) |
-| [tier-bc-client.html](tier-bc-client.html) | [tier-bc-client.md](../tier-bc-client.md) | [↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc) |
-| [tier-b-buildout.html](tier-b-buildout.html) | [tier-b-buildout.md](../tier-b-buildout.md) | [↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d) |
-| [customizing-conflict-detection.html](customizing-conflict-detection.html) | [customizing-conflict-detection.md](../customizing-conflict-detection.md) | [↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f) |
-| [reservation-conflict-detection.html](reservation-conflict-detection.html) | [reservation-conflict-detection.md](../reservation-conflict-detection.md) | [↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359) |
-| [persistence-and-fleet-coordination.html](persistence-and-fleet-coordination.html) | [persistence-and-fleet-coordination.md](../persistence-and-fleet-coordination.md) | [↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519) |
-| [reserved-structure-metamodel.html](reserved-structure-metamodel.html) | [reserved-structure-metamodel.md](../reserved-structure-metamodel.md) | [↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83) |
-| [vellum-rcp-index.html](vellum-rcp-index.html) | [vellum-rcp-index.md](../vellum-rcp-index.md) | [↗](https://claude.ai/code/artifact/ab7d4c44-936b-4fd5-8fa2-dbd308b3a4f3) |
-| [emfjson-binding-seam.html](emfjson-binding-seam.html) | [emfjson-binding-seam.md](../emfjson-binding-seam.md) | [↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e) |
-| [vellum-sdk.html](vellum-sdk.html) | [vellum-sdk.md](../vellum-sdk.md) | [↗](https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5) |
-| [offline-torture-test-harness.html](offline-torture-test-harness.html) | [offline-torture-test-harness.md](../offline-torture-test-harness.md) | [↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573) |
+Grouped by the same themes as the [design-notes index](../README.md).
+
+| Theme | Rendered page | Source note | Live artifact |
+|---|---|---|---|
+| Index | [design-notes-index.html](design-notes-index.html) | [../README.md](../README.md) | [↗](https://claude.ai/code/artifact/36b94090-3424-475e-98b3-a5e3f40ef371) |
+| Client tiers | [tier-a-client.html](tier-a-client.html) | [tier-a-client.md](../tier-a-client.md) | [↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66) |
+| Client tiers | [tier-bc-client.html](tier-bc-client.html) | [tier-bc-client.md](../tier-bc-client.md) | [↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc) |
+| Client tiers | [tier-b-buildout.html](tier-b-buildout.html) | [tier-b-buildout.md](../tier-b-buildout.md) | [↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d) |
+| Headless SDK | [vellum-sdk.html](vellum-sdk.html) | [vellum-sdk.md](../vellum-sdk.md) | [↗](https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5) |
+| Headless SDK | [emfjson-binding-seam.html](emfjson-binding-seam.html) | [emfjson-binding-seam.md](../emfjson-binding-seam.md) | [↗](https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e) |
+| Conflict &amp; merge | [customizing-conflict-detection.html](customizing-conflict-detection.html) | [customizing-conflict-detection.md](../customizing-conflict-detection.md) | [↗](https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f) |
+| Conflict &amp; merge | [reservation-conflict-detection.html](reservation-conflict-detection.html) | [reservation-conflict-detection.md](../reservation-conflict-detection.md) | [↗](https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359) |
+| Persistence | [persistence-and-fleet-coordination.html](persistence-and-fleet-coordination.html) | [persistence-and-fleet-coordination.md](../persistence-and-fleet-coordination.md) | [↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519) |
+| Modeling | [reserved-structure-metamodel.html](reserved-structure-metamodel.html) | [reserved-structure-metamodel.md](../reserved-structure-metamodel.md) | [↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83) |
+| Workbench (RCP) | [vellum-rcp-index.html](vellum-rcp-index.html) | [vellum-rcp-index.md](../vellum-rcp-index.md) | [↗](https://claude.ai/code/artifact/ab7d4c44-936b-4fd5-8fa2-dbd308b3a4f3) |
+| Testing | [offline-torture-test-harness.html](offline-torture-test-harness.html) | [offline-torture-test-harness.md](../offline-torture-test-harness.md) | [↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573) |
