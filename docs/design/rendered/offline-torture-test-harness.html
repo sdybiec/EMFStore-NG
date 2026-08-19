@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>The Torture Harness</title>
+<style>
+  :root {
+    --ground: #f7f6fb;
+    --ground-2: #efedf7;
+    --surface: #ffffff;
+    --ink: #191526;
+    --muted: #5c5772;
+    --faint: #8b86a0;
+    --line: #e5e2ef;
+    --accent: #5b3fd6;
+    --accent-tint: #ece8fb;
+    --accent-ink: #4a30b8;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --good: #2f6f4f;
+    --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #100e18;
+      --ground-2: #161327;
+      --surface: #181528;
+      --ink: #ece9f5;
+      --muted: #a29cbb;
+      --faint: #746e8d;
+      --line: #2a2540;
+      --accent: #9b82f5;
+      --accent-tint: #241a45;
+      --accent-ink: #bcacfb;
+      --caution: #d5a24a;
+      --caution-tint: #2c2413;
+      --good: #6fbf95;
+      --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f7f6fb; --ground-2: #efedf7; --surface: #ffffff; --ink: #191526;
+    --muted: #5c5772; --faint: #8b86a0; --line: #e5e2ef; --accent: #5b3fd6;
+    --accent-tint: #ece8fb; --accent-ink: #4a30b8; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #100e18; --ground-2: #161327; --surface: #181528; --ink: #ece9f5;
+    --muted: #a29cbb; --faint: #746e8d; --line: #2a2540; --accent: #9b82f5;
+    --accent-tint: #241a45; --accent-ink: #bcacfb; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  /* ---- masthead ---- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 1rem;
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 680;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+    font-size: clamp(2rem, 5.4vw, 3rem);
+    line-height: 1.04;
+    margin: 0 0 .7rem;
+  }
+  .dek {
+    font-size: 1.12rem;
+    color: var(--muted);
+    max-width: 40rem;
+    margin: 0 0 1.4rem;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: .5rem .9rem;
+    font-family: var(--mono); font-size: .74rem; color: var(--faint);
+    padding-top: 1.1rem; border-top: 1px solid var(--line);
+  }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  /* ---- thesis ---- */
+  .thesis {
+    font-family: var(--serif);
+    font-size: clamp(1.3rem, 3.2vw, 1.72rem);
+    line-height: 1.34;
+    letter-spacing: -.01em;
+    color: var(--ink);
+    margin: clamp(2.2rem, 6vw, 3.4rem) 0;
+    text-wrap: pretty;
+  }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  /* ---- spine + sections ---- */
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 {
+    position: relative;
+    font-size: 1.28rem;
+    font-weight: 660;
+    letter-spacing: -.01em;
+    margin: 0 0 .3rem;
+    text-wrap: balance;
+  }
+  h2::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px);
+    top: .5em;
+    width: 7px; height: 7px;
+    transform: translateX(-50%);
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); margin: 0 0 1.1rem;
+  }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code, .card p code, .finding p code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* ---- axes grid ---- */
+  .axes { display: grid; gap: .55rem; margin-top: 1.4rem; grid-template-columns: 1fr; }
+  @media (min-width: 34rem) { .axes { grid-template-columns: 1fr 1fr; } }
+  .axis {
+    display: flex; gap: .7rem; align-items: baseline;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+    padding: .7rem .9rem;
+  }
+  .axis .n {
+    font-family: var(--mono); font-size: .74rem; font-weight: 640; color: var(--accent-ink);
+    flex: none; width: 1.2rem;
+  }
+  .axis .t { font-size: .9rem; }
+  .axis .t b { color: var(--ink); font-weight: 640; }
+  .axis .t span { color: var(--faint); }
+
+  /* ---- pipeline stack ---- */
+  .stack { display: grid; gap: .55rem; margin-top: 1.4rem; }
+  .tier {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+    padding: .85rem 1.05rem;
+  }
+  .tier .top { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+  .tier .mod { font-family: var(--mono); font-size: .82rem; font-weight: 640; color: var(--accent-ink); }
+  .tier .role { font-size: .8rem; color: var(--faint); }
+  .tier p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
+  .flow { text-align: center; color: var(--faint); font-family: var(--mono); font-size: .74rem; margin: .15rem 0; }
+
+  /* ---- cards ---- */
+  .cards { display: grid; gap: .9rem; margin-top: 1.4rem; grid-template-columns: 1fr; }
+  @media (min-width: 34rem) { .cards.two { grid-template-columns: 1fr 1fr; } }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1.05rem 1.15rem;
+  }
+  .card .head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .card .n {
+    font-family: var(--mono); font-size: .74rem; color: var(--accent-ink);
+    background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none;
+  }
+  .card h3 { font-size: 1rem; font-weight: 640; margin: 0; letter-spacing: -.005em; flex: 1; }
+  .card p { font-size: .93rem; color: var(--muted); margin: 0; }
+  .card.hl { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .card.hl .n { background: var(--accent); color: var(--surface); }
+
+  /* ---- status pills ---- */
+  .v { font-family: var(--mono); font-size: .68rem; font-weight: 600; white-space: nowrap; padding: .12em .55em; border-radius: 4px; letter-spacing: .02em; }
+  .v.done { color: var(--good); background: var(--good-tint); }
+  .v.gated { color: var(--caution); background: var(--caution-tint); }
+  .v.on { color: var(--accent-ink); background: var(--accent-tint); }
+
+  /* ---- rule flag ---- */
+  .flag {
+    display: flex; align-items: flex-start; gap: .55rem;
+    font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint);
+    padding: .85rem 1rem; border-radius: 7px; margin-top: 1.3rem;
+  }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+  .flag b { color: var(--accent-ink); font-weight: 680; }
+
+  /* ---- tables ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .9rem; }
+  thead th {
+    font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; text-align: left;
+    padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td { padding: .75rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th {
+    padding: .75rem .9rem; border-bottom: 1px solid var(--line);
+    text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap;
+    font-family: var(--mono); font-size: .78rem;
+  }
+  tbody tr:last-child th { border-bottom: 0; }
+  tbody tr.spot th, tbody tr.spot td { background: var(--accent-tint); }
+
+  /* ---- lists ---- */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  /* ---- findings ledger ---- */
+  .finding {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    padding: 1.05rem 1.2rem; margin-top: .9rem;
+  }
+  .finding .head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .finding .n {
+    font-family: var(--mono); font-size: .74rem; color: var(--accent-ink);
+    background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none;
+  }
+  .finding h3 { font-size: 1rem; font-weight: 650; margin: 0; letter-spacing: -.005em; flex: 1; text-wrap: balance; }
+  .finding p { font-size: .93rem; color: var(--muted); margin: 0; }
+  .finding p + p { margin-top: .6rem; }
+
+  /* ---- code ---- */
+  pre.code {
+    margin: 1.3rem 0 0; padding: 1rem 1.15rem; overflow-x: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    font-family: var(--mono); font-size: .82rem; line-height: 1.6; color: var(--ink);
+  }
+  pre.code .c { color: var(--faint); }
+  pre.code .k { color: var(--accent-ink); }
+
+  /* ---- bottom line ---- */
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer {
+    margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: .72rem; color: var(--faint);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  }
+  a:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Test infrastructure · Living status doc</p>
+    <h1>The torture harness</h1>
+    <p class="dek">A seeded, offline-first, multi-user stress harness for the Vellum sync engine — one reproducible workload and one correctness oracle, run against four substrate tiers from an in-process SDK to a JDBC fleet.</p>
+    <div class="meta">
+      <span><b>Subject</b> torturing the offline sync engine to convergence</span>
+      <span><b>Refs</b> spec §8 · §9 · ADR 0006 · 0013</span>
+      <span><b>Status</b> All four tiers (A–D) + every oracle layer realized, green</span>
+    </div>
+  </header>
+
+  <p class="thesis">The one enabling fact: <span class="lead">a deterministic correctness harness needs no HTTP at all.</span> Vellum's transport-agnostic seam is <code>RepositoryEndpoint</code>, and an in-process <code>RepositoryService</code> implements it — so many client <code>SynchronizationController</code>s can point at one in-JVM server with zero networking. The wire is one optional substrate, not the foundation.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The problem</p>
+      <h2>What "torture" has to mean</h2>
+      <p>A harness earns its keep by letting each of <strong>eight axes</strong> be dialed independently. The two hard problems are the two hard problems of any fuzzer — a <strong>reproducible workload</strong> and a <strong>correctness oracle</strong> — and everything else serves those.</p>
+      <div class="axes">
+        <div class="axis"><span class="n">1</span><span class="t"><b>Operation variety</b> <span>— every op in the <code>repository-core</code> catalog, composites included</span></span></div>
+        <div class="axis"><span class="n">2</span><span class="t"><b>Concurrency</b> <span>— many clients on the same element / feature / index</span></span></div>
+        <div class="axis"><span class="n">3</span><span class="t"><b>Offline ↔ online</b> <span>— diverge while partitioned, reconnect and drain</span></span></div>
+        <div class="axis"><span class="n">4</span><span class="t"><b>Divergence depth</b> <span>— 1 vs 1000 pending ops before a sync</span></span></div>
+        <div class="axis"><span class="n">5</span><span class="t"><b>Merge policy</b> <span>— prefer-local / join / LWW / interactive / abort</span></span></div>
+        <div class="axis"><span class="n">6</span><span class="t"><b>Access patterns</b> <span>— share, commit, update, locked sync, ACL, blobs, presence, branches</span></span></div>
+        <div class="axis"><span class="n">7</span><span class="t"><b>Crash / recovery</b> <span>— durable pending-log replay mid-flight</span></span></div>
+        <div class="axis"><span class="n">8</span><span class="t"><b>Scale / soak</b> <span>— threads, rounds, model size, run duration</span></span></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Option 1 · the substrate</p>
+      <h2>One scenario, four tiers</h2>
+      <p>The biggest choice is a pluggable backend that runs the <em>same scenario</em> against each tier — so a codec, session, or cross-node bug shows up as a divergence under the very oracle that already grades merge correctness. Every actor and every plan is substrate-agnostic behind a one-interface <code>Backend</code> seam; the only thing that changes per tier is where a checkout/commit/update lands. <strong>All four tiers are now realized.</strong></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Tier</th><th scope="col">Substrate</th><th scope="col">Exercises</th><th scope="col">Status</th></tr>
+          </thead>
+          <tbody>
+            <tr class="spot">
+              <th scope="row">A · in-process</th>
+              <td>one <code>RepositoryService</code> + N × (<code>ProjectSpace</code> + <code>SynchronizationController</code> + recorder)</td>
+              <td>op algebra, conflict detection, merge, offline / divergence, crash-recover</td>
+              <td><span class="v done">realized</span> <span class="v on">default engine</span></td>
+            </tr>
+            <tr>
+              <th scope="row">B · EMF-driven</th>
+              <td>Tier A, but edits go through an EMF recorder on a live <code>XMIResource</code></td>
+              <td>the notification → operation translator itself</td>
+              <td><span class="v done">realized</span></td>
+            </tr>
+            <tr>
+              <th scope="row">C · HTTP loopback</th>
+              <td>a Jetty <code>RepositoryHttpServer</code> on port 0 + a <code>RepositoryHttpClient</code> per client</td>
+              <td>wire codecs, sessions / re-auth, HTTP envelopes</td>
+              <td><span class="v done">realized</span> <span class="v gated">gated soak</span></td>
+            </tr>
+            <tr>
+              <th scope="row">D · JDBC fleet</th>
+              <td>4 <code>RepositoryService</code> nodes over one H2 store with <code>JdbcCommitCoordinator</code> / <code>JdbcLockStore</code></td>
+              <td>cross-node commit coordination, lock contention, exactly-once</td>
+              <td><span class="v done">realized</span> <span class="v gated">gated soak</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="flag">
+        <span class="dot"></span>
+        <span><b>Caveat.</b> The pre-built clientkit sync wiring (<code>ControllerSyncGateway</code>, <code>OutboxPusher</code>) is typed to the concrete <code>RepositoryHttpClient</code>, not the <code>RepositoryEndpoint</code> interface — so Tier A drives <code>SynchronizationController</code> directly and reserves that wiring for Tier C.</span>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Options 2–6 · the design surface</p>
+      <h2>Drivers, scheduler, oracle, determinism, config</h2>
+      <p>Five orthogonal choices sit under the substrate. Each is a seam the existing runtime already exposes; the harness only wires them, never reinvents them.</p>
+      <div class="cards two">
+        <div class="card"><div class="head"><span class="n">2</span><h3>Two edit drivers</h3></div><p>The <strong>neutral</strong> <code>ApiChangeRecorder</code> (seven mutators, 1:1 onto the op catalog) and the <strong>EMF</strong> <code>NotificationChangeRecorder</code> realize the <em>same abstract edit intents</em> — and asserting their op-streams equal after canonization differentially tests the EMF translator for free.</p></div>
+        <div class="card"><div class="head"><span class="n">3</span><h3>Two schedulers</h3></div><p>A single-thread <strong>logical scheduler</strong> (deterministic, replayable, <em>shrinkable</em> — where correctness bugs are found) and an opt-in <strong>real-thread barrier runner</strong> that races commits the scheduler cannot interleave.</p></div>
+        <div class="card"><div class="head"><span class="n">4</span><h3>A layered oracle</h3></div><p>Convergence is the headline, but Vellum hands you a rich set to <em>layer</em>: a serial-replay reference, server invariants, algebra axioms, detector self-agreement, canonicalization idempotence, and differential agreements.</p></div>
+        <div class="card"><div class="head"><span class="n">5</span><h3>Determinism</h3></div><p>Everything time-like is an injectable seam — connectivity probe, sync executor, notifier, <code>Instant</code>, <code>ModelElementId</code>. Drive them by hand, never start the daemons; a seed fixes the whole run.</p></div>
+        <div class="card"><div class="head"><span class="n">6</span><h3>Configurability</h3></div><p>A seeded <code>ScenarioSpec</code>: clients, rounds, op-type weights, dataset, conflict rate, merge &amp; feature policy, P(offline), P(crash), substrate tier, and the gating knobs.</p></div>
+        <div class="card"><div class="head"><span class="n">★</span><h3>Replay + shrink</h3></div><p>The single highest-leverage feature: on failure, persist the seed and realized log; a shrinker that drops steps and re-checks the invariant turns a 10,000-op failure into a minimal repro.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Recommended shape · built</p>
+      <h2>The spine, in one package</h2>
+      <p>A small harness library under <code>it/torture/</code>, reusing the <code>HarvestSupport</code>, <code>GutenbergFixture</code>, and <code>Cluster</code> patterns rather than greenfield. The build order started at the highest bug-yield per line — Tier A + logical scheduler + convergence — then layered offline, crash, the async tiers, and the extra oracles. It is kept deliberately distinct from the <code>-Dvellum.bench</code> throughput tier: this harness answers "did we stay <em>correct</em> under chaos," not "how fast."</p>
+      <div class="stack">
+        <div class="tier"><div class="top"><span class="mod">ScenarioSpec</span><span class="role">seeded, fully configurable</span></div><p>A single seed → a deterministic stream of edit intents plus a schedule, with wither knobs.</p></div>
+        <div class="tier"><div class="top"><span class="mod">LogicalScheduler</span><span class="role">pure function of the seed</span></div><p><code>plan(spec)</code> returns the whole interleaving as a flat, replay-ready <code>List&lt;Step&gt;</code>.</p></div>
+        <div class="tier"><div class="top"><span class="mod">EditGenerator + ClientActor</span><span class="role">the full op catalog</span></div><p>Seeded edits across all 15 op variants through the neutral recorder; each actor is a <code>ProjectSpace</code> + recorder + <code>SynchronizationController</code> running the optimistic-commit-with-rebase loop.</p></div>
+        <div class="flow">↓ share seed · check out N actors · run plan · drain to one head ↓</div>
+        <div class="tier"><div class="top"><span class="mod">ConvergenceOracle</span><span class="role">eight layered checks</span></div><p>Run on every tier and both schedulers — the thing that makes it a test, not a load generator.</p></div>
+        <div class="tier"><div class="top"><span class="mod">TortureShrinker</span><span class="role">delta-debugging</span></div><p>On failure, greedily reduces clients → rounds → edits to the minimal reproducing spec, seed held fixed.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Option 4 · realized</p>
+      <h2>The oracle — eight layers</h2>
+      <p>Every substrate tier and both schedulers route through one <code>assertConverged</code>, so all of them exercise all eight checks on the real operations each run produced. The last three are the design note's <strong>extra oracle layers</strong>, folded in most recently.</p>
+      <div class="cards two">
+        <div class="card"><div class="head"><span class="n">1</span><h3>Convergence</h3></div><p>Every drained actor's <code>Project</code> equals a fresh <code>checkout(head)</code> — the headline invariant (<code>InMemoryProject</code> has value equality).</p></div>
+        <div class="card"><div class="head"><span class="n">2</span><h3>Referential integrity</h3></div><p>No reference at the converged head names an absent element — the adversarial delete scenarios' guard.</p></div>
+        <div class="card"><div class="head"><span class="n">3</span><h3>Reference uniqueness</h3></div><p>No multi-valued reference names the same target twice — set-union semantics (finding&nbsp;#4).</p></div>
+        <div class="card"><div class="head"><span class="n">4</span><h3>Serial replay</h3></div><p>Replaying the accepted history onto base reproduces head — the replicas agree on the <em>right</em> state, not merely <em>a</em> state.</p></div>
+        <div class="card"><div class="head"><span class="n">5</span><h3>Reverse cancellation</h3></div><p>Reversing the whole history op-by-op lands back on base — merge commits included, since they now re-record well-formed (finding&nbsp;#3).</p></div>
+        <div class="card hl"><div class="head"><span class="n">6</span><h3>INV-1 · history shape</h3></div><p>The accepted version chain is contiguous, single-parent, strictly increasing — no lost or phantom versions; cross-node on Tier&nbsp;D.</p></div>
+        <div class="card hl"><div class="head"><span class="n">7</span><h3>Algebra axiom</h3></div><p><code>(o⁻¹)⁻¹ = o</code> per committed op — reverse-idempotence on the real ops, catching a structurally lossy reverse the chain check misses.</p></div>
+        <div class="card hl"><div class="head"><span class="n">8</span><h3>Detector agreement</h3></div><p>The conflict detector is symmetric and its fast reservation path agrees with the pairwise strategy — bounded to a seed-fixed 64-op prefix.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Tiers B–D · realizations</p>
+      <h2>The same actors, four ways</h2>
+      <p>Each tier reuses the exact <code>ConvergenceOracle</code> statics unchanged. What differs is only the substrate the identical scenario runs over.</p>
+      <div class="cards two">
+        <div class="card"><div class="head"><span class="n">B</span><h3>EMF-driven</h3><span class="v done">realized</span></div><p>Each client materializes its checkout as an <code>XMIResource</code>, wraps it write-through as an <code>EmfProject</code>, and edits with pure EMF (<code>eSet</code>, <code>EcoreUtil.create</code>). Proves the production onboarding path lands on the <em>same</em> algebra — convergence, integrity, invertibility — through concurrent merges.</p></div>
+        <div class="card"><div class="head"><span class="n">3b</span><h3>Real-thread contention</h3><span class="v done">realized</span></div><p>Each actor on its own thread, a <code>CyclicBarrier</code> lining them up per round so commits genuinely race. Surfaced finding&nbsp;#5, then validated its at-source fix — the per-project <code>ReadWriteLock</code> in <code>VersioningEngine</code>.</p></div>
+        <div class="card"><div class="head"><span class="n">C</span><h3>HTTP loopback</h3><span class="v done">realized</span></div><p>A real Jetty server on port 0, a per-actor authenticated <code>RepositoryHttpClient</code>, the seed shared through a client so it owns the ACL. The oracle reads the backing service directly, so a codec or session bug reads as a divergence. Gated as a soak — real I/O is wall-clock non-deterministic.</p></div>
+        <div class="card"><div class="head"><span class="n">D</span><h3>JDBC fleet</h3><span class="v done">realized</span></div><p>Four separate nodes over one H2 store, agreeing only through the database's commit coordinator and lock store; each actor pinned to node <code>i % 4</code>. Both schedulers converge across nodes — including the adversarial corpus reconciled while commits race. The genuinely distributed tier.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The harness working as intended</p>
+      <h2>Findings surfaced while building it</h2>
+      <p>Widening the generator past attribute edits — and later running it under real threads — turned up a chain of latent correctness bugs. Each was fixed at its source in the operation algebra or merge, <strong>with no OT and no CRDT</strong>, and became a standing regression check.</p>
+
+      <div class="finding">
+        <div class="head"><span class="n">#1</span><h3>Cross-element integrity: delete-vs-reference &amp; double-delete</h3><span class="v done">handled</span></div>
+        <p>The server rejects use-before-create and delete-of-unknown, so a client must reconcile dangling references and double-deletes <em>before</em> committing. Three pieces close it: a delete became a well-behaved <code>EcoreUtil.delete</code> (scrub inbound refs as one reversible composite); the merge reconciles the concurrent cases (a delete is authoritative across elements); and the adversarial scenario exercises it end to end against a shared pool of deletable <code>victim-*</code> elements.</p>
+      </div>
+
+      <div class="finding">
+        <div class="head"><span class="n">#2</span><h3>Repeated values in a multi-valued feature did not converge</h3><span class="v done">fixed</span></div>
+        <p>A family of value-vs-index fidelity defects — code assuming a value's <em>first</em> occurrence where a recorded <em>index</em> was what mattered. <strong>2a:</strong> the <code>remove</code> branch used <code>removeAll</code>, so it was not the faithful inverse of an indexed <code>add</code> once a value repeats, breaking <code>(m + o) + o⁻¹ == m</code>; fixed to be index-precise when it can be. <strong>2b:</strong> an ordering divergence traced to three more of the same shape — move ops removing the wrong occurrence, an unsound canonization relaxation, and canonizing the incoming span before applying it. An earlier reading blamed absolute indices and prescribed OT/CRDT; that was wrong — the divergences were deterministic and bounded.</p>
+      </div>
+
+      <div class="finding">
+        <div class="head"><span class="n">#3</span><h3>Merge commits were forward-convergent but not cleanly invertible</h3><span class="v done">fixed</span></div>
+        <p>A reverse-cancellation oracle held for a merge-free history but failed once any commit was rebased: Phase-2 rerecord re-applied kept operations onto a different base without re-recording them, so a rebased op carried a stale old-value or index. Forward-faithful (convergence passed) but its <code>reverse()</code> restored the wrong state. <code>MergeRerecord</code> now rebuilds each kept op <em>well-formed against the state it actually lands on</em>; identical forward effect, faithful reverse. The check is now asserted on every run.</p>
+      </div>
+
+      <div class="finding">
+        <div class="head"><span class="n">#4</span><h3>References are unique — the neutral model was too permissive</h3><span class="v done">fixed</span></div>
+        <p>EMF <code>EReference</code>s are unique, so replaying a merge's duplicate multi-reference add onto a live <code>EmfProject</code> tripped EMF's "no duplicates". The duplicate was never a use case — it was a merge artifact. Uniqueness became a <em>per-feature</em> property mirroring <code>isUnique()</code>: attributes stay a bag (keeping the #2 machinery), references are unique by default, enforced at the two choke points EMF uses — producers skip a duplicate add, the merge trims a synthesized redundant add (set-union). No new algebra.</p>
+      </div>
+
+      <div class="finding">
+        <div class="head"><span class="n">#5</span><h3>A shared in-process server needs atomic requests — the merge was fine</h3><span class="v done">fixed at source</span></div>
+        <p>The first real-thread run surfaced a duplicate reference target at head. Not a merge defect: Tier-A's service served reads with no lock over a plain map, so a peer's commit landing mid-rebase let it observe a <em>torn snapshot</em> and the uniqueness trim misfired. 3b <em>distinguished</em> "a torn in-process read" from "a merge bug" — the violation vanishes under atomic requests, merge untouched. <code>VersioningEngine</code> gained a <strong>per-project</strong> <code>ReadWriteLock</code>; the harness serialization was then removed, and different projects still run fully in parallel (pinned by <code>CrossProjectParallelismTest</code>).</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>The spine — <strong>seed → schedule → actors over a shared server → convergence oracle</strong> — drives the whole operation algebra with the default cases running in about a second. All four substrate tiers and all eight oracle layers are realized and green; five latent correctness bugs were found and fixed at their source. What is deliberately still stubbed is only the literal offline seam, modelled as deferred sync. <strong>Correctness ≠ performance:</strong> the bench tier owns throughput, this harness owns correctness-under-chaos, and the two stay separate.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · offline-torture-test-harness</span>
+    <span>Design note + prototype green</span>
+  </footer>
+</div>
+
+</body>
+</html>
