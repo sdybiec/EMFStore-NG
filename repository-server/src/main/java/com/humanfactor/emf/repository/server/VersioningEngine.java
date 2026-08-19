@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
@@ -28,21 +29,24 @@ import java.util.function.Supplier;
  * <p>This is the low-level engine. The optimistic {@code commit}/{@code update}/
  * {@code sync} protocols (spec §7) are layered on top in Phase 3.
  *
- * <p><b>Concurrency.</b> A {@link ReadWriteLock} gives concurrent clients <b>snapshot-isolated</b> reads: a mutation
- * ({@code commit}/{@code share}/…) holds the write lock while it appends, and a read ({@code resolve}/{@code getChanges}/
- * {@code history}/…) holds the read lock for its whole ancestor-chain walk, so a reader never observes a half-applied
- * append. Without this, a client's rebase reads (its {@code getChanges} chasing {@code previous} links across several
- * provider calls) could interleave a concurrent commit and see a torn snapshot — the in-process cause of the torture
- * harness's finding&nbsp;#5. Many readers share the read lock; the lock is reentrant and every internal cross-call is a
- * read within a read or a read within a write (a mutation's snapshot materialization calls {@code resolve}), never a
- * read-to-write upgrade, so it cannot self-deadlock. Commits are also serialized per project by the
- * {@code CommitCoordinator} above this engine; this lock is orthogonal — it orders reads against writes, engine-wide.
+ * <p><b>Concurrency.</b> A <b>per-project</b> {@link ReadWriteLock} gives concurrent clients <b>snapshot-isolated</b>
+ * reads: a mutation of project&nbsp;P ({@code commit}/{@code share}/…) holds P's write lock while it appends, and a read
+ * of P ({@code resolve}/{@code getChanges}/{@code history}/…) holds P's read lock for its whole ancestor-chain walk, so
+ * a reader never observes a half-applied append. Without this, a client's rebase reads (its {@code getChanges} chasing
+ * {@code previous} links across several provider calls) could interleave a concurrent commit and see a torn snapshot —
+ * the in-process cause of the torture harness's finding&nbsp;#5. The lock is <b>per project</b> so work on different
+ * projects runs fully in parallel (only same-project read-vs-write is ordered); the shared project registry the
+ * per-project locks don't cover is made safe in {@code InMemoryPersistenceProvider} (a synchronized, still-ordered
+ * map). Many readers share a project's read lock; each lock is reentrant and every internal cross-call is same-project
+ * read-within-read or read-within-write (a mutation's snapshot materialization calls {@code resolve}), never a
+ * read-to-write upgrade, and no method spans two projects, so it cannot deadlock. Commits are also serialized per
+ * project by the {@code CommitCoordinator} above this engine; this lock is orthogonal — it orders reads against writes.
  */
 public final class VersioningEngine {
 
     private final PersistenceProvider provider;
     private final SnapshotPolicy snapshotPolicy;
-    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private final ConcurrentHashMap<String, ReadWriteLock> projectLocks = new ConcurrentHashMap<>();
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public VersioningEngine(PersistenceProvider provider) {
@@ -74,8 +78,14 @@ public final class VersioningEngine {
         return provider;
     }
 
-    /** Runs a state read under the read lock (shared with other readers, excluded by an in-flight mutation). */
-    private <T> T read(Supplier<T> body) {
+    /** This project's read/write lock, created on first use. */
+    private ReadWriteLock lockFor(String projectId) {
+        return projectLocks.computeIfAbsent(projectId, k -> new ReentrantReadWriteLock());
+    }
+
+    /** Runs a read of {@code projectId} under its read lock (shared with other readers, excluded by a mutation of it). */
+    private <T> T read(String projectId, Supplier<T> body) {
+        ReadWriteLock lock = lockFor(projectId);
         lock.readLock().lock();
         try {
             return body.get();
@@ -84,8 +94,9 @@ public final class VersioningEngine {
         }
     }
 
-    /** Runs a state mutation under the write lock (exclusive of all readers and other mutations). */
-    private <T> T write(Supplier<T> body) {
+    /** Runs a mutation of {@code projectId} under its write lock (exclusive of that project's readers and mutations). */
+    private <T> T write(String projectId, Supplier<T> body) {
+        ReadWriteLock lock = lockFor(projectId);
         lock.writeLock().lock();
         try {
             return body.get();
@@ -96,7 +107,7 @@ public final class VersioningEngine {
 
     /** Shares a project: creates its history with v0 (always snapshotted). */
     public Version share(String projectId, Project initial, LogMessage log) {
-        return write(() -> {
+        return write(projectId, () -> {
             if (provider.hasProject(projectId)) {
                 throw new IllegalStateException("project already shared: " + projectId);
             }
@@ -115,7 +126,7 @@ public final class VersioningEngine {
 
     /** Commits a change package to the head of the named branch, advancing it. */
     public Version commit(String projectId, String branchName, ChangePackage changePackage, LogMessage log) {
-        return write(() -> {
+        return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
             return append(projectId, branch, base, changePackage, log);
@@ -124,7 +135,7 @@ public final class VersioningEngine {
 
     /** Creates a new branch whose head starts at an existing version (the branch point). */
     public Branch createBranch(String projectId, VersionId fromVersion, String newBranchName) {
-        return write(() -> {
+        return write(projectId, () -> {
             provider.version(projectId, fromVersion); // validate
             if (provider.branch(projectId, newBranchName) != null) {
                 throw new IllegalStateException("branch already exists: " + newBranchName);
@@ -143,7 +154,7 @@ public final class VersioningEngine {
      */
     public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
                                ChangePackage changePackage, LogMessage log) {
-        return write(() -> {
+        return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
             provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
@@ -188,7 +199,7 @@ public final class VersioningEngine {
      * (the store rebuilds the {@code next} links); the branch heads and metamodel id are then restored.
      */
     public void importHistory(String projectId, List<Version> versions, List<Branch> branches, String metamodelId) {
-        write(() -> {
+        write(projectId, () -> {
             if (provider.hasProject(projectId)) {
                 throw new IllegalStateException("project already exists: " + projectId);
             }
@@ -225,7 +236,7 @@ public final class VersioningEngine {
      * snapshot and replays the intervening change packages forward (spec §6.2).
      */
     public Project resolve(String projectId, VersionId versionId) {
-        return read(() -> {
+        return read(projectId, () -> {
             Version target = provider.version(projectId, versionId);
             List<Version> replay = new ArrayList<>();
             Version cursor = target;
@@ -250,7 +261,7 @@ public final class VersioningEngine {
      * {@code from} must be an ancestor of {@code to}.
      */
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-        return read(() -> {
+        return read(projectId, () -> {
             List<Version> chain = new ArrayList<>();
             Version cursor = provider.version(projectId, to);
             while (cursor != null && !cursor.id().equals(from)) {
@@ -271,7 +282,7 @@ public final class VersioningEngine {
 
     /** The ancestry of a branch head, oldest first (spec §6.3). */
     public List<Version> history(String projectId, String branchName) {
-        return read(() -> {
+        return read(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             List<Version> chain = new ArrayList<>();
             Version cursor = provider.version(projectId, branch.head());
@@ -285,23 +296,23 @@ public final class VersioningEngine {
     }
 
     public List<Branch> branches(String projectId) {
-        return read(() -> provider.branches(projectId));
+        return read(projectId, () -> provider.branches(projectId));
     }
 
     public List<String> projects() {
-        return read(() -> provider.projectIds());
+        return provider.projectIds(); // cross-project listing; the registry is self-synchronized in the provider
     }
 
     /** Removes an entire project — its version log, branches, and registration (the project-delete op). */
     public void deleteProject(String projectId) {
-        write(() -> {
+        write(projectId, () -> {
             provider.deleteProject(projectId);
             return null;
         });
     }
 
     public int versionCount(String projectId) {
-        return read(() -> provider.versionCount(projectId));
+        return read(projectId, () -> provider.versionCount(projectId));
     }
 
     /**
@@ -310,7 +321,7 @@ public final class VersioningEngine {
      * remain as read-only history.
      */
     public Version reBaseline(String projectId, String branchName, Project migratedState, LogMessage log) {
-        return write(() -> {
+        return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
             int seq = provider.versionCount(projectId);
@@ -324,7 +335,7 @@ public final class VersioningEngine {
     }
 
     public Branch requireBranch(String projectId, String branchName) {
-        return read(() -> {
+        return read(projectId, () -> {
             Branch branch = provider.branch(projectId, branchName);
             if (branch == null) {
                 throw new IllegalArgumentException("no such branch: " + branchName + " in " + projectId);

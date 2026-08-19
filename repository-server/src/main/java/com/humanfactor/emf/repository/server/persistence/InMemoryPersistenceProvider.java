@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,7 +26,12 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         final Map<String, Branch> branches = new LinkedHashMap<>();
     }
 
-    private final Map<String, Store> projects = new LinkedHashMap<>();
+    // Synchronized (but still insertion-ordered) so the project registry is safe when VersioningEngine's per-project
+    // locks let commits/reads on different projects run in parallel: those threads all look a project up here via
+    // store(), racing a concurrent share/delete that mutates this map. Single get/put/remove/containsKey calls are
+    // atomic; the only compound accesses are createProject's check-then-put (serialized per id by the engine's
+    // per-project write lock) and projectIds()'s iteration (which synchronizes on the map explicitly).
+    private final Map<String, Store> projects = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
     private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
     private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
@@ -46,7 +52,9 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
 
     @Override
     public List<String> projectIds() {
-        return new ArrayList<>(projects.keySet());
+        synchronized (projects) { // a synchronizedMap's iteration must hold the map's own monitor
+            return new ArrayList<>(projects.keySet());
+        }
     }
 
     @Override

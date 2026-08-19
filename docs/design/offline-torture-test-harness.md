@@ -506,15 +506,17 @@ bug" by showing the violation vanishes under atomic requests while the merge log
 **The in-process server now provides the atomicity itself (follow-on, done).** Rather than leave the harness modelling
 it, `VersioningEngine` gained a `ReadWriteLock`: a mutation holds the write lock across its append, a read holds the
 read lock across its whole ancestor-chain walk, so a concurrent client's rebase reads a consistent snapshot and never a
-torn one. Reads share the lock (they still run concurrently); it orders reads against writes engine-wide, orthogonal to
-the per-project commit coordinator above it, and is reentrant with no read→write upgrade anywhere, so it cannot
-self-deadlock. With that in place the harness serialization was **removed** — the `BarrierRunner` actors now talk to
-the one shared `RepositoryService` directly, and convergence holds across every seed and both soak tiers, hammered
-repeatedly with no flakiness. So 3b both surfaced the gap and validated its fix at the source: a shared in-process
-server is now safe for concurrent clients. (The metamodel/catalog side-tables the service keeps outside the engine are
-written at provisioning time, not concurrently with steady-state commits, so they are out of this lock's scope; a
-per-project lock in place of the engine-wide one is a possible throughput refinement if cross-project write parallelism
-ever matters.)
+torn one. Reads share a project's read lock (they still run concurrently); the lock is reentrant with no read→write
+upgrade anywhere, and no engine method spans two projects, so it cannot deadlock. It is orthogonal to the per-project
+commit coordinator above it. With that in place the harness serialization was **removed** — the `BarrierRunner` actors
+now talk to the one shared `RepositoryService` directly, and convergence holds across every seed and both soak tiers,
+hammered repeatedly with no flakiness. So 3b both surfaced the gap and validated its fix at the source: a shared
+in-process server is now safe for concurrent clients. The lock is **per project** (one `ReadWriteLock` per project id,
+with the shared project registry made safe by a synchronized-but-still-ordered map in `InMemoryPersistenceProvider`),
+so work on different projects runs fully in parallel and only same-project read-vs-write is ordered — pinned by
+`CrossProjectParallelismTest`, where a commit stalled mid-append on one project must not block a commit on another.
+(The metamodel/catalog side-tables the service keeps outside the engine are written at provisioning time, not
+concurrently with steady-state commits, so they remain out of this lock's scope.)
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.
