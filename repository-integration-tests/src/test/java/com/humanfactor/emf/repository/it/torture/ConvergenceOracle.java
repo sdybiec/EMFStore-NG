@@ -39,6 +39,41 @@ final class ConvergenceOracle {
         }
         assertReferentiallyConsistent(head);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
+        // The reverse-cancellation axiom on the whole history holds for a merge-free run (a canonized commit stream is
+        // cleanly invertible); a merge-rebased commit is forward-convergent but NOT cleanly invertible — see design
+        // note finding #3 — so only assert it when no actor rebased.
+        if (actors.stream().noneMatch(a -> a.rebases() > 0)) {
+            assertHistoryReversesToBase(service, projectId, baseVersion);
+        }
+    }
+
+    /**
+     * The reverse-cancellation axiom (spec §8) checked on the whole accepted history, on the real operations the
+     * generator produced rather than synthetic per-type unit cases: applying every committed operation base → head and
+     * then applying each one's {@link AbstractOperation#reverse()} in reverse order must restore the base state. Each
+     * operation is undone in exactly the context it was recorded against, so a single failure means some generated
+     * operation's reverse is not a faithful inverse. Complements the forward serial-replay: one shows the history
+     * builds head, this shows it is cleanly invertible.
+     *
+     * <p><b>Guaranteed only for a merge-free history.</b> A merge rebases local operations onto a different incoming
+     * base without re-recording them, so a rebased commit can carry an index-bearing op that applies via the
+     * value-fallback rather than positionally — forward-faithful (it still reproduces head), but its positional
+     * reverse no longer lands the value where the fallback took it from. So the caller gates this on "no actor
+     * rebased" (design note finding #3: merge commits are convergent but not cleanly invertible).
+     */
+    static void assertHistoryReversesToBase(RepositoryService service, String projectId, VersionId baseVersion) {
+        VersionId headVersion = service.headOf(projectId, Branch.DEFAULT);
+        Project base = service.resolve(projectId, baseVersion);
+        Project rebuilt = base.copy();
+        List<AbstractOperation> history = service.getChanges(projectId, baseVersion, headVersion);
+        for (AbstractOperation op : history) {
+            op.apply(rebuilt); // base -> head
+        }
+        for (int i = history.size() - 1; i >= 0; i--) {
+            history.get(i).reverse().apply(rebuilt); // head -> base, undoing each op in its recorded context
+        }
+        assertEquals(base, rebuilt,
+                "reversing the accepted commit history did not restore the base state — a reverse-fidelity defect");
     }
 
     /**

@@ -73,6 +73,23 @@ class TierATortureTest {
     }
 
     @Test
+    void aMergeFreeHistoryIsCleanlyInvertible() throws Exception {
+        // A single client never rebases, so its accepted history is a pure canonized commit stream. The oracle's
+        // reverse-cancellation check (reverse the whole history and land back on base) fires for exactly this case,
+        // pinning that canonization preserves invertibility on the real, full-catalog operations the generator emits.
+        // Merge-rebased histories are convergent but not cleanly invertible (design note finding #3), so the oracle
+        // deliberately skips them.
+        for (long seed : new long[] {1L, 42L, 2_024L, 314_159L}) {
+            try {
+                TortureHarness.run(ScenarioSpec.defaults().withClients(1).withRounds(15).withSyncProbability(0.5)
+                        .withSeed(seed));
+            } catch (AssertionError | RuntimeException failure) {
+                throw new AssertionError("a merge-free history was not cleanly invertible for seed=" + seed, failure);
+            }
+        }
+    }
+
+    @Test
     void convergesUnderCrashAndRestart() throws Exception {
         // Actors occasionally crash mid-edit and restart from their durable pending log; each recovered actor must
         // still converge with everyone else after resuming (offline crash-recovery, spec §14.2). Low sync + a real
