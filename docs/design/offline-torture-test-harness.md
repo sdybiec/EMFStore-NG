@@ -265,8 +265,9 @@ What this locks in is the spine — *seed → schedule → actors over a shared 
 whole operation algebra, with the default cases running in ~1 s. The oracle now carries three checks (convergence,
 referential integrity, serial-replay reference), and the chaos axes now include **crash/restart with durable recovery**
 (`ScenarioSpec.crashProbability()`: an actor's `ProjectSpace` is discarded and rebuilt via `ProjectSpace.recover` from
-its on-disk pending log, then must still converge). What is deliberately still stubbed maps onto the options above: the
-literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the EMF driver,
+its on-disk pending log, then must still converge). The **EMF driver** (Option 2 / Tier B) is now realized — see the
+[EMF driver realization](#the-emf-driver-realization-tier-b) below. What is deliberately still stubbed maps onto the
+options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync;
 real-thread contention (3b), the HTTP/JDBC substrate tiers (C/D), and the remaining INV-* / algebra-axiom /
 detector-agreement oracles are the follow-on increments.
 
@@ -388,7 +389,39 @@ Widening past attribute edits immediately turned up two things — the harness w
    [`MergeRerecordTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/merge/MergeRerecordTest.java)
    and the always-on harness oracle; no OT and no CRDT were needed.
 
-## Risks & considerations
+### The EMF driver realization (Tier B)
+
+The harness above drives edits through the **neutral** `ApiChangeRecorder` (Option 2's default driver). The design's
+"EMF-command-driven" requirement (Option 2, Tier B in the substrate table) asks for the *other* realization of the same
+edit intents: ordinary EMF mutations — `eSet`, `EcoreUtil.create`, containment `EList` edits — on a live `XMIResource`,
+translated to operations by the production `NotificationChangeRecorder` (an `EContentAdapter` on the resource). That
+recorder is the actual onboarding path a modeling tool uses, so proving it lands on the *same* operation algebra —
+convergence, referential integrity, serial-replay, clean invertibility — through concurrent merges is what closes the
+"is the EMF seam wired to the same correctness the neutral harness proves?" question.
+[`EmfDrivenConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/EmfDrivenConvergenceTest.java)
+does exactly that, reusing the `ConvergenceOracle` statics unchanged:
+
+- **Per-client wiring.** Each client materializes its checkout as an `XMIResource` (`EmfModelMapper.toResource`), wraps
+  it as a write-through [`EmfProject`](../../repository-clientkit-emf/src/main/java/com/humanfactor/emf/repository/clientkit/emf/EmfProject.java)
+  (the recorded model and the `ProjectSpace` pending list stay in lock-step), and installs a
+  `NotificationChangeRecorder`. Edits are then pure EMF (`eSet`, `EcoreUtil.create` + containment). The commit/rebase
+  loop is the harness's own (`PreferLocalPolicy` on `REJECTED`); the recorder is **suspended** while an `update()`
+  applies an incoming span, so replaying the merged history onto the live resource is not echoed back as new local
+  edits.
+- **What it proves.** Two clients edit offline with an overlapping collision (both set the same `Node.name`, both set
+  the same single reference), each add non-conflicting edits and a fresh element, then sync and drain. Both clients'
+  EMF models — re-mapped to neutral `Project`s — equal the server head, the created elements reached head, and all
+  three oracle checks pass: referential integrity, serial-replay reproduces head, and the whole accepted history
+  (merge commits included) reverses cleanly to base. So the EMF-recorded path inherits the finding-#1/#2b/#3 correctness
+  end to end.
+- **A documented impedance (multi-valued references).** The reference case is driven through **single** references
+  only. The neutral model deliberately embraces *duplicate* reference values (the ordered-convergence work, #2b), but
+  EMF `EReference`s are unique-constrained — an `EList` with `isUnique() == true` rejects a second occurrence. Replaying
+  a merge's neutral multi-reference add/move onto a *live* `EmfProject` can therefore trip EMF's "no duplicates"
+  constraint even though the neutral algebra is correct. This is a genuine EMF-vs-neutral impedance at the write-through
+  boundary, not an algebra defect (the neutral harness proves multi-valued convergence at Tier A). Reconciling it —
+  e.g. a duplicate-collapsing adapter, or driving EMF multi-refs through a non-unique bag mapping — is a scoped
+  follow-on; the single-reference realization is proven here and the limitation is called out in the test.
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.
