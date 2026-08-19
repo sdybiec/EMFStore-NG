@@ -269,10 +269,12 @@ its on-disk pending log, then must still converge). The **EMF driver** (Option 2
 [EMF driver realization](#the-emf-driver-realization-tier-b) below. **Real-thread contention (3b)** is now realized too
 — see the [real-thread contention realization](#the-real-thread-contention-realization-3b) below. The **HTTP substrate
 (Tier C)** is now realized as well — the same actors and plan run over a real loopback Jetty server, see the
-[HTTP substrate realization](#the-http-substrate-realization-tier-c) below. What is deliberately still stubbed maps onto
-the options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the
-JDBC substrate tier (D) and the remaining INV-* / algebra-axiom / detector-agreement oracles are the follow-on
-increments.
+[HTTP substrate realization](#the-http-substrate-realization-tier-c) below — as is the **JDBC fleet (Tier D)**, the same
+actors and plan spread across a multi-node fleet over one shared datastore, see the
+[JDBC fleet realization](#the-jdbc-fleet-realization-tier-d) below. **All four substrate tiers (A–D) are now realized.**
+What is deliberately still stubbed maps onto the options above: the literal offline seam
+(`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync, and the remaining INV-* / algebra-axiom /
+detector-agreement oracles are the follow-on increments.
 
 ### Findings surfaced while building the generator
 
@@ -550,6 +552,34 @@ real socket I/O reintroduces genuine wall-clock non-determinism (connection setu
 **soak**, not a fast unit check: one small always-on case keeps the wire path in the normal suite and the scaled runs are
 `-Dvellum.torture=true`-gated, driven by
 [`HttpTortureTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/HttpTortureTest.java).
+
+### The JDBC fleet realization (Tier D)
+
+Tiers A–C all run against a *single* server object — even Tier C's wire path terminates at one in-JVM
+`RepositoryService`, so its per-project `ReadWriteLock` (the finding-#5 fix) is still what serializes commits.
+**Tier D** is the genuinely distributed case: a **fleet of separate `RepositoryService` nodes over one shared H2
+datastore**, each with its own engine and its own in-JVM lock, agreeing *only* through the database's
+`JdbcCommitCoordinator` / `JdbcCommitTokenStore` / `JdbcLockStore`. Each actor is pinned to its own node
+(`actor i → node i % 4`), so a commit an actor makes is coordinated against the others' commits purely at the DB
+level — the cross-node commit ordering, lock contention, and exactly-once path a per-JVM map structurally cannot cover.
+Built as
+[`JdbcTortureRunner`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/JdbcTortureRunner.java),
+it **reuses the exact fleet wiring `ConcurrencyInvariantTest` pins** ("extend that, don't reinvent it") and the same
+`Backend` seam — so, again, the *only* thing that changes versus Tier A is which node each checkout/commit/update lands
+on. The oracle reads node 0 (every node sees the same shared store), so convergence is graded against the true
+fleet-wide head.
+
+It offers both schedulers the harness already has:
+`runScheduled` drives the deterministic single-threaded [`LogicalScheduler`](#option-3--the-scheduler-real-thread-vs-logical)
+plan across the fleet — commits are serial but still cross node boundaries and the JDBC coordinator, so a fleet must
+still converge to one head (fast and stable, kept always-on); `runContended` drives the real-thread
+[`BarrierRunner`](#the-real-thread-contention-realization-3b) across the fleet, so concurrent commits from *different
+nodes* genuinely race the shared coordinator and lock store (the headline Tier-D capability — the slowest tier, so its
+multi-seed / adversarial / soak cases are `-Dvellum.torture=true`-gated). Both drive
+[`JdbcTortureTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/JdbcTortureTest.java),
+and both hold — including the adversarial delete-vs-reference / double-delete corpus reconciled while commits race
+across nodes. Because the H2 in-memory database is kept alive by `DB_CLOSE_DELAY=-1`, the fleet is `AutoCloseable` and
+issues a `SHUTDOWN` on close so a soak of many runs does not accumulate databases.
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.

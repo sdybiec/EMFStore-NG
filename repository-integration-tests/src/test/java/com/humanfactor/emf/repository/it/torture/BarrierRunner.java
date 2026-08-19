@@ -2,8 +2,10 @@ package com.humanfactor.emf.repository.it.torture;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +21,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * The <b>real-thread contention</b> runner (design note §"Option 3", sub-option 3b) — the concurrent counterpart to
@@ -45,11 +49,25 @@ final class BarrierRunner {
     private BarrierRunner() {
     }
 
+    /** Real-thread contention over the default Tier-A substrate: one shared in-process {@link RepositoryService}. */
     static TortureHarness.Result run(ScenarioSpec spec) throws Exception {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, null, service,
+        return run(spec, service,
                 p -> service.share(TortureHarness.PROJECT_ID, p, TortureHarness.SEED_LOG).id(),
                 i -> Backend.forService(service));
+    }
+
+    /**
+     * Real-thread contention over an arbitrary substrate (design note §"Option 1"): the caller supplies how to share
+     * the seed, which {@link Backend} actor {@code i} races against, and the {@code oracle} service the
+     * {@link ConvergenceOracle} reads once quiescent. Tier&nbsp;A passes one shared service for all three; the
+     * Tier&nbsp;D {@code JdbcTortureRunner} pins each actor to its own fleet node over a shared datastore, so the barrier
+     * makes concurrent commits genuinely race the <em>cross-node</em> JDBC commit coordinator and lock store.
+     */
+    static TortureHarness.Result run(ScenarioSpec spec, RepositoryService oracle,
+                                     Function<Project, VersionId> share, IntFunction<Backend> backendFor)
+            throws Exception {
+        TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, null, oracle, share, backendFor);
         List<ClientActor> actors = boot.actors();
         int n = actors.size();
 
@@ -88,7 +106,7 @@ final class BarrierRunner {
         for (ClientActor actor : actors) {
             actor.drainToHead();
         }
-        ConvergenceOracle.assertConverged(service, TortureHarness.PROJECT_ID, boot.baseVersion(), actors);
+        ConvergenceOracle.assertConverged(oracle, TortureHarness.PROJECT_ID, boot.baseVersion(), actors);
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
