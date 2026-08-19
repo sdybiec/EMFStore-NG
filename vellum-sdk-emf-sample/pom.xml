@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk-emf-sample</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK — EMF sample (Extended Library)</name>
+  <description>A runnable, headless sample that walks an EMF developer through the whole Vellum offline collaboration
+    loop — share, checkout, offline edit, commit, update, conflict/merge — over the classic Extended Library metamodel,
+    driven through the EMF binding (EmfModelMapper + NotificationChangeRecorder + EmfProject) on the client SDK spine
+    (ProjectSpace + SynchronizationController). See docs/design/emf-extlibrary-sample-app.md. The tour embeds an
+    in-process server so it is self-contained "clone and run"; that server dependency is a property of this *sample*
+    only — a real Vellum client never depends on repository-server (ADR 0001).</description>
+
+  <dependencies>
+    <!-- The EMF binding aggregate: brings the neutral SDK spine (repository-core/client/clientkit) plus the EMF
+         layer (EmfModelMapper, the change recorders, EmfProject) and EMF Ecore transitively. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>vellum-sdk-emf</artifactId>
+      <version>${project.version}</version>
+      <type>pom</type>
+    </dependency>
+
+    <!-- Sample-only: the tour stands up an in-process RepositoryService so it runs with just a JDK. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Convenience: `mvn -pl vellum-sdk-emf-sample -am compile exec:java` runs the narrated tour. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.1.0</version>
+        <configuration>
+          <mainClass>com.humanfactor.emf.repository.sample.extlibrary.ExtendedLibraryTour</mainClass>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
