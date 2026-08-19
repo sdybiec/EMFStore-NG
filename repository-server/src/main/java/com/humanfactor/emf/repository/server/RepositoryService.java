@@ -65,6 +65,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private ConformanceRegistry conformance = ConformanceRegistry.EMPTY; // opt-in per project (ADR 0013 step 4)
     private ConformanceValidatorFactory conformanceFactory = ConformanceValidatorFactory.NONE; // from stored artifacts
     private final Map<String, Optional<ModelValidator>> artifactValidators = new ConcurrentHashMap<>(); // by metamodel id
+    // The most recent version this node has proven conformant, per project — the base a commit may validate
+    // incrementally against (ADR 0013). In-memory and per-node: a base that does not match (a fresh node, a branch this
+    // node has not validated, or a version another node advanced) simply falls back to full validation, which is always
+    // correct. Writes are serialized by the per-project commit critical section.
+    private final Map<String, VersionId> lastConformant = new ConcurrentHashMap<>();
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
@@ -329,15 +334,27 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         if (metrics != null) metrics.recordStaleBaseRejection(); // optimistic contention (§13.3)
                         throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
                     }
+                    Optional<ModelValidator> schema;
                     try (Span ignored = tracer.start("commit.validate")) {
                         Project base = engine.resolve(projectId, expectedBase);
                         validator.validate(base, cp); // structural trust boundary (§14.1)
-                        conformanceValidator(projectId)
-                                .ifPresent(schema -> enforceConformance(schema, base, cp, projectId, branchName));
+                        schema = conformanceValidator(projectId);
+                        if (schema.isPresent()) {
+                            // Incremental only when this node has already proven the exact base conformant; otherwise
+                            // (the first governed commit, or a base this node has not validated) validate fully — which
+                            // also catches a non-conformant shared base and thereby establishes the invariant.
+                            boolean baseConformant = expectedBase.equals(lastConformant.get(projectId));
+                            enforceConformance(schema.get(), base, cp, projectId, branchName, baseConformant);
+                        }
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
                         created = engine.commit(projectId, branchName, cp, log);
+                    }
+                    if (schema.isPresent()) {
+                        // Validation passed above, so this new state is proven conformant: a later commit whose base is
+                        // this version may validate incrementally against it.
+                        lastConformant.put(projectId, created.id());
                     }
                     if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
@@ -380,15 +397,18 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     /**
      * Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this commit would produce, on
-     * a throwaway copy of the base, and reject with no state change if it violates the project's schema.
+     * a throwaway copy of the base, and reject with no state change if it violates the project's schema. When
+     * {@code baseConformant} — this node has already proven the base conformant — the validator is asked only for the
+     * violations the change <em>introduces</em> (incremental, cost proportional to the change); otherwise the whole
+     * resulting state is validated (full), which is always correct and also proves an as-yet-unvalidated base.
      */
     private void enforceConformance(ModelValidator schema, Project base, ChangePackage cp,
-                                    String projectId, String branchName) {
+                                    String projectId, String branchName, boolean baseConformant) {
         Project resulting = base.copy();
         for (AbstractOperation op : cp.operations()) {
             op.apply(resulting);
         }
-        List<Violation> violations = schema.validate(resulting);
+        List<Violation> violations = baseConformant ? schema.validate(resulting, cp) : schema.validate(resulting);
         if (!violations.isEmpty()) {
             LOG.warn("commit rejected project={} branch={} reason=non-conformant violations={}",
                     projectId, branchName, violations.size());

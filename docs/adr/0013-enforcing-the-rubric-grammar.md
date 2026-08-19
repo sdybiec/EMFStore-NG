@@ -39,7 +39,15 @@ All four seams are realized. The validation logic lives once and is invoked at e
   `BindingArtifactDistribution` (a `MetamodelDistribution.Access` over the `MetamodelBindings` registry) publishes a
   registered binding's `metamodelArtifact()` bytes, so the existing share flow (`WorkspaceActions.shareLocal` →
   `publishMetamodel`) ships the schema automatically — no explicit upload call. It serves the distribution-out
-  direction only; download-and-register stays a family-specific concern.
+  direction only; download-and-register stays a family-specific concern. **Incremental** at rest: `ModelValidator`
+  gained `validate(resulting, change)` (default: full `validate`), which `RubricValidator` overrides to re-check only
+  the change's affected closure — the elements the change touched, plus any element referencing one it created or
+  deleted (the only cross-element dependency the checks have). The server takes that path only once it has proven a
+  project's base version conformant: the first governed commit validates fully (also catching a non-conformant shipped
+  base), then each subsequent commit on that proven line validates incrementally, so the per-commit cost is
+  proportional to the change rather than the model, with an identical reject decision. The proof marker is per-node and
+  per-project; a base a node has not itself validated (a fresh node, another branch, a version another node advanced)
+  simply falls back to full validation, which is always correct.
 
 ## Context
 
@@ -135,8 +143,11 @@ metamodel-agnostic: `withConformance` registers validators per project, or `with
 from the project's **stored** `rubric-json` artifact (uploaded at share via `uploadMetamodel`, cached per metamodel id)
 — so a governed project self-provisions from the schema that shipped with it, no per-project registration. Per-project
 opt-in and off by default, so the agnostic contract holds for ungoverned projects; the per-commit cost falls only on
-governed ones. Schema-version skew is bounded by treating a metamodel id as immutable (a new schema is a new id, hence
-a fresh cache entry), so tightening a schema means a new id rather than bricking existing data.
+governed ones — and is **incremental**: after a project's base is proven conformant (the first governed commit validates
+fully), later commits re-check only the change's affected closure via `ModelValidator.validate(resulting, change)`, so
+the cost tracks the change, not the model, while the reject decision is unchanged. Schema-version skew is bounded by
+treating a metamodel id as immutable (a new schema is a new id, hence a fresh cache entry), so tightening a schema means
+a new id rather than bricking existing data.
 
 **Rejected framing — enforce inside the operation algebra / neutral core.** Would violate the schema-free core
 ([ADR 0008](0008-framework-neutral-model-mapper-seam.md)) and couple every binding family to Rubric. The operations stay

@@ -1,5 +1,10 @@
 package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
@@ -14,8 +19,10 @@ import com.humanfactor.emf.repository.model.Project;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -88,6 +95,82 @@ public final class RubricValidator implements ModelValidator {
             }
         }
         return out;
+    }
+
+    /**
+     * Incremental validation (ADR 0013): re-checks only the elements {@code change} could have affected, given a
+     * conformant base. That closure is
+     * <ul>
+     *   <li>every element the change <b>touched</b> — a feature edit, a create, or a delete — since its own values may
+     *       now violate a local rule (type, multiplicity, enum, pattern, uniqueness, or a reference it holds); plus</li>
+     *   <li>every element that <b>references</b> an element the change created or deleted, since only an existence/type
+     *       change of a target can turn a previously-valid reference into a dangling or type-mismatched one. A change
+     *       that merely edits an element's attributes cannot invalidate its referrers, so no referrer scan is needed
+     *       unless the change actually adds or removes an element.</li>
+     * </ul>
+     * All the validator's other checks are local to the element they are reported on, so an element outside this closure
+     * cannot gain a violation the change is responsible for. The result therefore equals a full {@link #validate(Project)}
+     * of {@code resulting} whenever the base was conformant — the contract the server relies on. When the change adds or
+     * removes nothing, the referrer scan is skipped and the cost is proportional to the change, not the model.
+     */
+    @Override
+    public List<Violation> validate(Project resulting, ChangePackage change) {
+        Set<ModelElementId> touched = new LinkedHashSet<>();
+        Set<ModelElementId> structural = new LinkedHashSet<>(); // created or deleted — the only referrer-affecting kinds
+        collectAffected(change.operations(), touched, structural);
+
+        Set<ModelElementId> affected = new LinkedHashSet<>();
+        for (ModelElementId id : touched) {
+            if (resulting.contains(id)) {
+                affected.add(id); // a deleted element is gone from `resulting`; its referrers carry the check instead
+            }
+        }
+        if (!structural.isEmpty()) {
+            for (ModelElementId id : resulting.elementIds()) {
+                ModelElement e = resulting.element(id);
+                if (e != null && referencesAny(e, structural)) {
+                    affected.add(id);
+                }
+            }
+        }
+
+        List<Violation> out = new ArrayList<>();
+        for (ModelElementId id : affected) {
+            ModelElement element = resulting.element(id);
+            if (element != null) {
+                validateElement(resulting, element, out);
+            }
+        }
+        return out;
+    }
+
+    /** Gathers the ids a change touched (feature-edited, created, or deleted) and the subset that created or deleted. */
+    private static void collectAffected(List<AbstractOperation> operations, Set<ModelElementId> touched,
+                                        Set<ModelElementId> structural) {
+        for (AbstractOperation op : operations) {
+            if (op instanceof CompositeOperation composite) {
+                collectAffected(composite.subOperations(), touched, structural);
+            } else if (op instanceof FeatureOperation feature) {
+                touched.add(feature.modelElementId());
+            } else if (op instanceof CreateDeleteOperation cd) {
+                for (ModelElement e : cd.elements()) {
+                    touched.add(e.id());
+                    structural.add(e.id()); // a create or delete changes an id's existence/type — its referrers matter
+                }
+            }
+        }
+    }
+
+    /** Whether {@code element} holds a reference to any id in {@code targets} (across all its reference features). */
+    private static boolean referencesAny(ModelElement element, Set<ModelElementId> targets) {
+        for (List<ModelElementId> refs : element.allReferences().values()) {
+            for (ModelElementId ref : refs) {
+                if (targets.contains(ref)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void validateElement(Project project, ModelElement element, List<Violation> out) {
