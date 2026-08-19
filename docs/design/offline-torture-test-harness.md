@@ -500,12 +500,21 @@ the just-committed target is not yet visible, so the uniqueness trim (`MergeRere
 redundant add survives. That is an artifact of an *in-process* server — a real client talks to a server over the wire,
 which processes each request atomically. Modelling that faithfully — one lock shared by the actors, held across each
 client↔server round-trip so a rebase reads one consistent snapshot — makes convergence hold across every seed and both
-the modest and gated soaks, hammered repeatedly with no flakiness. The diagnostic value is the point: 3b *distinguished*
-"a torn in-process read" from "a merge bug" by showing the violation vanishes under atomic requests while the merge
-logic is untouched. A latent robustness note remains (not a merge concern): the in-process `RepositoryService` offers no
-snapshot-isolated reads to concurrent clients — a read/write lock in the service would let a shared in-process server
-serve concurrent clients without the harness modelling that atomicity. Left as a scoped follow-on, since production
-clients go over the wire.
+the modest and gated soaks. The diagnostic value is the point: 3b *distinguished* "a torn in-process read" from "a merge
+bug" by showing the violation vanishes under atomic requests while the merge logic is untouched.
+
+**The in-process server now provides the atomicity itself (follow-on, done).** Rather than leave the harness modelling
+it, `VersioningEngine` gained a `ReadWriteLock`: a mutation holds the write lock across its append, a read holds the
+read lock across its whole ancestor-chain walk, so a concurrent client's rebase reads a consistent snapshot and never a
+torn one. Reads share the lock (they still run concurrently); it orders reads against writes engine-wide, orthogonal to
+the per-project commit coordinator above it, and is reentrant with no read→write upgrade anywhere, so it cannot
+self-deadlock. With that in place the harness serialization was **removed** — the `BarrierRunner` actors now talk to
+the one shared `RepositoryService` directly, and convergence holds across every seed and both soak tiers, hammered
+repeatedly with no flakiness. So 3b both surfaced the gap and validated its fix at the source: a shared in-process
+server is now safe for concurrent clients. (The metamodel/catalog side-tables the service keeps outside the engine are
+written at provisioning time, not concurrently with steady-state commits, so they are out of this lock's scope; a
+per-project lock in place of the engine-wide one is a possible throughput refinement if cross-project write parallelism
+ever matters.)
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.

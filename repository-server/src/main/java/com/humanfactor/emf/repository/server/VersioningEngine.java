@@ -15,6 +15,9 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 /**
  * Owns the version tree (spec §6.2): appends change packages, creates branches, and
@@ -24,11 +27,22 @@ import java.util.List;
  *
  * <p>This is the low-level engine. The optimistic {@code commit}/{@code update}/
  * {@code sync} protocols (spec §7) are layered on top in Phase 3.
+ *
+ * <p><b>Concurrency.</b> A {@link ReadWriteLock} gives concurrent clients <b>snapshot-isolated</b> reads: a mutation
+ * ({@code commit}/{@code share}/…) holds the write lock while it appends, and a read ({@code resolve}/{@code getChanges}/
+ * {@code history}/…) holds the read lock for its whole ancestor-chain walk, so a reader never observes a half-applied
+ * append. Without this, a client's rebase reads (its {@code getChanges} chasing {@code previous} links across several
+ * provider calls) could interleave a concurrent commit and see a torn snapshot — the in-process cause of the torture
+ * harness's finding&nbsp;#5. Many readers share the read lock; the lock is reentrant and every internal cross-call is a
+ * read within a read or a read within a write (a mutation's snapshot materialization calls {@code resolve}), never a
+ * read-to-write upgrade, so it cannot self-deadlock. Commits are also serialized per project by the
+ * {@code CommitCoordinator} above this engine; this lock is orthogonal — it orders reads against writes, engine-wide.
  */
 public final class VersioningEngine {
 
     private final PersistenceProvider provider;
     private final SnapshotPolicy snapshotPolicy;
+    private final ReadWriteLock lock = new ReentrantReadWriteLock();
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public VersioningEngine(PersistenceProvider provider) {
@@ -60,16 +74,38 @@ public final class VersioningEngine {
         return provider;
     }
 
+    /** Runs a state read under the read lock (shared with other readers, excluded by an in-flight mutation). */
+    private <T> T read(Supplier<T> body) {
+        lock.readLock().lock();
+        try {
+            return body.get();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** Runs a state mutation under the write lock (exclusive of all readers and other mutations). */
+    private <T> T write(Supplier<T> body) {
+        lock.writeLock().lock();
+        try {
+            return body.get();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
     /** Shares a project: creates its history with v0 (always snapshotted). */
     public Version share(String projectId, Project initial, LogMessage log) {
-        if (provider.hasProject(projectId)) {
-            throw new IllegalStateException("project already shared: " + projectId);
-        }
-        VersionId id = VersionId.of("v0");
-        Version root = new Version(id, Branch.DEFAULT, 0, null, null,
-                new ChangePackage(List.of(), log), Snapshot.of(initial));
-        provider.createProject(projectId, root);
-        return root;
+        return write(() -> {
+            if (provider.hasProject(projectId)) {
+                throw new IllegalStateException("project already shared: " + projectId);
+            }
+            VersionId id = VersionId.of("v0");
+            Version root = new Version(id, Branch.DEFAULT, 0, null, null,
+                    new ChangePackage(List.of(), log), Snapshot.of(initial));
+            provider.createProject(projectId, root);
+            return root;
+        });
     }
 
     /** Commits a change package to the head of the default branch. */
@@ -79,20 +115,24 @@ public final class VersioningEngine {
 
     /** Commits a change package to the head of the named branch, advancing it. */
     public Version commit(String projectId, String branchName, ChangePackage changePackage, LogMessage log) {
-        Branch branch = requireBranch(projectId, branchName);
-        Version base = provider.version(projectId, branch.head());
-        return append(projectId, branch, base, changePackage, log);
+        return write(() -> {
+            Branch branch = requireBranch(projectId, branchName);
+            Version base = provider.version(projectId, branch.head());
+            return append(projectId, branch, base, changePackage, log);
+        });
     }
 
     /** Creates a new branch whose head starts at an existing version (the branch point). */
     public Branch createBranch(String projectId, VersionId fromVersion, String newBranchName) {
-        provider.version(projectId, fromVersion); // validate
-        if (provider.branch(projectId, newBranchName) != null) {
-            throw new IllegalStateException("branch already exists: " + newBranchName);
-        }
-        Branch branch = new Branch(newBranchName, fromVersion);
-        provider.addBranch(projectId, branch);
-        return branch;
+        return write(() -> {
+            provider.version(projectId, fromVersion); // validate
+            if (provider.branch(projectId, newBranchName) != null) {
+                throw new IllegalStateException("branch already exists: " + newBranchName);
+            }
+            Branch branch = new Branch(newBranchName, fromVersion);
+            provider.addBranch(projectId, branch);
+            return branch;
+        });
     }
 
     /**
@@ -103,10 +143,12 @@ public final class VersioningEngine {
      */
     public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
                                ChangePackage changePackage, LogMessage log) {
-        Branch branch = requireBranch(projectId, branchName);
-        Version base = provider.version(projectId, branch.head());
-        provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
-        return append(projectId, branch, base, mergedFromVersion, changePackage, log);
+        return write(() -> {
+            Branch branch = requireBranch(projectId, branchName);
+            Version base = provider.version(projectId, branch.head());
+            provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
+            return append(projectId, branch, base, mergedFromVersion, changePackage, log);
+        });
     }
 
     private Version append(String projectId, Branch branch, Version base,
@@ -146,33 +188,36 @@ public final class VersioningEngine {
      * (the store rebuilds the {@code next} links); the branch heads and metamodel id are then restored.
      */
     public void importHistory(String projectId, List<Version> versions, List<Branch> branches, String metamodelId) {
-        if (provider.hasProject(projectId)) {
-            throw new IllegalStateException("project already exists: " + projectId);
-        }
-        if (versions.isEmpty()) {
-            throw new IllegalArgumentException("cannot import an empty history into " + projectId);
-        }
-        List<Version> ordered = new ArrayList<>(versions);
-        ordered.sort(java.util.Comparator.comparingInt(Version::sequence));
-        Version root = ordered.stream().filter(v -> v.previous() == null).findFirst().orElseThrow(
-                () -> new IllegalArgumentException("history for " + projectId + " has no root version (previous=null)"));
+        write(() -> {
+            if (provider.hasProject(projectId)) {
+                throw new IllegalStateException("project already exists: " + projectId);
+            }
+            if (versions.isEmpty()) {
+                throw new IllegalArgumentException("cannot import an empty history into " + projectId);
+            }
+            List<Version> ordered = new ArrayList<>(versions);
+            ordered.sort(java.util.Comparator.comparingInt(Version::sequence));
+            Version root = ordered.stream().filter(v -> v.previous() == null).findFirst().orElseThrow(
+                    () -> new IllegalArgumentException("history for " + projectId + " has no root version (previous=null)"));
 
-        provider.createProject(projectId, root); // seeds the store with the root and the default branch at it
-        for (Version version : ordered) {
-            if (!version.id().equals(root.id())) {
-                provider.append(projectId, version);
+            provider.createProject(projectId, root); // seeds the store with the root and the default branch at it
+            for (Version version : ordered) {
+                if (!version.id().equals(root.id())) {
+                    provider.append(projectId, version);
+                }
             }
-        }
-        for (Branch branch : branches) {
-            if (provider.branch(projectId, branch.name()) == null) {
-                provider.addBranch(projectId, new Branch(branch.name(), branch.head()));
-            } else {
-                provider.setBranchHead(projectId, branch.name(), branch.head());
+            for (Branch branch : branches) {
+                if (provider.branch(projectId, branch.name()) == null) {
+                    provider.addBranch(projectId, new Branch(branch.name(), branch.head()));
+                } else {
+                    provider.setBranchHead(projectId, branch.name(), branch.head());
+                }
             }
-        }
-        if (metamodelId != null) {
-            provider.setMetamodel(projectId, metamodelId);
-        }
+            if (metamodelId != null) {
+                provider.setMetamodel(projectId, metamodelId);
+            }
+            return null;
+        });
     }
 
     /**
@@ -180,22 +225,24 @@ public final class VersioningEngine {
      * snapshot and replays the intervening change packages forward (spec §6.2).
      */
     public Project resolve(String projectId, VersionId versionId) {
-        Version target = provider.version(projectId, versionId);
-        List<Version> replay = new ArrayList<>();
-        Version cursor = target;
-        while (!cursor.hasSnapshot()) {
-            replay.add(cursor);
-            cursor = provider.version(projectId, cursor.previous());
-        }
-        Project state = cursor.snapshot().state();
-        if (metrics != null) {
-            metrics.recordResolveReplayDepth(replay.size()); // replay cost for snapshot-interval tuning (§13.3)
-        }
-        Collections.reverse(replay); // from just-after-snapshot ... target
-        for (Version v : replay) {
-            v.changePackage().apply(state);
-        }
-        return state;
+        return read(() -> {
+            Version target = provider.version(projectId, versionId);
+            List<Version> replay = new ArrayList<>();
+            Version cursor = target;
+            while (!cursor.hasSnapshot()) {
+                replay.add(cursor);
+                cursor = provider.version(projectId, cursor.previous());
+            }
+            Project state = cursor.snapshot().state();
+            if (metrics != null) {
+                metrics.recordResolveReplayDepth(replay.size()); // replay cost for snapshot-interval tuning (§13.3)
+            }
+            Collections.reverse(replay); // from just-after-snapshot ... target
+            for (Version v : replay) {
+                v.changePackage().apply(state);
+            }
+            return state;
+        });
     }
 
     /**
@@ -203,51 +250,58 @@ public final class VersioningEngine {
      * {@code from} must be an ancestor of {@code to}.
      */
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-        List<Version> chain = new ArrayList<>();
-        Version cursor = provider.version(projectId, to);
-        while (cursor != null && !cursor.id().equals(from)) {
-            chain.add(cursor);
-            cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
-        }
-        if (cursor == null) {
-            throw new IllegalArgumentException(from + " is not an ancestor of " + to);
-        }
-        Collections.reverse(chain);
-        List<AbstractOperation> ops = new ArrayList<>();
-        for (Version v : chain) {
-            ops.addAll(v.changePackage().operations());
-        }
-        return ops;
+        return read(() -> {
+            List<Version> chain = new ArrayList<>();
+            Version cursor = provider.version(projectId, to);
+            while (cursor != null && !cursor.id().equals(from)) {
+                chain.add(cursor);
+                cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
+            }
+            if (cursor == null) {
+                throw new IllegalArgumentException(from + " is not an ancestor of " + to);
+            }
+            Collections.reverse(chain);
+            List<AbstractOperation> ops = new ArrayList<>();
+            for (Version v : chain) {
+                ops.addAll(v.changePackage().operations());
+            }
+            return ops;
+        });
     }
 
     /** The ancestry of a branch head, oldest first (spec §6.3). */
     public List<Version> history(String projectId, String branchName) {
-        Branch branch = requireBranch(projectId, branchName);
-        List<Version> chain = new ArrayList<>();
-        Version cursor = provider.version(projectId, branch.head());
-        while (cursor != null) {
-            chain.add(cursor);
-            cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
-        }
-        Collections.reverse(chain);
-        return chain;
+        return read(() -> {
+            Branch branch = requireBranch(projectId, branchName);
+            List<Version> chain = new ArrayList<>();
+            Version cursor = provider.version(projectId, branch.head());
+            while (cursor != null) {
+                chain.add(cursor);
+                cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
+            }
+            Collections.reverse(chain);
+            return chain;
+        });
     }
 
     public List<Branch> branches(String projectId) {
-        return provider.branches(projectId);
+        return read(() -> provider.branches(projectId));
     }
 
     public List<String> projects() {
-        return provider.projectIds();
+        return read(() -> provider.projectIds());
     }
 
     /** Removes an entire project — its version log, branches, and registration (the project-delete op). */
     public void deleteProject(String projectId) {
-        provider.deleteProject(projectId);
+        write(() -> {
+            provider.deleteProject(projectId);
+            return null;
+        });
     }
 
     public int versionCount(String projectId) {
-        return provider.versionCount(projectId);
+        return read(() -> provider.versionCount(projectId));
     }
 
     /**
@@ -256,22 +310,26 @@ public final class VersioningEngine {
      * remain as read-only history.
      */
     public Version reBaseline(String projectId, String branchName, Project migratedState, LogMessage log) {
-        Branch branch = requireBranch(projectId, branchName);
-        Version base = provider.version(projectId, branch.head());
-        int seq = provider.versionCount(projectId);
-        VersionId id = VersionId.of("v" + seq);
-        Version version = new Version(id, branch.name(), seq, base.id(), null,
-                new ChangePackage(List.of(), log), Snapshot.of(migratedState));
-        provider.append(projectId, version);
-        provider.setBranchHead(projectId, branch.name(), id);
-        return version;
+        return write(() -> {
+            Branch branch = requireBranch(projectId, branchName);
+            Version base = provider.version(projectId, branch.head());
+            int seq = provider.versionCount(projectId);
+            VersionId id = VersionId.of("v" + seq);
+            Version version = new Version(id, branch.name(), seq, base.id(), null,
+                    new ChangePackage(List.of(), log), Snapshot.of(migratedState));
+            provider.append(projectId, version);
+            provider.setBranchHead(projectId, branch.name(), id);
+            return version;
+        });
     }
 
     public Branch requireBranch(String projectId, String branchName) {
-        Branch branch = provider.branch(projectId, branchName);
-        if (branch == null) {
-            throw new IllegalArgumentException("no such branch: " + branchName + " in " + projectId);
-        }
-        return branch;
+        return read(() -> {
+            Branch branch = provider.branch(projectId, branchName);
+            if (branch == null) {
+                throw new IllegalArgumentException("no such branch: " + branchName + " in " + projectId);
+            }
+            return branch;
+        });
     }
 }

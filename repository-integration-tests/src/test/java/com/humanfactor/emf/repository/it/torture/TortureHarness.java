@@ -21,8 +21,6 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
 /**
@@ -74,14 +72,10 @@ final class TortureHarness {
         Version baseVersion = service.share(PROJECT_ID, base,
                 new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
 
-        // One lock shared by every actor makes each client↔server round-trip atomic against the others, so a client's
-        // multi-call rebase sees a consistent snapshot — the atomic-request semantics a real single server gives over
-        // the wire. Uncontended (a no-op) under the single-threaded scheduler; the point of it is BarrierRunner.
-        Lock server = new ReentrantLock();
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
             Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir, server));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir));
         }
         return new Bootstrap(service, baseVersion, actors);
     }

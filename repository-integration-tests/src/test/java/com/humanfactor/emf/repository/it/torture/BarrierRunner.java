@@ -28,12 +28,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * running one step at a time, can never produce.
  *
  * <p><b>Substrate.</b> One in-process {@link RepositoryService} shared by every actor (design note §"The one enabling
- * fact"). Its {@code InMemoryPersistenceProvider} serves reads ({@code resolve} / {@code getChanges} during an actor's
- * rebase) with no lock while {@code commit} mutates under the critical section, so concurrent read-during-write would
- * both race its {@code LinkedHashMap} and let a rebase read a torn view. The shared per-actor lock threaded through
- * {@link ClientActor} closes that: each client↔server round-trip is atomic against the others (the atomic-request
- * semantics a real single server gives over the wire), so what is under test is the client convergence under genuine
- * real-thread <em>ordering</em> of concurrent commits — not an in-process data race. (The server coordinator's own
+ * fact"). The server itself now provides the safety the actors need: {@code VersioningEngine} guards its reads and
+ * writes with a read/write lock, so a rebase's multi-call chain walk ({@code getChanges} / {@code resolve}) is a
+ * consistent snapshot against a concurrent commit's append — the finding-#5 fix, which is why this runner needs no
+ * harness-side serialization and the actors talk to the shared service directly. What is under test is client
+ * convergence under genuine real-thread <em>ordering</em> of concurrent commits. (The server coordinator's own
  * many-thread races are covered separately by {@code ConcurrencyInvariantTest}.)
  *
  * <p><b>Determinism.</b> Each actor's edit stream stays a pure function of the seed (its own seeded {@link Random}), so
