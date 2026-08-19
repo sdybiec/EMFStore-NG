@@ -6,10 +6,12 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
@@ -30,6 +32,11 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 
 /**
  * A narrated, headless walkthrough of the Vellum offline collaboration loop over the classic <b>Extended Library</b>
@@ -119,10 +126,10 @@ public final class ExtendedLibraryTour {
         boolean converged = head.equals(ada.state()) && head.equals(bob.state());
         say("   convergence: both replicas equal the server head → " + converged);
 
-        // Scenes 5–10 — scaffolded; each explains what to wire and which existing example demonstrates it.
+        // Scenes 5–10. Scene 7 (do/undo) is fully wired; the rest are scaffolded with pointers.
         conflictResolutionScene();
         liveAutoUpdateScene();
-        doUndoScene();
+        doUndoScene(server);
         attachmentsScene();
         historyScene();
         presenceScene();
@@ -277,11 +284,55 @@ public final class ExtendedLibraryTour {
                         + "See it/example/AutoUpdateOverSseTest and RealtimeSyncOverJettyTest.");
     }
 
-    private void doUndoScene() {
-        todo("7. Do / undo",
-                "Edit through an EMF CommandStack recorded by a CommandStackChangeRecorder (AddCommand a branch "
-                        + "Library, then undo()/redo()); the reverse notifications translate to inverse operations. "
-                        + "See it/example/EditingDomainSyncOverJettyTest and EditingDomainCommandTest.");
+    /**
+     * Do / undo through an EMF.Edit {@link EditingDomain} + undoable {@link BasicCommandStack}, recorded by a
+     * {@link CommandStackChangeRecorder}. A {@link SetCommand} retitles a Book; {@code undo()} reverts it and
+     * {@code redo()} restores it — and the recorder flushes on <em>execute, undo, and redo</em>, so each is captured as
+     * a further Vellum operation (pending grows 1 → 2 → 3) and the local model stays in lock-step with the operation
+     * log. The redone edit then commits and a peer sees it at head — do/undo woven into the collaboration loop.
+     * Mirrors {@code it/example/EditingDomainCommandTest}, but end to end against the server.
+     */
+    private void doUndoScene(RepositoryService server) {
+        CheckoutResult co = server.checkout(PROJECT_ID);
+        ResourceSet rs = mapper.newResourceSet(extlib);
+        XMIResource resource = mapper.toResource(co.project(), extlib, rs, URI.createURI("library-doundo.xmi"));
+
+        BasicCommandStack stack = new BasicCommandStack();
+        EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
+        EmfProject project = new EmfProject(resource, extlib);
+        ProjectSpace space = new ProjectSpace(PROJECT_ID, project, co.version());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, stack);
+        recorder.install(space);
+        SynchronizationController controller = new SynchronizationController(server, space);
+
+        EObject book = resource.getEObject("b1");
+        EStructuralFeature title = feature(bookClass, "title");
+        Object original = book.eGet(title);
+        String edited = original + " (annotated)";
+
+        // Do — a command mutates the model and records one operation.
+        stack.execute(SetCommand.create(domain, book, title, edited));
+        require(edited.equals(book.eGet(title)), "do: the title is set");
+        require(space.pendingOperations().size() == 1, "do: one operation recorded");
+
+        // Undo — the model reverts and the reverse is itself recorded.
+        stack.undo();
+        require(java.util.Objects.equals(original, book.eGet(title)), "undo: the title reverted");
+        require(space.pendingOperations().size() == 2, "undo: its reverse recorded");
+
+        // Redo — the edit returns, recorded again.
+        stack.redo();
+        require(edited.equals(book.eGet(title)), "redo: the title restored");
+        require(space.pendingOperations().size() == 3, "redo: recorded again");
+
+        // Commit the (net) edit; a peer checkout sees the redone title at head.
+        CommitResult r = controller.commit(log("Ada", "retitle b1 via command stack (do/undo/redo)"));
+        require(r.status() == CommitResult.Status.COMMITTED, "the command-stack edit committed");
+        Object headTitle = server.checkout(PROJECT_ID).project()
+                .element(ModelElementId.fromString("b1")).getAttribute("title");
+        require(edited.equals(headTitle), "a peer sees the redone title at head");
+
+        say("7. Do / undo — SetCommand on b1.title, undo, redo (pending 1→2→3), committed; a peer reads \"" + edited + "\"");
     }
 
     private void attachmentsScene() {
@@ -333,6 +384,12 @@ public final class ExtendedLibraryTour {
             n++;
         }
         return n;
+    }
+
+    private static void require(boolean condition, String what) {
+        if (!condition) {
+            throw new IllegalStateException("tour invariant failed: " + what);
+        }
     }
 
     private static void todo(String title, String how) {

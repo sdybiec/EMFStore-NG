@@ -36,6 +36,12 @@ This already exercises containment (`Library.stock`), a bidirectional reference 
 (`Book.author` ↔ `Writer.books`), scalar attributes, element creation, and operation-based merge — the load-bearing
 EMF features, end to end through the sync engine.
 
+**Scene 7 — do / undo — is also wired.** A librarian edits through an EMF.Edit `EditingDomain` + undoable
+`BasicCommandStack`, recorded by a `CommandStackChangeRecorder`: a `SetCommand` retitles a `Book`, then `undo()` and
+`redo()`. The recorder flushes on execute, undo, *and* redo, so each is captured as a further Vellum operation (pending
+grows 1 → 2 → 3) and the model stays in lock-step with the operation log; the redone edit then commits and a peer sees
+it at head. All of this is asserted by the tour, so the test guards do/undo too.
+
 ## What is scaffolded for later
 
 The tour prints a `[scaffold]` line for each remaining scene, naming what to wire and the existing
@@ -45,7 +51,6 @@ The tour prints a `[scaffold]` line for each remaining scene, naming what to wir
 |---|---|---|
 | Conflict resolution (explicit policies + `MergeSession`) | `previewUpdate` / `SyncGateway.conflicts` / `InteractiveMergePolicy` | `it/example/ConflictResolutionSyncTest` |
 | Live auto-update | `AutoUpdater` + `SseCommitNotifier` over `RepositoryHttpServer` | `it/example/AutoUpdateOverSseTest` |
-| Do / undo | `CommandStackChangeRecorder` over an EMF `CommandStack` | `it/example/EditingDomainSyncOverJettyTest` |
 | Attachments (blobs) | `WorkspaceSdk.dir` + `BlobService.attach` | `it/example/WorkbenchAttachmentsOverHttpTest` |
 | History & revert | `HistoryGateway` + `WorkspaceSdk.checkoutVersion` | `com.vellum.workbench.tests` history live tests |
 | Presence | `PresenceManager` | `repository-integration-tests/it/presence` |
