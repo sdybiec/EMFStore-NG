@@ -1,13 +1,13 @@
 package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
 import com.humanfactor.emf.repository.client.ChangeRecorder;
+import com.humanfactor.emf.repository.client.validate.ModelValidator;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping;
 import com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.ModelMapper;
-import com.humanfactor.emf.repository.clientkit.mapping.ModelValidator;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 
 import java.util.Optional;

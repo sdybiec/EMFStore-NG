@@ -1,11 +1,12 @@
-package com.humanfactor.emf.repository.clientkit.mapping;
+package com.humanfactor.emf.repository.client.validate;
 
 /**
  * One instance-conformance violation found by a {@link ModelValidator} — a model failing a constraint its metamodel
  * declares (ADR 0013). A {@code Violation} is a plain diagnostic: it says <em>what</em> is wrong and <em>where</em>,
  * but says nothing about what to <em>do</em> about it. The enforcement posture — repair, reject, or merely warn — is
  * the caller's decision at whichever seam ran the validator (ADR 0013 makes that posture per-seam: repair where the
- * merge can see it, reject only before a change is shared).
+ * merge can see it, reject only before a change is shared, e.g. the {@code SynchronizationController}'s pre-commit
+ * gate).
  *
  * @param code      a stable kebab-case slug for the violated constraint (e.g. {@code "unknown-type"},
  *                  {@code "multiplicity"}, {@code "dangling-reference"}, {@code "type-mismatch"},

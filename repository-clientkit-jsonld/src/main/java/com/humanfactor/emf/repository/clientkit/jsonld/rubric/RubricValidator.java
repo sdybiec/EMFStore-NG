@@ -1,13 +1,13 @@
 package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
+import com.humanfactor.emf.repository.client.validate.ModelValidator;
+import com.humanfactor.emf.repository.client.validate.Violation;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Clazz;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Datatype;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.EnumType;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Feature;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Reference;
-import com.humanfactor.emf.repository.clientkit.mapping.ModelValidator;
-import com.humanfactor.emf.repository.clientkit.mapping.Violation;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;

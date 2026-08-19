@@ -1,6 +1,9 @@
 package com.humanfactor.emf.repository.client;
 
+import com.humanfactor.emf.repository.client.validate.Violation;
 import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
 
 /** Result value types for the synchronization protocols (spec §7). */
 public final class SyncResults {
@@ -8,9 +11,23 @@ public final class SyncResults {
     private SyncResults() {
     }
 
-    /** Outcome of a commit (spec §7.1). */
-    public record CommitResult(Status status, VersionId newVersion) {
-        public enum Status { COMMITTED, REJECTED, NOTHING_TO_COMMIT }
+    /**
+     * Outcome of a commit (spec §7.1). {@code INVALID} = the pre-commit conformance gate rejected the workspace before
+     * it was sent (ADR 0013): {@link #violations()} carries what failed, and nothing reached the server. Distinct from
+     * {@code REJECTED}, which is the server's optimistic stale-base rejection.
+     */
+    public record CommitResult(Status status, VersionId newVersion, List<Violation> violations) {
+        public enum Status { COMMITTED, REJECTED, NOTHING_TO_COMMIT, INVALID }
+
+        /** Normalizes {@code violations} to an immutable, non-null list. */
+        public CommitResult {
+            violations = violations == null ? List.of() : List.copyOf(violations);
+        }
+
+        /** A result with no violations — every outcome except a rejected pre-commit gate. */
+        public CommitResult(Status status, VersionId newVersion) {
+            this(status, newVersion, List.of());
+        }
 
         public boolean isCommitted() {
             return status == Status.COMMITTED;
@@ -18,6 +35,11 @@ public final class SyncResults {
 
         public boolean isRejected() {
             return status == Status.REJECTED;
+        }
+
+        /** Whether the pre-commit conformance gate rejected this commit (see {@link #violations()}). */
+        public boolean isInvalid() {
+            return status == Status.INVALID;
         }
 
         static CommitResult committed(VersionId v) {
@@ -30,6 +52,10 @@ public final class SyncResults {
 
         static CommitResult nothingToCommit(VersionId base) {
             return new CommitResult(Status.NOTHING_TO_COMMIT, base);
+        }
+
+        static CommitResult invalid(List<Violation> violations) {
+            return new CommitResult(Status.INVALID, null, violations);
         }
     }
 

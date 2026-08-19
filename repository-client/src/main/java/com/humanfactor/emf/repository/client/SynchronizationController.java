@@ -6,6 +6,8 @@ import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.validate.ModelValidator;
+import com.humanfactor.emf.repository.client.validate.Violation;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
@@ -36,6 +38,7 @@ public final class SynchronizationController {
     private final ConflictDetection conflictDetection;
     private final String clientId;
     private final Merger merger;
+    private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
 
     public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace) {
         this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
@@ -71,6 +74,21 @@ public final class SynchronizationController {
         this.merger = new Merger(detector);
     }
 
+    /**
+     * Installs an opt-in <b>pre-commit conformance gate</b> (ADR 0013 step 3): before a commit is sent, the workspace
+     * {@code Project} is validated and, if it has any {@link Violation}, the commit is <b>rejected locally</b>
+     * ({@link CommitResult.Status#INVALID}) with the violations attached — nothing reaches the server and the pending
+     * operations are kept so the author can fix and retry. Rejecting here is safe (and the correct posture) because
+     * the failure is seen by one actor <em>before</em> the change is shared; enforcement that could reject after the
+     * merge would risk divergence, which is why ingress uses repair instead. A metamodel binding supplies the
+     * validator ({@code MetamodelBinding.validator()}); {@code null} (the default) leaves commits ungated. Returns
+     * {@code this} for chaining.
+     */
+    public SynchronizationController withPreCommitValidator(ModelValidator validator) {
+        this.preCommitValidator = validator;
+        return this;
+    }
+
     /** Pushes local pending operations as a new version (spec §7.1). */
     public CommitResult commit(LogMessage log) {
         return doCommit(log, null);
@@ -80,6 +98,14 @@ public final class SynchronizationController {
         requireBase();
         if (!projectSpace.hasPendingOperations()) {
             return nothingToCommit();
+        }
+        if (preCommitValidator != null) {
+            // Reject a non-conformant workspace before it is shared (ADR 0013): validate the state that would be
+            // committed; keep pending on failure so the edits are not lost.
+            List<Violation> violations = preCommitValidator.validate(projectSpace.project());
+            if (!violations.isEmpty()) {
+                return invalid(violations);
+            }
         }
         // Canonize a COPY for the wire (spec §5.3): collapse inverse-adjacent pairs (an edit then its undo)
         // and merge sequential sets, so the committed version carries clean history. The stored pending and
@@ -300,6 +326,10 @@ public final class SynchronizationController {
 
     private CommitResult nothingToCommit() {
         return new CommitResult(CommitResult.Status.NOTHING_TO_COMMIT, projectSpace.baseVersion());
+    }
+
+    private CommitResult invalid(List<Violation> violations) {
+        return new CommitResult(CommitResult.Status.INVALID, null, violations);
     }
 
     private UpdateResult upToDate(VersionId at) {
