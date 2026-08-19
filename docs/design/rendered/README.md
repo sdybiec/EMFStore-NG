@@ -15,6 +15,7 @@ Grouped by the same themes as the [design-notes index](../README.md).
 | Theme | Rendered page | Source note | Live artifact |
 |---|---|---|---|
 | Index | [design-notes-index.html](design-notes-index.html) | [../README.md](../README.md) | [↗](https://claude.ai/code/artifact/36b94090-3424-475e-98b3-a5e3f40ef371) |
+| Index | [rendered-map.html](rendered-map.html) | [README.md](README.md) | [↗](https://claude.ai/code/artifact/98fb7ef6-3c89-461a-bd84-68d923ffa0d1) |
 | Client tiers | [tier-a-client.html](tier-a-client.html) | [tier-a-client.md](../tier-a-client.md) | [↗](https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66) |
 | Client tiers | [tier-bc-client.html](tier-bc-client.html) | [tier-bc-client.md](../tier-bc-client.md) | [↗](https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc) |
 | Client tiers | [tier-b-buildout.html](tier-b-buildout.html) | [tier-b-buildout.md](../tier-b-buildout.md) | [↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d) |

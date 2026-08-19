@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rendered Design Notes</title>
+<style>
+  :root {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e;
+    --measure: 46rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+      --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+      --accent-tint: #10343a; --accent-ink: #7fd6dc;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-family: var(--sans); font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.1rem; color: var(--muted); max-width: 42rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .lead { font-family: var(--serif); font-size: clamp(1.2rem, 3vw, 1.5rem); line-height: 1.38; color: var(--ink); margin: clamp(2rem, 5vw, 2.8rem) 0; text-wrap: pretty; }
+  .lead em { color: var(--accent); font-style: italic; }
+
+  a { color: var(--accent); text-underline-offset: 2px; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: .92rem; }
+  thead th { font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .8rem 1rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .8rem 1rem; border-bottom: 1px solid var(--line); vertical-align: baseline; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  .grp td { border-top: 2px solid var(--line); }
+  .theme { font-family: var(--mono); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); font-weight: 600; white-space: nowrap; vertical-align: top; }
+  .page-name a { color: var(--ink); font-weight: 620; text-decoration: none; }
+  .page-name a:hover { color: var(--accent); text-decoration: underline; }
+  .src { font-family: var(--mono); font-size: .8rem; }
+  .live { font-family: var(--mono); font-size: .8rem; white-space: nowrap; }
+
+  footer { margin-top: 2.4rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Design notes · Rendered map</p>
+    <h1>Rendered design notes</h1>
+    <p class="dek">Self-contained, one-page HTML renderings of the design notes — the same pages published as interactive artifacts on claude.ai, committed here so they live with the repo.</p>
+    <div class="meta">
+      <span><b>Each page</b> inlined CSS, pre-rendered diagrams, theme-aware</span>
+      <span><b>Source of record</b> the Markdown notes one level up</span>
+    </div>
+  </header>
+
+  <p class="lead">The Markdown notes remain the <em>source of record</em>; these renderings are generated from them and refreshed when a note changes. Grouped below by the same themes as the <a href="design-notes-index.html">design-notes index</a>.</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Theme</th><th scope="col">Rendered page</th><th scope="col">Source note</th><th scope="col">Live</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="theme">Index</td>
+          <td class="page-name"><a href="design-notes-index.html">design-notes-index.html</a></td>
+          <td class="src"><a href="../README.md">../README.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/36b94090-3424-475e-98b3-a5e3f40ef371">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Client tiers</td>
+          <td class="page-name"><a href="tier-a-client.html">tier-a-client.html</a></td>
+          <td class="src"><a href="../tier-a-client.md">tier-a-client.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66">↗</a></td>
+        </tr>
+        <tr>
+          <td class="theme"></td>
+          <td class="page-name"><a href="tier-bc-client.html">tier-bc-client.html</a></td>
+          <td class="src"><a href="../tier-bc-client.md">tier-bc-client.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc">↗</a></td>
+        </tr>
+        <tr>
+          <td class="theme"></td>
+          <td class="page-name"><a href="tier-b-buildout.html">tier-b-buildout.html</a></td>
+          <td class="src"><a href="../tier-b-buildout.md">tier-b-buildout.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Headless SDK</td>
+          <td class="page-name"><a href="vellum-sdk.html">vellum-sdk.html</a></td>
+          <td class="src"><a href="../vellum-sdk.md">vellum-sdk.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5">↗</a></td>
+        </tr>
+        <tr>
+          <td class="theme"></td>
+          <td class="page-name"><a href="emfjson-binding-seam.html">emfjson-binding-seam.html</a></td>
+          <td class="src"><a href="../emfjson-binding-seam.md">emfjson-binding-seam.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Conflict &amp; merge</td>
+          <td class="page-name"><a href="customizing-conflict-detection.html">customizing-conflict-detection.html</a></td>
+          <td class="src"><a href="../customizing-conflict-detection.md">customizing-conflict-detection.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f">↗</a></td>
+        </tr>
+        <tr>
+          <td class="theme"></td>
+          <td class="page-name"><a href="reservation-conflict-detection.html">reservation-conflict-detection.html</a></td>
+          <td class="src"><a href="../reservation-conflict-detection.md">reservation-conflict-detection.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Persistence</td>
+          <td class="page-name"><a href="persistence-and-fleet-coordination.html">persistence-and-fleet-coordination.html</a></td>
+          <td class="src"><a href="../persistence-and-fleet-coordination.md">persistence-and-fleet-coordination.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Modeling</td>
+          <td class="page-name"><a href="reserved-structure-metamodel.html">reserved-structure-metamodel.html</a></td>
+          <td class="src"><a href="../reserved-structure-metamodel.md">reserved-structure-metamodel.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Workbench (RCP)</td>
+          <td class="page-name"><a href="vellum-rcp-index.html">vellum-rcp-index.html</a></td>
+          <td class="src"><a href="../vellum-rcp-index.md">vellum-rcp-index.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/ab7d4c44-936b-4fd5-8fa2-dbd308b3a4f3">↗</a></td>
+        </tr>
+        <tr class="grp">
+          <td class="theme">Testing</td>
+          <td class="page-name"><a href="offline-torture-test-harness.html">offline-torture-test-harness.html</a></td>
+          <td class="src"><a href="../offline-torture-test-harness.md">offline-torture-test-harness.md</a></td>
+          <td class="live"><a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">↗</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    <span>Vellum · docs/design/rendered/README.md</span>
+    <span>Map of rendered pages</span>
+  </footer>
+</div>
+
+</body>
+</html>
