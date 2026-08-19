@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.it.torture;
 
+import static org.junit.jupiter.api.Assertions.fail;
+
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
@@ -19,33 +21,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
- * Reproduction probe (gated: run with {@code -Dvellum.probe=true}) for design note finding <b>#2b — ordered
- * multi-valued convergence</b>. It searches for a concurrent interleaving of add / remove / <b>move</b> on an ordered
- * multi-reference (values from a tiny pool {@code {x, y}}, so duplicates arise) where two clients, after
- * commit-with-rebase and drain, do <b>not</b> converge to the server head — e.g. head {@code [x, x, x, y]} but a client
- * {@code [y, x, x, x]}: same multiset, different order.
+ * Convergence regression for design-note finding <b>#2b — ordered multi-valued convergence with repeated values</b>.
+ * It searches concurrent interleavings of add / remove / <b>move</b> on an ordered multi-reference whose values are
+ * drawn from a tiny pool {@code {x, y}} — so the same value repeats in a single list — and asserts that after
+ * commit-with-rebase and drain, <b>every</b> replica converges to the server head, order included.
  *
- * <p><b>Root cause.</b> The operations carry <b>absolute indices</b> ({@code add@i}, {@code move i→j}) recorded against
- * the client's local list; Vellum's operation-based rebase (reverse local → apply incoming → re-apply local) re-applies
- * them at those indices without <b>transforming</b> them against the concurrent inserts/moves that reshaped the list —
- * the problem operational transformation (OT) or a CRDT sequence (position identifiers instead of indices) solves.
- * Declaring the feature {@code unordered} via {@code FeatureConflictPolicy} does <b>not</b> help — it lowers conflict
- * severity in detection but does not canonicalize stored order, which is still compared with order-sensitive
- * {@code List.equals}. Distinct from finding #2a (the remove-inverse defect, fixed): here concurrent <em>adds/moves</em>
- * are the cause.
- *
- * <p><b>Why this is a search, not a fixed-seed unit test.</b> The divergence is <b>allocation-order dependent</b>: the
- * merge/conflict path keys operations by identity ({@code IdentityHashMap}), so whether a given interleaving diverges
- * can depend on the JVM's object-identity hashes — a Heisenbug. A single seed that diverges inside a long search often
- * <em>converges</em> when replayed in isolation. So this probe searches many interleavings and reports the first that
- * fails; it is gated off by default (it is a diagnosis tool, not a CI assertion). Two threads of a fix: (1) make the
- * merge fully deterministic (remove identity-order dependence), then (2) add index transformation (OT) or a CRDT
- * sequence so concurrent reordering converges.
+ * <p>This once diverged (head {@code [x, x, x, y]} but a replica {@code [y, x, x, x]}: same multiset, different order)
+ * and was mistaken for a problem requiring operational transformation or a CRDT sequence. It was instead a chain of
+ * bounded value-vs-index fidelity defects — a move op removing a value's first occurrence instead of the one at its
+ * recorded {@code oldIndex}; canonization collapsing an {@code add v} / {@code remove v} pair whose indices disagree
+ * (a reorder, not a no-op); and the incoming server span being canonized before it was applied (canonization is not
+ * semantics-preserving on a span carrying rebased index-bearing ops). With those fixed, ordered lists with duplicates
+ * converge under the existing operation-based rebase, and the outcome is deterministic (the merge under
+ * {@link PreferLocalPolicy} rejects nothing, so object-identity iteration order never affects it). See the design note
+ * for the full diagnosis.
  */
-class OrderedListConvergenceKnownIssueTest {
+class OrderedListConvergenceTest {
 
     private static final String FEATURE = "refs";
     private static final ModelElementId E = ModelElementId.fromString("e");
@@ -56,20 +49,17 @@ class OrderedListConvergenceKnownIssueTest {
                           ApiChangeRecorder recorder, List<String> log) {}
 
     @Test
-    @EnabledIfSystemProperty(named = "vellum.probe", matches = "true")
-    void searchForaNonConvergingOrderedInterleaving() {
+    void everyOrderedInterleavingConvergesToHead() {
         for (int clients = 2; clients <= 3; clients++) {
             for (int rounds = 1; rounds <= 3; rounds++) {
                 for (long seed = 0; seed < 5_000; seed++) {
                     String failure = runScenario(seed, clients, rounds);
                     if (failure != null) {
-                        throw new AssertionError(
-                                "diverged: clients=" + clients + " rounds=" + rounds + " seed=" + seed + "\n" + failure);
+                        fail("diverged: clients=" + clients + " rounds=" + rounds + " seed=" + seed + "\n" + failure);
                     }
                 }
             }
         }
-        System.out.println("no divergence found (may still occur under different allocation order — see class doc)");
     }
 
     /** @return null if every replica converged to head, else a description of the divergence. */

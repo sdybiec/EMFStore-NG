@@ -265,10 +265,13 @@ Widening past attribute edits immediately turned up two things — the harness w
    reject. The generator stays within valid packages for now (edits/references only stable seed elements; deletes only
    its own creations); **adversarial cross-element integrity** — delete-vs-reference, concurrent double-delete, with
    the merge reconciliation to match — is promoted to a named next increment.
-2. **Concurrent same-value adds to a value-keyed multi-valued feature do not converge** — two actors adding the same
-   target to a multi-*reference*, or the same value to a multi-*attribute*, leave a replica-dependent duplicate. The
-   generator models multi-valued features as unique-valued (disjoint per-actor reference-target slices; globally-unique
-   tagged datatype values), so the convergence suite is green while the underlying defect is investigated.
+2. **Concurrent edits to a multi-valued feature with repeated values did not converge (now FIXED).** Two actors adding
+   the same target to a multi-*reference* (or the same value to a multi-*attribute*), and concurrent add/remove/move
+   interleavings once a value repeats in a list, left replica-dependent duplicates or orderings. This turned out to be a
+   family of value-vs-index fidelity defects in the operation algebra and sync paths — found in stages (**2a**, **2b**
+   below), each a case of code assuming a value's first occurrence where a recorded index was what mattered. All are
+   fixed; the generator no longer needs its unique-valued restriction, and convergence with repeated values is now a
+   standing regression test.
 
    **2a — the remove-inverse defect (FIXED).** `MultiReferenceOperation.apply` and `MultiAttributeOperation.apply`
    implemented the *remove* branch as `list.removeAll(values)` — deleting **every** occurrence and ignoring the recorded
@@ -286,31 +289,47 @@ Widening past attribute edits immediately turned up two things — the harness w
    [`SameValueAddConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/SameValueAddConvergenceTest.java)
    (two clients add the same value → converge to `[x, x]`); full `repository-core` suite green.
 
-   **2b — ordered-sequence duplicate convergence (still open).** With 2a fixed, the counts converge, but a harder soak
-   (the generator relaxed to allow duplicates) still finds an **ordering** divergence: same multiset, different order —
-   e.g. head `[x, x, x, y]` but a replica `[y, x, x, x]`.
+   **2b — ordered-sequence duplicate convergence (FIXED).** With 2a fixed, the counts converge, but a harder soak (the
+   generator relaxed to allow duplicates from a tiny `{x, y}` pool, so values repeat in one list) still found an
+   **ordering** divergence: same multiset, different order — e.g. head `[x, x, x, y]` but a replica `[y, x, x, x]`.
 
-   **Diagnosis (investigated).** The operations carry **absolute indices** (`add@i`, `move i→j`) recorded against the
-   client's local list; the operation-based rebase (reverse local → apply incoming → re-apply local) re-applies them at
-   those indices **without transforming** them against the concurrent inserts/moves that reshaped the list — the problem
-   operational transformation (OT) or a CRDT sequence (position identifiers instead of indices) solves. Two confirmations
-   from the probe: declaring the feature **`unordered`** via `FeatureConflictPolicy` does *not* converge it (that only
-   lowers conflict *severity* in detection; stored order is still compared with order-sensitive `List.equals`); and the
-   divergence is **allocation-order dependent** — the merge/conflict path keys operations by identity
-   (`IdentityHashMap`), so a seed that diverges inside a long search often *converges* when replayed in isolation (a
-   Heisenbug). A gated reproduction is
-   [`OrderedListConvergenceKnownIssueTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/OrderedListConvergenceKnownIssueTest.java)
-   (`-Dvellum.probe=true`): it searches interleavings and reports the first that fails; off by default (a diagnosis
-   tool, not a CI assertion).
+   **Diagnosis — corrected.** An earlier reading of this defect blamed *absolute indices that rebase does not transform*
+   and concluded it needed operational transformation (OT) or a CRDT sequence — a large architectural change. That was
+   **wrong**. The gated probe
+   ([`OrderedListConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/OrderedListConvergenceTest.java)),
+   driven to a per-step verbose trace, showed the divergences were **deterministic** (they reproduce every run; the
+   suspected identity-hash "Heisenbug" was a red herring — `PreferLocalPolicy` rejects nothing, so `IdentityHashMap`
+   iteration order never affects the outcome) and were a **chain of three more bounded value-vs-index fidelity defects**,
+   all the same shape as 2a — code that assumes a value's *first* occurrence when a recorded *index* is what matters, or
+   that treats an index-recorded op as index-ignoring once a value repeats:
 
-   **Fix landscape (decision-gated — larger than 2a).** Two threads: **(1) determinism** — make the merge independent of
-   object-identity order (replace `IdentityHashMap` iteration in the merge/detection path with stable ordering), so the
-   outcome is reproducible; then **(2) sequence convergence** — add index transformation (OT) or a CRDT sequence so
-   concurrent reordering converges, since determinism alone does not (independent replicas still merge different op
-   sets). A CvRDT `join` on the feature ([join-merge-policy-seam.md](join-merge-policy-seam.md)) is the nearest existing
-   seam but does not yet cover ordered sequences. This is a genuine architectural change; it is documented and gated on a
-   direction decision rather than patched. Until then the generator keeps its unique-valued model so the convergence
-   suite stays green.
+   1. **Move ops removed the wrong occurrence.** `MReferenceMoveOperation.apply` (and `MAttributeMoveOperation`,
+      `FeatureMapMoveOperation`) did `list.remove(value)` — deleting the **first** occurrence, ignoring the recorded
+      `oldIndex` — so moving a duplicate mutated the wrong element and `reverse()` was not faithful. Fixed with a shared
+      `MultiReferenceOperation.removeAtIndexOrValue` (positional at `oldIndex` when it still holds the value; value
+      fallback otherwise), mirroring 2a's `removeBlockOrValues`.
+   2. **Canonization's add/remove relaxation was unsound for duplicates.** `Canonization.cancels` collapsed an
+      `add v` immediately followed by a `remove v` *regardless of the remove's index*. Post-2a, `apply` removes
+      **positionally**, so the true inverse of `add v@i` is exactly `remove v@i` (already caught by
+      `b.equals(a.reverse())`); the index-ignoring relaxation therefore fired *only* when the recorder's
+      `indexOf(value)` returned an **earlier duplicate** — precisely the case where collapsing drops a real reorder and
+      diverges replicas. Removed; cancellation is now index-exact.
+   3. **The incoming span was canonized before being applied.** `SynchronizationController.update()` and the `Merger`
+      Phase-2 rerecord applied a *canonized* rewrite of the server's `base→head` span. Canonization assumes a
+      well-formed history (each op recorded against its predecessor state); a rebased commit can carry an index-bearing
+      op that lands via the value fallback, and canonizing across that is **not semantics-preserving** — it can
+      annihilate a `remove@i`/`add@i` pair that was not a no-op. Fixed by applying the **raw** span verbatim (it is the
+      exact sequence the server applied, so it reproduces head by construction), while still canonizing a separate
+      **detection** view (`Merger.merge` now takes `incoming` for detection and `incomingApply` for the rerecord;
+      conservative-detection §8.2 is preserved).
+
+   With all three fixed the probe finds **no divergence** across its whole search (2–3 clients × 1–3 rounds × 5 000
+   seeds each); it is now an **ungated convergence regression test**. No OT and no CRDT sequence were needed — ordered
+   multi-valued features with repeated values converge under the existing operation-based rebase once the value/index
+   fidelity holds end to end. The generator can now safely model repeated values. Verified by
+   [`OrderedListConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/OrderedListConvergenceTest.java),
+   the updated `CanonizationTest` (index-exact cancellation; a duplicate add/remove is preserved as a reorder), and the
+   full non-RCP reactor.
 
 ## Risks & considerations
 

@@ -124,16 +124,31 @@ public final class SynchronizationController {
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
+        List<AbstractOperation> raw = server.getChanges(projectId, base, head);
         List<AbstractOperation> pending = canonizedPending();
-        if (!pending.isEmpty() && conflictDetection.hasConflict(incoming, pending)) {
+        if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
-        for (AbstractOperation op : incoming) {
-            op.apply(projectSpace.project());
-        }
+        applyRaw(raw);
         projectSpace.setBaseVersion(head);
         return updated(head);
+    }
+
+    /**
+     * Applies the server's change packages <b>as recorded</b>, not a canonized rewrite of them. The span is the
+     * exact operation sequence the server applied to advance {@code base → head}; replayed on a replica that is at
+     * {@code base} (the same state), it reproduces {@code head} by construction. Canonizing it first is <b>not</b>
+     * safe: a rebased commit can carry an index-bearing op (an ordered-reference remove) whose recorded index no
+     * longer matches the state it lands on, so it applies via the value fallback — and then {@code canonize}'s
+     * reverse-cancellation, which assumes each op applied exactly as recorded, can annihilate a
+     * {@code remove@i}/{@code add@i} pair that was <em>not</em> a no-op, silently dropping a change and diverging
+     * the replica (the ordered-list convergence defect the torture harness surfaced). The canonized span is still
+     * fine for the conservative conflict <em>detection</em> above, which may only shed false conflicts.
+     */
+    private void applyRaw(List<AbstractOperation> raw) {
+        for (AbstractOperation op : raw) {
+            op.apply(projectSpace.project());
+        }
     }
 
     /**
@@ -155,11 +170,14 @@ public final class SynchronizationController {
     }
 
     /**
-     * The incoming span {@code base→head}, canonized (spec §5.3). The span is a linear, well-formed history,
-     * so canonization is semantics-preserving — applying it reaches the same head state — while collapsing
-     * redundancy that straddles the pulled versions. That directly <b>reduces spurious conflicts</b>: a value
-     * set and later reverted across the span no longer appears to touch that feature, and it can only remove
-     * false conflicts, never mask a real one (the conservative-detection contract, spec §8.2, is preserved).
+     * A canonized <b>view</b> of the incoming span {@code base→head} (spec §5.3), for conflict detection, preview,
+     * and the operation-based merge — <b>not</b> for the update apply, which replays the raw span (see
+     * {@link #applyRaw}). Canonization collapses redundancy that straddles the pulled versions, which <b>reduces
+     * spurious conflicts</b>: a value set and later reverted across the span no longer appears to touch that
+     * feature, and it can only remove false conflicts, never mask a real one (the conservative-detection contract,
+     * spec §8.2, is preserved). It is deliberately kept off the apply path: a rebased commit can carry an
+     * index-bearing op whose recorded index no longer matches the state it lands on, and canonizing across that
+     * makes the rewrite non-semantics-preserving — safe to shed a conflict over, unsafe to actually apply.
      */
     private List<AbstractOperation> incomingChanges(String projectId, VersionId base, VersionId head) {
         return Canonization.canonize(server.getChanges(projectId, base, head));
@@ -191,16 +209,15 @@ public final class SynchronizationController {
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> incoming = incomingChanges(projectId, base, head);
+        List<AbstractOperation> raw = server.getChanges(projectId, base, head);
         List<AbstractOperation> pending = canonizedPending();
         if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
-            for (AbstractOperation op : incoming) {
-                op.apply(projectSpace.project());
-            }
+            applyRaw(raw);
             projectSpace.setBaseVersion(head);
             return updated(head);
         }
-        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, policy);
+        MergeResult result = merger.merge(
+                projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }
@@ -227,9 +244,11 @@ public final class SynchronizationController {
         VersionId head = server.headOf(projectId, branch);
         boolean upToDate = head.equals(base);
         List<AbstractOperation> pending = canonizedPending();
-        // Merge against the incoming span (empty when already at head, so the merge is trivially clean).
-        List<AbstractOperation> incoming = upToDate ? List.of() : incomingChanges(projectId, base, head);
-        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, policy);
+        // Merge against the incoming span (empty when already at head, so the merge is trivially clean). Detection
+        // sees the canonized view; Phase 2 applies the raw span verbatim so the rerecord reproduces head.
+        List<AbstractOperation> raw = upToDate ? List.of() : server.getChanges(projectId, base, head);
+        List<AbstractOperation> incoming = Canonization.canonize(raw);
+        MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             projectSpace.clearPending();

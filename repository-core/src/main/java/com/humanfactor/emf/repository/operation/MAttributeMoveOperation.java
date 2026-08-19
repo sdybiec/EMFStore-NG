@@ -46,7 +46,7 @@ public final class MAttributeMoveOperation extends MultiAttributeOperation {
             return;
         }
         List<Object> list = element.attributeValues(featureName);
-        if (!list.remove(value)) {
+        if (!MultiReferenceOperation.removeAtIndexOrValue(list, oldIndex, value)) {
             return; // zero effect if the value is not present
         }
         int i = Math.min(Math.max(newIndex, 0), list.size());

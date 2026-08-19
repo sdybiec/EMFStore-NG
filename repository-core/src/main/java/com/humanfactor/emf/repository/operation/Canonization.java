@@ -17,8 +17,10 @@ import java.util.Set;
  *   <li><b>Inverse-adjacent annihilation</b> — an operation immediately followed by its own
  *       {@code reverse()} cancels to nothing. This is the shape an undo records (the change recorder flushes
  *       undo as an inverse composite), and also a create-then-delete of the same element (a delete is the
- *       reverse of the create). For a multi-reference add/remove the match is by value, not by the remove's
- *       index (which {@code apply} ignores), so a genuine add-then-undo still cancels — see {@link #cancels}.</li>
+ *       reverse of the create). Multi-reference add/remove cancellation is <b>index-exact</b>: {@code apply}
+ *       removes positionally (see {@link MultiReferenceOperation#removeBlockOrValues}), so the true inverse of
+ *       {@code add v@i} is {@code remove v@i}, which {@code b.equals(a.reverse())} catches even when {@code v}
+ *       repeats — see {@link #cancels}.</li>
  *   <li><b>Sequential-set merge</b> — two sets of the same feature (attribute or single reference) on the same
  *       element where the first's new value feeds the second collapse: {@code A→B} then {@code B→C} becomes
  *       {@code A→C} (and a round trip {@code A→B} then {@code B→A} becomes inert and drops).</li>
@@ -118,35 +120,20 @@ public final class Canonization {
     }
 
     /**
-     * Whether {@code a} immediately followed by {@code b} is a net no-op on well-formed history. The general
-     * case is exact structural inversion ({@code b} equals {@code a.reverse()}), which covers attributes,
-     * single references, moves, and composites.
+     * Whether {@code a} immediately followed by {@code b} is a net no-op on well-formed history: exact structural
+     * inversion, {@code b} equals {@code a.reverse()}. This covers attributes, single references, moves, composites,
+     * and — since {@code apply} removes positionally ({@link MultiReferenceOperation#removeBlockOrValues}) — a
+     * multi-reference {@code add v@i} paired with its exact inverse {@code remove v@i}, even when {@code v} repeats
+     * in the list.
      *
-     * <p>Multi-reference add/remove needs one relaxation: applying a remove ignores its index
-     * ({@code removeAll(values)}), so a remove's recorded index is metadata that may not match the add's. An
-     * add of some values immediately followed by a remove of the <i>same</i> values therefore cancels
-     * regardless of the remove's index — closing the gap where a structurally-exact {@code equals} would miss
-     * an otherwise genuine undo. The reverse direction (remove then add) is <b>not</b> relaxed: re-adding must
-     * restore the original position, so there the index is significant and exact inversion is required.
+     * <p>There is deliberately <b>no</b> value-only, index-ignoring relaxation for multi-reference add/remove. The
+     * change recorder records a remove at {@code indexOf(value)}, so an adjacent {@code add v} / {@code remove v}
+     * with mismatched indices means the remove targeted an <i>earlier duplicate</i> occurrence, not the value just
+     * added — a reorder, not a no-op. Collapsing that pair would silently drop a real change and let two replicas
+     * diverge on a list with repeated values (the ordered-convergence defect the torture harness surfaced).
      */
     private static boolean cancels(AbstractOperation a, AbstractOperation b) {
-        if (b.equals(a.reverse())) {
-            return true;
-        }
-        if (isPlainMultiReference(a) && isPlainMultiReference(b)) {
-            MultiReferenceOperation add = (MultiReferenceOperation) a;
-            MultiReferenceOperation remove = (MultiReferenceOperation) b;
-            return add.isAdd() && !remove.isAdd()
-                    && add.modelElementId().equals(remove.modelElementId())
-                    && add.featureName().equals(remove.featureName())
-                    && add.values().equals(remove.values());
-        }
-        return false;
-    }
-
-    /** A plain multi-reference add/remove — excludes {@link MReferenceMoveOperation}, which is a move. */
-    private static boolean isPlainMultiReference(AbstractOperation op) {
-        return op instanceof MultiReferenceOperation && !(op instanceof MReferenceMoveOperation);
+        return b.equals(a.reverse());
     }
 
     /**

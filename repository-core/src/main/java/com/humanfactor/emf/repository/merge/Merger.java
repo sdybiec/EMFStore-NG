@@ -60,6 +60,23 @@ public final class Merger {
     public MergeResult merge(Project workspace, List<AbstractOperation> local,
                              List<AbstractOperation> incoming, HeadlessMergePolicy policy,
                              Instant localCommitTime, Instant incomingCommitTime) {
+        return merge(workspace, local, incoming, incoming, policy, localCommitTime, incomingCommitTime);
+    }
+
+    /**
+     * As {@link #merge(Project, List, List, HeadlessMergePolicy, Instant, Instant)}, but with the incoming span split
+     * into two roles. {@code incoming} is the view used for conflict <b>detection</b> — canonize it to shed spurious
+     * conflicts (spec §8.2 keeps that conservative). {@code incomingApply} is the span applied <b>verbatim</b> in the
+     * Phase 2 rerecord: it must be the server's exact base→head operation sequence, because replaying it on the
+     * rewound workspace (which is at {@code base}) has to reproduce {@code head} by construction. These differ when a
+     * rebased commit carries an index-bearing op whose recorded index no longer matches the state it lands on: the
+     * canonized detection view may safely collapse it, but a canonized <i>apply</i> would be non-semantics-preserving
+     * and diverge the replica (the ordered-list convergence defect the torture harness surfaced). Pass the same list
+     * for both when there is no such distinction.
+     */
+    public MergeResult merge(Project workspace, List<AbstractOperation> local,
+                             List<AbstractOperation> incoming, List<AbstractOperation> incomingApply,
+                             HeadlessMergePolicy policy, Instant localCommitTime, Instant incomingCommitTime) {
         ConflictResult conflicts = detector.detect(incoming, local);
         List<Decision> decisions = buildDecisions(conflicts, local, localCommitTime, incomingCommitTime);
 
@@ -86,11 +103,12 @@ public final class Merger {
             }
         }
 
-        // Phase 2: rerecord — rewind local, apply incoming, re-apply kept local, then any synthesized (Tier C) ops.
+        // Phase 2: rerecord — rewind local, apply the raw incoming span (reproduces head), re-apply kept local, then
+        // any synthesized (Tier C) ops. The applied span is incomingApply, not the canonized detection view.
         for (int i = local.size() - 1; i >= 0; i--) {
             local.get(i).reverse().apply(workspace);
         }
-        for (AbstractOperation op : incoming) {
+        for (AbstractOperation op : incomingApply) {
             op.apply(workspace);
         }
         for (AbstractOperation op : kept) {

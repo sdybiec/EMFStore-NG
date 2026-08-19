@@ -44,7 +44,7 @@ public final class FeatureMapMoveOperation extends FeatureMapOperation {
             return;
         }
         List<FeatureMapEntry> list = element.featureMap(featureName);
-        if (!list.remove(entry)) {
+        if (!MultiReferenceOperation.removeAtIndexOrValue(list, oldIndex, entry)) {
             return; // zero effect if the entry is not present
         }
         int i = Math.min(Math.max(newIndex, 0), list.size());

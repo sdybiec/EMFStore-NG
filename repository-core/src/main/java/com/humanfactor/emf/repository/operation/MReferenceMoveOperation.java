@@ -44,7 +44,7 @@ public final class MReferenceMoveOperation extends MultiReferenceOperation {
             return;
         }
         List<ModelElementId> ref = element.references(featureName);
-        if (!ref.remove(value)) {
+        if (!removeAtIndexOrValue(ref, oldIndex, value)) {
             return; // zero effect if the value is not present
         }
         int i = Math.min(Math.max(newIndex, 0), ref.size());

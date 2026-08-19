@@ -197,15 +197,32 @@ class CanonizationTest {
     // ---- reference & move operations: closing the structural-equality gap ----------------------------
 
     @Test
-    void multiReferenceAddThenRemoveCancelsDespiteIndexMismatch() {
-        // Add d at index 2, then remove d — but the recorded remove carries a different index (apply's
-        // removeAll ignores it). Exact-equals would miss this pair; the semantic cancel catches it.
+    void multiReferenceAddThenRemoveCancelsWhenIndexMatches() {
+        // Add d at index 2, then remove d at the same index — the recorder-faithful undo shape (a remove is
+        // recorded at indexOf(value), which for a freshly-added unique value is where the add put it). Since
+        // apply removes positionally, this is the exact inverse and cancels.
         AbstractOperation add = new MultiReferenceOperation(book, "authors", true, 2, List.of(d));
-        AbstractOperation remove = new MultiReferenceOperation(book, "authors", false, 99, List.of(d));
-        assertNotEquals(add.reverse(), remove, "the recorded remove is structurally distinct (different index)");
+        AbstractOperation remove = new MultiReferenceOperation(book, "authors", false, 2, List.of(d));
+        assertEquals(add.reverse(), remove, "the remove at the add's index is its exact inverse");
         assertTrue(Canonization.canonize(List.of(add, remove)).isEmpty(),
-                "add-then-remove of the same value is a no-op regardless of the remove's index");
+                "add-then-remove at the same index is a no-op");
         assertSemanticsPreserved(List.of(add, remove));
+    }
+
+    @Test
+    void multiReferenceAddThenRemoveOfaDuplicateDoesNotCollapse() {
+        // Base authors = [a, c]. Add a second 'a' at the end, then remove the FIRST 'a' (index 0) — the shape
+        // the recorder emits when a value repeats (removeFromReference records indexOf(value), the earlier
+        // occurrence). This is a reorder [a, c] -> [c, a], NOT a no-op: the mismatched index must NOT be
+        // treated as an undo, or two replicas of an ordered list with repeats would diverge (torture #2b).
+        AbstractOperation add = new MultiReferenceOperation(book, "authors", true, 2, List.of(a));
+        AbstractOperation remove = new MultiReferenceOperation(book, "authors", false, 0, List.of(a));
+        assertNotEquals(add.reverse(), remove, "removing an earlier duplicate is not the add's inverse");
+        assertEquals(2, Canonization.canonize(List.of(add, remove)).size(),
+                "add-then-remove of a duplicate is a reorder, not a no-op — preserved");
+        assertSemanticsPreserved(List.of(add, remove));
+        assertEquals(List.of(c, a), applyAll(List.of(add, remove)).element(book).references("authors"),
+                "the net effect is the reorder [a, c] -> [c, a]");
     }
 
     @Test
@@ -224,13 +241,15 @@ class CanonizationTest {
 
     @Test
     void multiReferenceUndoRunCollapses() {
-        // Add two references, then undo both (LIFO), with mismatched remove indices — still collapses.
+        // Add two references (unique values, appended), then undo both LIFO. The recorder records each remove at
+        // indexOf(value) — the value's own position — so the undo is a run of exact inverses that collapses
+        // inside-out: [addD@2, addE@3, removeE@3, removeD@2] -> [addD@2, removeD@2] -> [].
         AbstractOperation addD = new MultiReferenceOperation(book, "authors", true, 2, List.of(d));
         AbstractOperation addE = new MultiReferenceOperation(book, "authors", true, 3,
                 List.of(ModelElementId.fromString("e")));
-        AbstractOperation removeE = new MultiReferenceOperation(book, "authors", false, 0,
+        AbstractOperation removeE = new MultiReferenceOperation(book, "authors", false, 3,
                 List.of(ModelElementId.fromString("e")));
-        AbstractOperation removeD = new MultiReferenceOperation(book, "authors", false, 0, List.of(d));
+        AbstractOperation removeD = new MultiReferenceOperation(book, "authors", false, 2, List.of(d));
         List<AbstractOperation> ops = List.of(addD, addE, removeE, removeD);
         assertTrue(Canonization.canonize(ops).isEmpty(), "a nested multi-reference add/undo run collapses");
         assertSemanticsPreserved(ops);

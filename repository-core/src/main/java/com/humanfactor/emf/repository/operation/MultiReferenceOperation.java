@@ -84,6 +84,22 @@ public class MultiReferenceOperation extends ReferenceOperation {
         }
     }
 
+    /**
+     * Removes the single occurrence of {@code value} a move recorded at {@code index}. When {@code index} still holds
+     * {@code value} it is removed <b>positionally</b>, so a move of a value that repeats in the list picks the
+     * recorded occurrence rather than the first one — making the move's {@link #reverse() reverse} its exact inverse
+     * (the property operation-based merge convergence needs; see {@code MReferenceMoveOperation}). Otherwise (the
+     * index no longer lines up, e.g. after a concurrent reshape) it falls back to removing the first occurrence by
+     * value. Returns {@code false} without mutating when the value is absent, so an apply on a stale list is a no-op.
+     */
+    static <E> boolean removeAtIndexOrValue(List<E> list, int index, E value) {
+        if (index >= 0 && index < list.size() && Objects.equals(list.get(index), value)) {
+            list.remove(index);
+            return true;
+        }
+        return list.remove(value);
+    }
+
     @Override
     public MultiReferenceOperation reverse() {
         return new MultiReferenceOperation(
