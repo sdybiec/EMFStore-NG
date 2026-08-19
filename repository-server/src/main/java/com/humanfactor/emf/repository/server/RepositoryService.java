@@ -23,7 +23,10 @@ import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.ValidationException;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
+import com.humanfactor.emf.repository.validation.ConformanceRegistry;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -55,6 +58,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private CommitTokenStore commitTokens = new InMemoryCommitTokenStore();
     private TagStore tags = new InMemoryTagStore();
     private CommitValidator validator = new CommitValidator();
+    private ConformanceRegistry conformance = ConformanceRegistry.EMPTY; // opt-in per project (ADR 0013 step 4)
     private NotificationTransport notifications;
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
@@ -66,6 +70,19 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     /** Sets the trust-boundary validator run on every optimistic commit (spec §14.1). */
     public RepositoryService withValidator(CommitValidator validator) {
         this.validator = validator;
+        return this;
+    }
+
+    /**
+     * Installs the opt-in, per-project metamodel-conformance registry run at the trust boundary (ADR 0013 step 4). A
+     * commit to a governed project is additionally checked against the project's schema — its resulting state must
+     * conform — and rejected ({@link ValidationException}) with no state change if it does not, so even a buggy or
+     * malicious client cannot append a non-conformant version. The server stays metamodel-agnostic: it holds this
+     * registry, not any metamodel. The default ({@link ConformanceRegistry#EMPTY}) governs no project, so unless a
+     * validator is registered a commit is subject only to the structural {@link CommitValidator}, exactly as before.
+     */
+    public RepositoryService withConformance(ConformanceRegistry conformance) {
+        this.conformance = conformance;
         return this;
     }
 
@@ -293,7 +310,24 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
                     }
                     try (Span ignored = tracer.start("commit.validate")) {
-                        validator.validate(engine.resolve(projectId, expectedBase), cp); // trust boundary (§14.1)
+                        Project base = engine.resolve(projectId, expectedBase);
+                        validator.validate(base, cp); // structural trust boundary (§14.1)
+                        conformance.validatorFor(projectId).ifPresent(schema -> {
+                            // Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this
+                            // commit would produce, on a throwaway copy of the base, and reject with no state change if
+                            // it violates the project's schema. Governed projects only; off by default.
+                            Project resulting = base.copy();
+                            for (AbstractOperation op : cp.operations()) {
+                                op.apply(resulting);
+                            }
+                            List<Violation> violations = schema.validate(resulting);
+                            if (!violations.isEmpty()) {
+                                LOG.warn("commit rejected project={} branch={} reason=non-conformant violations={}",
+                                        projectId, branchName, violations.size());
+                                throw new ValidationException("commit rejected: the change would violate the project "
+                                        + "metamodel (" + violations.size() + " violation(s)): " + summarize(violations));
+                            }
+                        });
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
@@ -317,6 +351,19 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         } finally {
             span.end();
         }
+    }
+
+    /** A short, bounded rendering of conformance violations for a rejection message (first few, then an ellipsis). */
+    private static String summarize(List<Violation> violations) {
+        StringBuilder sb = new StringBuilder();
+        int shown = Math.min(violations.size(), 5);
+        for (int i = 0; i < shown; i++) {
+            sb.append(i > 0 ? "; " : "").append(violations.get(i));
+        }
+        if (violations.size() > shown) {
+            sb.append("; …");
+        }
+        return sb.toString();
     }
 
     /** The current head version of a branch (spec §7.2 update). */

@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.client.validate;
+package com.humanfactor.emf.repository.validate;
 
 import com.humanfactor.emf.repository.model.Project;
 

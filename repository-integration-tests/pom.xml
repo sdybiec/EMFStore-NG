@@ -61,6 +61,13 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- The Rubric binding + its RubricValidator: exercised end to end at the server trust boundary
+           (RubricServerConformanceGateTest, ADR 0013 step 4). -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-jsonld</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <!-- The EMF layer's round-trip conformance contract (EmfMappingContract), extended here against the real
            share/checkout path so the over-the-wire round-trip matches the in-process mapper (ADR 0005, Option C). -->
       <groupId>com.humanfactor.emf</groupId>

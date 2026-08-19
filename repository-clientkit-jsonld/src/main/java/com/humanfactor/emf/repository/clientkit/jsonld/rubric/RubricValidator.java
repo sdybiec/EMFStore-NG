@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
-import com.humanfactor.emf.repository.client.validate.ModelValidator;
-import com.humanfactor.emf.repository.client.validate.Violation;
+import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Clazz;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Datatype;

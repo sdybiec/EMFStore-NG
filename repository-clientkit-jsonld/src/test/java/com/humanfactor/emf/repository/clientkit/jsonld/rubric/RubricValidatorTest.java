@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.repository.client.validate.Violation;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricValidator.Strictness;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;

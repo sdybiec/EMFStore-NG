@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
 import com.humanfactor.emf.repository.client.ChangeRecorder;
-import com.humanfactor.emf.repository.client.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping;
 import com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity;

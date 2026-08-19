@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.client.validate;
+package com.humanfactor.emf.repository.validate;
 
 /**
  * One instance-conformance violation found by a {@link ModelValidator} — a model failing a constraint its metamodel

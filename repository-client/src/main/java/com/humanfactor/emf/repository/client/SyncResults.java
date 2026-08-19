@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.client;
 
-import com.humanfactor.emf.repository.client.validate.Violation;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;

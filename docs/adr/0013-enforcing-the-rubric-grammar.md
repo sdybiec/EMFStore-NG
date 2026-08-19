@@ -1,6 +1,6 @@
 # ADR 0013 — Enforcing the Rubric grammar: a reusable validator and a repair-vs-reject posture per seam
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented)
 - **Date:** 2026-08-19
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the schema-free
@@ -13,6 +13,22 @@
   first instance-conformance enforcement, and the convergence reasoning this ADR generalizes).
 
 ---
+
+## Implementation status
+
+All four seams are realized. The validation logic lives once and is invoked at each seam with the posture below:
+
+- **Validator (detect).** `ModelValidator` + `Violation` (neutral, in `repository-core` `…repository.validate`, so both
+  the client and the server can run one); `MetamodelBinding.validator()` is the hook; `RubricValidator` is the Rubric
+  realization (type/multiplicity/reference-integrity/uniqueness/enum/pattern, strictness knob, import resolver).
+- **Ingress repair.** `RubricNormalizer` (dedup references, clamp multi-valued features to `upper`) runs in
+  `RubricProjectLift.toProject` — deterministic, convergence-safe.
+- **Pre-commit gate (reject, pre-share).** `SynchronizationController.withPreCommitValidator(...)` returns
+  `CommitResult.INVALID` with violations and never contacts the server.
+- **Server trust boundary (reject, opt-in per project).** `RepositoryService.withConformance(ConformanceRegistry)`
+  validates the resulting state at `commit.validate` and rejects with `ValidationException` and no state change; the
+  server stays metamodel-agnostic (it holds the registry, not a metamodel). Metamodel-artifact distribution/persistence
+  for the server (so a governed project's schema travels with it) remains the follow-on noted under Option E below.
 
 ## Context
 
