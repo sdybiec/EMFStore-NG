@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
 import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
@@ -25,18 +26,23 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.presence.PresenceAuthorizer;
+import com.humanfactor.emf.repository.presence.PresenceHub;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
@@ -573,10 +579,87 @@ public final class ExtendedLibraryTour {
         say("9. History & revert — " + history.size() + " versions, tagged head v1.0, and checked out v0 to read \"The Litigators\"");
     }
 
+    /**
+     * Presence — the "also here" co-editing signal (design note {@code presence-websocket-channel.md}). This is the one
+     * WebSocket scene, so it uses a {@link JettyHttpServer} with a {@code PresenceHub} (the JDK {@code RepositoryHttpServer}
+     * of the other HTTP scenes has no WebSocket transport). Two librarians open a presence channel on the same project,
+     * announce their location on the same {@code Library} element, and each receives a snapshot listing both — the peer
+     * awareness a live editor decorates the tree with. Presence is genuinely asynchronous (a real socket handshake and
+     * push), so the scene awaits the snapshot with a generous timeout. Mirrors {@code it/presence/PresenceOverJettyTest}.
+     */
     private void presenceScene() {
-        todo("10. Presence",
-                "Both librarians announceHere on the same Library element; each sees the other via PresenceManager. "
-                        + "See the presence tests under repository-integration-tests/it/presence.");
+        String proj = "extended-library";
+        PresenceHub hub = new PresenceHub();
+        // Stub authorizer: a "<user>-token" session grants READ as <user> (real auth is covered by the presence ITs).
+        PresenceAuthorizer authorizer = (sessionId, projectId) ->
+                sessionId != null && sessionId.endsWith("-token")
+                        ? PresenceAuthorizer.Decision.authorized(sessionId.substring(0, sessionId.length() - 6))
+                        : PresenceAuthorizer.Decision.denied();
+        JettyHttpServer server = new JettyHttpServer(exchange -> { /* REST path unused for presence */ }, 0)
+                .withPresence(hub, authorizer)
+                .start();
+        String baseUrl = "http://localhost:" + server.port();
+        try {
+            Peer ada = openPeer(baseUrl, "ada", proj, "lib");
+            Peer bob = openPeer(baseUrl, "bob", proj, "lib");
+            try {
+                boolean bothSeeEachOther =
+                        awaitCondition(() -> ada.userCount() == 2 && bob.userCount() == 2, 20_000);
+                require(bothSeeEachOther, "both librarians appear on each other's presence channel");
+                require(ada.usernames().equals(java.util.Set.of("ada", "bob")),
+                        "Ada's peer view lists both librarians");
+                say("10. Presence — Ada and Bob announced on the same Library element and each saw the other (\"also here\")");
+            } finally {
+                ada.close();
+                bob.close();
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    private Peer openPeer(String baseUrl, String user, String projectId, String node) {
+        RepositoryHttpClient client = new RepositoryHttpClient(java.net.URI.create(baseUrl), HttpClient.newHttpClient())
+                .useSession(user + "-token");
+        Peer peer = new Peer();
+        peer.channel = new WebSocketPresenceTransport(client).open(projectId, snapshot -> peer.latest = snapshot);
+        peer.channel.announce(ModelElementId.fromString(node));
+        return peer;
+    }
+
+    /** One presence client: its channel plus the latest peer snapshot it received. */
+    private static final class Peer {
+        private volatile List<Presence> latest = List.of();
+        private PresenceChannel channel;
+
+        int userCount() {
+            return (int) latest.stream().map(Presence::username).distinct().count();
+        }
+
+        java.util.Set<String> usernames() {
+            return latest.stream().map(Presence::username).collect(java.util.stream.Collectors.toSet());
+        }
+
+        void close() {
+            channel.close();
+        }
+    }
+
+    /** Polls {@code condition} until true or the timeout elapses (async scenes only; the correctness scenes are sync). */
+    private static boolean awaitCondition(java.util.function.BooleanSupplier condition, long timeoutMillis) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return condition.getAsBoolean();
     }
 
     // ---- small helpers --------------------------------------------------------------------------------------------

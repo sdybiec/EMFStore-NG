@@ -60,14 +60,14 @@ and runs them against authenticated `RepositoryHttpClient`s — still "clone and
 - **9 — history & revert:** Ada builds a version history, lists it through the `HttpHistoryGateway`, tags the head, and
   checks out an earlier version to read the original title.
 
-## What is scaffolded for later
+**Scene 10 — presence — is wired over a WebSocket.** Presence is the one scene that needs a WebSocket, so it uses a
+`JettyHttpServer` with a `PresenceHub` (the JDK `RepositoryHttpServer` of scenes 6/8/9 has no WebSocket transport).
+Ada and Bob each open a `WebSocketPresenceTransport` channel on the same project, `announce` their location on the same
+`Library` element, and each receives a snapshot listing both peers — the "also here" co-editing signal. Because a real
+socket handshake and push are genuinely asynchronous, the scene awaits the snapshot with a generous timeout.
 
-The tour prints a `[scaffold]` line for each remaining scene, naming what to wire and the existing
-`repository-integration-tests` example that already demonstrates it:
-
-| Scene | Wire | Existing example |
-|---|---|---|
-| Presence | `PresenceManager` | `repository-integration-tests/it/presence` |
+**All ten scenes now run and are asserted.** (The tour also embeds a Jetty stack for the presence scene, since
+`repository-server` keeps Jetty at `provided` scope.)
 
 The richer EMF features the metamodel carries but the spine does not yet edit — the `BookCategory` enum, the
 `Library.people` **feature map**, and `unsettable`/derived features — are pinned for round-trip fidelity by
