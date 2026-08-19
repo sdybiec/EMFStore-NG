@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>The Headless Vellum SDK</title>
+<style>
+  :root {
+    --ground: #f6f8f8;
+    --ground-2: #eef2f2;
+    --surface: #ffffff;
+    --ink: #14212a;
+    --muted: #566772;
+    --faint: #8494a0;
+    --line: #e0e6e9;
+    --accent: #0d6e78;
+    --accent-tint: #e7f2f2;
+    --accent-ink: #0a565e;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --good: #2f6f4f;
+    --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d1319;
+      --ground-2: #121a21;
+      --surface: #131c23;
+      --ink: #e8eef2;
+      --muted: #90a1ad;
+      --faint: #6c7d89;
+      --line: #24303a;
+      --accent: #2fb3bd;
+      --accent-tint: #10343a;
+      --accent-ink: #7fd6dc;
+      --caution: #d5a24a;
+      --caution-tint: #2c2413;
+      --good: #6fbf95;
+      --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  /* ---- masthead ---- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 1rem;
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 680;
+    letter-spacing: -.02em;
+    text-wrap: balance;
+    font-size: clamp(2rem, 5.4vw, 3rem);
+    line-height: 1.04;
+    margin: 0 0 .7rem;
+  }
+  .dek {
+    font-size: 1.12rem;
+    color: var(--muted);
+    max-width: 40rem;
+    margin: 0 0 1.4rem;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: .5rem .9rem;
+    font-family: var(--mono); font-size: .74rem; color: var(--faint);
+    padding-top: 1.1rem; border-top: 1px solid var(--line);
+  }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  /* ---- thesis ---- */
+  .thesis {
+    font-family: var(--serif);
+    font-size: clamp(1.3rem, 3.2vw, 1.72rem);
+    line-height: 1.34;
+    letter-spacing: -.01em;
+    color: var(--ink);
+    margin: clamp(2.2rem, 6vw, 3.4rem) 0;
+    text-wrap: pretty;
+  }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  /* ---- spine + sections ---- */
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 {
+    position: relative;
+    font-size: 1.28rem;
+    font-weight: 660;
+    letter-spacing: -.01em;
+    margin: 0 0 .3rem;
+    text-wrap: balance;
+  }
+  h2::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px);
+    top: .5em;
+    width: 7px; height: 7px;
+    transform: translateX(-50%);
+    background: var(--accent);
+    border-radius: 1px;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); margin: 0 0 1.1rem;
+  }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* ---- stack diagram ---- */
+  .stack { display: grid; gap: .55rem; margin-top: 1.4rem; }
+  .tier {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+    padding: .85rem 1.05rem;
+  }
+  .tier .top { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+  .tier .mod { font-family: var(--mono); font-size: .82rem; font-weight: 640; color: var(--accent-ink); }
+  .tier .role { font-size: .8rem; color: var(--faint); }
+  .tier p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
+  .stack .rail { display: flex; gap: .55rem; }
+  .stack .rail .tier { flex: 1; }
+  .stack .split { text-align: center; color: var(--faint); font-family: var(--mono); font-size: .74rem; margin: .1rem 0; }
+
+  /* ---- collaborator cards ---- */
+  .cards { display: grid; gap: .9rem; margin-top: 1.4rem; grid-template-columns: 1fr; }
+  @media (min-width: 34rem) { .cards.two { grid-template-columns: 1fr 1fr; } }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1.05rem 1.15rem;
+  }
+  .card .head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .card .n {
+    font-family: var(--mono); font-size: .74rem; color: var(--accent-ink);
+    background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none;
+  }
+  .card h3 { font-size: 1rem; font-weight: 640; margin: 0; letter-spacing: -.005em; }
+  .card p { font-size: .93rem; color: var(--muted); margin: 0; }
+  .card.fifth { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .card.fifth .n { background: var(--accent); color: var(--surface); }
+
+  /* ---- rule flag ---- */
+  .flag {
+    display: flex; align-items: flex-start; gap: .55rem;
+    font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint);
+    padding: .85rem 1rem; border-radius: 7px; margin-top: 1.3rem;
+  }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+  .flag b { color: var(--accent-ink); font-weight: 680; }
+
+  /* ---- tables ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 580px; font-size: .9rem; }
+  thead th {
+    font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; text-align: left;
+    padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td { padding: .75rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th {
+    padding: .75rem .9rem; border-bottom: 1px solid var(--line);
+    text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap;
+    font-family: var(--mono); font-size: .78rem;
+  }
+  tbody tr:last-child th { border-bottom: 0; }
+  tbody tr.spot th, tbody tr.spot td { background: var(--accent-tint); }
+
+  /* ---- posture pills ---- */
+  .v { font-family: var(--mono); font-size: .72rem; font-weight: 600; white-space: nowrap; padding: .12em .55em; border-radius: 4px; }
+  .v.repair { color: var(--good); background: var(--good-tint); }
+  .v.reject { color: var(--caution); background: var(--caution-tint); }
+  .v.detect { color: var(--faint); background: var(--ground-2); }
+
+  /* ---- lists ---- */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  /* ---- code ---- */
+  pre.code {
+    margin: 1.3rem 0 0; padding: 1rem 1.15rem; overflow-x: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    font-family: var(--mono); font-size: .82rem; line-height: 1.6; color: var(--ink);
+  }
+  pre.code .c { color: var(--faint); }
+  pre.code .k { color: var(--accent-ink); }
+
+  /* ---- bottom line ---- */
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer {
+    margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: .72rem; color: var(--faint);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Headless SDK · Living status doc</p>
+    <h1>The headless Vellum SDK</h1>
+    <p class="dek">A headless, offline-first, metamodel-agnostic client API — and how the framework projects onto it, enforces itself against it, and stays EMF-optional throughout.</p>
+    <div class="meta">
+      <span><b>Subject</b> packaging the client tiers behind one façade</span>
+      <span><b>Refs</b> ADR 0011 · 0008 · 0009 · 0013</span>
+      <span><b>Status</b> Implemented — all phases complete</span>
+    </div>
+  </header>
+
+  <p class="thesis">The central finding: <span class="lead">most of the SDK already exists.</span> The layering ADR 0004/0005 demanded already peeled a metamodel-agnostic, SWT-free client out of the workbench. The work was to <em>package</em> the existing tiers behind one documented façade, <em>finish</em> a handful of stubs, <em>de-couple</em> logic still trapped in the UI bundles, and <em>formalize</em> the binding seam already in use.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The tiers already there</p>
+      <h2>A neutral spine with opt-in metamodels bolted on</h2>
+      <p>Two facts anchor the design: <code>repository-client</code> <strong>is</strong> the headless SDK spine — no EMF, no UI, no server — and <code>VellumCli</code> already proves the extraction, a non-RCP, non-EMF consumer sitting purely on the neutral substrate. A <code>repository-clientkit-testkit</code> conformance TCK pins every seam's in-memory fake to its HTTP binding — the SDK's executable specification.</p>
+      <div class="stack">
+        <div class="tier">
+          <div class="top"><span class="mod">repository-core</span><span class="role">the metamodel-agnostic algebra</span></div>
+          <p><code>Project</code> / <code>ModelElement</code> / <code>ModelElementId</code>, the operation taxonomy, <code>ChangePackage</code>, <code>Merger</code> / <code>ConflictDetector</code>, the neutral transport contract. No EMF, no transport.</p>
+        </div>
+        <div class="tier">
+          <div class="top"><span class="mod">repository-client</span><span class="role">the SDK spine (headless, EMF-free)</span></div>
+          <p><code>RepositoryHttpClient</code>, <code>ProjectSpace</code> (durable offline working copy), <code>SynchronizationController</code>, <code>ApiChangeRecorder</code>, SSE version-events + WebSocket presence, blob pieces.</p>
+        </div>
+        <div class="tier">
+          <div class="top"><span class="mod">repository-clientkit</span><span class="role">SWT-free seams + view-models</span></div>
+          <p>The gateways (<code>Sync</code> / <code>Acl</code> / <code>History</code>), <code>SyncEngine</code> (offline outbox), <code>AutoUpdater</code>, presence &amp; connectivity, and the <code>ModelMapper</code> / <code>MetamodelBinding</code> seam.</p>
+        </div>
+        <div class="split">└─ opt-in metamodel bindings ─┘</div>
+        <div class="rail">
+          <div class="tier"><div class="top"><span class="mod">…-clientkit-emf</span></div><p>EMF: live <code>NotificationChangeRecorder</code>, <code>.ecore</code> distribution.</p></div>
+          <div class="tier"><div class="top"><span class="mod">…-clientkit-jsonld</span></div><p>JSON-LD / plain JSON / Rubric: snapshot-diff or live editor.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">SDK surface</p>
+      <h2>Two tiers, led by a façade</h2>
+      <p>The primary public surface is <code>WorkspaceSdk</code>: <code>open(root)</code> → <code>addServer</code> → <code>login</code> → <code>share</code>/<code>checkout</code> → <code>use</code> → <code>edit</code>/<code>commit</code>/<code>update</code>/<code>resolve</code> — the batteries-included path with a durable offline workspace behind it. Beneath it the low-level seams (<code>RepositoryEndpoint</code>, the gateways, <code>ProjectSpace</code>, <code>ChangeRecorder</code>) stay exposed for embedding and testing against an in-process server. The once-stubbed later-phase methods (<code>edit</code>, <code>resolve</code>, <code>checkoutVersion</code>, <code>forget</code>, <code>importBundle</code>) are all implemented over the existing spine and pinned by <code>WorkspaceSdkLifecycleTest</code>.</p>
+      <ul class="notes">
+        <li><b>Offline-first is the differentiator.</b> <code>ProjectSpace</code> keeps a durable pending-operation log plus a <em>base</em> snapshot (never base+pending) and recovers by replay; <code>SyncEngine</code> is an outbox that drains on reconnect.</li>
+        <li><b>Threading is the one contract that burns integrators.</b> <code>ProjectSpace</code> is single-writer, so the SDK takes an injectable serializing executor rather than assuming SWT's <code>Display</code>.</li>
+        <li><b>Transport is pluggable</b> behind <code>RepositoryEndpoint</code> — HTTP, in-process, or Hessian via a <code>ServiceLoader</code> SPI — and the typed error model (409/403/422/402 → domain exceptions) is part of the contract.</li>
+      </ul>
+    </section>
+
+    <section>
+      <p class="kicker">The metamodel fast path</p>
+      <h2>A binding is five collaborators, packaged as one bundle</h2>
+      <p>The <code>ModelMapper</code> seam (ADR 0008) is not EMF-specific — EMF is merely its first implementation, JSON-LD its second, Rubric its third. ADR 0011 formalized the whole fast path as a <code>MetamodelBinding</code> bundle that self-registers under its <code>metamodelId()</code>, so "add a metamodel" is one dependency and one <code>ServiceLoader</code> line. Four collaborators were there from the start; <a href="../adr/0013-enforcing-the-rubric-grammar.md">ADR&nbsp;0013</a> added the fifth.</p>
+      <div class="cards two">
+        <div class="card"><div class="head"><span class="n">1</span><h3>Structural projection</h3></div><p>The <code>ModelMapper&lt;M&gt;</code> — <code>toProject</code> / <code>toModel</code>. Stable, position-independent identity is the gate.</p></div>
+        <div class="card"><div class="head"><span class="n">2</span><h3>Change capture</h3></div><p>A <code>ChangeRecorder</code> at the framework's fidelity — <em>live-recorder</em> (EMF) or <em>snapshot-diff</em> (JSON-LD).</p></div>
+        <div class="card"><div class="head"><span class="n">3</span><h3>Conflict policy</h3></div><p>A <code>FeatureConflictPolicy</code> derived from the schema's ordering / keys — the developer's schema drives merge semantics for free.</p></div>
+        <div class="card"><div class="head"><span class="n">4</span><h3>Distribution</h3></div><p>A <code>MetamodelArtifact</code> (id + format + bytes) so a peer that lacks the schema can fetch and reconstruct it.</p></div>
+        <div class="card fifth"><div class="head"><span class="n">5</span><h3>Conformance validator</h3></div><p><code>Optional&lt;ModelValidator&gt; validator()</code> — the instance-conformance check the first four never provided (ADR 0013). The Rubric binding returns a <code>RubricValidator</code>.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Enforcing the metamodel · ADR 0013 · §5.4</p>
+      <h2>One reusable validator, five seams, a posture per seam</h2>
+      <p>Until ADR 0013 the binding <em>consulted</em> and <em>distributed</em> the metamodel but never <strong>enforced</strong> it: a model could violate its declared multiplicity, types, enums, or uniqueness and the SDK would neither repair nor reject it. The fix is one reusable validator invoked at several seams — never new logic per seam, never a schema leaking into the neutral core. <code>ModelValidator</code> and <code>Violation</code> live in <code>repository-core</code> so the client <em>and</em> the server can run one; the binding fills in the concrete <code>RubricValidator</code>.</p>
+      <div class="flag">
+        <span class="dot"></span>
+        <span><b>The load-bearing rule — posture follows the merge horizon.</b> Repair (deterministically normalize) at any seam the merge can observe, because every replica repairs identically so convergence holds; reject only where a single actor owns the failure before it enters shared history, or at the trusted server. A reject at or after the merge boundary would let one replica validate while another does not — divergence.</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Seam</th><th scope="col">Where it runs</th><th scope="col">Posture</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">1 · Validator</th>
+              <td><code>RubricValidator</code> via <code>MetamodelBinding.validator()</code> — the piece the others compose; a lint on its own</td>
+              <td><span class="v detect">detect</span></td>
+            </tr>
+            <tr>
+              <th scope="row">2 · Ingress repair</th>
+              <td><code>RubricNormalizer</code> in <code>RubricProjectLift.toProject</code> — dedup, clamp to <code>upper</code> as dirty data enters</td>
+              <td><span class="v repair">repair</span></td>
+            </tr>
+            <tr>
+              <th scope="row">3 · Edit-time guards</th>
+              <td><code>RubricEditor</code> over <code>JsonLdEditor</code> — rejects a bad edit before it is applied (fail-fast)</td>
+              <td><span class="v reject">reject</span></td>
+            </tr>
+            <tr>
+              <th scope="row">4 · Pre-commit gate</th>
+              <td><code>SynchronizationController.withPreCommitValidator</code> — <code>CommitResult.INVALID</code>, never contacts the server</td>
+              <td><span class="v reject">reject</span></td>
+            </tr>
+            <tr class="spot">
+              <th scope="row">5 · Server boundary</th>
+              <td><code>RepositoryService.withConformance</code> / <code>withConformanceFactory</code> — opt-in, self-provisioned from the shipped <code>rubric-json</code>, incremental at rest</td>
+              <td><span class="v reject">reject</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1.1rem">The server stays metamodel-agnostic: it holds a registry or a factory, not a metamodel. A client auto-uploads the schema at share (<code>BindingArtifactDistribution</code>) and the server reconstructs the validator from those opaque bytes. Enforcement is <strong>incremental</strong> — once a base version is proven conformant, later commits re-check only the change's affected closure via <code>ModelValidator.validate(resulting, change)</code>, so the per-commit cost tracks the change, not the model, with an identical reject decision.</p>
+    </section>
+
+    <section>
+      <p class="kicker">The refactor that got here</p>
+      <h2>De-static → inject → relocate, not rewrite</h2>
+      <p>Most reusable client logic was already SWT-free; the tangle was global static state, not UI entanglement. The keystone was de-static-ing <code>WorkbenchSession</code> — a singleton referenced by ~61 files — into an injectable <code>WorkbenchContext</code>, which unblocked lifting the four services (auto-update, sync-engine, presence, conflict-policy) onto injected seams and relocating their orchestration into kit managers, leaving the RCP layer as thin adapters. Live-edit CRDT is deliberately <em>out</em> of the mapper (ADR 0009): the merge story stays operation-based, with CRDT a future intra-version co-editing layer.</p>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Where it landed</p>
+        <p>All four ADR 0011 phases are complete — the <code class="mono">WorkspaceSdk</code> façade, the de-static/inject/relocate refactor, the <code class="mono">MetamodelBinding</code> bundle, and the <code class="mono">vellum-sdk</code> / <code class="mono">-emf</code> / <code class="mono">-jsonld</code> aggregates — each behind the conformance TCK, and the ADR 0013 enforcement seams are built end to end on top. <strong>The sole deferred item is JPMS module names for a clean <code class="mono">requires</code> graph</strong> — an open question, not a blocker, since the repo declares no <code class="mono">module-info</code> today.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · vellum-sdk.md</span>
+    <span>ADR 0011 · 0008 · 0009 · 0013</span>
+  </footer>
+</div>
+
+</body>
+</html>

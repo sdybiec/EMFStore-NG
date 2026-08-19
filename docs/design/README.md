@@ -62,6 +62,7 @@ same six-point structural contract (identity, type, features, containment, order
   binding's fifth collaborator, instance-conformance enforcement (ADR 0013): the neutral reusable `ModelValidator`, the
   repair-vs-reject rule (posture follows the merge horizon), and the five seams from lint to the opt-in, self-provisioned,
   incremental server trust boundary.
+  · [rendered one-page version](rendered/vellum-sdk.html) · [live ↗](https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5)
 - **[jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md)** — *`ModelMapper<JsonLdDocument>`* (ADR 0009). The
   identity-first JSON binding: `@id`/`@type`/`@context`/embedding/`@list` mapped onto the neutral graph, and the RDF
   set-default vs Vellum's ordered-default reconciliation.
