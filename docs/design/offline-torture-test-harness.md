@@ -238,19 +238,39 @@ The Tier-A spine is built and green under
 - **`ClientActor`** — the Tier-A trio (`ProjectSpace` + `ApiChangeRecorder` + `SynchronizationController`) with the
   optimistic-commit-**with-rebase** loop (`PreferLocalPolicy` on `REJECTED`) that drives divergent actors back to one
   history.
+- **`EditGenerator`** — a seeded workload across the **full operation catalog**: attribute, single/multi reference
+  (+ move), create/delete, and composite via the neutral recorder; multi-attribute (+ move), map, and feature-map
+  (+ move) constructed directly and applied-then-recorded. Small feature pools force cross-actor collisions; a per-kind
+  histogram lets the test assert every one of the 15 op variants fired.
 - **`TortureHarness`** — shares a seeded `GutenbergFixture.small(...)` model on one in-process
   `RepositoryService(InMemoryPersistenceProvider)`, checks out N actors, runs the plan, drains everyone to a common
   head, and invokes the oracle. Single-threaded, wall-clock-free, seed-deterministic.
 - **`ConvergenceOracle`** — asserts every drained actor's `Project` equals a fresh `checkout(head)` (the headline
   convergence invariant; `InMemoryProject` has value equality).
-- **`TierATortureTest`** — convergence across six seeds, a deep-divergence ("offline longer") case, and a
-  `-Dvellum.torture=true`-gated soak (8 clients × 60 rounds × 50 seeds, ~2.4 s).
+- **`TierATortureTest`** — convergence across six seeds, a full-catalog-coverage case, a deep-divergence ("offline
+  longer") case, and a `-Dvellum.torture=true`-gated soak (8 clients × 60 rounds × 50 seeds, full catalog, ~9 s).
 
-What this locks in is the spine — *seed → schedule → actors over a shared server → convergence oracle* — with the
-default-cases running in ~1 s. What is deliberately still stubbed maps onto the options above: the literal offline
-seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the EMF driver, the richer op-type
-generator (only attribute edits so far), crash/restart via `enableDurability`, real-thread contention (3b), the
-HTTP/JDBC substrate tiers (C/D), and the serial-replay reference + INV-* oracles are the follow-on increments.
+What this locks in is the spine — *seed → schedule → actors over a shared server → convergence oracle* — driving the
+whole operation algebra, with the default cases running in ~1 s. What is deliberately still stubbed maps onto the
+options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the
+EMF driver, crash/restart via `enableDurability`, real-thread contention (3b), the HTTP/JDBC substrate tiers (C/D), and
+the serial-replay reference + INV-* oracles are the follow-on increments.
+
+### Findings surfaced while building the generator
+
+Widening past attribute edits immediately turned up two things — the harness working as intended:
+
+1. **The server validates change packages** (rejects *use-before-create* and *delete-of-unknown*). A well-behaved
+   client must reconcile dangling references / double-deletes in the merge *before* committing, not just rebase on
+   reject. The generator stays within valid packages for now (edits/references only stable seed elements; deletes only
+   its own creations); **adversarial cross-element integrity** — delete-vs-reference, concurrent double-delete, with
+   the merge reconciliation to match — is promoted to a named next increment.
+2. **Concurrent same-value adds to a value-keyed multi-valued feature do not converge** — two actors adding the same
+   target to a multi-*reference*, or the same value to a multi-*attribute*, leave a replica-dependent duplicate. The
+   generator models multi-valued features as unique-valued (disjoint per-actor reference-target slices; globally-unique
+   tagged datatype values), so the convergence suite is green. Whether Vellum *should* converge a would-be-duplicate
+   (set semantics) or reject it (a precondition) is a **flagged follow-up** — a genuine question the harness raised on
+   its first widening, exactly the payoff of building it.
 
 ## Risks & considerations
 

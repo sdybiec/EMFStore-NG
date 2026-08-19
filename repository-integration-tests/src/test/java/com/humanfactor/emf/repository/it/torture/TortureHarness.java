@@ -2,13 +2,16 @@ package com.humanfactor.emf.repository.it.torture;
 
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.it.client.GutenbergFixture;
+import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
 import com.humanfactor.emf.repository.it.torture.LogicalScheduler.Step;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Wires the Tier-A spine together and runs one scenario end to end (design note §"Recommended shape"): share a
@@ -22,7 +25,7 @@ final class TortureHarness {
     static final String PROJECT_ID = "torture";
 
     /** A small run summary (grows into the design note's per-run report / diagnostics trace). */
-    record Result(int steps, int totalCommits, int totalRebases) {}
+    record Result(int steps, int totalCommits, int totalRebases, Map<OpKind, Integer> coverage) {}
 
     private TortureHarness() {
     }
@@ -37,7 +40,7 @@ final class TortureHarness {
 
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients()));
         }
 
         // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().
@@ -45,7 +48,7 @@ final class TortureHarness {
         for (Step step : LogicalScheduler.plan(spec)) {
             ClientActor actor = actors.get(step.actor());
             switch (step.action()) {
-                case EDIT -> actor.edit(fixture, spec.editsPerRound(), step.editSeed());
+                case EDIT -> actor.edit(spec.editsPerRound(), step.editSeed());
                 case SYNC -> actor.sync(new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "round sync"));
             }
         }
@@ -63,6 +66,10 @@ final class TortureHarness {
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
-        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases);
+        Map<OpKind, Integer> coverage = new EnumMap<>(OpKind.class);
+        for (ClientActor actor : actors) {
+            actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
+        }
+        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, coverage);
     }
 }

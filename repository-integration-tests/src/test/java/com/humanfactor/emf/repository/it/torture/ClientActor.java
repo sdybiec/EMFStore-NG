@@ -7,11 +7,13 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
-import com.humanfactor.emf.repository.it.client.GutenbergFixture;
+import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
+
+import java.util.Map;
 
 /**
  * One simulated user (design note §"Recommended shape", item 2). Wraps the Tier-A trio — a
@@ -31,22 +33,22 @@ final class ClientActor {
 
     private final String name;
     private final ProjectSpace space;
-    private final ApiChangeRecorder recorder;
     private final SynchronizationController controller;
+    private final EditGenerator generator;
 
     private int commits;
     private int rebases;
 
-    private ClientActor(String name, ProjectSpace space, ApiChangeRecorder recorder,
-                        SynchronizationController controller) {
+    private ClientActor(String name, ProjectSpace space, SynchronizationController controller,
+                        EditGenerator generator) {
         this.name = name;
         this.space = space;
-        this.recorder = recorder;
         this.controller = controller;
+        this.generator = generator;
     }
 
-    /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder. */
-    static ClientActor checkout(String name, String projectId, RepositoryService service) {
+    /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator. */
+    static ClientActor checkout(String name, String projectId, RepositoryService service, int index, int count) {
         CheckoutResult co = service.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
@@ -54,12 +56,17 @@ final class ClientActor {
         SynchronizationController controller = new SynchronizationController(service, space);
         ApiChangeRecorder recorder = new ApiChangeRecorder();
         recorder.install(space);
-        return new ClientActor(name, space, recorder, controller);
+        return new ClientActor(name, space, controller, new EditGenerator(space, recorder, name, index, count));
     }
 
-    /** Records a seeded burst of edits into the local pending list (nothing leaves the client yet). */
-    void edit(GutenbergFixture fixture, int count, long seed) {
-        fixture.applyEdits(recorder, count, seed);
+    /** Records a seeded burst of edits across the full operation catalog into the local pending list. */
+    void edit(int count, long seed) {
+        generator.emit(count, seed);
+    }
+
+    /** Per-kind coverage of the operations this actor has generated (for the catalog-coverage assertion). */
+    Map<OpKind, Integer> coverage() {
+        return generator.counts();
     }
 
     /** Optimistic commit with rebase-on-reject; returns the terminal commit status. */

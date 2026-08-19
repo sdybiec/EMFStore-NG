@@ -24,6 +24,18 @@ class TierATortureTest {
     }
 
     @Test
+    void exercisesTheFullOperationCatalogAndConverges() throws Exception {
+        // A slightly larger run so every operation kind — including the MOVEs, which need lists of size >= 2 to have
+        // grown first — is generated at least once. Convergence is still asserted inside the harness.
+        ScenarioSpec spec = ScenarioSpec.defaults().withClients(6).withRounds(25).withSyncProbability(0.4).withSeed(7L);
+        TortureHarness.Result result = TortureHarness.run(spec);
+        for (EditGenerator.OpKind kind : EditGenerator.OpKind.values()) {
+            assertTrue(result.coverage().getOrDefault(kind, 0) > 0,
+                    "operation kind never exercised: " + kind + " — coverage was " + result.coverage());
+        }
+    }
+
+    @Test
     void convergesAcrossManySeeds() throws Exception {
         // Each seed is a different interleaving and edit stream; all must converge. A failure prints its seed.
         for (long seed : new long[] {1L, 7L, 42L, 99L, 2_024L, 314_159L}) {
