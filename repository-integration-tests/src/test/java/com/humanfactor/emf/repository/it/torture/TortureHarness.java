@@ -21,6 +21,8 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 
 /**
@@ -37,6 +39,9 @@ final class TortureHarness {
     /** A small run summary (grows into the design note's per-run report / diagnostics trace). */
     record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, Map<OpKind, Integer> coverage) {}
 
+    /** The wired-up state a scenario runs over: the shared server, the seeded base version, and the checked-out actors. */
+    record Bootstrap(RepositoryService service, Version baseVersion, List<ClientActor> actors) {}
+
     private TortureHarness() {
     }
 
@@ -50,9 +55,13 @@ final class TortureHarness {
         }
     }
 
-    private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
-        // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
-        // enabling fact"). Seed it with a synthetic Gutenberg library.
+    /**
+     * Shares a seeded model on {@code service} and checks out {@link ScenarioSpec#clients()} actors against it — the
+     * substrate-agnostic setup shared by the single-threaded {@link #run} and the real-thread {@link BarrierRunner}.
+     * The caller supplies the server so the concurrency tier can pick a thread-safe backend (the in-memory provider's
+     * reads are unsynchronized, safe only for the single-threaded scheduler).
+     */
+    static Bootstrap bootstrap(ScenarioSpec spec, Path durabilityRoot, RepositoryService service) throws Exception {
         GutenbergFixture fixture = GutenbergFixture.small(spec.books());
         Project base = fixture.baseProject().copy();
         if (spec.adversarial()) {
@@ -62,15 +71,29 @@ final class TortureHarness {
                 base.addElement(ModelElement.create(ModelElementId.fromString(EditGenerator.VICTIM_PREFIX + i), "Victim"));
             }
         }
-        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         Version baseVersion = service.share(PROJECT_ID, base,
                 new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
 
+        // One lock shared by every actor makes each client↔server round-trip atomic against the others, so a client's
+        // multi-call rebase sees a consistent snapshot — the atomic-request semantics a real single server gives over
+        // the wire. Uncontended (a no-op) under the single-threaded scheduler; the point of it is BarrierRunner.
+        Lock server = new ReentrantLock();
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
             Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir, server));
         }
+        return new Bootstrap(service, baseVersion, actors);
+    }
+
+    private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
+        // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
+        // enabling fact"). The single-threaded scheduler never reads and writes it at once, so the in-memory provider
+        // is safe here (the concurrency tier uses a thread-safe backend instead).
+        Bootstrap boot = bootstrap(spec, durabilityRoot, new RepositoryService(new InMemoryPersistenceProvider()));
+        RepositoryService service = boot.service();
+        Version baseVersion = boot.baseVersion();
+        List<ClientActor> actors = boot.actors();
 
         // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().
         long clock = 2_000;

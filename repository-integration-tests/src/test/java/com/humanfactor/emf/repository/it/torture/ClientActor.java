@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.locks.Lock;
 
 /**
  * One simulated user (design note §"Recommended shape", item 2). Wraps the Tier-A trio — a
@@ -46,6 +47,11 @@ final class ClientActor {
     private final RepositoryService service;
     private final String projectId;
     private final Path durabilityDir; // null unless the crash/restart axis is on
+    // Serializes this actor's individual server round-trips against the other actors', so a client's multi-call rebase
+    // (headOf → getChanges → resolve) sees a consistent snapshot — the atomic-request semantics a real single server
+    // gives over the wire but an in-process RepositoryService does not (its reads take no lock). Uncontended (and so a
+    // no-op) on the single-threaded harness; shared across actors under real-thread contention (BarrierRunner).
+    private final Lock server;
 
     private final ProjectSpace space;
     private final SynchronizationController controller;
@@ -57,7 +63,7 @@ final class ClientActor {
     private int recoveries;
 
     private ClientActor(String name, int index, int count, boolean adversarial, RepositoryService service,
-                        String projectId, Path durabilityDir, ProjectSpace space,
+                        String projectId, Path durabilityDir, Lock server, ProjectSpace space,
                         SynchronizationController controller, ApiChangeRecorder recorder, EditGenerator generator) {
         this.name = name;
         this.index = index;
@@ -66,15 +72,20 @@ final class ClientActor {
         this.service = service;
         this.projectId = projectId;
         this.durabilityDir = durabilityDir;
+        this.server = server;
         this.space = space;
         this.controller = controller;
         this.recorder = recorder;
         this.generator = generator;
     }
 
-    /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator. */
+    /**
+     * Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator.
+     * {@code server} serializes this actor's server round-trips against the other actors' (see the field); pass a
+     * shared lock under real-thread contention and an uncontended one on the single-threaded harness.
+     */
     static ClientActor checkout(String name, String projectId, RepositoryService service, int index, int count,
-                                boolean adversarial, Path durabilityDir) {
+                                boolean adversarial, Path durabilityDir, Lock server) {
         CheckoutResult co = service.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
         if (durabilityDir != null) {
@@ -86,7 +97,7 @@ final class ClientActor {
         ApiChangeRecorder recorder = new ApiChangeRecorder();
         recorder.install(space);
         EditGenerator generator = new EditGenerator(space, recorder, name, index, count, adversarial);
-        return new ClientActor(name, index, count, adversarial, service, projectId, durabilityDir,
+        return new ClientActor(name, index, count, adversarial, service, projectId, durabilityDir, server,
                 space, controller, recorder, generator);
     }
 
@@ -110,7 +121,7 @@ final class ClientActor {
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);
         newGenerator.counts().putAll(generator.counts()); // preserve catalog coverage across the restart
         ClientActor resumed = new ClientActor(name, index, count, adversarial, service, projectId, durabilityDir,
-                recovered, newController, newRecorder, newGenerator);
+                server, recovered, newController, newRecorder, newGenerator);
         resumed.commits = commits;
         resumed.rebases = rebases;
         resumed.recoveries = recoveries + 1;
@@ -130,7 +141,7 @@ final class ClientActor {
     /** Optimistic commit with rebase-on-reject; returns the terminal commit status. */
     CommitResult.Status sync(LogMessage log) {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            CommitResult result = controller.commit(log);
+            CommitResult result = lockedCommit(log);
             switch (result.status()) {
                 case COMMITTED -> {
                     commits++;
@@ -140,7 +151,7 @@ final class ClientActor {
                     return CommitResult.Status.NOTHING_TO_COMMIT;
                 }
                 case REJECTED -> {
-                    controller.update(REBASE_POLICY); // base moved: rebase pending onto head, then retry the commit
+                    lockedRebase(); // base moved: rebase pending onto head, then retry the commit
                     rebases++;
                 }
             }
@@ -148,11 +159,64 @@ final class ClientActor {
         throw new IllegalStateException(name + " did not converge its commit within " + MAX_ATTEMPTS + " attempts");
     }
 
+    /** {@code controller.commit}, holding the server lock so the commit round-trip is atomic against peers. */
+    private CommitResult lockedCommit(LogMessage log) {
+        server.lock();
+        try {
+            return controller.commit(log);
+        } finally {
+            server.unlock();
+        }
+    }
+
+    /** {@code controller.update(rebase)}, holding the server lock so the whole rebase reads one consistent snapshot. */
+    private void lockedRebase() {
+        server.lock();
+        try {
+            controller.update(REBASE_POLICY);
+        } finally {
+            server.unlock();
+        }
+    }
+
+    /**
+     * Best-effort optimistic commit for a <b>contended</b> round (real-thread {@link BarrierRunner}): the same
+     * commit-then-rebase loop as {@link #sync}, but it does <em>not</em> throw when the attempt budget is spent — under
+     * many actors racing the same base, losing every attempt this round is contention, not a bug. The pending simply
+     * carries forward and lands in a later round or the single-threaded final drain (which uses {@link #sync}, where
+     * convergence <em>is</em> required). Confined to this actor's own thread, so the {@code commits}/{@code rebases}
+     * tallies stay single-writer.
+     */
+    CommitResult.Status trySync(LogMessage log) {
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            CommitResult result = lockedCommit(log);
+            switch (result.status()) {
+                case COMMITTED -> {
+                    commits++;
+                    return CommitResult.Status.COMMITTED;
+                }
+                case NOTHING_TO_COMMIT -> {
+                    return CommitResult.Status.NOTHING_TO_COMMIT;
+                }
+                case REJECTED -> {
+                    lockedRebase();
+                    rebases++;
+                }
+            }
+        }
+        return CommitResult.Status.REJECTED; // lost the race this round — carry pending forward, no failure
+    }
+
     /** Pulls forward to the current head; used in the final drain, where pending is already empty. */
     void drainToHead() {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            if (controller.update().status() == UpdateResult.Status.UP_TO_DATE) {
-                return;
+            server.lock();
+            try {
+                if (controller.update().status() == UpdateResult.Status.UP_TO_DATE) {
+                    return;
+                }
+            } finally {
+                server.unlock();
             }
         }
         throw new IllegalStateException(name + " did not reach head within " + MAX_ATTEMPTS + " updates");

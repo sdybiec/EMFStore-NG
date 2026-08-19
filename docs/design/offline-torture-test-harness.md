@@ -266,10 +266,11 @@ whole operation algebra, with the default cases running in ~1 s. The oracle now 
 referential integrity, serial-replay reference), and the chaos axes now include **crash/restart with durable recovery**
 (`ScenarioSpec.crashProbability()`: an actor's `ProjectSpace` is discarded and rebuilt via `ProjectSpace.recover` from
 its on-disk pending log, then must still converge). The **EMF driver** (Option 2 / Tier B) is now realized — see the
-[EMF driver realization](#the-emf-driver-realization-tier-b) below. What is deliberately still stubbed maps onto the
-options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync;
-real-thread contention (3b), the HTTP/JDBC substrate tiers (C/D), and the remaining INV-* / algebra-axiom /
-detector-agreement oracles are the follow-on increments.
+[EMF driver realization](#the-emf-driver-realization-tier-b) below. **Real-thread contention (3b)** is now realized too
+— see the [real-thread contention realization](#the-real-thread-contention-realization-3b) below. What is deliberately
+still stubbed maps onto the options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled
+only as deferred sync; the HTTP/JDBC substrate tiers (C/D) and the remaining INV-* / algebra-axiom / detector-agreement
+oracles are the follow-on increments.
 
 ### Findings surfaced while building the generator
 
@@ -473,6 +474,38 @@ does exactly that, reusing the `ConvergenceOracle` statics unchanged:
   also carries an explicit opposite-side add, so replaying both double-adds the opposite. That is an
   opposite-maintenance concern, not a uniqueness one; the multi-reference realization here uses a plain reference with
   no opposite to isolate uniqueness, and the bidirectional-opposite case is a scoped follow-on.)
+
+### The real-thread contention realization (3b)
+
+The logical scheduler (3a) interleaves *client steps* one at a time on a single JVM thread — deterministic, replayable,
+shrinkable, and where the correctness bugs above were found. Sub-option **3b** is the complement: the same full-catalog
+`ClientActor`s, each on its **own thread**, with a `CyclicBarrier` lining them up at the top of every round so their
+edits and commits fire together and genuinely race — the interleavings the one-step-at-a-time scheduler can never
+produce. Built as
+[`BarrierRunner`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/BarrierRunner.java),
+driven by
+[`TortureContentionTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/TortureContentionTest.java)
+(modest cases in the normal suite; `-Dvellum.torture=true`-gated soaks). It reuses the exact convergence oracle, so
+under real-thread ordering every replica must still drain to the one server head — referentially consistent, references
+unique, head reproducible by serial replay, history cleanly reversible. Each actor's edit stream stays a pure function
+of the seed; only the *interleaving* is non-deterministic, so a failure prints its seed.
+
+**Finding #5 — an in-process shared server needs atomic requests; the merge did not need fixing.** The first real-thread
+run surfaced a convergence violation the single-threaded scheduler passes cleanly: a duplicate reference target
+(`[b0, b0]`) at the converged head. The cause was **not** a merge-ordering defect. Tier-A's `RepositoryService`
+serializes *writes* through the commit critical section but serves *reads* (`resolve` / `getChanges` during an actor's
+rebase) with **no lock**, over an `InMemoryPersistenceProvider` backed by a plain `LinkedHashMap`. A client's rebase is
+several independent read calls; a peer's commit landing between them lets the rebase observe a **torn snapshot** in which
+the just-committed target is not yet visible, so the uniqueness trim (`MergeRerecord`, finding #4) misfires and the
+redundant add survives. That is an artifact of an *in-process* server — a real client talks to a server over the wire,
+which processes each request atomically. Modelling that faithfully — one lock shared by the actors, held across each
+client↔server round-trip so a rebase reads one consistent snapshot — makes convergence hold across every seed and both
+the modest and gated soaks, hammered repeatedly with no flakiness. The diagnostic value is the point: 3b *distinguished*
+"a torn in-process read" from "a merge bug" by showing the violation vanishes under atomic requests while the merge
+logic is untouched. A latent robustness note remains (not a merge concern): the in-process `RepositoryService` offers no
+snapshot-isolated reads to concurrent clients — a read/write lock in the service would let a shared in-process server
+serve concurrent clients without the harness modelling that atomicity. Left as a scoped follow-on, since production
+clients go over the wire.
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.
