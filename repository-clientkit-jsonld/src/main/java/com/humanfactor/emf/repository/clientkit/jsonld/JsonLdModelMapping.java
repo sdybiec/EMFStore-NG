@@ -237,6 +237,16 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         return new JsonLdDocument(contextId, roots);
     }
 
+    /**
+     * Lowers a single element and the containment subtree it owns to a {@link Node} — the same encoding {@link #toModel}
+     * uses per root, exposed for a caller that must render an element living <em>off</em> the document containment spine.
+     * A Rubric feature map holds its contained children that way (they are reachable only through the map's entries, not
+     * the {@code @vellum:contains} root), so {@code RubricProjectLower} lowers each such child through this seam.
+     */
+    public Node nodeOf(Project project, ModelElementId id) {
+        return readNode(project, id);
+    }
+
     private Node readNode(Project project, ModelElementId id) {
         ModelElement element = project.element(id);
         String type = UNTYPED.equals(element.type()) ? null : element.type();

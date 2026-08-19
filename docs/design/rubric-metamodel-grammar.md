@@ -14,10 +14,12 @@
   schema-driven counterpart to the value-inspecting `EmfJson` that resolves plain-JSON foreign-key references, unordered
   sets, and schema-typed untyped children on the way in, writes them back the same way out, round-trips
   (`lower(lift(json)) ≡ json`), and degrades to value-inspection for anything the Rubric does not cover. And
-  `RubricProjectLift` lifts a `featureMap` feature — the one kind a `JsonLdDocument` cannot carry — straight onto the
-  neutral `Project` as an ordered `FeatureMapEntry` list, grafting contained/wildcard children in as full elements
+  `RubricProjectLift` / `RubricProjectLower` lift and lower a `featureMap` feature — the one kind a `JsonLdDocument`
+  cannot carry — straight onto (and off) the neutral `Project` as an ordered `FeatureMapEntry` list, grafting
+  contained/wildcard children in as full elements and rendering them back inline, exact both ways
+  (`lower(lift(json)) ≡ json`, feature maps included)
   (`RubricParserTest` / `RubricConflictPolicyTest` / `RubricMetamodelBindingTest` / `RubricLiftTest` / `RubricLowerTest` /
-  `RubricProjectLiftTest`).
+  `RubricProjectLiftTest` / `RubricProjectLowerTest`).
   **Rubric** is Vellum's own JSON metamodel language — the
   companion metamodel [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B, here given a name of its
   own rather than borrowing EMF's. A Rubric is a small, plain-JSON, **EMF-free** schema that declares the classes,
@@ -386,7 +388,9 @@ its members, and the instance only has to render the ordered entry list.
 > pipeline, then a schema-guided second pass appends one `FeatureMapEntry` per array element to the owner's
 > `featureMap(name)` — a scalar for an `attr` member, a reference for a `ref` member, and for a **containment** `ref` or a
 > **wildcard** member the contained child is lifted through the same pipeline and grafted into the project, the entry
-> referencing it by id (`RubricProjectLiftTest`).
+> referencing it by id. `RubricProjectLower` reverses it — lowering each entry back into this ordered single-key-object
+> array, rendering a contained child inline through `JsonLdModelMapping.nodeOf` (it lives off the document containment
+> spine) — so `lower(lift(json)) ≡ json` holds with feature maps (`RubricProjectLiftTest` / `RubricProjectLowerTest`).
 
 **Declaration** — a third feature kind, discriminated by a `featureMap` key (alongside `attr` and `ref`). Its value is a
 name-keyed map of **members**; each member is a datatype `attr` or an object `ref` (optionally `containment`) — exactly
