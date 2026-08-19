@@ -17,7 +17,9 @@
   (type-URI naming, positional references) and supplying the missing metamodel description as a small EMF-free JSON
   schema.** In Vellum's existing binding chain this lands as one more source — an `EmfJson` lifter (like `JsonApi`),
   optionally backed by a companion JSON metamodel — not a new `ModelMapper`.
-- **Related:** [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and six-point
+- **Related:** [ADR 0012](../adr/0012-emfjson-shape-and-rubric-json-metamodel.md) (the accepted decision this note is a
+  companion to — the EMF-free JSON metamodel family),
+  [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and six-point
   contract), [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (non-EMF mapper targets;
   JSON-LD and plain-JSON bindings),
   [jsonschema-binding-seam.md](jsonschema-binding-seam.md) (the plain-JSON `JsonBinding` seam this extends — same layered

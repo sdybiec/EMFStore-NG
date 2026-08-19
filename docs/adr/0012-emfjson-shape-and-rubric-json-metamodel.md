@@ -1,0 +1,169 @@
+# ADR 0012 — An EMF-free JSON metamodel family: the emfjson instance shape and the Rubric grammar
+
+- **Status:** Accepted
+- **Date:** 2026-08-18
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the six-point
+  structural contract this ADR admits a third framework family to),
+  [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (the JSON-LD/JSON bindings and the three
+  axes — structural projection, change capture, merge semantics — this decision is scored against),
+  [ADR 0011](0011-headless-vellum-sdk.md) (the headless SDK that discovers these bindings by `ServiceLoader`);
+  companion design notes [emfjson-binding-seam.md](../design/emfjson-binding-seam.md) (why the emfjson *shape* is a
+  binding seam, not an EMF coupling) and [rubric-metamodel-grammar.md](../design/rubric-metamodel-grammar.md)
+  (the Rubric grammar, its JSON Schema meta-schema, and the `rubric-json` distribution format).
+
+---
+
+## Context
+
+[ADR 0008](0008-framework-neutral-model-mapper-seam.md) made Vellum's framework boundary a `ModelMapper<M>`: a
+framework model `M` projects into the neutral `Project` when it satisfies a six-point **structural contract** — stable
+position-independent identity, a named type per object, named typed features (attribute vs reference), containment,
+multiplicity + ordering, and an identifiable metamodel. [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md)
+then applied that contract to two non-EMF targets — JSON-LD and plain JSON — and reframed adaptability along three axes:
+**structural projection** (the ADR 0008 contract), **change capture** (observe live operations vs diff two snapshots),
+and **merge semantics** (how a per-feature conflict policy is derived). The plain-JSON binding
+(`repository-clientkit-jsonld`, package `clientkit.jsonld.json`) is layered: `PositionalBinding` and
+`SchemaAnnotationBinding` are two answers to the same three questions (what is a node's identity, its type, its
+feature kinds), one by convention and one by declaration.
+
+[emfjson](https://github.com/eclipse-emfcloud/emfjson-jackson) is a Java library that serialises EMF `EObject`s to
+JSON. The *library* is EMF-coupled, but the *shape* it emits — `@id` for identity, a `type`/`eClass` discriminator,
+scalars and arrays for datatype features, and `{"$ref": id}` for cross-references — is a plain, self-describing JSON
+convention that no EMF runtime is needed to read. Vellum consumers asked two related questions: can we ingest
+emfjson-shaped documents without dragging in EMF, and can we describe a metamodel *itself* in JSON so that a client
+with no `.ecore` and no Ecore runtime can still lift plain business JSON with full fidelity (resolving foreign-key
+references, unordered sets, and untyped contained children that value-inspection alone cannot)?
+
+The gap value-inspection leaves is concrete: a cross-reference written as a bare foreign-key id — the way ordinary
+business JSON writes it, `"author": "w1"` — is indistinguishable from a datatype string. Without a schema it lifts to
+a `Literal`, not a `Ref`. Closing that gap needs a metamodel; requiring that metamodel to be an `.ecore` file would
+reintroduce exactly the EMF coupling ADR 0004/0008 worked to remove.
+
+## Decision
+
+Admit a third **framework family** through the ADR 0008 seam — an EMF-free JSON family — and build it as two
+cooperating tiers that share one target (`JsonLdDocument`) and one downstream (`JsonLdModelMapping.toProject`),
+adding **no new neutral surface** to `repository-core`:
+
+1. **The emfjson instance shape as a value-inspection binding.** `EmfJson`/`EmfJsonLower` (package
+   `clientkit.jsonld.json`) lift and lower the emfjson shape by inspecting values alone — `@id`→identity,
+   `type`/`eClass`→type, scalar→`Literal`, `{"$ref": id}`→`Ref`, nested object→`Embedded` — with zero schema and zero
+   EMF. This is the emfjson *shape* decoupled from the emfjson *library*: a fourth peer to
+   `PositionalBinding`/`SchemaAnnotationBinding` on the same three-questions seam.
+
+2. **Rubric — Vellum's EMF-free JSON metamodel grammar — as a declarative binding.** A **Rubric** (a Vellum-native
+   manuscript term: the rules, written in, that a scribe follows) is a JSON document
+   `{ "$grammar": "vellum/rubric/1", "id", "name", "imports", "datatypes", "enums", "classes" }` that describes a
+   metamodel with no Ecore and no EMF. Features are discriminated by an `attr`/`ref`/`featureMap` key; a `Rubric`
+   resolver answers the ADR 0008 questions from the schema rather than from value shapes. `RubricLift`/`RubricLower`
+   consult it to close the three gaps value-inspection cannot: a bare foreign key under a `ref` feature lifts to a
+   `Ref`, a `many` feature declared `ordered: false` lifts to an unordered set, and an untyped contained child is
+   typed from its containment target — and `lower(lift(json)) ≡ json` for any id-mode JSON the Rubric covers.
+
+Against ADR 0009's three axes the family scores: **structural projection** ✓ (both tiers target `JsonLdDocument`,
+then the existing `JsonLdModelMapping`, so the six-point contract is already satisfied); **change capture** =
+`SNAPSHOT_DIFF` (a JSON document is a snapshot, not a live `EObject` graph to observe); **merge semantics** = a
+`FeatureConflictPolicy` *derived from the Rubric* — `RubricConflictPolicy.of(rubric)` reads each feature's conflict
+token (`ordered`/`unordered`/`keyed:attr`/`join:*`) into the core policy, so a Rubric carries its own merge behaviour
+without core learning anything about Rubrics.
+
+The grammar has two independent enforcements of one spec: a **JSON Schema meta-schema**
+(`docs/design/rubric.schema.json`, Draft 2020-12) is the design- and CI-time contract, and `RubricParser` is the
+runtime gate (structural rules + semantic checks — type-ref resolution, inheritance cycles, feature-name collisions,
+import aliases). A Rubric is distributed under its own format tag: `rubric-json`, media type
+`application/vnd.vellum.rubric+json`, extension `.rubric.json`, carried as a `MetamodelArtifact`.
+
+The whole family is discovered exactly like the EMF and JSON-LD families: `RubricMetamodelBindingProvider`
+(`framework() = "rubric"`) is a `MetamodelBindingProvider` registered via `META-INF/services`, so
+`MetamodelBindings.forMetamodel(artifact)` hands back a `RubricMetamodelBinding` for any `rubric-json` artifact with
+no compile-time coupling.
+
+## Options considered
+
+### A. Ingest raw emfjson through the emfjson library
+
+Reuse emfjson-jackson directly: load the `.ecore`, register the package, deserialise to `EObject`s, map through the
+existing EMF `ModelMapper`. Rejected — it reintroduces the EMF runtime coupling that ADR 0004/0005 made *opt-in* for a
+reason. A headless SDK consumer who only has JSON would be forced to carry EMF, Ecore, and a registered package just to
+read a document whose shape needs none of them.
+
+### B. Plain JSON + a general-purpose JSON Schema, nothing new
+
+Lean entirely on the existing `SchemaAnnotationBinding` and a standard JSON Schema. Rejected as insufficient — a
+general JSON Schema validates instance *documents*; it is not a *metamodel*. It has no first-class notion of a
+containment reference vs a cross-reference, no per-feature conflict/merge policy, and no cross-metamodel import/qualified
+-name story. It cannot, on its own, tell the lifter that `"author": "w1"` is a reference, which is the whole gap.
+
+### C. JSON-LD only — make every consumer supply a `@context`
+
+Require callers to express their metamodel as a JSON-LD context and route everything through the existing JSON-LD
+binding. Rejected as too heavy for the common case: business JSON in the wild is *not* JSON-LD, and asking every
+integrator to author and maintain a `@context` (with IRI term definitions, `@container` directives, etc.) to lift a
+flat foreign-keyed document is a large tax for a small shape. JSON-LD remains the right target for genuinely linked-data
+sources; it is the wrong *authoring surface* for an ordinary application metamodel.
+
+### D. The emfjson-decoupled shape + Rubric — **chosen**
+
+Take the emfjson *shape* as a zero-schema value-inspection binding (covers documents that already carry `$ref` and
+`type`), and add **Rubric** as a compact, EMF-free, Vellum-native metamodel grammar for the declarative case (covers
+plain business JSON that does not). Two tiers, one target, one downstream, no new core surface, and each tier degrades
+gracefully into the other's territory (an undeclared feature under a Rubric falls back to value-inspection). This is
+the layered philosophy ADR 0009 already chose for the plain-JSON seam (`PositionalBinding` → `SchemaAnnotationBinding`),
+extended one rung: *convention → annotation → full grammar*.
+
+## Consequences
+
+- **A metamodel need never be Ecore.** A consumer can describe a metamodel in a single `.rubric.json` file and lift
+  plain business JSON with full structural fidelity — references, ordering, containment typing — with no EMF, no Ecore
+  runtime, and no `.ecore` artifact on the classpath. This widens ADR 0008's reach from "any framework satisfying the
+  contract" to "any metamodel *expressible* in the contract," authored in JSON.
+- **Two tiers, chosen by what the caller has.** Have a document already in the emfjson shape → `EmfJson` reads it with
+  no schema. Have plain business JSON and a metamodel → author a Rubric and `RubricLift` reads it with full fidelity.
+  The tiers are peers, not a fallback chain the caller must understand; each is a complete binding.
+- **Merge policy travels with the metamodel.** Because `RubricConflictPolicy` derives a `FeatureConflictPolicy` from
+  the Rubric's own conflict tokens, a Rubric is self-contained for the merge axis — `repository-core` stays a plain,
+  metamodel-agnostic value and learns nothing about Rubrics (the layering `FeatureConflictPolicy`'s own javadoc calls
+  for).
+- **The grammar is enforced twice, on purpose.** The meta-schema is the portable, tool-agnostic spec (validates in any
+  Draft 2020-12 validator, in CI, in an editor); `RubricParser` is the runtime gate that additionally enforces the
+  semantic rules a schema cannot express (cycle detection, cross-reference resolution). Drift between them is a defect
+  the round-trip and parser tests are designed to catch.
+- **Feature maps stay out of the `JsonLdDocument` path.** `JsonLdDocument` has no feature-map representation, so the
+  `featureMap` feature kind — expressible in a Rubric and rendered in the grammar note — is scoped to the neutral
+  `Project`/`FeatureMapEntry` path, not the JSON lift/lower tiers. This ADR does not build that pipeline; it records
+  that the grammar admits the kind while the JSON binding deliberately does not carry it.
+- **New surface to maintain.** A grammar version (`vellum/rubric/1`), a meta-schema, a parser with semantic checks, and
+  a distribution format tag are now part of Vellum's contract with third parties. Grammar evolution is versioned by the
+  `$grammar` token; the meta-schema's `$id` (`https://vellum.dev/schema/rubric/1.json`) pins v1.
+- **No `repository-core` change and no EMF dependency added.** The entire family lives in
+  `repository-clientkit-jsonld` (plus a `rubric-json` constant on `MetamodelArtifact` in `repository-clientkit`). The
+  non-RCP reactor and the RCP suite are unaffected — this is additive.
+
+## Implementation status
+
+Built and green in `repository-clientkit-jsonld`:
+
+- **Value-inspection tier** — `clientkit.jsonld.json.EmfJson` / `EmfJsonLower` (emfjson shape ⇄ `JsonLdDocument`,
+  no schema). Tests: `EmfJsonTest`, `EmfJsonLowerTest`.
+- **Grammar model + gate** — `clientkit.jsonld.rubric.Rubric` (record + resolver: `feature`, `effectiveFeatures`,
+  `isConcrete`, `lineage`) and `RubricParser` (structural + semantic validation, `RubricException`). Test:
+  `RubricParserTest`.
+- **Declarative tier** — `RubricLift` / `RubricLower` (schema-driven lift/lower, `lower(lift(json)) ≡ json`). Tests:
+  `RubricLiftTest` (incl. the contrast proving value-inspection alone misses the plain-JSON reference), `RubricLowerTest`.
+- **Merge derivation** — `RubricConflictPolicy.of(Rubric)` → `FeatureConflictPolicy`. Test: `RubricConflictPolicyTest`.
+- **SDK discovery** — `RubricMetamodelBinding` (`MetamodelBinding<JsonLdDocument>`, `SNAPSHOT_DIFF`, Rubric-derived
+  conflict policy, `rubric-json` artifact) and `RubricMetamodelBindingProvider` (`framework() = "rubric"`), registered
+  via `META-INF/services`. Test: `RubricMetamodelBindingTest`. `MetamodelArtifact.RUBRIC_JSON` added in
+  `repository-clientkit`.
+- **Grammar spec** — the meta-schema `docs/design/rubric.schema.json` (Draft 2020-12) and the design note
+  `docs/design/rubric-metamodel-grammar.md`.
+
+## References
+
+- [ADR 0008](0008-framework-neutral-model-mapper-seam.md) — the `ModelMapper` seam and the six-point structural contract.
+- [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) — the three axes and the layered plain-JSON binding.
+- [ADR 0011](0011-headless-vellum-sdk.md) — the headless SDK and `ServiceLoader` metamodel-binding discovery.
+- Design note [emfjson-binding-seam.md](../design/emfjson-binding-seam.md) — the emfjson shape as a binding seam.
+- Design note [rubric-metamodel-grammar.md](../design/rubric-metamodel-grammar.md) — the Rubric grammar, meta-schema, and format tag.
+- [emfjson-jackson](https://github.com/eclipse-emfcloud/emfjson-jackson) — the library whose emitted shape this family decouples.

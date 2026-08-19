@@ -23,8 +23,10 @@
   no `EObject` runtime, no notifications, no reflection API, no OCL — which is exactly why it needs a name that isn't
   "Ecore". Its canonical `id` is the value Vellum persists as `metamodelId()`; the document is a distributable artifact
   exactly like an `.ecore` (its own `MetamodelArtifact.format` is `rubric-json`).
-- **Related:** [emfjson-binding-seam.md](emfjson-binding-seam.md) (where this grammar is option&nbsp;B; the instance
-  encoding it describes), [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the
+- **Related:** [ADR 0012](../adr/0012-emfjson-shape-and-rubric-json-metamodel.md) (the accepted decision that records
+  this grammar and its emfjson-shape sibling), [emfjson-binding-seam.md](emfjson-binding-seam.md) (where this grammar is
+  option&nbsp;B; the instance encoding it describes),
+  [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam and the
   six-point structural contract this grammar exists to satisfy),
   [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (non-EMF mapper targets),
   [jsonschema-binding-seam.md](jsonschema-binding-seam.md) (the sibling that declares *per-instance* what the data omits;
