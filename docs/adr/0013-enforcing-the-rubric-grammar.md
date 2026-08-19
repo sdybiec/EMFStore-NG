@@ -23,6 +23,10 @@ All four seams are realized. The validation logic lives once and is invoked at e
   realization (type/multiplicity/reference-integrity/uniqueness/enum/pattern, strictness knob, import resolver).
 - **Ingress repair.** `RubricNormalizer` (dedup references, clamp multi-valued features to `upper`) runs in
   `RubricProjectLift.toProject` — deterministic, convergence-safe.
+- **Edit-time guards (reject, fail-fast).** `RubricEditor` wraps a `JsonLdEditor` and rejects an edit that would
+  violate the schema (enum/pattern, reference type + existence, upper multiplicity) with `RubricEditException` before it
+  is applied; a duplicate reference add is normalized (deduped), not rejected. Covers edits made through the facade only
+  — a snapshot-diff binding's direct mutations bypass it, which is why the gates below are the backstops.
 - **Pre-commit gate (reject, pre-share).** `SynchronizationController.withPreCommitValidator(...)` returns
   `CommitResult.INVALID` with violations and never contacts the server.
 - **Server trust boundary (reject, opt-in per project).** `RepositoryService.withConformance(ConformanceRegistry)`
@@ -106,10 +110,12 @@ model as it enters (drop past `upper`, dedup, fill defaults, type-coerce scalars
 plain business JSON and its graceful-degradation contract. Posture is repair, so it is convergence-safe. Cannot catch
 what ingress does not see (edits made later).
 
-**C — edit-time guards in the binding's editor/recorder.** Reject or normalize an edit that would violate the schema
-(the dedup pattern generalized to multiplicity/enum/type), giving fail-fast UX. Weak for Rubric specifically: its change
-fidelity is `SNAPSHOT_DIFF`, so edits bypass a live recorder — this pays off most for live-recorder bindings (EMF).
-Deferred, not rejected.
+**C — edit-time guards in the binding's editor/recorder (implemented).** Reject or normalize an edit that would
+violate the schema (the dedup pattern generalized to multiplicity/enum/type), giving fail-fast UX. Realized as
+`RubricEditor`, a schema-aware facade over the neutral `JsonLdEditor`. Weaker for Rubric specifically: its change
+fidelity is `SNAPSHOT_DIFF`, so an edit made outside the facade (a direct model mutation) is not seen — this posture
+pays off most for a live-recorder binding (EMF), and the pre-commit gate (D) and server boundary (E) remain the
+backstops for what it misses.
 
 **D — a client-side pre-commit gate (chosen, after B).** Run the validator over the workspace (or change package)
 before `commit()`, reject posture, with diagnostics. Well-placed: the client holds the Rubric and the

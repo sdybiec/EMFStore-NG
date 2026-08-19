@@ -91,6 +91,14 @@ public final class JsonLdEditor {
         return project;
     }
 
+    /**
+     * The current element for {@code nodeId}, or {@code null} if there is no such node — a read-only accessor a
+     * schema-aware wrapper (e.g. a Rubric fail-fast editor) uses to inspect the state an edit would change.
+     */
+    public ModelElement node(String nodeId) {
+        return project.element(JsonLdModelMapping.storedId(nodeId));
+    }
+
     /** The current edited state as a JSON-LD document. */
     public JsonLdDocument document() {
         return mapper.toModel(project);

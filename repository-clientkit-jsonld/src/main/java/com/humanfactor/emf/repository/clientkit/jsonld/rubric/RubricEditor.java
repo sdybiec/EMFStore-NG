@@ -1,0 +1,189 @@
+package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
+
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdEditor;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Datatype;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.EnumType;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Feature;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Reference;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.validate.Violation;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * A schema-aware, <b>fail-fast</b> editing facade over a neutral {@link JsonLdEditor} for Rubric-governed models
+ * (ADR 0013's edit-time guards). Each guarded edit is checked against the {@link Rubric} <em>before</em> it is applied,
+ * so an edit that would violate the schema is <b>rejected</b> ({@link RubricEditException}) and never happens — the
+ * best UX, since the author is told at the point of the mistake rather than at commit or merge. The neutral editor is
+ * left untouched (plain JSON-LD editing is unaffected); this wrapper adds the schema knowledge.
+ *
+ * <p>The guards generalize the reference-uniqueness dedup to the other per-feature constraints:
+ * <ul>
+ *   <li><b>enum / datatype pattern</b> — an attribute value must be a declared enum literal / match the datatype's
+ *       pattern (reject);</li>
+ *   <li><b>reference type + existence</b> — a reference target must exist and (for a locally-declared target class) be
+ *       a kind of it (reject a dangling or wrongly-typed target);</li>
+ *   <li><b>upper multiplicity</b> — an add that would push a multi-valued feature past its {@code upper} bound is
+ *       rejected (fail-fast; at ingress the {@link RubricNormalizer} clamps instead, since bulk external data is
+ *       repaired rather than refused);</li>
+ *   <li><b>reference uniqueness</b> — a duplicate reference add is <b>normalized</b> (the delegate dedups), not
+ *       rejected, and does not count toward the upper bound.</li>
+ * </ul>
+ *
+ * <p><b>Scope.</b> Guards apply to edits made <em>through this facade</em> on features of a locally-declared class; an
+ * unknown type or undeclared feature passes through unguarded (lenient, like the lift and validator). This is why the
+ * ADR rates edit-time guards weaker for a snapshot-diff binding like Rubric than for a live-recorder binding: an edit
+ * that bypasses this facade (a direct model mutation) is not seen here — the pre-commit gate and the server trust
+ * boundary remain the backstops. {@code required}/lower-bound checks on removal, and built-in datatype typing, are
+ * follow-ons; the wrapped {@link #editor()} is the escape hatch for unguarded edits.
+ */
+public final class RubricEditor {
+
+    private final Rubric rubric;
+    private final JsonLdEditor editor;
+
+    private RubricEditor(Rubric rubric, JsonLdEditor editor) {
+        this.rubric = rubric;
+        this.editor = editor;
+    }
+
+    /** A fail-fast editor guarding {@code editor}'s edits against {@code rubric}. */
+    public static RubricEditor over(Rubric rubric, JsonLdEditor editor) {
+        return new RubricEditor(rubric, editor);
+    }
+
+    /** The wrapped neutral editor — the change-package builder, and the escape hatch for unguarded edits. */
+    public JsonLdEditor editor() {
+        return editor;
+    }
+
+    /** The live project being edited. */
+    public Project project() {
+        return editor.project();
+    }
+
+    // ---- guarded edits ---------------------------------------------------------------------------------------------
+
+    /** Sets a single-valued datatype attribute, rejecting a value outside a declared enum or datatype pattern. */
+    public void setAttribute(String nodeId, String feature, Object value) {
+        attributeFeature(nodeId, feature).ifPresent(a -> checkAttributeValue(nodeId, a, value));
+        editor.setLiteral(nodeId, feature, value);
+    }
+
+    /** Adds a value to a multi-valued datatype attribute, rejecting a bad value or an add past the upper bound. */
+    public void addToAttribute(String nodeId, String feature, Object value) {
+        attributeFeature(nodeId, feature).ifPresent(a -> {
+            checkAttributeValue(nodeId, a, value);
+            ModelElement owner = editor.node(nodeId);
+            int current = owner == null ? 0 : owner.attributeValues(feature).size();
+            rejectIfOverUpper(nodeId, feature, current, a.upper());
+        });
+        editor.addLiteral(nodeId, feature, value);
+    }
+
+    /** Sets a single-valued reference, rejecting a dangling or wrongly-typed target. */
+    public void setReference(String nodeId, String feature, String targetId) {
+        referenceFeature(nodeId, feature).ifPresent(r -> checkReferenceTarget(nodeId, r, targetId));
+        editor.setReference(nodeId, feature, targetId);
+    }
+
+    /**
+     * Adds a target to a multi-valued reference. A dangling or wrongly-typed target is rejected; an add past the upper
+     * bound is rejected; a duplicate target is normalized away by the delegate (dedup) and does not count toward the
+     * bound.
+     */
+    public void addReference(String nodeId, String feature, String targetId) {
+        referenceFeature(nodeId, feature).ifPresent(r -> {
+            checkReferenceTarget(nodeId, r, targetId); // existence + type (throws before we look at multiplicity)
+            ModelElement owner = editor.node(nodeId);
+            ModelElement target = editor.node(targetId);
+            List<ModelElementId> current = owner == null ? List.of() : owner.references(feature);
+            boolean alreadyPresent = target != null && current.contains(target.id());
+            if (!alreadyPresent) { // a duplicate would be deduped, not added — don't count it toward the bound
+                rejectIfOverUpper(nodeId, feature, current.size(), r.upper());
+            }
+        });
+        editor.addReference(nodeId, feature, targetId); // delegate dedups a duplicate (normalize)
+    }
+
+    // ---- guards ----------------------------------------------------------------------------------------------------
+
+    private void checkAttributeValue(String nodeId, Attribute a, Object value) {
+        if (value == null) {
+            return;
+        }
+        EnumType enumType = rubric.enums().get(a.type());
+        if (enumType != null && !enumType.literals().contains(String.valueOf(value))) {
+            throw reject("enum-membership", nodeId, a.name(),
+                    "value '" + value + "' is not a literal of enum '" + a.type() + "' " + enumType.literals());
+        }
+        Datatype datatype = rubric.datatypes().get(a.type());
+        if (datatype != null && datatype.pattern() != null
+                && !safeMatches(datatype.pattern(), String.valueOf(value))) {
+            throw reject("pattern", nodeId, a.name(),
+                    "value '" + value + "' does not match pattern /" + datatype.pattern() + "/ of '" + a.type() + "'");
+        }
+    }
+
+    private void checkReferenceTarget(String nodeId, Reference r, String targetId) {
+        ModelElement target = editor.node(targetId);
+        if (target == null) {
+            throw reject("dangling-reference", nodeId, r.name(), "references absent element '" + targetId + "'");
+        }
+        String declared = localName(r.type());
+        String actual = localName(target.type());
+        if (rubric.clazz(declared).isPresent() && rubric.clazz(actual).isPresent()
+                && !rubric.isKindOf(actual, declared)) {
+            throw reject("type-mismatch", nodeId, r.name(),
+                    "target '" + targetId + "' is a '" + actual + "', not a '" + declared + "'");
+        }
+    }
+
+    private void rejectIfOverUpper(String nodeId, String feature, int current, int upper) {
+        if (upper >= 0 && current >= upper) {
+            throw reject("multiplicity", nodeId, feature,
+                    "already holds " + current + " value(s); the feature allows at most " + upper);
+        }
+    }
+
+    // ---- resolution ------------------------------------------------------------------------------------------------
+
+    private Optional<Attribute> attributeFeature(String nodeId, String feature) {
+        return feature(nodeId, feature).filter(f -> f instanceof Attribute).map(f -> (Attribute) f);
+    }
+
+    private Optional<Reference> referenceFeature(String nodeId, String feature) {
+        return feature(nodeId, feature).filter(f -> f instanceof Reference).map(f -> (Reference) f);
+    }
+
+    /** The declared feature of {@code nodeId}'s (locally-resolved) class, or empty — unguarded when unknown. */
+    private Optional<Feature> feature(String nodeId, String feature) {
+        ModelElement owner = editor.node(nodeId);
+        return owner == null ? Optional.empty() : rubric.feature(localName(owner.type()), feature);
+    }
+
+    private static RubricEditException reject(String code, String elementId, String feature, String message) {
+        return new RubricEditException(Violation.feature(code, elementId, feature, message));
+    }
+
+    private static boolean safeMatches(String regex, String value) {
+        try {
+            return Pattern.matches(regex, value);
+        } catch (RuntimeException e) {
+            return true; // a malformed datatype pattern is a grammar defect, not this edit's fault — do not block it
+        }
+    }
+
+    private static String localName(String type) {
+        if (type == null) {
+            return null;
+        }
+        int colon = type.indexOf(':');
+        return colon >= 0 ? type.substring(colon + 1) : type;
+    }
+}
