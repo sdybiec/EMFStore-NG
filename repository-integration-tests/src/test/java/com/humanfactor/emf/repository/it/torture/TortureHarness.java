@@ -9,7 +9,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -21,6 +21,8 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
 /**
@@ -34,11 +36,19 @@ final class TortureHarness {
 
     static final String PROJECT_ID = "torture";
 
+    /** The seed-model share message — one place so Tier A (raw service) and Tier C (admin client) share identically. */
+    static final LogMessage SEED_LOG =
+            new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model");
+
     /** A small run summary (grows into the design note's per-run report / diagnostics trace). */
     record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, Map<OpKind, Integer> coverage) {}
 
-    /** The wired-up state a scenario runs over: the shared server, the seeded base version, and the checked-out actors. */
-    record Bootstrap(RepositoryService service, Version baseVersion, List<ClientActor> actors) {}
+    /**
+     * The wired-up state a scenario runs over: the <em>oracle</em> service (the backing {@link RepositoryService} the
+     * {@link ConvergenceOracle} reads — the same JVM in every tier, even when actors reach it over the wire), the seeded
+     * base {@link VersionId}, and the checked-out actors.
+     */
+    record Bootstrap(RepositoryService service, VersionId baseVersion, List<ClientActor> actors) {}
 
     private TortureHarness() {
     }
@@ -54,12 +64,16 @@ final class TortureHarness {
     }
 
     /**
-     * Shares a seeded model on {@code service} and checks out {@link ScenarioSpec#clients()} actors against it — the
-     * substrate-agnostic setup shared by the single-threaded {@link #run} and the real-thread {@link BarrierRunner}.
-     * The caller supplies the server so the concurrency tier can pick a thread-safe backend (the in-memory provider's
-     * reads are unsynchronized, safe only for the single-threaded scheduler).
+     * Builds the seeded base model, shares it, and checks out {@link ScenarioSpec#clients()} actors — the
+     * substrate-agnostic setup shared by every tier. The two things that differ per substrate are passed in:
+     * {@code share} publishes the seed model and returns its {@link VersionId} (Tier&nbsp;A shares on the raw service;
+     * Tier&nbsp;C shares through an admin {@code RepositoryHttpClient} so the sharer owns the ACL), and {@code backendFor}
+     * yields the {@link Backend} actor {@code i} talks to (the shared in-process service, or a per-actor HTTP client).
+     * {@code oracle} is the backing {@link RepositoryService} the {@link ConvergenceOracle} later reads — always
+     * in-JVM, even when actors reach it over the wire.
      */
-    static Bootstrap bootstrap(ScenarioSpec spec, Path durabilityRoot, RepositoryService service) throws Exception {
+    static Bootstrap bootstrap(ScenarioSpec spec, Path durabilityRoot, RepositoryService oracle,
+                               Function<Project, VersionId> share, IntFunction<Backend> backendFor) throws Exception {
         GutenbergFixture fixture = GutenbergFixture.small(spec.books());
         Project base = fixture.baseProject().copy();
         if (spec.adversarial()) {
@@ -69,24 +83,25 @@ final class TortureHarness {
                 base.addElement(ModelElement.create(ModelElementId.fromString(EditGenerator.VICTIM_PREFIX + i), "Victim"));
             }
         }
-        Version baseVersion = service.share(PROJECT_ID, base,
-                new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
+        VersionId baseVersion = share.apply(base);
 
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
             Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial(), dir));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, backendFor.apply(i), i, spec.clients(),
+                    spec.adversarial(), dir));
         }
-        return new Bootstrap(service, baseVersion, actors);
+        return new Bootstrap(oracle, baseVersion, actors);
     }
 
-    private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
-        // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
-        // enabling fact"). The single-threaded scheduler never reads and writes it at once, so the in-memory provider
-        // is safe here (the concurrency tier uses a thread-safe backend instead).
-        Bootstrap boot = bootstrap(spec, durabilityRoot, new RepositoryService(new InMemoryPersistenceProvider()));
+    /**
+     * Runs the single-threaded {@link LogicalScheduler} plan over an already-bootstrapped substrate, drains everyone to
+     * a common head, and asserts convergence — the tier-agnostic body shared by Tier&nbsp;A ({@link #run}) and Tier&nbsp;C
+     * ({@code HttpTortureRunner}). All stepping is wall-clock-free and a pure function of {@link ScenarioSpec#seed()}.
+     */
+    static Result runScheduled(ScenarioSpec spec, Bootstrap boot) {
         RepositoryService service = boot.service();
-        Version baseVersion = boot.baseVersion();
+        VersionId baseVersion = boot.baseVersion();
         List<ClientActor> actors = boot.actors();
 
         // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().
@@ -110,7 +125,7 @@ final class TortureHarness {
             actor.drainToHead();
         }
 
-        ConvergenceOracle.assertConverged(service, PROJECT_ID, baseVersion.id(), actors);
+        ConvergenceOracle.assertConverged(service, PROJECT_ID, baseVersion, actors);
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
@@ -120,6 +135,17 @@ final class TortureHarness {
             actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
         }
         return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, coverage);
+    }
+
+    private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
+        // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
+        // enabling fact"). The single-threaded scheduler never reads and writes it at once, so the in-memory provider
+        // is safe here (the concurrency tier uses a thread-safe backend instead).
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        Bootstrap boot = bootstrap(spec, durabilityRoot, service,
+                p -> service.share(PROJECT_ID, p, SEED_LOG).id(),
+                i -> Backend.forService(service));
+        return runScheduled(spec, boot);
     }
 
     /** Best-effort recursive delete of a scenario's durability scratch tree (deepest paths first). */

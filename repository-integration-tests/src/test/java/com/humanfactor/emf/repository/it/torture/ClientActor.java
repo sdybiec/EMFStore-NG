@@ -11,16 +11,16 @@ import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * One simulated user (design note §"Recommended shape", item 2). Wraps the Tier-A trio — a
+ * One simulated user (design note §"Recommended shape", item 2). Wraps the trio — a
  * {@link ProjectSpace} holding the local model + pending ops, an {@link ApiChangeRecorder} that turns edits into
- * operations, and a {@link SynchronizationController} over the shared in-process server. Edits are neutral
+ * operations, and a {@link SynchronizationController} over a pluggable {@link Backend} (an in-process service in
+ * Tier&nbsp;A, an HTTP client over Jetty in Tier&nbsp;C). Edits are neutral
  * (metamodel-agnostic) here; the EMF driver ({@code NotificationChangeRecorder}/{@code CommandStackChangeRecorder})
  * is the other realization of the same edit intents and is deferred to a later increment.
  *
@@ -43,7 +43,7 @@ final class ClientActor {
     private final int index;
     private final int count;
     private final boolean adversarial;
-    private final RepositoryService service;
+    private final Backend backend;
     private final String projectId;
     private final Path durabilityDir; // null unless the crash/restart axis is on
 
@@ -56,14 +56,14 @@ final class ClientActor {
     private int rebases;
     private int recoveries;
 
-    private ClientActor(String name, int index, int count, boolean adversarial, RepositoryService service,
+    private ClientActor(String name, int index, int count, boolean adversarial, Backend backend,
                         String projectId, Path durabilityDir, ProjectSpace space,
                         SynchronizationController controller, ApiChangeRecorder recorder, EditGenerator generator) {
         this.name = name;
         this.index = index;
         this.count = count;
         this.adversarial = adversarial;
-        this.service = service;
+        this.backend = backend;
         this.projectId = projectId;
         this.durabilityDir = durabilityDir;
         this.space = space;
@@ -73,20 +73,20 @@ final class ClientActor {
     }
 
     /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator. */
-    static ClientActor checkout(String name, String projectId, RepositoryService service, int index, int count,
+    static ClientActor checkout(String name, String projectId, Backend backend, int index, int count,
                                 boolean adversarial, Path durabilityDir) {
-        CheckoutResult co = service.checkout(projectId);
+        CheckoutResult co = backend.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
         if (durabilityDir != null) {
             space.enableDurability(durabilityDir); // SYNC_EACH: each recorded op is durable before it is used
         }
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
         // the conservative torture choice. A later ScenarioSpec knob can swap in FineGrainedConflictDetection.
-        SynchronizationController controller = new SynchronizationController(service, space);
+        SynchronizationController controller = new SynchronizationController(backend.endpoint(), space);
         ApiChangeRecorder recorder = new ApiChangeRecorder();
         recorder.install(space);
         EditGenerator generator = new EditGenerator(space, recorder, name, index, count, adversarial);
-        return new ClientActor(name, index, count, adversarial, service, projectId, durabilityDir,
+        return new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
                 space, controller, recorder, generator);
     }
 
@@ -102,14 +102,14 @@ final class ClientActor {
         }
         VersionId cachedBase = space.baseVersion();
         space.close(); // release the log handle — the OS would reclaim it on a real crash
-        Project baseState = service.checkoutVersion(projectId, cachedBase).project();
+        Project baseState = backend.checkoutVersion(projectId, cachedBase).project();
         ProjectSpace recovered = ProjectSpace.recover(durabilityDir, baseState);
         ApiChangeRecorder newRecorder = new ApiChangeRecorder();
         newRecorder.install(recovered);
-        SynchronizationController newController = new SynchronizationController(service, recovered);
+        SynchronizationController newController = new SynchronizationController(backend.endpoint(), recovered);
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);
         newGenerator.counts().putAll(generator.counts()); // preserve catalog coverage across the restart
-        ClientActor resumed = new ClientActor(name, index, count, adversarial, service, projectId, durabilityDir,
+        ClientActor resumed = new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
                 recovered, newController, newRecorder, newGenerator);
         resumed.commits = commits;
         resumed.rebases = rebases;

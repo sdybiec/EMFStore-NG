@@ -267,10 +267,12 @@ referential integrity, serial-replay reference), and the chaos axes now include 
 (`ScenarioSpec.crashProbability()`: an actor's `ProjectSpace` is discarded and rebuilt via `ProjectSpace.recover` from
 its on-disk pending log, then must still converge). The **EMF driver** (Option 2 / Tier B) is now realized — see the
 [EMF driver realization](#the-emf-driver-realization-tier-b) below. **Real-thread contention (3b)** is now realized too
-— see the [real-thread contention realization](#the-real-thread-contention-realization-3b) below. What is deliberately
-still stubbed maps onto the options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled
-only as deferred sync; the HTTP/JDBC substrate tiers (C/D) and the remaining INV-* / algebra-axiom / detector-agreement
-oracles are the follow-on increments.
+— see the [real-thread contention realization](#the-real-thread-contention-realization-3b) below. The **HTTP substrate
+(Tier C)** is now realized as well — the same actors and plan run over a real loopback Jetty server, see the
+[HTTP substrate realization](#the-http-substrate-realization-tier-c) below. What is deliberately still stubbed maps onto
+the options above: the literal offline seam (`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync; the
+JDBC substrate tier (D) and the remaining INV-* / algebra-axiom / detector-agreement oracles are the follow-on
+increments.
 
 ### Findings surfaced while building the generator
 
@@ -517,6 +519,37 @@ so work on different projects runs fully in parallel and only same-project read-
 `CrossProjectParallelismTest`, where a commit stalled mid-append on one project must not block a commit on another.
 (The metamodel/catalog side-tables the service keeps outside the engine are written at provisioning time, not
 concurrently with steady-state commits, so they remain out of this lock's scope.)
+
+### The HTTP substrate realization (Tier C)
+
+Tiers A/B run the actors against a `RepositoryService` in the same JVM, so the request/response codecs, the session and
+authentication layer, and the HTTP envelopes are all skipped. **Tier C** closes that: the *same* full-catalog
+`ClientActor`s and the *same* `LogicalScheduler` plan now run against a real loopback Jetty
+[`RepositoryHttpServer`](../../repository-server/src/main/java/com/humanfactor/emf/repository/transport/http/server/RepositoryHttpServer.java)
+(bound on port 0), with every actor holding its own
+[`RepositoryHttpClient`](../../repository-client/src/main/java/com/humanfactor/emf/repository/transport/http/client/RepositoryHttpClient.java)
+— so each checkout/commit/update crosses the wire codecs and its authenticated session. What made this a one-file change
+is the **`Backend` seam**
+([`Backend`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/Backend.java)):
+the two things an actor needs from its server — a checkout (of head, and of a specific version for crash recovery) and
+the `RepositoryEndpoint` its `SynchronizationController` drives — behind one interface, with `Backend.forService` (Tier A)
+and `Backend.forHttp` (Tier C) as its two realizations. `TortureHarness.bootstrap` takes the substrate as two lambdas
+(*how to share the seed*, *which backend actor `i` talks to*) and `runScheduled` is tier-agnostic, so
+[`HttpTortureRunner`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/HttpTortureRunner.java)
+reuses the exact plan and the exact convergence oracle.
+
+Two facts shape the wiring. First, there is no *unsecured* `RepositoryHttpServer` — it always sits behind a
+`SecuredRepositoryService` + `SessionManager` — so a single `torture` user logs in on every client and the seed is shared
+*through* a client (making that principal the project's ACL owner); because every actor is the same principal, every
+request authorizes uniformly. Second, the **oracle reads the backing `RepositoryService` directly** (it lives in this
+JVM behind the secured facade), so convergence is asserted against the true server state without needing a privileged
+wire read. The payoff is coverage Tier A structurally cannot give: a codec, session-expiry, or envelope bug shows up
+here as a *divergence* under the same oracle that already grades merge correctness — verified across the multi-seed,
+adversarial (delete-vs-reference / double-delete reconciled over the wire), and 20-seed soak cases, all green. Because
+real socket I/O reintroduces genuine wall-clock non-determinism (connection setup, async completion), this tier is a
+**soak**, not a fast unit check: one small always-on case keeps the wire path in the normal suite and the scaled runs are
+`-Dvellum.torture=true`-gated, driven by
+[`HttpTortureTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/HttpTortureTest.java).
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.

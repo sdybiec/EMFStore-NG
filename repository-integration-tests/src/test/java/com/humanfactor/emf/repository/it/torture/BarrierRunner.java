@@ -47,7 +47,9 @@ final class BarrierRunner {
 
     static TortureHarness.Result run(ScenarioSpec spec) throws Exception {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, null, service);
+        TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, null, service,
+                p -> service.share(TortureHarness.PROJECT_ID, p, TortureHarness.SEED_LOG).id(),
+                i -> Backend.forService(service));
         List<ClientActor> actors = boot.actors();
         int n = actors.size();
 
@@ -86,7 +88,7 @@ final class BarrierRunner {
         for (ClientActor actor : actors) {
             actor.drainToHead();
         }
-        ConvergenceOracle.assertConverged(service, TortureHarness.PROJECT_ID, boot.baseVersion().id(), actors);
+        ConvergenceOracle.assertConverged(service, TortureHarness.PROJECT_ID, boot.baseVersion(), actors);
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
