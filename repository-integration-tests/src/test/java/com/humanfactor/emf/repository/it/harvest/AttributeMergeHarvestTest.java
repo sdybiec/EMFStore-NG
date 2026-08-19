@@ -52,7 +52,9 @@ class AttributeMergeHarvestTest {
         assertTrue(r.isMerged());
         assertEquals(1, r.decisions().size());
         assertEquals("local", el(ws, "a").getAttribute(NAME));
-        assertEquals(local, r.mergedPending());
+        // The kept local edit is re-recorded well-formed against the value it now sits on ("incoming"), not the stale
+        // "old", so the merge commit is cleanly invertible (spec §9.3).
+        assertEquals(List.of(new AttributeOperation(id("a"), NAME, "incoming", "local")), r.mergedPending());
     }
 
     @Test

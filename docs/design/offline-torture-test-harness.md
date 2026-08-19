@@ -253,9 +253,9 @@ The Tier-A spine is built and green under
   `checkout(head)` (the headline convergence invariant; `InMemoryProject` has value equality). (2) **Referential
   integrity** — no reference at the converged head names an absent element (the adversarial delete scenarios' guard).
   (3) **Serial-replay reference** — replaying the accepted commit history (`getChanges(base → head)`) onto the base
-  snapshot reproduces head, so the replicas agree on the *right* state, not merely on *a* state. A fourth check,
-  **reverse-cancellation** (reverse the whole history and land back on base), runs only on merge-free runs — merge
-  commits are convergent but not cleanly invertible (finding #3).
+  snapshot reproduces head, so the replicas agree on the *right* state, not merely on *a* state. (4)
+  **Reverse-cancellation** — reversing the whole history op-by-op lands back on base, so the accepted history (merge
+  commits included, since the merger now re-records them well-formed — finding #3) is cleanly invertible.
 - **`TierATortureTest`** — convergence across six seeds, a full-catalog-coverage case, a deep-divergence ("offline
   longer") case, an **adversarial cross-element** case (delete-vs-reference + double-delete), a **crash/restart** case
   (actors crash mid-edit and recover from their durable pending log), and three `-Dvellum.torture=true`-gated soaks
@@ -365,20 +365,28 @@ Widening past attribute edits immediately turned up two things — the harness w
    the updated `CanonizationTest` (index-exact cancellation; a duplicate add/remove is preserved as a reorder), and the
    full non-RCP reactor.
 
-3. **Merge commits are forward-convergent but not cleanly invertible (open, bounded to revert/undo).** Adding a
-   reverse-cancellation oracle to the harness — reverse the whole accepted history op-by-op and land back on the base
-   state — surfaced this. It holds for a **merge-free** history (a single client's canonized commit stream reverses
-   exactly; pinned by `TierATortureTest.aMergeFreeHistoryIsCleanlyInvertible`) but **fails once any commit was
-   rebased**. Root cause, the same family as #2b: a merge rebases the kept local operations onto a *different* incoming
-   base without re-recording them, so a rebased commit can carry an index-bearing op whose recorded index no longer
-   lines up and which therefore applies via the value-fallback. That is <b>forward</b>-faithful — the forward
-   serial-replay still reproduces head, and every convergence check passes — but the op's positional
-   {@code reverse()} no longer lands the value where the fallback took it from, so reversing the stored history does
-   not exactly restore the base. This does <b>not</b> affect sync correctness (which only needs the forward
-   direction, fixed in #2b via apply-raw); it bounds <b>exact single-version revert/undo across a merge commit</b>.
-   The `ConvergenceOracle` therefore asserts invertibility only when no actor rebased. Closing it needs the merger to
-   <b>re-record</b> its rerecord output as a well-formed positional diff (base→workspace) so merge commits become
-   invertible — an OT-lite change, promoted to a named follow-on rather than patched here.
+3. **Merge commits were forward-convergent but not cleanly invertible (now FIXED).** A reverse-cancellation oracle —
+   reverse the whole accepted history op-by-op and land back on base — surfaced this. It held for a **merge-free**
+   history (a single client's canonized commit stream reverses exactly) but **failed once any commit was rebased**.
+   Root cause, the same family as #2b: the merger's Phase-2 rerecord re-applied the kept local operations onto a
+   *different* incoming base without re-recording them, so a rebased commit carried an op with a stale
+   {@code oldValue} (an attribute/single-ref/map set recorded against a value the incoming side changed) or a stale
+   index (a multi-valued add/remove/move whose recorded position no longer lined up, applying via the value-fallback).
+   That is <b>forward</b>-faithful — the serial-replay still reproduced head and every convergence check passed — but
+   the op's {@code reverse()} restored the stale old value, or removed/re-inserted at the wrong position, so reversing
+   the stored history did not exactly restore base. It never affected sync correctness (forward only, fixed in #2b via
+   apply-raw); it bounded <b>exact single-version revert/undo across a merge commit</b>.
+
+   **Fix.** [`MergeRerecord`](../../repository-core/src/main/java/com/humanfactor/emf/repository/merge/MergeRerecord.java)
+   rebuilds each kept operation <b>well-formed against the state it actually lands on</b> during the rerecord: its
+   recorded old value / index are set to what the workspace holds, and a remove of an already-absent value (a
+   "double-remove" — both sides removed it) is dropped, the multi-valued analogue of the redundant-delete drop.
+   Each rebuilt op has the identical forward effect, so convergence is untouched; because it is now recorded against
+   its predecessor state, its reverse is faithful. An uncontended op rebuilds to itself, so clean merges record an
+   identical package. The `ConvergenceOracle`'s reverse-cancellation check is now asserted on **every** run, and the
+   full soaks — adversarial + crash + repeated values — reverse cleanly to base. Pinned by
+   [`MergeRerecordTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/merge/MergeRerecordTest.java)
+   and the always-on harness oracle; no OT and no CRDT were needed.
 
 ## Risks & considerations
 

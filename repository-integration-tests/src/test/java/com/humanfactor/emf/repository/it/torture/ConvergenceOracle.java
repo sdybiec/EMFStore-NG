@@ -39,12 +39,10 @@ final class ConvergenceOracle {
         }
         assertReferentiallyConsistent(head);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
-        // The reverse-cancellation axiom on the whole history holds for a merge-free run (a canonized commit stream is
-        // cleanly invertible); a merge-rebased commit is forward-convergent but NOT cleanly invertible — see design
-        // note finding #3 — so only assert it when no actor rebased.
-        if (actors.stream().noneMatch(a -> a.rebases() > 0)) {
-            assertHistoryReversesToBase(service, projectId, baseVersion);
-        }
+        // The reverse-cancellation axiom on the whole accepted history — including merge commits, which the merger now
+        // re-records well-formed against the rebased state so they are cleanly invertible (design note finding #3,
+        // resolved). Always asserted.
+        assertHistoryReversesToBase(service, projectId, baseVersion);
     }
 
     /**
@@ -53,13 +51,9 @@ final class ConvergenceOracle {
      * then applying each one's {@link AbstractOperation#reverse()} in reverse order must restore the base state. Each
      * operation is undone in exactly the context it was recorded against, so a single failure means some generated
      * operation's reverse is not a faithful inverse. Complements the forward serial-replay: one shows the history
-     * builds head, this shows it is cleanly invertible.
-     *
-     * <p><b>Guaranteed only for a merge-free history.</b> A merge rebases local operations onto a different incoming
-     * base without re-recording them, so a rebased commit can carry an index-bearing op that applies via the
-     * value-fallback rather than positionally — forward-faithful (it still reproduces head), but its positional
-     * reverse no longer lands the value where the fallback took it from. So the caller gates this on "no actor
-     * rebased" (design note finding #3: merge commits are convergent but not cleanly invertible).
+     * builds head, this shows it is cleanly invertible. Holds for merge commits too: the merger re-records its
+     * rerecord output well-formed against the rebased state ({@code MergeRerecord}), so a rebased op's recorded old
+     * value / index match what it lands on and its reverse is faithful (design note finding #3, resolved).
      */
     static void assertHistoryReversesToBase(RepositoryService service, String projectId, VersionId baseVersion) {
         VersionId headVersion = service.headOf(projectId, Branch.DEFAULT);

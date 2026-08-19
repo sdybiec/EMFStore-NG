@@ -1,0 +1,197 @@
+package com.humanfactor.emf.repository.merge;
+
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.MapValue;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Re-records a merge's rerecorded operations as <b>well-formed</b> operations against the state they actually land on
+ * (spec §9.3). The {@link Merger}'s Phase-2 rerecord re-applies the kept local operations onto a <i>different</i>
+ * incoming base than they were recorded against, so an op can carry a stale {@code oldValue} (an attribute/single-ref
+ * set recorded against a value the incoming side changed) or a stale index (a multi-valued add/remove/move whose
+ * recorded position no longer lines up). Such an op is still <b>forward</b>-faithful — it reproduces head — but its
+ * {@code reverse()} is not: it would restore the stale old value, or remove/re-insert at the wrong position. The
+ * merge history is then convergent but not cleanly invertible (was design-note finding #3).
+ *
+ * <p>{@link #normalizeAndApply} rebuilds each operation so its recorded old value / index equals what the current
+ * workspace actually holds, applies it (the rebuilt op has the identical forward effect), and returns it. The
+ * committed merge package is then well-formed — every op recorded against the state that precedes it — so reversing
+ * the accepted history restores the base exactly, and single-version revert/undo across a merge is precise. When an
+ * op was already well-formed (the common, non-contended case) the rebuilt op equals the original, so uncontended
+ * merges record an identical package.
+ */
+final class MergeRerecord {
+
+    private MergeRerecord() {
+    }
+
+    /**
+     * Rebuilds {@code op} well-formed against {@code ws}, applies it, and returns the rebuilt op — or {@code null}
+     * when the op is a no-op on this state whose reverse would <b>not</b> be a no-op (a remove of an already-absent
+     * value: forward it does nothing, but its reverse is an add that would spuriously re-introduce the value). Such an
+     * op must be dropped from the merged package, or reversing the history re-adds the value. This is the multi-valued
+     * analogue of the redundant-delete drop (a "double-remove": both sides removed the same value).
+     */
+    static AbstractOperation normalizeAndApply(AbstractOperation op, Project ws) {
+        if (op instanceof CompositeOperation composite) {
+            // Each sub-op is normalized against the state the previous sub-ops leave, so the whole composite stays
+            // well-formed and its reverse (sub-ops reversed, in reverse order) is faithful. A composite that reduces
+            // to no live sub-ops is itself dropped.
+            List<AbstractOperation> subs = new ArrayList<>(composite.subOperations().size());
+            for (AbstractOperation sub : composite.subOperations()) {
+                AbstractOperation rebuilt = normalizeAndApply(sub, ws);
+                if (rebuilt != null) {
+                    subs.add(rebuilt);
+                }
+            }
+            return subs.isEmpty() ? null : new CompositeOperation(subs);
+        }
+        AbstractOperation wellFormed = wellFormed(op, ws);
+        if (wellFormed == null) {
+            return null; // a no-op remove of an absent value: drop it (do not apply)
+        }
+        wellFormed.apply(ws);
+        return wellFormed;
+    }
+
+    /**
+     * The well-formed equivalent of {@code op} against {@code ws} (not yet applied): {@code op} unchanged when it is
+     * already well-formed, a rebuilt op with corrected old value / index, or {@code null} to drop a no-op remove of an
+     * absent value.
+     */
+    private static AbstractOperation wellFormed(AbstractOperation op, Project ws) {
+        if (!(op instanceof com.humanfactor.emf.repository.operation.FeatureOperation feature)) {
+            return op; // CreateDeleteOperation and anything element-scoped is already well-formed
+        }
+        ModelElement element = ws.element(feature.modelElementId());
+        if (element == null) {
+            return op; // targets a missing element — a no-op on this state; leave as recorded
+        }
+        String f = feature.featureName();
+        if (op instanceof AttributeOperation a) {
+            return new AttributeOperation(a.modelElementId(), f, element.getAttribute(f), a.newValue());
+        }
+        if (op instanceof SingleReferenceOperation s) {
+            List<ModelElementId> ref = element.references(f);
+            ModelElementId currentOld = ref.isEmpty() ? null : ref.get(0);
+            return new SingleReferenceOperation(s.modelElementId(), f, s.bidirectional(), s.oppositeFeature(),
+                    currentOld, s.newValue());
+        }
+        if (op instanceof MReferenceMoveOperation m) { // before MultiReferenceOperation — a move is a subclass
+            int[] ix = moveIndices(element.references(f), m.value(), m.oldIndex(), m.newIndex());
+            return ix == null ? op : new MReferenceMoveOperation(m.modelElementId(), f, m.value(), ix[0], ix[1]);
+        }
+        if (op instanceof MultiReferenceOperation mr) {
+            List<ModelElementId> ref = element.references(f);
+            if (!mr.isAdd() && removesNothing(ref, mr.index(), mr.values())) {
+                return null; // double-remove: the value is already gone; drop it
+            }
+            int[] ix = listIndex(ref, mr.isAdd(), mr.index(), mr.values());
+            return ix == null ? op : new MultiReferenceOperation(mr.modelElementId(), f, mr.bidirectional(),
+                    mr.oppositeFeature(), mr.isAdd(), ix[0], mr.values());
+        }
+        if (op instanceof MAttributeMoveOperation m) { // before MultiAttributeOperation
+            int[] ix = moveIndices(element.attributeValues(f), m.value(), m.oldIndex(), m.newIndex());
+            return ix == null ? op : new MAttributeMoveOperation(m.modelElementId(), f, m.value(), ix[0], ix[1]);
+        }
+        if (op instanceof MultiAttributeOperation ma) {
+            List<Object> list = element.attributeValues(f);
+            if (!ma.isAdd() && removesNothing(list, ma.index(), ma.values())) {
+                return null;
+            }
+            int[] ix = listIndex(list, ma.isAdd(), ma.index(), ma.values());
+            return ix == null ? op
+                    : new MultiAttributeOperation(ma.modelElementId(), f, ma.isAdd(), ix[0], ma.values());
+        }
+        if (op instanceof MapOperation mp) {
+            MapValue currentOld = element.mapValues(f).get(mp.key());
+            return new MapOperation(mp.modelElementId(), f, mp.key(), currentOld, mp.newValue());
+        }
+        if (op instanceof FeatureMapMoveOperation m) { // before FeatureMapOperation
+            int[] ix = moveIndices(element.featureMap(f), m.entry(), m.oldIndex(), m.newIndex());
+            return ix == null ? op : new FeatureMapMoveOperation(m.modelElementId(), f, m.entry(), ix[0], ix[1]);
+        }
+        if (op instanceof FeatureMapOperation fm) {
+            List<FeatureMapEntry> list = element.featureMap(f);
+            List<FeatureMapEntry> one = List.of(fm.entry());
+            if (!fm.isAdd() && removesNothing(list, fm.index(), one)) {
+                return null;
+            }
+            int[] ix = listIndex(list, fm.isAdd(), fm.index(), one);
+            return ix == null ? op : new FeatureMapOperation(fm.modelElementId(), f, fm.isAdd(), ix[0], fm.entry());
+        }
+        return op;
+    }
+
+    /**
+     * The corrected {@code [index]} for a multi-valued add/remove against {@code list}, or {@code null} to keep the op
+     * unchanged. An add clamps its insertion index to the list bounds. A remove is made positional: if the recorded
+     * block already matches it is kept, else a single value is relocated to its actual position; a non-contiguous
+     * multi-remove (which the well-behaved recorders never emit) is left as recorded.
+     */
+    /** Whether removing {@code values} from {@code list} (at {@code index} or by value) would change nothing. */
+    private static boolean removesNothing(List<?> list, int index, List<?> values) {
+        int size = list.size();
+        int clamped = Math.min(Math.max(index, 0), size);
+        int end = Math.min(clamped + values.size(), size);
+        if (list.subList(clamped, end).equals(values)) {
+            return false; // the recorded block is present at its position
+        }
+        for (Object v : values) {
+            if (list.contains(v)) {
+                return false; // at least one value is present, so the remove does something
+            }
+        }
+        return true;
+    }
+
+    private static int[] listIndex(List<?> list, boolean isAdd, int index, List<?> values) {
+        int size = list.size();
+        if (isAdd) {
+            return new int[] {Math.min(Math.max(index, 0), size)};
+        }
+        int clamped = Math.min(Math.max(index, 0), size);
+        int end = Math.min(clamped + values.size(), size);
+        if (list.subList(clamped, end).equals(values)) {
+            return new int[] {clamped}; // recorded block already lines up — positional
+        }
+        if (values.size() == 1) {
+            int actual = list.indexOf(values.get(0));
+            return actual < 0 ? null : new int[] {actual};
+        }
+        return null; // non-contiguous multi-remove: leave as recorded (not produced by the recorders)
+    }
+
+    /**
+     * The corrected {@code [oldIndex, newIndex]} for a move of {@code value} against {@code list}, or {@code null} to
+     * keep the op unchanged (the value is absent). {@code oldIndex} is where the value actually sits; {@code newIndex}
+     * is clamped to the post-removal bounds, matching how the move applies.
+     */
+    private static int[] moveIndices(List<?> list, Object value, int oldIndex, int newIndex) {
+        int size = list.size();
+        int actualOld = oldIndex >= 0 && oldIndex < size && Objects.equals(list.get(oldIndex), value)
+                ? oldIndex : list.indexOf(value);
+        if (actualOld < 0) {
+            return null;
+        }
+        int actualNew = Math.min(Math.max(newIndex, 0), size - 1);
+        return new int[] {actualOld, actualNew};
+    }
+}

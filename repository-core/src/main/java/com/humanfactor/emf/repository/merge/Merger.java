@@ -126,8 +126,12 @@ public final class Merger {
         }
         Set<ModelElementId> deletedByIncoming = new LinkedHashSet<>(beforeIncoming);
         deletedByIncoming.removeAll(idSet(workspace)); // ids the incoming span removed (net of any it re-created)
+        // Re-record the kept local ops well-formed against the rebased state (spec §9.3): the same forward effect,
+        // but with old values / indices corrected to what the workspace now holds, so the committed merge package is
+        // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
+        List<AbstractOperation> rerecorded = new ArrayList<>(kept.size());
         for (AbstractOperation op : kept) {
-            op.apply(workspace);
+            rerecorded.add(MergeRerecord.normalizeAndApply(op, workspace));
         }
         for (AbstractOperation op : synthesized) {
             op.apply(workspace);
@@ -140,8 +144,9 @@ public final class Merger {
         // whole package with "delete of unknown element"). Both keep workspace == head-after-mergedPending: a dropped
         // redundant delete is a no-op on head too, and each scrub is applied to the workspace and carried in pending.
         List<AbstractOperation> reconciliation = scrubDanglingReferences(workspace);
-        List<AbstractOperation> mergedPending = new ArrayList<>(kept.size() + synthesized.size() + reconciliation.size());
-        for (AbstractOperation op : kept) {
+        List<AbstractOperation> mergedPending =
+                new ArrayList<>(rerecorded.size() + synthesized.size() + reconciliation.size());
+        for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
             if (stripped != null) {
                 mergedPending.add(stripped);

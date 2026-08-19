@@ -49,7 +49,9 @@ class MergerTest {
         assertTrue(r.isMerged());
         assertEquals(1, r.decisions().size());
         assertEquals("local", title(ws));
-        assertEquals(local, r.mergedPending());
+        // PreferLocal keeps the local edit, but re-recorded well-formed against the value it now sits on: its old value
+        // is the incoming "incoming", not the stale "orig", so the merge commit is cleanly invertible (spec §9.3).
+        assertEquals(List.of(new AttributeOperation(book, "title", "incoming", "local")), r.mergedPending());
     }
 
     @Test
