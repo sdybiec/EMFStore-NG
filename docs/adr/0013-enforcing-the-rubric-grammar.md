@@ -35,8 +35,11 @@ All four seams are realized. The validation logic lives once and is invoked at e
   artifact via `withConformanceFactory(ConformanceValidatorFactory)`: a client uploads the project's `rubric-json`
   at share (`uploadMetamodel`, ADR 0008 Option B), and the server reconstructs the validator from those stored,
   opaque bytes through the injected factory (cached per metamodel id) — so a governed project is enforced from the
-  schema that travelled with it, with no per-project registration. The remaining glue is client-side: having a
-  binding auto-upload `metamodelArtifact()` at share (today the upload is an explicit call).
+  schema that travelled with it, with no per-project registration. **Client auto-upload at share** closes the loop:
+  `BindingArtifactDistribution` (a `MetamodelDistribution.Access` over the `MetamodelBindings` registry) publishes a
+  registered binding's `metamodelArtifact()` bytes, so the existing share flow (`WorkspaceActions.shareLocal` →
+  `publishMetamodel`) ships the schema automatically — no explicit upload call. It serves the distribution-out
+  direction only; download-and-register stays a family-specific concern.
 
 ## Context
 
