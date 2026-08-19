@@ -17,13 +17,14 @@ import java.util.Set;
  * seam of ADR 0013 — applying only the <b>deterministic, convergence-safe</b> subset of the schema's constraints:
  *
  * <ul>
- *   <li><b>reference uniqueness</b> — duplicate targets are dropped (first occurrence kept), matching EMF's
- *       {@code EReference} {@code EList} and the neutral model's reference semantics (finding&nbsp;#4). This is the
- *       {@link RubricLift} dedup, now applied at the {@code Project} level so it holds however the project was built;
- *       and</li>
- *   <li><b>upper-bound clamping</b> — a multi-valued feature (reference or non-unique attribute) with more values than
- *       its declared {@code upper} is trimmed to the bound (excess dropped from the tail); a single-valued reference
- *       with more than one target is trimmed to one.</li>
+ *   <li><b>reference and unique-attribute uniqueness</b> — duplicate values are dropped (first occurrence kept): for a
+ *       reference always (matching EMF's {@code EReference} {@code EList} and the neutral model's reference semantics,
+ *       finding&nbsp;#4), and for an attribute declared {@code unique} (mirroring {@code EAttribute.isUnique}). This is
+ *       the {@link RubricLift} dedup, now applied at the {@code Project} level so it holds however the project was
+ *       built; a non-unique attribute (the default) stays a bag and keeps its duplicates; and</li>
+ *   <li><b>upper-bound clamping</b> — a multi-valued feature with more values than its declared {@code upper} is
+ *       trimmed to the bound (excess dropped from the tail); a single-valued reference with more than one target is
+ *       trimmed to one.</li>
  * </ul>
  *
  * <p>These are exactly the repairs that are safe to apply <em>before</em> a change is shared: each is a
@@ -74,7 +75,10 @@ public final class RubricNormalizer {
                 } else if (feature instanceof Attribute attribute && attribute.many()) {
                     List<Object> values = element.allMultiAttributes().get(attribute.name());
                     if (values != null) {
-                        clamp(values, attribute.upper()); // attributes are bags — clamp only, keep duplicates
+                        if (attribute.unique()) {
+                            dedup(values); // a unique attribute is a set (mirrors EAttribute.isUnique)
+                        }
+                        clamp(values, attribute.upper()); // then clamp to the declared upper bound
                     }
                 }
             }

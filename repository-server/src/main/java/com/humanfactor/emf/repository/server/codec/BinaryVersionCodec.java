@@ -343,6 +343,10 @@ public final class BinaryVersionCodec implements VersionCodec {
             for (Object value : ma.values()) {
                 writeValue(out, value);
             }
+            // Attribute uniqueness is deliberately NOT persisted here, exactly as reference uniqueness is not (above):
+            // the server applies committed spans verbatim and never re-records them, so the merge — the only reader of
+            // the flag — never sees a server-decoded op. Decoding restores the default (unique=false, a bag), and the
+            // on-disk version format and its golden fixtures stay unchanged.
         } else {
             throw new PersistenceException("unknown operation type for binary encoding: "
                     + op.getClass().getName(), null);
@@ -449,7 +453,7 @@ public final class BinaryVersionCodec implements VersionCodec {
                 for (int i = 0; i < n; i++) {
                     values.add(readValue(in));
                 }
-                return new MultiAttributeOperation(id, feature, isAdd, index, values);
+                return new MultiAttributeOperation(id, feature, isAdd, index, values); // unique defaults false (a bag)
             }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);

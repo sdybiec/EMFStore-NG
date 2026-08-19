@@ -23,6 +23,7 @@ class RubricEditorTest {
                   "title":   { "attr": "string", "required": true },
                   "color":   { "attr": "Color" },
                   "tags":    { "attr": "string", "bounds": [0, 2] },
+                  "aliases": { "attr": "string", "unique": true, "bounds": [0, 3] },
                   "author":  { "ref": "Writer" },
                   "related": { "ref": "Book", "bounds": [0, 2] } } },
                 "Writer": { "features": { "name": { "attr": "string" } } } } }""");
@@ -86,6 +87,25 @@ class RubricEditorTest {
         RubricEditException e = assertThrows(RubricEditException.class, () -> ed.addReference("b1", "related", "b4"));
         assertEquals("multiplicity", e.violation().code());
         assertEquals(List.of("b2", "b3"), related(ed), "the rejected add did not change the reference");
+    }
+
+    @Test
+    void normalizesaDuplicateAddToaUniqueAttributeButNotToaBag() {
+        RubricEditor ed = editor();
+        ModelElementId b1 = ModelElementId.fromString("b1");
+
+        // aliases is declared unique — a duplicate add is normalized away (a no-op), the attribute mirror of a unique
+        // reference add; the second "a" does not appear and does not count toward the upper bound.
+        ed.addToAttribute("b1", "aliases", "a");
+        ed.addToAttribute("b1", "aliases", "a");
+        assertEquals(List.of("a"), ed.project().element(b1).attributeValues("aliases"),
+                "the duplicate value of a unique attribute was deduped, not added");
+
+        // tags is a bag (not unique) — a duplicate accumulates.
+        ed.addToAttribute("b1", "tags", "x");
+        ed.addToAttribute("b1", "tags", "x");
+        assertEquals(List.of("x", "x"), ed.project().element(b1).attributeValues("tags"),
+                "a non-unique attribute keeps the duplicate");
     }
 
     @Test

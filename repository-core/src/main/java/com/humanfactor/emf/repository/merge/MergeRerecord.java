@@ -137,12 +137,34 @@ final class MergeRerecord {
         }
         if (op instanceof MultiAttributeOperation ma) {
             List<Object> list = element.attributeValues(f);
-            if (!ma.isAdd() && removesNothing(list, ma.index(), ma.values())) {
+            if (ma.isAdd()) {
+                List<Object> values = ma.values();
+                if (ma.unique()) {
+                    // A unique attribute (an EAttribute with isUnique, or a Rubric attribute declared unique) is a set,
+                    // so a synthesized add of a value the attribute already holds is a no-op whose reverse would remove
+                    // the existing occurrence. Already-present values are trimmed; if none remain the whole add is
+                    // dropped — the add-analogue of the double-remove drop, and the mirror of MultiReferenceOperation's
+                    // set-union. A non-unique attribute (the default, a bag) keeps every value.
+                    List<Object> absent = new ArrayList<>(values.size());
+                    for (Object v : values) {
+                        if (!list.contains(v) && !absent.contains(v)) {
+                            absent.add(v);
+                        }
+                    }
+                    if (absent.isEmpty()) {
+                        return null;
+                    }
+                    values = absent;
+                }
+                int[] ixAdd = listIndex(list, true, ma.index(), values);
+                return new MultiAttributeOperation(ma.modelElementId(), f, true, ixAdd[0], values, ma.unique());
+            }
+            if (removesNothing(list, ma.index(), ma.values())) {
                 return null;
             }
-            int[] ix = listIndex(list, ma.isAdd(), ma.index(), ma.values());
+            int[] ix = listIndex(list, false, ma.index(), ma.values());
             return ix == null ? op
-                    : new MultiAttributeOperation(ma.modelElementId(), f, ma.isAdd(), ix[0], ma.values());
+                    : new MultiAttributeOperation(ma.modelElementId(), f, false, ix[0], ma.values(), ma.unique());
         }
         if (op instanceof MapOperation mp) {
             MapValue currentOld = element.mapValues(f).get(mp.key());

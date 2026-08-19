@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,18 @@ class WireCodecTest {
                 new MultiReferenceOperation(book, "authors", true, 0, List.of(author)))).unique());
         assertFalse(((MultiReferenceOperation) roundTrip(
                 new MultiReferenceOperation(book, "authors", false, null, true, 0, List.of(author), false))).unique());
+    }
+
+    @Test
+    void multiAttributeUniquenessSurvivesTheWire() {
+        // Attribute uniqueness is per-feature and not part of equals(), so assert it directly. The default is a bag
+        // (unique=false); a schema-declared unique attribute round-trips as a set.
+        assertEquals(new MultiAttributeOperation(book, "notes", true, 0, List.of("a")),
+                roundTrip(new MultiAttributeOperation(book, "notes", true, 0, List.of("a"))));
+        assertFalse(((MultiAttributeOperation) roundTrip(
+                new MultiAttributeOperation(book, "notes", true, 0, List.of("a")))).unique(), "default is a bag");
+        assertTrue(((MultiAttributeOperation) roundTrip(
+                new MultiAttributeOperation(book, "keywords", true, 0, List.of("a"), true))).unique(), "unique survives");
     }
 
     @Test

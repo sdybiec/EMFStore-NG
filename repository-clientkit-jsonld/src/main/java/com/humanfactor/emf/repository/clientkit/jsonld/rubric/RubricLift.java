@@ -112,7 +112,16 @@ public final class RubricLift {
 
     private static Property attribute(String name, Object value, Attribute attribute) {
         List<Value> values = new ArrayList<>();
+        List<Object> seen = attribute.unique() ? new ArrayList<>() : null;
         for (Object scalar : asList(value)) {
+            // A unique attribute (declared unique, mirroring EMF's EAttribute.isUnique) is a set — a repeated value is
+            // dropped at lift, the datatype analogue of the reference dedup below. A bag (the default) keeps duplicates.
+            if (seen != null) {
+                if (seen.contains(scalar)) {
+                    continue;
+                }
+                seen.add(scalar);
+            }
             values.add(new Literal(scalar));
         }
         return new Property(name, orderedList(value, attribute.ordered()), values);

@@ -438,7 +438,8 @@ public final class WireCodec {
             }
             return Json.obj("op", "multiAttr",
                     "element", ma.modelElementId().value(), "feature", ma.featureName(),
-                    "isAdd", ma.isAdd(), "index", (long) ma.index(), "values", encoded);
+                    "isAdd", ma.isAdd(), "index", (long) ma.index(), "values", encoded,
+                    "unique", ma.unique());
         }
         throw new IllegalArgumentException("cannot encode operation type " + op.getClass());
     }
@@ -471,7 +472,8 @@ public final class WireCodec {
             case "moveAttr" -> new MAttributeMoveOperation(id(m, "element"), str(m, "feature"),
                     decodeValue(m.get("value")), intt(m, "oldIndex"), intt(m, "newIndex"));
             case "multiAttr" -> new MultiAttributeOperation(id(m, "element"), str(m, "feature"),
-                    bool(m, "isAdd"), intt(m, "index"), decodeValues(m.get("values")));
+                    bool(m, "isAdd"), intt(m, "index"), decodeValues(m.get("values")),
+                    bool(m, "unique")); // absent (pre-uniqueness records, or a bag) => false, the attribute default
             default -> throw new IllegalArgumentException("unknown operation tag: " + op);
         };
     }

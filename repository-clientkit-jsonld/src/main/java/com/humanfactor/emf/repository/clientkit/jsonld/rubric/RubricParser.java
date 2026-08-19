@@ -178,10 +178,11 @@ public final class RubricParser {
             throw new RubricException(path + " must carry exactly one of attr / ref / featureMap");
         }
         if (hasAttr) {
-            only(f, path, "attr", "many", "ordered", "required", "bounds", "default", "conflict");
+            only(f, path, "attr", "many", "ordered", "required", "unique", "bounds", "default", "conflict");
             int[] b = bounds(f, path);
             return new Attribute(name, typeRef(f.get("attr"), path + ".attr"),
-                    many(f, b), ordered(f), required(f, b), b[0], b[1], f.get("default"), conflict(f, path));
+                    many(f, b), ordered(f), required(f, b), b[0], b[1],
+                    bool(f.get("unique"), path + ".unique"), f.get("default"), conflict(f, path));
         }
         if (hasRef) {
             only(f, path, "ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict");

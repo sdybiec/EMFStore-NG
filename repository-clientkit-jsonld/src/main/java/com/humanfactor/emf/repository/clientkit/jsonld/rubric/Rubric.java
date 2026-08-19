@@ -55,9 +55,15 @@ public record Rubric(String id, String name, Map<String, String> imports,
         }
     }
 
-    /** A datatype/enum-valued attribute. {@code upper} is {@code -1} for unbounded ({@code "*"}). */
+    /**
+     * A datatype/enum-valued attribute. {@code upper} is {@code -1} for unbounded ({@code "*"}). {@code unique} mirrors
+     * EMF's {@code EAttribute.isUnique()}: a many-valued attribute is a <b>set</b> when {@code unique}, a <b>bag</b>
+     * (the default) otherwise — the per-feature switch that opts an attribute into the set-union semantics references
+     * always have (finding&nbsp;#4). It is meaningful only for a many-valued attribute.
+     */
     public record Attribute(String name, String type, boolean many, boolean ordered, boolean required,
-                            int lower, int upper, Object defaultValue, String conflict) implements Feature {}
+                            int lower, int upper, boolean unique, Object defaultValue, String conflict)
+            implements Feature {}
 
     /** A class-valued reference; {@code containment} distinguishes ownership, {@code opposite} the inverse feature. */
     public record Reference(String name, String type, boolean containment, boolean many, boolean ordered,

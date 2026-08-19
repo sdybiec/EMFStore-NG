@@ -18,6 +18,7 @@ class RubricNormalizerTest {
               "classes": {
                 "Book": { "features": {
                   "keywords": { "attr": "string", "bounds": [0, 3] },
+                  "tags":     { "attr": "string", "unique": true, "bounds": [0, 3] },
                   "primary":  { "ref": "Book" },
                   "related":  { "ref": "Book", "bounds": [0, 2] } } } } }""");
 
@@ -77,6 +78,18 @@ class RubricNormalizerTest {
 
         assertEquals(List.of("a", "a", "b"), p.element(id("b1")).attributeValues("keywords"),
                 "attributes are bags — clamped to 3, the duplicate 'a' preserved");
+    }
+
+    @Test
+    void dedupesAUniqueAttributeThenClamps() {
+        InMemoryProject p = project();
+        // tags is declared unique (a set): dedup drops the repeated 'a', then clamp trims to the upper bound of 3.
+        p.element(id("b1")).attributeValues("tags").addAll(List.of("a", "a", "b", "c", "d"));
+
+        RubricNormalizer.of(RUBRIC).repair(p);
+
+        assertEquals(List.of("a", "b", "c"), p.element(id("b1")).attributeValues("tags"),
+                "a unique attribute is deduped (one 'a') then clamped to 3");
     }
 
     @Test

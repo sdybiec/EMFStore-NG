@@ -402,8 +402,11 @@ Widening past attribute edits immediately turned up two things — the harness w
    convergent.
 
    **Decision.** Uniqueness is a **per-feature property** mirroring EMF's `isUnique()`, not a blanket neutral-model
-   stance. Multi-valued **attributes** may be non-unique (an EMF attribute can declare `unique="false"`), so their bag
-   semantics — and the whole #2a/#2b value-vs-index machinery, which they still require — are **kept unchanged**.
+   stance. Multi-valued **attributes** default to non-unique (a bag), so their bag semantics — and the whole #2a/#2b
+   value-vs-index machinery, which they still require — are **kept unchanged**; an attribute opts into set semantics
+   only when its schema declares it (`EAttribute.isUnique()`, or a Rubric attribute's `unique: true`), and the operation
+   then carries `unique=true` and set-unions at merge exactly as a reference does (the attribute mirror of this fix,
+   built out later under ADR 0013 — `MultiAttributeOperation.unique`, `MergeRerecord`, the EMF/Rubric seams).
    Multi-valued **references** are unique by default: the modeling idiom for "the same target N times" is an occurrence
    object, not a duplicate edge, and no metamodel that feeds the neutral model (EMF, and JSON-LD reference *sets*)
    wants duplicate references. Genuinely non-unique reference content (a JSON-LD mixed/ordered predicate) is the one

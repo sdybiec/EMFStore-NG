@@ -32,6 +32,8 @@ import java.util.regex.PatternSyntaxException;
  *   <li><b>reference integrity</b> — every target is present (no dangling id) and, when the declared target class is
  *       local, the target element's type is a kind of it;</li>
  *   <li><b>reference uniqueness</b> — no target appears twice (references are unique, finding&nbsp;#4);</li>
+ *   <li><b>attribute uniqueness</b> — a many-valued attribute declared {@code unique} holds no duplicate value
+ *       (mirroring {@code EAttribute.isUnique}); a non-unique attribute is a bag and is not checked;</li>
  *   <li><b>enum membership</b> — an enum-typed attribute's values are declared literals;</li>
  *   <li><b>datatype pattern</b> — a custom-datatype attribute's values match the datatype's {@code pattern}.</li>
  * </ul>
@@ -117,6 +119,11 @@ public final class RubricValidator implements ModelValidator {
     private void checkAttribute(ModelElement element, String elementId, Attribute a, List<Violation> out) {
         List<Object> values = attributeValues(element, a);
         checkMultiplicity(elementId, a.name(), a.many(), a.required(), a.lower(), a.upper(), values.size(), out);
+
+        if (a.many() && a.unique() && new HashSet<>(values).size() != values.size()) {
+            out.add(Violation.feature("duplicate-attribute", elementId, a.name(),
+                    "attribute holds a duplicate value: " + values + " (declared unique)"));
+        }
 
         EnumType enumType = rubric.enums().get(a.type());
         Datatype datatype = rubric.datatypes().get(a.type());

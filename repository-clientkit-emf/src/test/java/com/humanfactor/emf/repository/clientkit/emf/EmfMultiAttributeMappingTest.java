@@ -42,6 +42,7 @@ class EmfMultiAttributeMappingTest {
     private EClass bookClass;
     private EAttribute tags;
     private EAttribute ratings;
+    private EAttribute labels;
 
     @BeforeEach
     void setUp() {
@@ -61,12 +62,19 @@ class EmfMultiAttributeMappingTest {
         tags.setName("tags");
         tags.setEType(EcorePackage.Literals.ESTRING);
         tags.setUpperBound(-1);
+        tags.setUnique(false); // a bag (Ecore's reflective isUnique default is true, so a bag must be explicit)
         bookClass.getEStructuralFeatures().add(tags);
         ratings = f.createEAttribute();
         ratings.setName("ratings");
         ratings.setEType(EcorePackage.Literals.EINT);
         ratings.setUpperBound(-1);
         bookClass.getEStructuralFeatures().add(ratings);
+        labels = f.createEAttribute();
+        labels.setName("labels");
+        labels.setEType(EcorePackage.Literals.ESTRING);
+        labels.setUpperBound(-1);
+        labels.setUnique(true); // a unique multi-valued attribute (EDataTypeUniqueEList) — a set
+        bookClass.getEStructuralFeatures().add(labels);
 
         p.getEClassifiers().add(bookClass);
         pkg = p;
@@ -145,5 +153,25 @@ class EmfMultiAttributeMappingTest {
             op.apply(replayed);
         }
         assertEquals(mapper.toProject(resource), replayed, "replaying every recorded op reproduces the model");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void theEAttributeUniquenessIsCarriedOntoTheRecordedOperation() {
+        ResourceSet rs = mapper.newResourceSet(pkg);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("uniq.xmi"));
+        ProjectSpace ps = new ProjectSpace("p", new InMemoryProject());
+        new NotificationChangeRecorder(resource).install(ps);
+
+        EObject book = EcoreUtil.create(bookClass);
+        resource.getContents().add(book);
+        ((EList<String>) book.eGet(labels)).add("draft"); // a unique EAttribute — the op must carry unique=true
+        ((EList<String>) book.eGet(tags)).add("epic");     // a non-unique EAttribute — unique=false (a bag)
+
+        List<MultiAttributeOperation> ops = ps.pendingOperations().stream()
+                .filter(o -> o instanceof MultiAttributeOperation).map(o -> (MultiAttributeOperation) o).toList();
+        assertEquals(2, ops.size());
+        assertTrue(ops.get(0).unique(), "the unique EAttribute 'labels' is recorded as a set — the merge set-unions it");
+        assertTrue(!ops.get(1).unique(), "the non-unique EAttribute 'tags' is recorded as a bag");
     }
 }

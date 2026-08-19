@@ -165,7 +165,15 @@ precedent holds here.
   per-commit cost) and is deliberately left out of the baseline.
 
 **Neutral.**
-- Enforcement stays declarative-only until a constraint is actually wired at a seam. Notably, a `unique` flag on Rubric
-  *attributes* is intentionally **not** added yet: the neutral model has no attribute-uniqueness enforcement, so the
-  flag would read as enforced while doing nothing. It belongs next to `ordered` in the grammar and in
-  `RubricConflictPolicy` only once attribute-uniqueness is enforced end to end (see finding #4's scoping).
+- Enforcement stays declarative-only until a constraint is actually wired at a seam. The per-feature **`unique` flag on
+  Rubric attributes** is now added *with* end-to-end enforcement (it earns its place only once it does something, per
+  finding #4's scoping): `MultiAttributeOperation` carries a `unique` flag (default `false` — an attribute is a bag
+  unless declared unique, unlike a reference which is always a set); the merge set-unions a redundant same-value add on
+  a unique attribute exactly as it does for a reference; the EMF binding stamps the flag from `EAttribute.isUnique()`;
+  and the Rubric seams enforce it — dedup at lift/ingress (`RubricLift`, `RubricNormalizer`), a `duplicate-attribute`
+  violation in `RubricValidator`, and a normalize-the-duplicate guard in `RubricEditor`. It sits next to `ordered` in
+  the grammar; it does **not** touch `RubricConflictPolicy`, because uniqueness is orthogonal to the ordered/keyed
+  conflict axes — it is enforced by the operation flag and the repair/validate/edit seams, not by conflict detection.
+  (Note: EMF's reflective `isUnique()` default is `true`, so an EMF multi-valued attribute set-unions at merge unless
+  its `.ecore` declares `unique="false"` — the faithful EMF semantics, since a write-through unique `EList` would reject
+  a merge-synthesized duplicate anyway.)

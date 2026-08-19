@@ -225,15 +225,16 @@ final class NotificationTranslator {
     private void translateManyAttribute(EObject owner, EAttribute attribute, Notification n,
                                         Consumer<AbstractOperation> sink) {
         String feature = attribute.getName();
+        boolean unique = attribute.isUnique(); // a set (EDataTypeUniqueEList) vs a bag; carried so the merge set-unions
         switch (n.getEventType()) {
-            case Notification.ADD -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
-                    true, position(n), java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getNewValue()))));
+            case Notification.ADD -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature, true, position(n),
+                    java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getNewValue())), unique));
             case Notification.ADD_MANY -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
-                    true, position(n), storableList(attribute, n.getNewValue())));
-            case Notification.REMOVE -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
-                    false, position(n), java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getOldValue()))));
+                    true, position(n), storableList(attribute, n.getNewValue()), unique));
+            case Notification.REMOVE -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature, false, position(n),
+                    java.util.Collections.singletonList(EmfEnums.toStorable(attribute, n.getOldValue())), unique));
             case Notification.REMOVE_MANY -> sink.accept(new MultiAttributeOperation(ids.of(owner), feature,
-                    false, position(n), storableList(attribute, n.getOldValue())));
+                    false, position(n), storableList(attribute, n.getOldValue()), unique));
             case Notification.MOVE -> sink.accept(new MAttributeMoveOperation(ids.of(owner), feature,
                     EmfEnums.toStorable(attribute, n.getNewValue()), (Integer) n.getOldValue(), position(n)));
             default -> { /* SET/UNSET of a whole list: out of scope */ }

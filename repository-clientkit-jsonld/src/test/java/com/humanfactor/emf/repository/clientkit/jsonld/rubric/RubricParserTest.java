@@ -70,6 +70,7 @@ class RubricParserTest {
         Attribute tags = assertInstanceOf(Attribute.class, r.feature("Book", "tags").orElseThrow());
         assertTrue(tags.many());
         assertFalse(tags.ordered(), "declared ordered:false");
+        assertFalse(tags.unique(), "an attribute defaults to a bag (unique:false) unless declared unique");
 
         Reference books = assertInstanceOf(Reference.class, r.feature("Library", "books").orElseThrow());
         assertTrue(books.containment());
@@ -79,6 +80,20 @@ class RubricParserTest {
         Reference author = assertInstanceOf(Reference.class, r.feature("Book", "author").orElseThrow());
         assertEquals("Writer", author.type());
         assertEquals("authored", author.opposite());
+    }
+
+    @Test
+    void parsesTheUniqueAttributeModifier() {
+        Rubric r = RubricParser.parse("""
+                { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/u/1",
+                  "classes": { "Book": { "features": {
+                    "aliases": { "attr": "string", "unique": true, "bounds": [0, 5] },
+                    "notes":   { "attr": "string", "many": true } } } } }""");
+
+        Attribute aliases = assertInstanceOf(Attribute.class, r.feature("Book", "aliases").orElseThrow());
+        assertTrue(aliases.unique(), "declared unique:true — a set");
+        Attribute notes = assertInstanceOf(Attribute.class, r.feature("Book", "notes").orElseThrow());
+        assertFalse(notes.unique(), "no unique declaration — a bag");
     }
 
     @Test

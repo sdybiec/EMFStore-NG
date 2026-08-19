@@ -31,8 +31,9 @@ import java.util.regex.Pattern;
  *   <li><b>upper multiplicity</b> — an add that would push a multi-valued feature past its {@code upper} bound is
  *       rejected (fail-fast; at ingress the {@link RubricNormalizer} clamps instead, since bulk external data is
  *       repaired rather than refused);</li>
- *   <li><b>reference uniqueness</b> — a duplicate reference add is <b>normalized</b> (the delegate dedups), not
- *       rejected, and does not count toward the upper bound.</li>
+ *   <li><b>reference and unique-attribute uniqueness</b> — a duplicate add to a unique reference (always) or to an
+ *       attribute declared {@code unique} is <b>normalized</b> (skipped), not rejected, and does not count toward the
+ *       upper bound; a non-unique attribute is a bag and admits duplicates.</li>
  * </ul>
  *
  * <p><b>Scope.</b> Guards apply to edits made <em>through this facade</em> on features of a locally-declared class; an
@@ -75,14 +76,24 @@ public final class RubricEditor {
         editor.setLiteral(nodeId, feature, value);
     }
 
-    /** Adds a value to a multi-valued datatype attribute, rejecting a bad value or an add past the upper bound. */
+    /**
+     * Adds a value to a multi-valued datatype attribute, rejecting a bad value or an add past the upper bound. When the
+     * attribute is declared {@code unique}, a duplicate value is <b>normalized</b> away (skipped, a no-op) and does not
+     * count toward the upper bound — the attribute mirror of {@link #addReference} on a unique reference; a non-unique
+     * attribute (a bag) always adds.
+     */
     public void addToAttribute(String nodeId, String feature, Object value) {
-        attributeFeature(nodeId, feature).ifPresent(a -> {
+        Optional<Attribute> declared = attributeFeature(nodeId, feature);
+        if (declared.isPresent()) {
+            Attribute a = declared.get();
             checkAttributeValue(nodeId, a, value);
             ModelElement owner = editor.node(nodeId);
-            int current = owner == null ? 0 : owner.attributeValues(feature).size();
-            rejectIfOverUpper(nodeId, feature, current, a.upper());
-        });
+            List<Object> current = owner == null ? List.of() : owner.attributeValues(feature);
+            if (a.unique() && current.contains(value)) {
+                return; // already a member of the set — a no-op on a unique attribute (normalize, don't reject)
+            }
+            rejectIfOverUpper(nodeId, feature, current.size(), a.upper());
+        }
         editor.addLiteral(nodeId, feature, value);
     }
 

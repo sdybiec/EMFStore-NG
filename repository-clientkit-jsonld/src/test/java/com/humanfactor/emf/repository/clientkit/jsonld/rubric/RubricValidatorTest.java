@@ -28,6 +28,7 @@ class RubricValidatorTest {
                   "color":   { "attr": "Color" },
                   "isbn":    { "attr": "Isbn" },
                   "tags":    { "attr": "string", "bounds": [0, 2] },
+                  "aliases": { "attr": "string", "unique": true, "bounds": [0, 5] },
                   "author":  { "ref": "Writer", "required": true },
                   "related": { "ref": "Book", "many": true } } },
                 "Writer": { "features": { "name": { "attr": "string" } } } } }""");
@@ -110,6 +111,19 @@ class RubricValidatorTest {
         p.element(id("b1")).references("related").add(id("b1")); // same target twice
         List<Violation> v = validate(p);
         assertTrue(codes(v).contains("duplicate-reference"), "a repeated reference target is flagged");
+    }
+
+    @Test
+    void flagsDuplicateValueOfAUniqueAttributeButNotABag() {
+        InMemoryProject p = conforming();
+        p.element(id("b1")).attributeValues("aliases").addAll(List.of("a", "a")); // unique attribute, repeated value
+        assertTrue(codes(validate(p)).contains("duplicate-attribute"), "a repeated value of a unique attribute is flagged");
+
+        InMemoryProject q = conforming();
+        q.element(id("b1")).attributeValues("tags").add("x"); // tags already holds ["x","y"] — a bag now ["x","y","x"]
+        // tags is not unique, so a repeated value is not a duplicate-attribute violation (it is over the upper bound of 2,
+        // which is the only thing flagged here).
+        assertEquals(Set.of("multiplicity"), codes(validate(q)));
     }
 
     @Test

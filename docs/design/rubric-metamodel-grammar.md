@@ -160,6 +160,7 @@ Shared modifiers, with defaults chosen to match Vellum's operation model:
 |---|---|---|---|
 | `many` | both | `false` | single- vs multi-valued. Multi-valued **attributes** are legal (Vellum has `MultiAttributeOperation`) |
 | `ordered` | many | `true` | ordered ⇒ operations carry an index and a `move`; `false` ⇒ set semantics. Vellum's default is ordered, and JSON arrays are ordered — so the default needs no inversion |
+| `unique` | attribute | `false` | mirrors EMF's `EAttribute.isUnique()`: a **set** (no duplicate values) when `true`, a **bag** (the default) otherwise. Opts a many-valued attribute into the set-union semantics references always have — enforced at ingress (dedup), edit-time (skip the duplicate), validation (`duplicate-attribute`), and the merge (a redundant same-value add is dropped, mirroring reference uniqueness / finding #4). A reference is always unique, so this is an attribute-only knob |
 | `required` | both | `false` | lower bound ≥ 1 |
 | `bounds` | both | derived | `[lower, upper]`, `upper` an integer or `"*"`; overrides `many`/`required` when both are given |
 | `default` | attribute | none | value applied when the instance omits the feature |
