@@ -179,3 +179,10 @@ The reference Tier A frontend. This family has its own sub-index:
 ## Testing
 
 - **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
+- **[offline-torture-test-harness.md](offline-torture-test-harness.md)** — *An offline multi-user torture / stress
+  test harness* (proposed). Options and considerations for a configurable, EMF-command-driven harness that stresses
+  the offline client and server across eight axes (op-type variety, interleaving, offline↔online, divergence depth,
+  merge policy, access patterns, crash/recovery, scale): the pluggable substrate (in-process → EMF → HTTP-loopback →
+  JDBC fleet), the neutral-vs-EMF driver equality as a free oracle, the logical-scheduler + replay/shrink model, the
+  layered oracle (convergence, serial-replay reference, the INV-*/algebra/detector-agreement checks), and the
+  determinism seams (hand-driven connectivity/clock/admission) that keep it flake-free.

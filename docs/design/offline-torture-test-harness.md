@@ -1,0 +1,240 @@
+# An offline multi-user torture / stress test harness
+
+**Status:** proposed (design note). Nothing built yet — this records the options and the seams a harness would
+stand on. Its whole substrate already exists as headless, injectable pieces (the offline-first client runtime,
+the operation algebra, the conflict/merge engine, the in-process server), and several existing tests are two-thirds
+of the way there ([`ConcurrencyInvariantTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/server/ConcurrencyInvariantTest.java),
+[`TwoClientSyncTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/TwoClientSyncTest.java),
+the [harvest](emfstore-test-harvest.md) corpus). This note names what to reuse and what to add.
+
+**Related:** [emfstore-test-harvest.md](emfstore-test-harvest.md) (the difficulty corpus a harness seeds from),
+[vellum-offline-client.md](vellum-offline-client.md) / [ADR 0006](../adr/0006-offline-first-client-architecture.md)
+(the offline-first runtime being tortured), [reservation-conflict-detection.md](reservation-conflict-detection.md)
+and [customizing-conflict-detection.md](customizing-conflict-detection.md) (the conflict engine and its policy seams),
+[join-merge-policy-seam.md](join-merge-policy-seam.md) (convergent merge). The master spec §8 (conflict) / §9 (merge)
+state the axioms the oracle checks.
+
+---
+
+## What "torture" has to mean
+
+A harness earns its keep by letting each of **eight axes** be dialed independently:
+
+1. **Operation-type variety** — every op in the `repository-core` catalog: `AttributeOperation`,
+   `MultiAttributeOperation` + `MAttributeMoveOperation`, `SingleReferenceOperation`, `MultiReferenceOperation` +
+   `MReferenceMoveOperation`, `MapOperation`, `FeatureMapOperation` + `FeatureMapMoveOperation`,
+   `CreateDeleteOperation`, and `CompositeOperation` nesting.
+2. **Concurrency / interleaving** — many clients touching the same element / feature / index.
+3. **Offline ↔ online transitions** — diverge while partitioned, then reconnect-and-drain.
+4. **Divergence depth** — 1 vs 1000 pending ops before a sync.
+5. **Merge policy** — `PreferLocalPolicy` / `JoinMergePolicy` / `TimeBasedLwwPolicy` / `InteractiveMergePolicy` /
+   `AbortOnHardConflictPolicy`.
+6. **Access patterns** — share, checkout, commit, update, `sync` (locked), history/tags, ACL, blobs/files,
+   presence, auto-update admission, quotas / rate limits, branches.
+7. **Crash / recovery** — durable pending-log replay mid-flight.
+8. **Scale / soak** — thread count, rounds, model size, run duration.
+
+The two hard problems are the two hard problems of any fuzzer: **a reproducible workload** and **a correctness
+oracle**. Everything below serves those.
+
+## The one enabling fact
+
+Vellum's transport-agnostic seam is `RepositoryEndpoint`
+([`repository-core/.../api/RepositoryEndpoint.java`](../../repository-core/src/main/java/com/humanfactor/emf/repository/api/RepositoryEndpoint.java)),
+and `RepositoryService(new InMemoryPersistenceProvider())` implements it. **Many client
+`SynchronizationController`s can point at one in-process server with zero networking** — exactly what
+`TwoClientSyncTest` and `OfflineReconnectSyncTest` do. A deterministic correctness harness needs no HTTP at all;
+the wire is one optional substrate, not the foundation.
+
+---
+
+## Option 1 — the substrate
+
+The biggest choice. Make it a pluggable backend and run the *same scenario* against each tier:
+
+| Tier | Substrate | Exercises | Cost / determinism |
+|---|---|---|---|
+| **A — in-process direct SDK** | one `RepositoryService` + N × (`ProjectSpace` + `SynchronizationController` + recorder) | op algebra, conflict detection, merge, offline / divergence, crash-recover | fastest, fully deterministic — **the default engine** |
+| **B — EMF-driven** | Tier A, but edits go through an EMF recorder on an `XMIResource` | the notification → operation translator itself | slightly slower; the "EMF-command-driven" requirement lives here |
+| **C — HTTP / Jetty loopback** | `RepositoryHttpServer` / `JettyHttpServer` on port 0 + `RepositoryHttpClient` per client | wire codecs, SSE auto-update, sessions / re-auth, rate limits | real I/O; async-flaky |
+| **D — JDBC fleet** | `Cluster.of(Backend.JDBC)` — 4 `RepositoryService`s over one H2 datasource with `JdbcCommitCoordinator` / `JdbcLockStore` | cross-node commit coordination, lock contention, exactly-once | slowest; the real distributed tier |
+
+`ConcurrencyInvariantTest` already parameterizes `IN_MEMORY` vs `JDBC` with `@EnumSource(Backend.class)` and its
+inner `Cluster implements AutoCloseable` — **extend that, don't reinvent it.**
+
+> **Caveat.** The pre-built clientkit sync wiring — `ControllerSyncGateway`, `OutboxPusher.ProjectSource` — is typed
+> to the *concrete* `RepositoryHttpClient`, not the `RepositoryEndpoint` interface. So Tier A should drive
+> `SynchronizationController` directly (as the in-process tests do) and reserve `ControllerSyncGateway` for Tier C.
+
+## Option 2 — how the harness drives edits ("EMF-command-driven")
+
+Two drivers produce the **identical operation stream**, and that equality is itself a free oracle:
+
+- **Neutral driver — `ApiChangeRecorder`** on a `ProjectSpace`. Its seven mutators
+  (`create` / `delete` / `setAttribute` / `setSingleReference` / `addToReference` / `removeFromReference` /
+  `moveReference`) map 1:1 onto the operation catalog, no EMF runtime, and the caller supplies `ModelElementId`s so
+  identity is controllable. Fastest, most deterministic.
+- **EMF driver.** `NotificationChangeRecorder` (ordinary `eSet` / `EList` edits translated by
+  `NotificationTranslator`), or — to honor *command*-driven literally —
+  **`CommandStackChangeRecorder`**, where one EMF `Command` = one `CompositeOperation`. `TransactionalChangeRecorder`
+  records the *net* change of a transaction (coalescing + `Canonization`).
+
+**Design move — edit intents.** Define the workload as abstract **edit intents** (seed → a stream of "set feature F
+on E to V", "move child i→j", "add contained child", …). Have *both* drivers realize the same intent stream, and
+assert the two pending op-streams are equal after `Canonization.canonize`. That turns "torture the sync engine" into
+*also* "differentially test the EMF notification translator" — high value, since feature-map / multi-attribute MOVE
+bugs have historically hidden there (see the [feature-map MOVE drop](emfstore-test-harvest.md) history).
+
+**Coverage.** Weight the generator across the full catalog and seed the *shapes* from the existing difficulty
+corpus: the topology metamodel
+[`topology.ecore`](../../repository-integration-tests/src/test/resources/models/topology.ecore) (1:1 / 1:N / N:M
+opposites + containment) and
+[`HarvestSupport`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/harvest/HarvestSupport.java)
+(the EMFStore-harvested edge cases with known HARD/SOFT/NONE severities).
+[`GutenbergFixture.applyEdits(recorder, count, seed)`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/client/GutenbergFixture.java)
+is a ready-made seeded edit-mix to extend. Respect the "storable value" constraint (scalars / enum-names /
+factory-strings) for attribute / map / feature-map values.
+
+## Option 3 — the concurrency & interleaving model
+
+Want **both**, in this priority:
+
+- **3a. Logical scheduler (primary).** Single JVM thread; a seeded scheduler interleaves *client steps* (edit /
+  commit / update / go-offline / reconnect / crash). Deterministic, replayable, **shrinkable** — this is where you
+  find *and reproduce* correctness bugs. Drive every time-like input by hand (Option 5) so there is nothing to be
+  flaky about.
+- **3b. Real multi-thread contention (opt-in).** The `ConcurrencyInvariantTest` pattern — a fixed pool + a
+  `CyclicBarrier` lining all clients on one base so they fire together. This exercises genuine
+  commit-coordinator / lock races the logical scheduler cannot. Less deterministic; gate it, and on failure capture
+  the seed + thread trace.
+
+**Replay + shrinking** is the single highest-leverage feature: on failure, persist the seed and the realized
+edit/schedule log; a shrinker that drops steps and re-checks the invariant turns a 10,000-op failure into a minimal
+repro.
+
+## Option 4 — the oracle (what makes it a *test*, not a load generator)
+
+Vellum hands you an unusually rich oracle set; layer them:
+
+- **Convergence (headline).** After all clients drain to a common head with empty pending, every client's `Project`
+  must `equals` a fresh `checkout(head)`. `InMemoryProject` has value-equality + deep `copy()`. Grounded in
+  `TwoClientSyncTest`.
+- **Reference model.** The server linearizes commits (one wins per round, contiguous single-parent chain), so the
+  expected converged state = replaying the accepted `ChangePackage`s in version order onto the base. Compare the
+  distributed run to that serial replay.
+- **Server invariants** (from `ConcurrencyInvariantTest`): INV-1 no lost update (`assertContiguous` version chain),
+  INV-2 exactly-once under a repeated `CommitToken`, INV-3 single lock holder, INV-4 durable-workspace isolation.
+- **Algebra axioms** (from
+  [`AlgebraAxiomsTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/operation/AlgebraAxiomsTest.java)):
+  `reverse().reverse() == op`; `(m + o) + o⁻¹ == m`; and **abort leaves the workspace byte-identical**
+  (`MergerTest`).
+- **Detector self-agreement** (from
+  [`ReservationConflictDetectorTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/conflict/ReservationConflictDetectorTest.java)):
+  `conflicts(a,b) == conflicts(b,a)` (symmetry), and pairwise ≡ reservation-indexed ≡ brute-force — free to assert
+  on every generated op pair.
+- **Canonicalization idempotence:** `canonize(canonize(x)) == canonize(x)`; and canonize-both-sides must not change
+  the merge outcome versus raw.
+- **Policy-specific:** keyed-uniqueness never yields two same-key elements post-merge; join features reach the
+  semilattice LUB regardless of arrival order (`JoinMergePolicyTest` samples the laws).
+- **Differential agreements:** neutral-driver vs EMF-driver op streams (Option 2); Tier-A vs Tier-C (fake-vs-HTTP)
+  via the testkit `*Contract` classes; wire-codec round-trips (`WireCodecTest`).
+
+> **Consideration.** `unordered` features and mis-declared joins *lower* severity **by the author's assertion** — a
+> "conflict that wasn't caught" under an unordered feature may be correct policy, not a bug. The oracle must know the
+> configured `FeatureConflictPolicy` / `FeatureJoins` to grade correctly, so policy is part of the scenario spec,
+> never hard-coded.
+
+## Option 5 — determinism & reproducibility (make-or-break)
+
+Everything the runtime reads as "time" or "environment" is an injectable seam. Drive them by hand; never start the
+daemons:
+
+- **Connectivity** —
+  [`ConnectivityMonitor(Reachability probe, initial)`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/net/ConnectivityMonitor.java)
+  with a fake probe; flip via `reportUnreachable()` / `reportReachable()` / `checkNow()`. Do **not** call
+  `startHeartbeat`.
+- **Sync draining** — `SyncEngine(monitor, pusher, Runnable::run)`: a synchronous executor makes drains
+  deterministic (the `SyncEngineTest` pattern).
+- **Auto-update** — feed `AutoUpdater` a fake `RemoteCommitNotifier` and hand it `VersionEvent`s directly; control
+  "mid-edit" via a hand-driven `EditActivity` feeding `DeferWhileDirtyGuard` / `IdleOnlyGuard` (the idle threshold is
+  constructor-injected).
+- **Time / LWW** — `LogMessage` takes an explicit `Instant`; the Tier-B `Merger` overload takes commit timestamps.
+  Supply them from the scenario, not the wall clock.
+- **Identity** — supply `ModelElementId`s (or `deriveFrom(parent, discriminator)`) instead of `ModelElementId.create()`'s
+  random UUID, or the converged-state comparison becomes non-deterministic.
+- **Iteration order** — stay on the `LinkedHashMap`-backed core structures; watch for stray `HashSet` / `HashMap` in
+  harness code.
+
+Follow the established gating conventions: `-Dvellum.stress=true` (crank threads/rounds) and `@EnabledIfSystemProperty`
+for long runs; add a `-Dvellum.torture.seed` so a CI failure prints a one-line reproducer. **The intermittent
+`PresenceOverJettyTest` timeout is the cautionary tale** — anything waiting on a real async deadline eventually goes
+red under load, so keep the correctness engine off wall-clocks entirely and confine timing to the opt-in Tier-C / 3b
+variants.
+
+## Option 6 — the configurability surface
+
+A `ScenarioSpec` (fluent builder now; YAML/JSON later for data-driven suites) with knobs: client count, rounds /
+duration, **op-type weights**, metamodel + dataset (`topology.ecore` / `GutenbergModel.generate(...)` size),
+**conflict rate** (`AlwaysConflictDetection` vs `FineGrainedConflictDetection`), **merge policy**, **feature policy**
+(`FeatureConflictPolicy` ordered/unordered/keyed + `FeatureJoins`), P(offline), P(crash-restart), **substrate**
+(Tier A/B/C/D), admission guard, and the scale / gating knobs. A seed fixes the whole run.
+
+---
+
+## Recommended shape
+
+A small harness *library* in `repository-integration-tests` under a new `it/torture/` package, reusing
+`HarvestSupport`, `GutenbergFixture`, and the `Cluster` / `ConcurrencyInvariantTest` patterns rather than greenfield:
+
+1. **`ScenarioSpec`** — seeded, fully configurable → a deterministic stream of edit intents + a schedule.
+2. **`ClientActor`** — `ProjectSpace` (durability on via `enableDurability` / `recover`) + a recorder (neutral *or*
+   EMF) + `SynchronizationController` + hand-driven `ConnectivityMonitor` / `SyncEngine` / `AutoUpdater`.
+3. **`Backend`** — pluggable in-process / HTTP-loopback / JDBC-fleet.
+4. **`LogicalScheduler`** (default) interleaving actor steps from the seed; opt-in `BarrierRunner` for real
+   contention.
+5. **`Oracle`** — convergence + serial-replay reference + the INV-* / algebra / detector-agreement / codec checks,
+   policy-aware.
+6. **Replay + shrink** on failure; emit the seed, the op log, and a `DiagnosticsRecorder` trace.
+
+**Build order.** Start at Tier A + logical scheduler + convergence / serial-replay oracle (highest bug-yield per
+line), then layer in offline / crash, then Tier C/D and real-thread contention as gated stress tiers. Keep it
+**distinct from the existing `-Dvellum.bench` throughput tier** — this harness answers "did we stay *correct* under
+chaos," not "how fast."
+
+## Concrete per-client wiring (Tier A)
+
+```
+Project project            = new InMemoryProject();                 // or an EmfProject via EmfModelMapper
+ProjectSpace space         = new ProjectSpace(id, project, checkoutVersion);
+space.enableDurability(tmpDir);                                     // crash/restart torture
+ApiChangeRecorder recorder = new ApiChangeRecorder(...); recorder.install(space);
+SynchronizationController c = new SynchronizationController(
+        sharedRepositoryService, space, Branch.DEFAULT,
+        new FineGrainedConflictDetection(), clientId);             // one shared server for all clients
+
+ConnectivityMonitor net    = new ConnectivityMonitor(fakeProbe, ONLINE);
+SyncEngine engine          = new SyncEngine(net, pusher, Runnable::run);   // synchronous, deterministic
+AutoUpdater auto           = new AutoUpdater(id, branch, gateway, fakeNotifier)
+                                 .withAdmission(new DeferWhileDirtyGuard(), editActivity);
+```
+
+Share one `RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus)` across every client. Flip
+`net.reportUnreachable()` / `reportReachable()` to partition; feed `fakeNotifier` a `VersionEvent` to trigger
+auto-update; simulate a crash by discarding the actor and calling
+`ProjectSpace.recover(dir, service.checkoutVersion(id, cachedBase).project())`. Nothing is asynchronous unless you
+choose Tier C / mode 3b.
+
+## Risks & considerations
+
+- **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
+  daemon-free; the async tiers are opt-in and separately gated.
+- **Non-determinism sources to close:** random `ModelElementId`s, `HashMap` iteration order, background heartbeats /
+  pollers, real timers.
+- **Distinguish genuine bugs from policy.** `unordered` / join declarations legitimately suppress conflicts; grade
+  against the configured policy.
+- **Soak-specific failure modes** (leaks, unbounded pending logs, snapshot growth) need a long-duration mode with
+  memory/size assertions, separate from the fast correctness loop.
+- **The `ControllerSyncGateway` HTTP-typing caveat** (Option 1) — drive `SynchronizationController` directly in Tier
+  A.
+- **Correctness ≠ performance.** The `-Dvellum.bench` classes already own throughput/latency; this harness owns
+  correctness-under-chaos. Keep the two tiers and their gating properties separate.
