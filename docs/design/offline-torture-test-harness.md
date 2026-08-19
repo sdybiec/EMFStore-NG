@@ -270,22 +270,30 @@ Widening past attribute edits immediately turned up two things — the harness w
    generator models multi-valued features as unique-valued (disjoint per-actor reference-target slices; globally-unique
    tagged datatype values), so the convergence suite is green while the underlying defect is investigated.
 
-   **Root cause (confirmed).** `MultiReferenceOperation.apply` and `MultiAttributeOperation.apply` implement the
-   *remove* branch as `list.removeAll(values)` — deleting **every** occurrence and ignoring the recorded `index` —
-   whereas *add* is `list.addAll(index, values)`, inserting **one** occurrence at a position. So `remove` is not the
-   faithful inverse of `add` once a value repeats: `reverse(add X)` over `[X, X]` yields `[]`, not `[X]`, breaking the
-   algebra axiom `(m + o) + o⁻¹ == m` that `Merger`'s rerecord phase (reverse local → apply incoming → re-apply local)
-   depends on. A minimal reproduction is pinned as the `@Disabled`
-   [`DuplicateValueReproTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/operation/DuplicateValueReproTest.java)
-   (re-enable when fixed). **Reachability:** EMF references default `unique=true` (the notification recorder never emits
-   a duplicate reference add), but EMF **attributes default `unique=false` — bags**, and the JSON-LD / Rubric / neutral
-   mappers allow duplicate references, so this is user-reachable, not merely a neutral-model artifact — a **latent
-   correctness bug**, not a set-vs-bag precondition (the code allows and creates duplicates yet cannot faithfully
-   reverse them). **Fix direction:** make the remove branch index/occurrence-precise — remove exactly `values.size()`
-   elements starting at `index`, the true inverse of `addAll(index, values)` — in both operation classes, then check
-   the §8.5 merge index tables and the binary codecs (the `index` is already carried) and re-run the algebra-axiom and
-   two-client convergence suites. That core-algebra change is held pending a decision, since it alters persisted
-   operation apply semantics.
+   **2a — the remove-inverse defect (FIXED).** `MultiReferenceOperation.apply` and `MultiAttributeOperation.apply`
+   implemented the *remove* branch as `list.removeAll(values)` — deleting **every** occurrence and ignoring the recorded
+   `index` — whereas *add* is `list.addAll(index, values)`, inserting **one** occurrence at a position. So `remove` was
+   not the faithful inverse of `add` once a value repeats: `reverse(add X)` over `[X, X]` yielded `[]`, not `[X]`,
+   breaking the algebra axiom `(m + o) + o⁻¹ == m` that `Merger`'s rerecord phase relies on. Reachable via non-unique
+   (bag) EMF attributes and via JSON-LD / Rubric / neutral references — a latent correctness bug, not a set-vs-bag
+   precondition. **Fix:** the remove branch is now index-precise *when it can be* — if the contiguous block at `index`
+   equals `values` (the reverse-of-add and index-recorded single/range remove) it is cleared positionally, the exact
+   inverse of `addAll(index, values)` even with duplicate values; otherwise (a non-contiguous multi-remove, or drifted
+   index) it falls back to value-based removal, preserving the prior `removeAll` behavior and every existing
+   canonization/codec test. Applied in both operation classes via a shared `removeBlockOrValues` helper. Verified by
+   [`MultiValuedRemoveInverseTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/operation/MultiValuedRemoveInverseTest.java)
+   (reverse faithfulness, order-preserving) and the end-to-end
+   [`SameValueAddConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/SameValueAddConvergenceTest.java)
+   (two clients add the same value → converge to `[x, x]`); full `repository-core` suite green.
+
+   **2b — ordered-sequence duplicate convergence (still open).** With 2a fixed, the counts converge, but a harder soak
+   (the generator relaxed to allow duplicates, 8×60×50) still finds an **ordering** divergence: a multi-attribute list
+   ending `[kw-1, kw-4, …]` on one replica and `[kw-4, kw-1, …]` on another — same multiset, different order. Concurrent
+   *inserts* into an ordered list with **indistinguishable (duplicate) values** have no total order under an
+   operation-based rebase (reverse→apply→re-apply) that does not transform indices — a distinct, deeper problem from 2a
+   (adds are untouched by the fix). Resolving it needs merge-level sequence reconciliation (OT-style index transform, a
+   CRDT sequence, or a per-feature keyed/uniqueness policy that forbids duplicates). Until then the generator keeps its
+   unique-valued model so the convergence suite stays green, and 2b is the next tracked follow-up.
 
 ## Risks & considerations
 

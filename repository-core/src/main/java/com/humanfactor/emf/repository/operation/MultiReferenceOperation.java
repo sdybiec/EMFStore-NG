@@ -58,11 +58,29 @@ public class MultiReferenceOperation extends ReferenceOperation {
             return;
         }
         List<ModelElementId> ref = element.references(featureName);
+        int i = Math.min(Math.max(index, 0), ref.size());
         if (isAdd) {
-            int i = Math.min(Math.max(index, 0), ref.size());
             ref.addAll(i, values);
         } else {
-            ref.removeAll(values);
+            removeBlockOrValues(ref, i, values);
+        }
+    }
+
+    /**
+     * Removes {@code values} from {@code ref}. When the contiguous block at {@code index} equals {@code values} — the
+     * shape a {@link #reverse() reverse}-of-add and an index-recorded single/range remove take — it is cleared
+     * <b>positionally</b>, so the remove is the exact inverse of the index-based add even when a value repeats in the
+     * list (the property operation-based merge convergence needs). Otherwise (a non-contiguous multi-remove, or an
+     * index that no longer lines up) it falls back to removing one occurrence of each value.
+     */
+    static <E> void removeBlockOrValues(List<E> list, int index, List<E> values) {
+        int end = Math.min(index + values.size(), list.size());
+        if (list.subList(index, end).equals(values)) {
+            list.subList(index, end).clear();
+        } else {
+            for (E value : values) {
+                list.remove(value);
+            }
         }
     }
 

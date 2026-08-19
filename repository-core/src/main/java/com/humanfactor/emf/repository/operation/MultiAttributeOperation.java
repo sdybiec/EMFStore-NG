@@ -52,11 +52,13 @@ public class MultiAttributeOperation extends FeatureOperation {
             return;
         }
         List<Object> list = element.attributeValues(featureName);
+        int i = Math.min(Math.max(index, 0), list.size());
         if (isAdd) {
-            int i = Math.min(Math.max(index, 0), list.size());
             list.addAll(i, values);
         } else {
-            list.removeAll(values);
+            // Index-precise when the block at index matches (the reverse-of-add case, faithful even with duplicate
+            // values, so merge converges); value-based fallback otherwise. See MultiReferenceOperation.
+            MultiReferenceOperation.removeBlockOrValues(list, i, values);
         }
     }
 
