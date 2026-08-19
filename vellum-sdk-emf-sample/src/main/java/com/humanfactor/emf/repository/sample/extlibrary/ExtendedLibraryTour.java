@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.sample.extlibrary;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ApiChangeRecorder;
+import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
@@ -10,9 +12,13 @@ import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
+import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Version;
@@ -126,8 +132,8 @@ public final class ExtendedLibraryTour {
         boolean converged = head.equals(ada.state()) && head.equals(bob.state());
         say("   convergence: both replicas equal the server head → " + converged);
 
-        // Scenes 5–10. Scene 7 (do/undo) is fully wired; the rest are scaffolded with pointers.
-        conflictResolutionScene();
+        // Scenes 5–10. Scenes 5 (conflict) and 7 (do/undo) are fully wired; the rest are scaffolded with pointers.
+        conflictResolutionScene(server);
         liveAutoUpdateScene();
         doUndoScene(server);
         attachmentsScene();
@@ -269,12 +275,94 @@ public final class ExtendedLibraryTour {
 
     // ---- Scenes 5–10: scaffolded, with pointers to the design note and the existing example each mirrors -----------
 
-    private void conflictResolutionScene() {
-        todo("5. Conflict resolution",
-                "Drive two clients to the same b0.title offline; after update() returns CONFLICT, inspect "
-                        + "SynchronizationController.previewUpdate() / the kit SyncGateway.conflicts(), then resolve the "
-                        + "same inbox under PreferLocalPolicy, PreferIncomingPolicy, and an InteractiveMergePolicy via a "
-                        + "MergeSession (accept-local / accept-incoming per row). See it/example/ConflictResolutionSyncTest.");
+    /**
+     * Conflict detection and resolution (spec §8, §9). Two clients edit the same {@code Book.title} offline;
+     * {@link FineGrainedConflictDetection} (per element <em>and feature</em>) tells a genuine collision apart from
+     * coexisting edits. The scene shows a plain {@code update()} <em>reporting</em> the collision and leaving the
+     * workspace untouched, then resolving the same collision three ways: keep-local ({@link PreferLocalPolicy}),
+     * take-incoming ({@link PreferIncomingPolicy}), and — across two independent collisions in one update — an
+     * {@link InteractiveMergePolicy} that answers each decision on its own. The conflict machinery is at the operation
+     * level and driver-agnostic, so this drives it through the neutral {@link ApiChangeRecorder} over the same
+     * write-through {@link EmfProject} models the rest of the tour edits with EMF — a focused, suspend-free view.
+     * Mirrors {@code it/example/ConflictResolutionSyncTest}.
+     */
+    private void conflictResolutionScene(RepositoryService server) {
+        ModelElementId b0 = ModelElementId.fromString("b0");
+        ModelElementId b1 = ModelElementId.fromString("b1");
+        ModelElementId b2 = ModelElementId.fromString("b2");
+
+        // (a) Detect, then keep-local. Ada and Bob both retitle b2; Ada commits, Bob's plain update reports CONFLICT,
+        //     then Bob resolves keeping his edit and commits.
+        ConflictClient ada = conflictClient("Ada", server);
+        ConflictClient bob = conflictClient("Bob", server);
+        ada.recorder().setAttribute(b2, "title", "Dune (Ada's cut)");
+        require(ada.controller().commit(log("Ada", "retitle b2")).status() == CommitResult.Status.COMMITTED,
+                "Ada committed her retitle");
+        bob.recorder().setAttribute(b2, "title", "Dune (Bob's cut)");
+        require(bob.controller().update().status() == UpdateResult.Status.CONFLICT,
+                "Bob's plain update detects the same-feature collision");
+        require("Dune (Bob's cut)".equals(bob.project().element(b2).getAttribute("title")),
+                "a plain update leaves Bob's workspace exactly as it was");
+        require(bob.controller().update(new PreferLocalPolicy()).status() == UpdateResult.Status.MERGED,
+                "keep-local merges the collision");
+        require("Dune (Bob's cut)".equals(bob.project().element(b2).getAttribute("title")),
+                "Bob's edit is kept through the merge");
+        require(bob.controller().commit(log("Bob", "keep my title")).status() == CommitResult.Status.COMMITTED,
+                "Bob committed the kept edit");
+
+        // (b) Take-incoming. A fresh pair collides on b1; the loser takes the incoming value and has nothing to commit.
+        ConflictClient cara = conflictClient("Cara", server);
+        ConflictClient dan = conflictClient("Dan", server);
+        cara.recorder().setAttribute(b1, "title", "Minimalism (Cara's cut)");
+        cara.controller().commit(log("Cara", "retitle b1"));
+        dan.recorder().setAttribute(b1, "title", "Minimalism (Dan's cut)");
+        require(dan.controller().update(new PreferIncomingPolicy()).status() == UpdateResult.Status.MERGED,
+                "take-incoming merges the collision");
+        require("Minimalism (Cara's cut)".equals(dan.project().element(b1).getAttribute("title")),
+                "the incoming edit won; Dan's was dropped");
+        require(dan.controller().commit(log("Dan", "nothing to commit")).status() == CommitResult.Status.NOTHING_TO_COMMIT,
+                "the loser has nothing left to commit");
+
+        // (c) Interactive. Two independent collisions in one update, resolved differently: keep mine on b0, take theirs
+        //     on b2 — the per-conflict choice a merge UI gives a user, which no single blanket policy expresses.
+        ConflictClient eve = conflictClient("Eve", server);
+        ConflictClient finn = conflictClient("Finn", server);
+        eve.recorder().setAttribute(b0, "title", "E-b0");
+        eve.recorder().setAttribute(b2, "title", "E-b2");
+        eve.controller().commit(log("Eve", "retitle b0 and b2"));
+        finn.recorder().setAttribute(b0, "title", "F-b0");
+        finn.recorder().setAttribute(b2, "title", "F-b2");
+        InteractiveMergePolicy interactive = new InteractiveMergePolicy(decision -> {
+            ModelElementId element = decision.localOperations().get(0).modelElementId();
+            return element.equals(b0) ? MergeChoice.ACCEPT_LOCAL : MergeChoice.ACCEPT_INCOMING;
+        });
+        require(finn.controller().update(interactive).status() == UpdateResult.Status.MERGED,
+                "the interactive merge resolves both collisions");
+        require(interactive.presented().size() == 2, "two independent decisions were raised, one per colliding book");
+        require("F-b0".equals(finn.project().element(b0).getAttribute("title")), "b0: Finn kept his local title");
+        require("E-b2".equals(finn.project().element(b2).getAttribute("title")), "b2: Finn took the incoming title");
+        finn.controller().commit(log("Finn", "split outcome"));
+
+        say("5. Conflict resolution — detected a same-feature collision, then resolved it keep-local, take-incoming, "
+                + "and per-conflict (interactive: kept b0, took b2)");
+    }
+
+    /** A conflict-scene client: a write-through {@link EmfProject} edited through the neutral recorder, with
+     *  fine-grained (per element+feature) detection so coexisting edits and true collisions are told apart. */
+    private record ConflictClient(EmfProject project, ProjectSpace space,
+                                  SynchronizationController controller, ApiChangeRecorder recorder) {}
+
+    private ConflictClient conflictClient(String clientId, RepositoryService server) {
+        CheckoutResult co = server.checkout(PROJECT_ID);
+        ResourceSet rs = mapper.newResourceSet(extlib);
+        XMIResource resource = mapper.toResource(co.project(), extlib, rs, URI.createURI("library-" + clientId + ".xmi"));
+        EmfProject project = new EmfProject(resource, extlib);
+        ProjectSpace space = new ProjectSpace(PROJECT_ID, project, co.version());
+        SynchronizationController controller =
+                new SynchronizationController(server, space, Branch.DEFAULT, new FineGrainedConflictDetection(), clientId);
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        return new ConflictClient(project, space, controller, recorder);
     }
 
     private void liveAutoUpdateScene() {

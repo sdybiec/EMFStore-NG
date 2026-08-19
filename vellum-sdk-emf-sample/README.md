@@ -36,6 +36,12 @@ This already exercises containment (`Library.stock`), a bidirectional reference 
 (`Book.author` ↔ `Writer.books`), scalar attributes, element creation, and operation-based merge — the load-bearing
 EMF features, end to end through the sync engine.
 
+**Scene 5 — conflict resolution — is wired.** Two clients edit the same `Book.title` offline;
+`FineGrainedConflictDetection` (per element *and* feature) tells a genuine collision apart from coexisting edits. A
+plain `update()` *reports* the collision and leaves the workspace untouched; the same collision is then resolved three
+ways — keep-local (`PreferLocalPolicy`), take-incoming (`PreferIncomingPolicy`), and, across two independent collisions
+in one update, an `InteractiveMergePolicy` that answers each decision on its own (keep one book, take the other).
+
 **Scene 7 — do / undo — is also wired.** A librarian edits through an EMF.Edit `EditingDomain` + undoable
 `BasicCommandStack`, recorded by a `CommandStackChangeRecorder`: a `SetCommand` retitles a `Book`, then `undo()` and
 `redo()`. The recorder flushes on execute, undo, *and* redo, so each is captured as a further Vellum operation (pending
@@ -49,7 +55,6 @@ The tour prints a `[scaffold]` line for each remaining scene, naming what to wir
 
 | Scene | Wire | Existing example |
 |---|---|---|
-| Conflict resolution (explicit policies + `MergeSession`) | `previewUpdate` / `SyncGateway.conflicts` / `InteractiveMergePolicy` | `it/example/ConflictResolutionSyncTest` |
 | Live auto-update | `AutoUpdater` + `SseCommitNotifier` over `RepositoryHttpServer` | `it/example/AutoUpdateOverSseTest` |
 | Attachments (blobs) | `WorkspaceSdk.dir` + `BlobService.attach` | `it/example/WorkbenchAttachmentsOverHttpTest` |
 | History & revert | `HistoryGateway` + `WorkspaceSdk.checkoutVersion` | `com.vellum.workbench.tests` history live tests |
