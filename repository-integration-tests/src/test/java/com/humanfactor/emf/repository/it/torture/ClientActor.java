@@ -48,7 +48,8 @@ final class ClientActor {
     }
 
     /** Checks the project out into a fresh local {@link ProjectSpace} and installs a neutral recorder + generator. */
-    static ClientActor checkout(String name, String projectId, RepositoryService service, int index, int count) {
+    static ClientActor checkout(String name, String projectId, RepositoryService service, int index, int count,
+                                boolean adversarial) {
         CheckoutResult co = service.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
@@ -56,7 +57,8 @@ final class ClientActor {
         SynchronizationController controller = new SynchronizationController(service, space);
         ApiChangeRecorder recorder = new ApiChangeRecorder();
         recorder.install(space);
-        return new ClientActor(name, space, controller, new EditGenerator(space, recorder, name, index, count));
+        return new ClientActor(name, space, controller,
+                new EditGenerator(space, recorder, name, index, count, adversarial));
     }
 
     /** Records a seeded burst of edits across the full operation catalog into the local pending list. */

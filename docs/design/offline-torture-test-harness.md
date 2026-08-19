@@ -260,11 +260,31 @@ the serial-replay reference + INV-* oracles are the follow-on increments.
 
 Widening past attribute edits immediately turned up two things — the harness working as intended:
 
-1. **The server validates change packages** (rejects *use-before-create* and *delete-of-unknown*). A well-behaved
-   client must reconcile dangling references / double-deletes in the merge *before* committing, not just rebase on
-   reject. The generator stays within valid packages for now (edits/references only stable seed elements; deletes only
-   its own creations); **adversarial cross-element integrity** — delete-vs-reference, concurrent double-delete, with
-   the merge reconciliation to match — is promoted to a named next increment.
+1. **Cross-element integrity: delete-vs-reference and concurrent double-delete (now HANDLED).** The server validates
+   change packages (rejects *use-before-create* and *delete-of-unknown*), so a well-behaved client must reconcile
+   dangling references and double-deletes *before* committing, not just rebase on reject. Three pieces close this,
+   working together:
+
+   - **A delete is a well-behaved `EcoreUtil.delete`.** `ApiChangeRecorder.delete` now scrubs every inbound reference
+     to the element (across the whole model) as one reversible `CompositeOperation`, then removes it — the same
+     operation sequence the EMF `NotificationChangeRecorder` produces. So a client never *locally* strands a reference
+     it can see, and the change package it commits is dangling-free.
+
+   - **The merge reconciles the concurrent cases** (`Merger` Phase 2b — a delete is authoritative across elements).
+     After rerecording, any reference left naming a merge-deleted element is scrubbed (delete-vs-reference, when the
+     inbound edge was added by *another* actor and so wasn't visible at delete time), and a kept local delete the
+     incoming span already applied is dropped — descending into composites, since a well-behaved delete nests its
+     delete under the scrubs (concurrent double-delete, else the server rejects "delete of unknown element"). Both
+     preserve the load-bearing invariant *committing `mergedPending` onto head reproduces the local workspace*. Pinned
+     by [`MergeIntegrityReconciliationTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/merge/MergeIntegrityReconciliationTest.java).
+
+   - **The harness exercises it end to end.** `ScenarioSpec.adversarial()` seeds a small shared pool of deletable
+     `victim-*` elements that actors both **reference** and **delete**; concurrent offline runs then produce
+     delete-vs-reference and double-delete collisions on every sync. The `ConvergenceOracle` gained a **referential
+     integrity** check (no reference names an absent element at the converged head), and
+     [`TierATortureTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/TierATortureTest.java)
+     runs the adversarial scenario across seeds plus a gated 50-seed × 8-client × 60-round soak — all converge,
+     referentially consistent, with no rejected commits.
 2. **Concurrent edits to a multi-valued feature with repeated values did not converge (now FIXED).** Two actors adding
    the same target to a multi-*reference* (or the same value to a multi-*attribute*), and concurrent add/remove/move
    interleavings once a value repeats in a list, left replica-dependent duplicates or orderings. This turned out to be a

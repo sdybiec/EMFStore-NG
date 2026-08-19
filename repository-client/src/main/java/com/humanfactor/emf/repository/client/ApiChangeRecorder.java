@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.editsession.SessionEditor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -56,16 +57,58 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         record(new CreateDeleteOperation(element, false));
     }
 
-    /** Deletes an element and records the delete (embedding the removed state). */
+    /**
+     * Deletes an element and records the delete (embedding the removed state). Following EMF's
+     * {@code EcoreUtil.delete} contract, every reference elsewhere in the model that names the deleted element is
+     * scrubbed first, so the delete never strands a dangling reference — the same operation sequence the EMF
+     * {@code NotificationChangeRecorder} produces for a delete. When inbound references exist the whole thing is one
+     * reversible {@link CompositeOperation} (scrubs, then the delete); with none, it stays a single delete op.
+     */
     public void delete(ModelElementId id) {
         Project p = project();
         ModelElement element = p.element(id);
         if (element == null) {
             return;
         }
+        List<InboundReference> inbound = inboundReferences(p, id);
+        if (inbound.isEmpty()) {
+            removeAndRecordDelete(p, element, id);
+            return;
+        }
+        beginComposite();
+        for (InboundReference ref : inbound) {
+            while (project().element(ref.owner()).references(ref.feature()).contains(id)) {
+                removeFromReference(ref.owner(), ref.feature(), id); // one occurrence per call; loop clears duplicates
+            }
+        }
+        removeAndRecordDelete(p, element, id);
+        endComposite();
+    }
+
+    private void removeAndRecordDelete(Project p, ModelElement element, ModelElementId id) {
         ModelElement embedded = element.deepCopy();
         p.removeElement(id);
         record(new CreateDeleteOperation(embedded, true));
+    }
+
+    /** An (owner, feature) pair whose reference list names some target — a single inbound edge to scrub. */
+    private record InboundReference(ModelElementId owner, String feature) {}
+
+    /** Every reference edge in the model that points at {@code target} (excluding {@code target}'s own outgoing refs). */
+    private List<InboundReference> inboundReferences(Project p, ModelElementId target) {
+        List<InboundReference> edges = new ArrayList<>();
+        for (ModelElementId ownerId : p.elementIds()) {
+            if (ownerId.equals(target)) {
+                continue; // the deleted element's outgoing references go away with it
+            }
+            ModelElement owner = p.element(ownerId);
+            for (var entry : owner.allReferences().entrySet()) {
+                if (entry.getValue().contains(target)) {
+                    edges.add(new InboundReference(ownerId, entry.getKey()));
+                }
+            }
+        }
+        return edges;
     }
 
     /** Sets an attribute and records the change with the previous value. */

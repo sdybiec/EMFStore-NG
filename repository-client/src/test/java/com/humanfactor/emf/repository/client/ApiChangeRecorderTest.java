@@ -65,6 +65,40 @@ class ApiChangeRecorderTest {
     }
 
     @Test
+    void deleteScrubsInboundReferencesAsaReversibleComposite() {
+        // book -> author via a single ref and a multi ref (with a duplicate edge); note 'a' also points at author.
+        project.addElement(ModelElement.create(book, "Book"));
+        project.addElement(ModelElement.create(a, "Note"));
+        project.addElement(ModelElement.create(author, "Author"));
+        rec.setSingleReference(book, "writtenBy", author);
+        rec.addToReference(book, "tags", 0, List.of(author));
+        rec.addToReference(book, "tags", 1, List.of(author)); // a duplicate inbound edge — both must be scrubbed
+        rec.addToReference(a, "related", 0, List.of(author));
+        ps.clearPending(); // focus the assertions on the delete's own operations
+
+        rec.delete(author);
+
+        // The element is gone and every inbound reference is scrubbed — no dangling id survives.
+        assertTrue(!project.contains(author));
+        assertTrue(project.element(book).references("writtenBy").isEmpty());
+        assertTrue(project.element(book).references("tags").isEmpty());
+        assertTrue(project.element(a).references("related").isEmpty());
+
+        List<AbstractOperation> ops = ps.pendingOperations();
+        assertEquals(1, ops.size());
+        CompositeOperation c = assertInstanceOf(CompositeOperation.class, ops.get(0));
+        AbstractOperation last = c.subOperations().get(c.subOperations().size() - 1);
+        assertTrue(assertInstanceOf(CreateDeleteOperation.class, last).isDelete(), "the delete is the final sub-op");
+
+        // Reversible: undoing restores the element AND every inbound reference, duplicate included.
+        c.reverse().apply(project);
+        assertTrue(project.contains(author));
+        assertEquals(List.of(author), project.element(book).references("writtenBy"));
+        assertEquals(List.of(author, author), project.element(book).references("tags"));
+        assertEquals(List.of(author), project.element(a).references("related"));
+    }
+
+    @Test
     void compositeGroupsEditsIntoOneOperation() {
         project.addElement(ModelElement.create(book, "Book"));
         rec.beginComposite();

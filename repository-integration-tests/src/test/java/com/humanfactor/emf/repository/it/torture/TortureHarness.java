@@ -4,6 +4,9 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.it.client.GutenbergFixture;
 import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
 import com.humanfactor.emf.repository.it.torture.LogicalScheduler.Step;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
@@ -34,13 +37,20 @@ final class TortureHarness {
         // Server: one in-process RepositoryService shared by every actor — no networking (design note §"The one
         // enabling fact"). Seed it with a synthetic Gutenberg library.
         GutenbergFixture fixture = GutenbergFixture.small(spec.books());
+        Project base = fixture.baseProject().copy();
+        if (spec.adversarial()) {
+            // Seed a small shared pool of dedicated, simple, deletable elements the generator targets for
+            // delete-vs-reference and concurrent double-delete (see EditGenerator).
+            for (int i = 0; i < EditGenerator.VICTIM_COUNT; i++) {
+                base.addElement(ModelElement.create(ModelElementId.fromString(EditGenerator.VICTIM_PREFIX + i), "Victim"));
+            }
+        }
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
-        service.share(PROJECT_ID, fixture.baseProject().copy(),
-                new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
+        service.share(PROJECT_ID, base, new LogMessage("seed", Instant.ofEpochSecond(1_000), "share seed model"));
 
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients()));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, service, i, spec.clients(), spec.adversarial()));
         }
 
         // Deterministic clock: a monotonically increasing epoch second per sync, never Instant.now().

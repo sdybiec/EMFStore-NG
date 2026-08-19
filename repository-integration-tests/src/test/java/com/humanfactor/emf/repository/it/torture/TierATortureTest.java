@@ -54,11 +54,39 @@ class TierATortureTest {
     }
 
     @Test
+    void convergesUnderAdversarialCrossElementIntegrity() throws Exception {
+        // Actors delete and reference a shared pool of victim elements, so concurrent runs produce delete-vs-reference
+        // and double-delete collisions. The merge must reconcile them: every replica converges to a
+        // referentially-consistent head (both asserted inside the harness's ConvergenceOracle), and the redundant
+        // deletes never reach the server as "delete of unknown element".
+        for (long seed : new long[] {1L, 7L, 42L, 99L, 2_024L, 314_159L}) {
+            ScenarioSpec spec = ScenarioSpec.defaults().withAdversarial(true)
+                    .withClients(5).withRounds(20).withSyncProbability(0.4).withSeed(seed);
+            try {
+                TortureHarness.Result result = TortureHarness.run(spec);
+                assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.DELETE, 0) > 0,
+                        "an adversarial run should exercise deletes — coverage was " + result.coverage());
+            } catch (AssertionError | RuntimeException failure) {
+                throw new AssertionError("adversarial scenario failed to converge for seed=" + seed, failure);
+            }
+        }
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
     void soak() throws Exception {
         for (long seed = 0; seed < 50; seed++) {
             TortureHarness.run(ScenarioSpec.defaults().withClients(8).withRounds(60).withSyncProbability(0.5)
                     .withSeed(seed));
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
+    void adversarialSoak() throws Exception {
+        for (long seed = 0; seed < 50; seed++) {
+            TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(8).withRounds(60)
+                    .withSyncProbability(0.5).withSeed(seed));
         }
     }
 }

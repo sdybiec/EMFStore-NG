@@ -5,8 +5,13 @@ import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -14,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +37,12 @@ import java.util.Set;
  * (spec §9.2). Rejected operations — and, transitively, any local operation that
  * requires a rejected one — are dropped. The kept operations become the new pending
  * list.
+ *
+ * <p><b>Phase 2b — integrity reconciliation.</b> A delete is authoritative across elements. After rerecording, any
+ * reference left naming an element the merge deleted is scrubbed (delete-vs-reference), and a kept local delete the
+ * incoming span already applied is dropped from the new pending list (concurrent double-delete). This keeps the merged
+ * pending a <b>server-valid, dangling-free</b> change package, so the rebased commit is accepted and every replica
+ * converges to the same referentially-consistent state.
  *
  * <p>On abort the workspace is left untouched.
  */
@@ -108,9 +120,12 @@ public final class Merger {
         for (int i = local.size() - 1; i >= 0; i--) {
             local.get(i).reverse().apply(workspace);
         }
+        Set<ModelElementId> beforeIncoming = idSet(workspace);
         for (AbstractOperation op : incomingApply) {
             op.apply(workspace);
         }
+        Set<ModelElementId> deletedByIncoming = new LinkedHashSet<>(beforeIncoming);
+        deletedByIncoming.removeAll(idSet(workspace)); // ids the incoming span removed (net of any it re-created)
         for (AbstractOperation op : kept) {
             op.apply(workspace);
         }
@@ -118,10 +133,90 @@ public final class Merger {
             op.apply(workspace);
         }
 
-        // The new pending list is the kept local delta plus the synthesized merge operations.
-        List<AbstractOperation> mergedPending = new ArrayList<>(kept);
+        // Phase 2b: reconcile cross-element integrity so the merged pending is a server-valid, dangling-free package
+        // (spec §9.3) — a delete is authoritative. Scrub any reference left naming an element the merge deleted
+        // (delete-vs-reference: otherwise a dangling id replicates to every replica), and drop a kept local delete the
+        // incoming span already applied (concurrent double-delete: otherwise the server's commit validator rejects the
+        // whole package with "delete of unknown element"). Both keep workspace == head-after-mergedPending: a dropped
+        // redundant delete is a no-op on head too, and each scrub is applied to the workspace and carried in pending.
+        List<AbstractOperation> reconciliation = scrubDanglingReferences(workspace);
+        List<AbstractOperation> mergedPending = new ArrayList<>(kept.size() + synthesized.size() + reconciliation.size());
+        for (AbstractOperation op : kept) {
+            AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
+            if (stripped != null) {
+                mergedPending.add(stripped);
+            }
+        }
         mergedPending.addAll(synthesized);
+        mergedPending.addAll(reconciliation);
         return MergeResult.merged(decisions, mergedPending);
+    }
+
+    private static Set<ModelElementId> idSet(Project project) {
+        Set<ModelElementId> ids = new LinkedHashSet<>();
+        for (ModelElementId id : project.elementIds()) {
+            ids.add(id);
+        }
+        return ids;
+    }
+
+    /**
+     * Drops any delete of an element the incoming span already deleted, descending into composites (a well-behaved
+     * delete is recorded as a composite of inbound-reference scrubs plus the delete, so the redundant delete can be
+     * nested). Returns the operation unchanged, a composite with the redundant deletes removed, or {@code null} to
+     * drop it entirely. The delete already applied as a no-op on the merged workspace (the element was gone), so
+     * dropping it from pending keeps workspace == head-after-mergedPending while making the package server-valid.
+     */
+    private static AbstractOperation stripRedundantDeletes(AbstractOperation op, Set<ModelElementId> deletedByIncoming) {
+        if (op instanceof CreateDeleteOperation cd && cd.isDelete() && deletedByIncoming.contains(cd.modelElementId())) {
+            return null;
+        }
+        if (op instanceof CompositeOperation composite) {
+            List<AbstractOperation> kept = new ArrayList<>();
+            for (AbstractOperation sub : composite.subOperations()) {
+                AbstractOperation stripped = stripRedundantDeletes(sub, deletedByIncoming);
+                if (stripped != null) {
+                    kept.add(stripped);
+                }
+            }
+            return kept.isEmpty() ? null : new CompositeOperation(kept);
+        }
+        return op;
+    }
+
+    /**
+     * Removes every reference value that names an element no longer present in {@code workspace}, applying each removal
+     * and returning the removal operations so the commit carries the same scrub. Single- and multi-valued references
+     * alike are stored as ordered id lists, so one uniform positional remove ({@link MultiReferenceOperation}) cleans
+     * both; duplicate dangling values are removed one at a time. Removing a reference never deletes an element, so a
+     * single pass over the present elements reaches a fixpoint.
+     */
+    private static List<AbstractOperation> scrubDanglingReferences(Project workspace) {
+        Set<ModelElementId> present = idSet(workspace);
+        List<AbstractOperation> scrubs = new ArrayList<>();
+        for (ModelElementId id : new ArrayList<>(present)) {
+            ModelElement element = workspace.element(id);
+            for (String feature : new ArrayList<>(element.allReferences().keySet())) {
+                int idx;
+                while ((idx = firstAbsent(element.references(feature), present)) >= 0) {
+                    ModelElementId target = element.references(feature).get(idx);
+                    AbstractOperation scrub = new MultiReferenceOperation(id, feature, false, idx, List.of(target));
+                    scrub.apply(workspace);
+                    scrubs.add(scrub);
+                }
+            }
+        }
+        return scrubs;
+    }
+
+    /** The index of the first value not in {@code present}, or {@code -1} if every value resolves. */
+    private static int firstAbsent(List<ModelElementId> refs, Set<ModelElementId> present) {
+        for (int i = 0; i < refs.size(); i++) {
+            if (!present.contains(refs.get(i))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** Groups hard conflicts into decisions (connected components of the conflict graph), stamped with commit times. */

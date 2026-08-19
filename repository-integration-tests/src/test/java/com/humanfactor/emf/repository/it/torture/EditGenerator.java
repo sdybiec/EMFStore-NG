@@ -33,10 +33,17 @@ import java.util.Random;
  *
  * <p><b>Referential integrity is kept valid on purpose.</b> The server validates each committed change package and
  * rejects a package that references or deletes an element it does not know (use-before-create, delete-of-unknown). To
- * stay within what a well-behaved client would ever commit, this generator edits and references only the <b>stable
- * seed elements</b> (which no actor deletes), and deletes only elements <b>it itself created</b>. Adversarial
- * cross-element integrity (delete-vs-reference, concurrent double-delete) is a deliberate later increment — it needs
- * the merge step to reconcile dangling references before the re-commit, not just a rebase.
+ * stay within what a well-behaved client would ever commit, edits use only <b>stable seed elements</b> as the element
+ * being changed, and every reference target is present in the actor's own model (so a locally-recorded reference never
+ * dangles).
+ *
+ * <p><b>Adversarial cross-element integrity</b> (opt-in via {@link ScenarioSpec#adversarial()}). The harness also
+ * seeds a small shared pool of deletable {@code victim-*} elements. In adversarial mode actors <b>reference</b> those
+ * victims and <b>delete</b> them, so concurrent runs produce delete-vs-reference (one actor deletes a victim another
+ * references) and concurrent double-delete (two actors delete the same victim). A delete is a well-behaved
+ * {@code EcoreUtil.delete} (the recorder scrubs the actor's own inbound references), and the merge reconciles the
+ * concurrent cases — so every replica converges to the same referentially-consistent, dangling-free head. Off by
+ * default, so the base convergence runs stay within provably valid change packages.
  *
  * <p><b>Multi-valued features carry repeated values on purpose.</b> Multi-reference <em>targets</em> are drawn from a
  * <b>small shared pool</b> of seed elements (every actor from the same pool, and an add may re-add a value already
@@ -67,12 +74,18 @@ final class EditGenerator {
     private static final int MULTI_REF_POOL = 4; // seed elements shared as multi-reference targets across all actors
     private static final int MAX_CREATED = 24;
 
+    /** In adversarial mode the harness seeds this many dedicated deletable elements, named {@code victim-0..N}. */
+    static final String VICTIM_PREFIX = "victim-";
+    static final int VICTIM_COUNT = 4;
+
     private final ProjectSpace space;
     private final ApiChangeRecorder recorder;
     private final String tag;
-    private final List<ModelElementId> seedIds;       // the stable population: edited and referenced, never deleted
-    private final List<ModelElementId> refTargets;    // this actor's disjoint slice of the seed, its multi-ref targets
-    private final List<ModelElementId> ownCreated = new ArrayList<>(); // this actor's creations, the only delete targets
+    private final boolean adversarial;
+    private final List<ModelElementId> stableSeeds;   // safe edit owners — never deleted, so require() never fails
+    private final List<ModelElementId> victims;       // adversarial: the small shared deletable pool (ref + delete targets)
+    private final List<ModelElementId> refTargets;    // non-adversarial multi-ref target pool (shared, allows duplicates)
+    private final List<ModelElementId> ownCreated = new ArrayList<>(); // this actor's creations, always safe to delete
     private final EnumMap<OpKind, Integer> counts = new EnumMap<>(OpKind.class);
 
     private int createdCounter;
@@ -81,18 +94,27 @@ final class EditGenerator {
      * @param actorIndex this actor's index in {@code [0, actorCount)} — retained for actor-scoped ids, no longer used
      *     to partition multi-reference targets (those are now a shared pool, so actors collide and lists gain duplicates)
      * @param actorCount total actors
+     * @param adversarial when true, deletes and references target a small shared pool of {@code victim-*} elements, so
+     *     concurrent runs produce delete-vs-reference and double-delete collisions for the merge to reconcile
      */
-    EditGenerator(ProjectSpace space, ApiChangeRecorder recorder, String tag, int actorIndex, int actorCount) {
+    EditGenerator(ProjectSpace space, ApiChangeRecorder recorder, String tag, int actorIndex, int actorCount,
+                  boolean adversarial) {
         this.space = space;
         this.recorder = recorder;
         this.tag = tag;
-        this.seedIds = new ArrayList<>();
+        this.adversarial = adversarial;
+        List<ModelElementId> seedIds = new ArrayList<>();
         for (ModelElementId id : space.project().elementIds()) {
-            seedIds.add(id); // snapshotted at checkout: the model before any edit — never deleted by the harness
+            seedIds.add(id); // snapshotted at checkout: the model before any edit
+        }
+        this.victims = new ArrayList<>();
+        this.stableSeeds = new ArrayList<>();
+        for (ModelElementId id : seedIds) {
+            (id.value().startsWith(VICTIM_PREFIX) ? victims : stableSeeds).add(id);
         }
         // A small pool shared by every actor, so two actors routinely add the same multi-reference target and a
         // single list accumulates duplicate entries (design note #2b — now convergent).
-        this.refTargets = new ArrayList<>(seedIds.subList(0, Math.min(MULTI_REF_POOL, seedIds.size())));
+        this.refTargets = new ArrayList<>(stableSeeds.subList(0, Math.min(MULTI_REF_POOL, stableSeeds.size())));
     }
 
     /** Emits {@code count} operations, deterministically from {@code seed}. */
@@ -137,7 +159,10 @@ final class EditGenerator {
     }
 
     private void singleRef(Random rnd) {
-        recorder.setSingleReference(seed(rnd), pick(SINGLE_REFS, rnd), seed(rnd));
+        ModelElementId owner = seed(rnd);
+        String feature = pick(SINGLE_REFS, rnd);
+        ModelElementId target = adversarial ? presentReferenceTarget(rnd) : seed(rnd);
+        recorder.setSingleReference(owner, feature, target);
         tick(OpKind.SINGLE_REF);
     }
 
@@ -148,9 +173,13 @@ final class EditGenerator {
         int size = ref.size();
         int choice = rnd.nextInt(3);
         if (size == 0 || choice == 0) {
-            // Draw from the shared pool without excluding present values, so a value may repeat in the list.
-            recorder.addToReference(id, feature, rnd.nextInt(size + 1),
-                    List.of(refTargets.get(rnd.nextInt(refTargets.size()))));
+            // Draw from the shared pool without excluding present values, so a value may repeat in the list. In
+            // adversarial mode the target is a present victim, so a concurrent delete of it strands this reference.
+            int index = rnd.nextInt(size + 1);
+            ModelElementId target = adversarial
+                    ? presentReferenceTarget(rnd)
+                    : refTargets.get(rnd.nextInt(refTargets.size()));
+            recorder.addToReference(id, feature, index, List.of(target));
             tick(OpKind.MULTI_REF_ADD);
         } else if (choice == 1 && size >= 2) {
             recorder.moveReference(id, feature, ref.get(rnd.nextInt(size)), rnd.nextInt(size));
@@ -162,6 +191,17 @@ final class EditGenerator {
     }
 
     private void createOrDelete(Random rnd) {
+        if (adversarial && rnd.nextBoolean()) {
+            // Delete a shared victim: this is what collides across actors — two actors deleting the same element
+            // (double-delete) and a delete stranding another actor's reference (delete-vs-reference). The recorder
+            // scrubs this actor's own inbound refs; the merge reconciles the concurrent ones.
+            List<ModelElementId> present = presentVictims();
+            if (!present.isEmpty()) {
+                recorder.delete(present.get(rnd.nextInt(present.size())));
+                tick(OpKind.DELETE);
+                return;
+            }
+        }
         boolean create = ownCreated.isEmpty() || (createdCounter < MAX_CREATED && rnd.nextBoolean());
         if (create) {
             ModelElementId id = ModelElementId.fromString("gen-" + tag + "-" + createdCounter++);
@@ -246,9 +286,30 @@ final class EditGenerator {
 
     // ---- helpers ---------------------------------------------------------------------------------------------
 
-    /** A stable seed element — the shared, never-deleted population that concurrent actors collide on. */
+    /** A stable seed element — the shared, never-deleted population that concurrent actors collide on and safely edit. */
     private ModelElementId seed(Random rnd) {
-        return seedIds.get(rnd.nextInt(seedIds.size()));
+        return stableSeeds.get(rnd.nextInt(stableSeeds.size()));
+    }
+
+    /**
+     * A present {@code victim-*} element to reference — so a concurrent delete of it strands this reference for the
+     * merge to scrub — or a stable element once every victim has been deleted. Present-filtered, so an actor never
+     * records a reference to an element already absent from its own model (that would dangle without a merge).
+     */
+    private ModelElementId presentReferenceTarget(Random rnd) {
+        List<ModelElementId> present = presentVictims();
+        return present.isEmpty() ? seed(rnd) : present.get(rnd.nextInt(present.size()));
+    }
+
+    /** The victims still present in this actor's local model — the only ones it may reference or delete. */
+    private List<ModelElementId> presentVictims() {
+        List<ModelElementId> present = new ArrayList<>();
+        for (ModelElementId v : victims) {
+            if (space.project().contains(v)) {
+                present.add(v);
+            }
+        }
+        return present;
     }
 
     private static String pick(String[] pool, Random rnd) {
