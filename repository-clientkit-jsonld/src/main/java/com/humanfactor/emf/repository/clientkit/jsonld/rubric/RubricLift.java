@@ -120,11 +120,21 @@ public final class RubricLift {
 
     private Property reference(String name, Object value, Reference reference) {
         List<Value> values = new ArrayList<>();
+        List<String> seenRefs = new ArrayList<>();
         for (Object item : asList(value)) {
             if (reference.containment() && item instanceof Map<?, ?>) {
                 values.add(new Embedded(node(asObject(item), reference.type()))); // child typed by the target class
             } else {
-                values.add(new Ref(refId(item))); // a nested {"$ref":id} OR a bare foreign-key id (plain JSON)
+                // References are unique (every EMF EReference is isUnique()), so a repeated target is dropped —
+                // matching the neutral model's reference semantics and EMF's EList. Without this, a malformed instance
+                // with a duplicate id would lift to a duplicate-bearing reference that later trips a write-through EMF
+                // model. Containment children are distinct objects, so only plain cross-references dedupe.
+                String id = refId(item); // a nested {"$ref":id} OR a bare foreign-key id (plain JSON)
+                if (seenRefs.contains(id)) {
+                    continue;
+                }
+                seenRefs.add(id);
+                values.add(new Ref(id));
             }
         }
         return new Property(name, orderedList(value, reference.ordered()), values);

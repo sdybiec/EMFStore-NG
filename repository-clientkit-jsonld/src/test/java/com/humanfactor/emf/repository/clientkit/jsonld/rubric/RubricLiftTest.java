@@ -29,6 +29,7 @@ class RubricLiftTest {
                   "title":    { "attr": "string" },
                   "author":   { "ref": "Writer" },
                   "tags":     { "attr": "string", "many": true, "ordered": false },
+                  "related":  { "ref": "Book", "many": true },
                   "chapters": { "ref": "Chapter", "containment": true, "many": true } } },
                 "Writer":  { "features": { "name": { "attr": "string" } } },
                 "Chapter": { "features": { "heading": { "attr": "string" } } } } }""");
@@ -80,6 +81,23 @@ class RubricLiftTest {
                 project.element(ModelElementId.fromString("b1")).references("author"));
         assertEquals("Chapter", project.element(ModelElementId.fromString("c1")).type());
         assertEquals("Writer", project.element(ModelElementId.fromString("w1")).type());
+    }
+
+    @Test
+    void liftDedupesADuplicateReferenceTarget() {
+        // References are unique (every EMF EReference is isUnique()). A malformed instance that names the same target
+        // twice in a many-valued reference lifts to a single occurrence — matching the neutral model's reference
+        // semantics, so it never lands a duplicate that a write-through EMF model would reject.
+        String instance = """
+                [ { "@id": "b1", "type": "Book", "title": "t", "related": ["b2", "b2", "b3"] },
+                  { "@id": "b2", "type": "Book", "title": "u" },
+                  { "@id": "b3", "type": "Book", "title": "v" } ]""";
+
+        JsonLdDocument doc = RubricLift.toDocument(instance, RUBRIC);
+        List<String> related = prop(node(doc, "b1"), "related").values().stream()
+                .map(v -> ((Ref) v).id()).toList();
+
+        assertEquals(List.of("b2", "b3"), related, "the repeated target b2 is dropped — references are unique");
     }
 
     @Test
