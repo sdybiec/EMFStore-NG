@@ -13,8 +13,11 @@
   distributable bytes. And `RubricLift` / `RubricLower` feed the resolver's feature kinds *into the lift itself* — a
   schema-driven counterpart to the value-inspecting `EmfJson` that resolves plain-JSON foreign-key references, unordered
   sets, and schema-typed untyped children on the way in, writes them back the same way out, round-trips
-  (`lower(lift(json)) ≡ json`), and degrades to value-inspection for anything the Rubric does not cover
-  (`RubricParserTest` / `RubricConflictPolicyTest` / `RubricMetamodelBindingTest` / `RubricLiftTest` / `RubricLowerTest`).
+  (`lower(lift(json)) ≡ json`), and degrades to value-inspection for anything the Rubric does not cover. And
+  `RubricProjectLift` lifts a `featureMap` feature — the one kind a `JsonLdDocument` cannot carry — straight onto the
+  neutral `Project` as an ordered `FeatureMapEntry` list, grafting contained/wildcard children in as full elements
+  (`RubricParserTest` / `RubricConflictPolicyTest` / `RubricMetamodelBindingTest` / `RubricLiftTest` / `RubricLowerTest` /
+  `RubricProjectLiftTest`).
   **Rubric** is Vellum's own JSON metamodel language — the
   companion metamodel [emfjson-binding-seam.md](emfjson-binding-seam.md) names as option&nbsp;B, here given a name of its
   own rather than borrowing EMF's. A Rubric is a small, plain-JSON, **EMF-free** schema that declares the classes,
@@ -377,6 +380,13 @@ document-like models (`"The " <b>quick</b> " fox"`), or an XSD group. Vellum alr
 stores each entry as a `FeatureMapEntry(memberFeature, value)` and edits the sequence with an index-addressed
 `FeatureMapOperation` (add / remove) plus a `FeatureMapMoveOperation` — so the grammar only has to *declare* the map and
 its members, and the instance only has to render the ordered entry list.
+
+> **Built.** A `featureMap` is the one feature kind a `JsonLdDocument` has no slot for, so `RubricLift` *omits* it and
+> `RubricProjectLift` lifts it directly onto the neutral `Project`: the ordinary structure lifts through the document
+> pipeline, then a schema-guided second pass appends one `FeatureMapEntry` per array element to the owner's
+> `featureMap(name)` — a scalar for an `attr` member, a reference for a `ref` member, and for a **containment** `ref` or a
+> **wildcard** member the contained child is lifted through the same pipeline and grafted into the project, the entry
+> referencing it by id (`RubricProjectLiftTest`).
 
 **Declaration** — a third feature kind, discriminated by a `featureMap` key (alongside `attr` and `ref`). Its value is a
 name-keyed map of **members**; each member is a datatype `attr` or an object `ref` (optionally `containment`) — exactly

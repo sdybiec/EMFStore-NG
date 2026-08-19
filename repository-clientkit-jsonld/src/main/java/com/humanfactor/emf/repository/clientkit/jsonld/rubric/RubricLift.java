@@ -34,9 +34,11 @@ import java.util.Optional;
  * </ul>
  *
  * <p>It <b>degrades gracefully</b>: an object whose class is unknown, or a field the class does not declare, falls back
- * to the same value-inspection {@code EmfJson} uses — first-class when the Rubric covers it, sensible otherwise. Feature
- * maps are left to value-inspection here (the {@code JsonLdDocument} pipeline has no feature-map representation; that is
- * the neutral {@code Project}'s {@code FeatureMapEntry} path).
+ * to the same value-inspection {@code EmfJson} uses — first-class when the Rubric covers it, sensible otherwise. A
+ * declared <b>feature map</b> is <em>omitted</em> from the document — the {@code JsonLdDocument} pipeline has no
+ * feature-map representation, so value-inspecting one here would fabricate a misleading property. Feature maps lift
+ * through the neutral {@code Project}'s {@code FeatureMapEntry} path instead: use {@link RubricProjectLift}, which lifts
+ * everything else through this class and then overlays the feature-map entries directly onto the project elements.
  */
 public final class RubricLift {
 
@@ -82,7 +84,10 @@ public final class RubricLift {
             if (name.equals("@id") || name.equals("type") || name.equals("@type") || name.equals("eClass")) {
                 continue;
             }
-            properties.add(property(className, name, e.getValue()));
+            Property property = property(className, name, e.getValue());
+            if (property != null) { // a declared feature map is omitted here — RubricProjectLift carries it
+                properties.add(property);
+            }
         }
         if (id == null) {
             id = "_:rub" + (blankCounter++);
@@ -90,6 +95,7 @@ public final class RubricLift {
         return new Node(id, type, properties);
     }
 
+    /** @return the property, or {@code null} for a declared feature map (which the {@code JsonLdDocument} cannot carry). */
     private Property property(String className, String name, Object value) {
         Optional<Feature> feature = className == null ? Optional.empty() : rubric.feature(className, name);
         if (feature.isPresent()) {
@@ -99,7 +105,7 @@ public final class RubricLift {
             if (feature.get() instanceof Reference reference) {
                 return reference(name, value, reference);
             }
-            // a feature map is not representable in JsonLdDocument — fall through to value-inspection
+            return null; // a feature map is not representable here — RubricProjectLift overlays it onto the Project
         }
         return inspected(name, value); // undeclared type/feature: degrade to value-inspection
     }
