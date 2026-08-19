@@ -46,6 +46,11 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
                 crashProbability);
     }
 
+    public ScenarioSpec withEditsPerRound(int newEditsPerRound) {
+        return new ScenarioSpec(clients, rounds, newEditsPerRound, books, syncProbability, seed, adversarial,
+                crashProbability);
+    }
+
     public ScenarioSpec withSyncProbability(double newSyncProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, newSyncProbability, seed, adversarial,
                 crashProbability);

@@ -234,7 +234,11 @@ The Tier-A spine is built and green under
 - **`ScenarioSpec`** — the seeded, configurable run description (clients / rounds / edits / model size / sync
   probability / seed), with wither knobs.
 - **`LogicalScheduler`** — `plan(spec)` returns the whole interleaving as a flat `List<Step>`, a pure function of the
-  seed (so it is already replay-ready; shrinking is the next increment).
+  seed (so it is replay-ready).
+- **`TortureShrinker`** — delta-debugging on a failing `ScenarioSpec`: greedily reduce clients, then rounds, then
+  edits-per-round to the smallest values at which a predicate still reproduces (the seed held fixed, so every
+  candidate stays a reproducible run), iterating to a fixpoint. `reproducesFailure` is the standard predicate (run it,
+  any throwable is a reproduction), so a failing 8×60 soak collapses to the minimal spec a human then debugs.
 - **`ClientActor`** — the Tier-A trio (`ProjectSpace` + `ApiChangeRecorder` + `SynchronizationController`) with the
   optimistic-commit-**with-rebase** loop (`PreferLocalPolicy` on `REJECTED`) that drives divergent actors back to one
   history.

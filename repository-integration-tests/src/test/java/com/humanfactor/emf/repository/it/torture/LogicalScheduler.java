@@ -7,9 +7,9 @@ import java.util.Random;
 /**
  * The deterministic, seeded interleaving of client steps (design note §"Option 3 — the concurrency &amp; interleaving
  * model", sub-option 3a). {@link #plan(ScenarioSpec)} is a <b>pure function of the seed</b>: it returns the whole
- * schedule up front as a flat list of {@link Step}s. That is what makes a run reproducible and — the design note's
- * next increment — <em>replayable and shrinkable</em>: a failing plan can be persisted, and a shrinker can drop steps
- * and re-run to minimize the repro.
+ * schedule up front as a flat list of {@link Step}s. That is what makes a run reproducible, <em>replayable</em>, and
+ * <em>shrinkable</em>: the seed alone replays a plan, and {@link TortureShrinker} minimizes a failing
+ * {@link ScenarioSpec} by reducing its dimensions while the failure still reproduces.
  *
  * <p>Each round visits the actors in a seed-shuffled order (so no actor is perpetually first to the head); every actor
  * gets one {@link Action#EDIT}, and with {@link ScenarioSpec#syncProbability()} also a {@link Action#SYNC}. An actor
