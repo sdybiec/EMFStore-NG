@@ -188,9 +188,16 @@ The reference Tier A frontend. This family has its own sub-index:
 
 - **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
 - **[offline-torture-test-harness.md](offline-torture-test-harness.md)** — *An offline multi-user torture / stress
-  test harness* (proposed). Options and considerations for a configurable, EMF-command-driven harness that stresses
-  the offline client and server across eight axes (op-type variety, interleaving, offline↔online, divergence depth,
-  merge policy, access patterns, crash/recovery, scale): the pluggable substrate (in-process → EMF → HTTP-loopback →
-  JDBC fleet), the neutral-vs-EMF driver equality as a free oracle, the logical-scheduler + replay/shrink model, the
-  layered oracle (convergence, serial-replay reference, the INV-*/algebra/detector-agreement checks), and the
-  determinism seams (hand-driven connectivity/clock/admission) that keep it flake-free.
+  test harness* (built). A configurable, seed-deterministic harness that stresses the offline client and server across
+  eight axes (op-type variety, interleaving, offline↔online, divergence depth, merge policy, access patterns,
+  crash/recovery, scale). **All four substrate tiers are realized** and run the *same* actors and scenario behind a
+  one-interface `Backend` seam: **A** — in-process direct SDK (the default engine); **B** — EMF-driven, edits through a
+  live `NotificationChangeRecorder`; **C** — HTTP/Jetty loopback, exercising the wire codecs and sessions; **D** — a
+  JDBC fleet of separate nodes over one shared datastore, coordinating cross-node commits only through the database.
+  Both the deterministic logical scheduler and the real-thread barrier runner drive them, with replay/shrink on
+  failure. The **eight-layer `ConvergenceOracle`** runs on every tier — convergence, referential integrity, reference
+  uniqueness, serial-replay, reverse-cancellation, plus the extra layers now folded in (INV-1 history shape, the
+  per-op algebra axiom `(o⁻¹)⁻¹ = o`, and detector self-agreement). Building it surfaced and fixed five latent
+  correctness bugs (delete-vs-reference integrity, value-vs-index fidelity, merge-commit invertibility, reference
+  uniqueness, and a torn in-process read) — each at its source, with no OT and no CRDT.
+  · [rendered one-page version](rendered/offline-torture-test-harness.html) · [live ↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573)
