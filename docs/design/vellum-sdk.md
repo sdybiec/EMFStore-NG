@@ -17,6 +17,8 @@
   [ADR 0008](../adr/0008-framework-neutral-model-mapper-seam.md) (the `ModelMapper` seam + per-project metamodel id),
   [ADR 0009](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (JSON-LD/JSON bindings + the CRDT
   boundary),
+  [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) (instance-conformance enforcement — the reusable validator
+  and the repair-vs-reject posture per seam, §5.4),
   [jsonschema-binding-seam.md](jsonschema-binding-seam.md) (the plain-JSON binding),
   [vellum-offline-client.md](vellum-offline-client.md) (offline-first architecture),
   [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) (metamodel
@@ -391,6 +393,10 @@ mappers: `EmfMetamodelBinding` (`LIVE_RECORDER` via `NotificationChangeRecorder`
 conflict policy, no artifact). Each is conformance-tested, including `ServiceLoader` discovery and the EMF
 artifact round-trip.
 
+**A fifth collaborator (ADR 0013).** `MetamodelBinding` also carries a `default Optional<ModelValidator> validator()`
+(empty unless the binding overrides it) — the instance-conformance check the four collaborators above never provided.
+The Rubric binding returns a `RubricValidator`; §5.4 covers where that validator is invoked and with what posture.
+
 ### 5.2 Keep the universal fallback
 
 A developer with **no** binding can still use Vellum by working directly on the neutral `Project`/`AbstractOperation`
@@ -402,6 +408,53 @@ requirement; that is the metamodel-agnostic promise.
 Do **not** fold CRDT into the mapper. ADR 0009 keeps live-edit CRDT as a merge technology composing at the commit seam,
 not a `ModelMapper` target — the SDK's merge story stays operation-based, with CRDT as an optional intra-version
 co-editing layer for a future ADR.
+
+### 5.4 Instance conformance — enforcing the metamodel (ADR 0013)
+
+The four collaborators of §5.1 *consult* the metamodel (kinds, conflict policy) and *distribute* it, but until
+[ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md) nothing **enforced** it against an instance: a model could
+violate its declared multiplicity, types, enums, or uniqueness and the SDK would neither repair nor reject it. ADR 0013
+adds that as **one reusable validator invoked at several seams, with the enforcement posture chosen per seam** — never
+new logic per seam, and never a schema leaking into the neutral core.
+
+**The validator is neutral.** `ModelValidator` (`List<Violation> validate(Project)`) and the `Violation` record live in
+`repository-core` (`…repository.validate`) so the client *and* the server can run one; a binding contributes the
+concrete implementation through the fifth collaborator, `MetamodelBinding.validator()`. `RubricValidator` is the Rubric
+realization (type/abstractness, multiplicity, reference integrity + uniqueness, attribute uniqueness, enum membership,
+datatype pattern), the EMF-`Diagnostician` analogue. Detecting a violation and *acting* on it are deliberately
+separate — the validator only detects; the seam picks the posture.
+
+**The load-bearing rule — posture follows the merge horizon.** *Repair* (deterministically normalize) at any seam the
+merge can observe, because every replica repairs identically so convergence is preserved; *reject* only where a single
+actor sees the failure before it enters shared history (untrusted ingress, the pre-commit gate) or at the trusted
+server. A reject at or after the merge boundary would let one replica's rebased state validate while another's does not
+— divergence. This generalizes exactly the reasoning that made reference uniqueness safe (drop a redundant add, don't
+reject it).
+
+The five seams, client-to-server:
+
+1. **Validator (detect).** `RubricValidator` via `MetamodelBinding.validator()` — the piece the other four compose;
+   useful on its own as a lint before anything enforces.
+2. **Ingress repair (normalize).** `RubricNormalizer`, run in `RubricProjectLift.toProject`, applies the
+   convergence-safe subset as dirty external data enters — dedup references and unique attributes, clamp multi-valued
+   features to their `upper`. Deterministic, so replicas stay convergent.
+3. **Edit-time guards (reject, fail-fast).** `RubricEditor` wraps the neutral `JsonLdEditor` and rejects an edit that
+   would violate the schema (`RubricEditException`) before it is applied — best UX, but it covers only edits made
+   through the facade, so for a snapshot-diff binding the gates below are the backstops.
+4. **Pre-commit gate (reject, pre-share).** `SynchronizationController.withPreCommitValidator(...)` runs the validator
+   over the workspace before `commit()` and returns `CommitResult.INVALID` with the violations, never contacting the
+   server — the last point a single author owns the failure.
+5. **Server trust boundary (reject, opt-in per project).** `RepositoryService.withConformance(ConformanceRegistry)`
+   validates at `commit.validate` and rejects with `ValidationException` and no state change; the server stays
+   metamodel-agnostic (it holds the registry, not a metamodel). It can **self-provision** from the shipped `rubric-json`
+   artifact via `withConformanceFactory(...)` — the client auto-uploads the schema at share (`BindingArtifactDistribution`
+   over the existing share flow), and the server reconstructs the validator from those stored, opaque bytes. Enforcement
+   is **incremental**: once a base version is proven conformant, later commits re-check only the change's affected
+   closure (`ModelValidator.validate(resulting, change)`), so the per-commit cost tracks the change, not the model.
+
+The through-line matches the rest of §5: enforcement logic exists once, in a neutral seam a binding fills in; the
+posture is a per-seam policy; and the server's schema-awareness is an explicit, opt-in escalation, not a baseline
+coupling — an ungoverned project pays nothing and behaves exactly as before.
 
 ## 6. Implementation phases — all complete
 
