@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Vellum Design Notes</title>
+<style>
+  :root {
+    --ground: #f6f8f8;
+    --ground-2: #eef2f2;
+    --surface: #ffffff;
+    --ink: #14212a;
+    --muted: #566772;
+    --faint: #8494a0;
+    --line: #e0e6e9;
+    --accent: #0d6e78;
+    --accent-tint: #e7f2f2;
+    --accent-ink: #0a565e;
+    --caution: #8a5a00;
+    --caution-tint: #f6efe1;
+    --good: #2f6f4f;
+    --good-tint: #e6f1eb;
+
+    --measure: 46rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+      --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+      --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+      --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f8f8; --ground-2: #eef2f2; --surface: #ffffff; --ink: #14212a;
+    --muted: #566772; --faint: #8494a0; --line: #e0e6e9; --accent: #0d6e78;
+    --accent-tint: #e7f2f2; --accent-ink: #0a565e; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1319; --ground-2: #121a21; --surface: #131c23; --ink: #e8eef2;
+    --muted: #90a1ad; --faint: #6c7d89; --line: #24303a; --accent: #2fb3bd;
+    --accent-tint: #10343a; --accent-ink: #7fd6dc; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  /* ---- masthead ---- */
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-family: var(--sans); font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 42rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  /* ---- thesis ---- */
+  .thesis { font-family: var(--serif); font-size: clamp(1.28rem, 3.2vw, 1.66rem); line-height: 1.36; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.2rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  /* ---- spine + sections ---- */
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.6rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.24rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .4rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 .2rem; }
+  section > p { margin: 0 0 1rem; color: var(--muted); font-size: .98rem; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .86em; }
+  p code, li code, td code, .note code { color: var(--accent-ink); background: var(--accent-tint); padding: .05em .32em; border-radius: 3px; }
+
+  /* ---- note rows ---- */
+  .notes { display: grid; gap: .7rem; margin-top: 1.1rem; }
+  .note { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .95rem 1.15rem; }
+  .note .top { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+  .note .name { font-weight: 650; font-size: 1rem; letter-spacing: -.005em; }
+  .note .name a { color: var(--ink); text-decoration: none; }
+  .note .name a:hover { color: var(--accent); text-decoration: underline; }
+  .note .src { font-family: var(--mono); font-size: .72rem; color: var(--faint); }
+  .note p { margin: .4rem 0 0; font-size: .92rem; color: var(--muted); line-height: 1.55; }
+  .note .links { margin-top: .6rem; display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-family: var(--mono); font-size: .72rem; }
+  .note .links a { color: var(--accent); }
+  .note .links .sep { color: var(--line); }
+  .note.spot { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+  /* ---- status pills ---- */
+  .v { font-family: var(--mono); font-size: .66rem; font-weight: 600; white-space: nowrap; padding: .12em .5em; border-radius: 4px; letter-spacing: .03em; text-transform: uppercase; }
+  .v.built { color: var(--good); background: var(--good-tint); }
+  .v.prop { color: var(--caution); background: var(--caution-tint); }
+
+  /* ---- tier table ---- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.2rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .88rem; }
+  thead th { font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .75rem .85rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .7rem .85rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th { padding: .7rem .85rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap; font-family: var(--mono); font-size: .76rem; }
+  tbody tr:last-child th { border-bottom: 0; }
+
+  /* ---- callout ---- */
+  .flag { display: flex; align-items: flex-start; gap: .55rem; font-size: .93rem; color: var(--accent-ink); background: var(--accent-tint); padding: .8rem 1rem; border-radius: 7px; margin-top: 1.2rem; }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Design notes · Index</p>
+    <h1>Vellum design notes</h1>
+    <p class="dek">Working notes that sit beside the master specification — each takes one decision, records the options considered, and says what was built. Grounded in the source tree, so a note and the code it describes stay in step.</p>
+    <div class="meta">
+      <span><b>Companion to</b> the architecture decision records (ADRs)</span>
+      <span><b>Sub-indexes</b> Vellum Workbench (RCP) · rendered HTML</span>
+    </div>
+  </header>
+
+  <p class="thesis">The architectural <span class="lead">decisions</span> live in the ADRs; these notes are the companion detail — the options weighed, the seams chosen, and what actually shipped. This page indexes every note by theme.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">Client tiers</p>
+      <h2>Where the EMF runtime lives</h2>
+      <p>The spec sorts clients into three tiers by one structural fact — where the EMF runtime lives — because that single choice decides what a client can do (§3.2). These notes are a pair; read them together.</p>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../tier-a-client.md">Building a Tier A client</a></span><span class="src">tier-a-client.md</span></div>
+          <p>The offline, EMF-native tier: the reusable Client Core SDK (change tracking, <code>ProjectSpace</code>, sync, merge/rerecording, server access) and the thin frontends over it. Covers the six SDK responsibilities, the four <code>ChangeRecorder</code> backends, and a chooser mapping every frontend to its recorder and merge policy.</p>
+          <div class="links"><a href="tier-a-client.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/33d36035-d187-439c-8ee2-f362b54a6a66">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../tier-bc-client.md">Building Tier B/C clients</a></span><span class="src">tier-bc-client.md</span></div>
+          <p>The connectivity-dependent tiers behind the REST/JSON gateway: Tier C (read / query / mining / admin — built) as a thin skin over the gateway, and Tier B (server-hosted browser editing) — what it required and why it was a v1 non-goal, since built as an extension.</p>
+          <div class="links"><a href="tier-bc-client.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/66015d44-518d-4833-857a-27e2562d2edc">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../tier-b-buildout.md">Tier B build-out (server-hosted editing)</a></span><span class="src">tier-b-buildout.md</span></div>
+          <p>The build order and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.</p>
+          <div class="links"><a href="tier-b-buildout.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">live ↗</a></div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Tier</th><th scope="col">EMF runtime</th><th scope="col">What it can do</th><th scope="col">Offline</th><th scope="col">Built</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">A · full editing (JVM)</th><td>on the <strong>client</strong></td><td>full edit + local change capture + merge</td><td><strong>yes</strong></td><td>Core SDK + CLI (RCP is the reference frontend)</td></tr>
+            <tr><th scope="row">B · thin / remote-model</th><td>on the <strong>server</strong> (session per client)</td><td>full edit, browser is a view</td><td>no</td><td>built as an extension (was a v1 non-goal)</td></tr>
+            <tr><th scope="row">C · read / query / admin</th><td><strong>none</strong></td><td>read, diff, mining, administration — not editing</td><td>no</td><td>gateway + history/diff + mining + admin console</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="flag"><span class="dot"></span><span>Tier A gets true offline because the model is local; the moment the EMF runtime moves off the client (B) or away entirely (C), offline is gone and the gateway becomes the client's only door in.</span></div>
+    </section>
+
+    <section>
+      <p class="kicker">Headless SDK &amp; metamodel mapping</p>
+      <h2>One embeddable SDK, framework-neutral seams</h2>
+      <p>Packaging the client tiers into an embeddable SDK, and the <code>ModelMapper</code> seam (ADR 0008) that lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All turn on the same six-point structural contract: identity, type, features, containment, ordering, metamodel id.</p>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../vellum-sdk.md">A headless, offline, metamodel-agnostic client API</a></span><span class="src">vellum-sdk.md</span> <span class="v built">built</span></div>
+          <p>The living status doc (ADR 0011) for extracting the client tiers into one embeddable SDK — the <code>WorkspaceSdk</code> façade, the de-static/inject/relocate refactor, the <code>MetamodelBinding</code> bundle, and the aggregate. All four phases complete; §5.4 adds the binding's fifth collaborator, instance-conformance enforcement (ADR 0013).</p>
+          <div class="links"><a href="vellum-sdk.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../jsonld-model-mapper-seam.md">ModelMapper&lt;JsonLdDocument&gt;</a></span><span class="src">jsonld-model-mapper-seam.md</span></div>
+          <p>The identity-first JSON binding (ADR 0009): <code>@id</code>/<code>@type</code>/<code>@context</code>/embedding/<code>@list</code> mapped onto the neutral graph, and the RDF set-default vs Vellum's ordered-default reconciliation.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../jsonschema-binding-seam.md">Making plain JSON Schema first-class</a></span><span class="src">jsonschema-binding-seam.md</span></div>
+          <p>Where JSON-LD declares identity/type/reference, a schema declares what raw JSON omits: the layered binding sources (<code>x-vellum-*</code> annotations, JSON:API profile, explicit config, positional fallback) that make plain JSON a first-class mapper target.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../emfjson-binding-seam.md">An EMF-free JSON metamodel from the emfjson shape</a></span><span class="src">emfjson-binding-seam.md</span> <span class="v prop">proposal</span></div>
+          <p>Whether a variant of EMF.cloud's emfjson format can be a Vellum JSON metamodel: it already answers the six-point contract in-band, so the work is severing two Ecore couplings and supplying a Rubric companion schema — landing as one more source in the <code>JsonBinding</code> chain.</p>
+          <div class="links"><a href="emfjson-binding-seam.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/202a872d-a51b-4e88-a766-4e7200ee6f3e">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../rubric-metamodel-grammar.md">The Rubric metamodel grammar</a></span><span class="src">rubric-metamodel-grammar.md</span> <span class="v built">built</span></div>
+          <p>A small, EMF-free plain-JSON schema language that declares exactly the six facts ADR 0008 needs and refuses to grow past them — with per-feature conflict policy, cross-metamodel imports, and a <code>featureMap</code> kind. Built in <code>repository-clientkit-jsonld</code>; instance-conformance enforcement (ADR 0013) rests on it via a reusable <code>RubricValidator</code> invoked at five seams.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Conflict detection &amp; merge</p>
+      <h2>Detecting collisions, converging state</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../customizing-conflict-detection.md">Customizing conflict detection</a></span><span class="src">customizing-conflict-detection.md</span></div>
+          <p>Adapting conflict detection to domain rules via a <code>FeatureConflictPolicy</code>: a relaxed order-insensitivity rule and a stricter keyed-uniqueness rule (enforced client-side and server-side), the metamodel-derived policy, and the unified sync wiring.</p>
+          <div class="links"><a href="customizing-conflict-detection.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/b314a262-278e-4284-b9bc-0db7d4b98b9f">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../reservation-conflict-detection.md">Reservation-based conflict detection</a></span><span class="src">reservation-conflict-detection.md</span></div>
+          <p>An alternative detection engine (EMFStore's reservation-map idea): find conflicts by intersecting operation footprints instead of pairwise comparison, with an O(n) inverted-index candidate finder and an exhaustive oracle proving it bit-identical to the pairwise strategy — now wired into the sync path.</p>
+          <div class="links"><a href="reservation-conflict-detection.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/a4c5f521-eb01-4064-a3fc-8dface3a8359">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../join-merge-policy-seam.md">The JoinMergePolicy seam</a></span><span class="src">join-merge-policy-seam.md</span></div>
+          <p>An opt-in, per-feature convergent-merge policy (CvRDT-on-selected-features) that resolves selected features by a semilattice join instead of flagging a conflict — the auto-resolution complement to the detection engines above.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Persistence, versioning &amp; history</p>
+      <h2>The write path, the store, the read model</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../persistence-and-fleet-coordination.md">Persistence &amp; fleet coordination</a></span><span class="src">persistence-and-fleet-coordination.md</span></div>
+          <p>The commit write path, fleet coordination, and the checkout read path — home of the quota reservations (a two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit).</p>
+          <div class="links"><a href="persistence-and-fleet-coordination.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519">live ↗</a></div>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../version-format-migration.md">Version-format migration</a></span><span class="src">version-format-migration.md</span></div>
+          <p>How a stored version blob's on-disk format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how <code>decode</code> dispatches and fails closed, the golden format-lock, and the two migration paths that upgrade a store without ever forcing a rewrite before a read.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../history-audit-projection.md">History / audit projection</a></span><span class="src">history-audit-projection.md</span></div>
+          <p>A history/audit read-model projection — a first CQRS query side.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Real-time &amp; presence</p>
+      <h2>Version events and co-editing</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../realtime-pubsub-notifications.md">Real-time pub/sub notifications</a></span><span class="src">realtime-pubsub-notifications.md</span></div>
+          <p>Real-time pub/sub for version-event delivery — the fan-out behind auto-update.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../presence-websocket-channel.md">Presence WebSocket channel</a></span><span class="src">presence-websocket-channel.md</span></div>
+          <p>The server-side WebSocket channel for presence: the READ-gated endpoint, the hub/relay, and the per-element / character location frames behind the "also here" co-editing decoration.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Modeling &amp; project structure</p>
+      <h2>Naming &amp; hierarchy over the neutral graph</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../reserved-structure-metamodel.md">Naming &amp; hierarchy for models within a project</a></span><span class="src">reserved-structure-metamodel.md</span></div>
+          <p>The reserved directory-like structure over the neutral graph.</p>
+          <div class="links"><a href="reserved-structure-metamodel.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83">live ↗</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Package structure</p>
+      <h2>Three decompositions of catch-all packages</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../server-package-structure.md">server package structure</a></span><span class="src">server-package-structure.md</span></div>
+          <p>How <code>server</code> was decomposed from a 72-file catch-all into a five-file service facade over seven cohesive sub-packages (<code>quota</code>, <code>persistence</code>, <code>commit</code>, <code>codec</code>, <code>lock</code>, <code>snapshot</code>, <code>resolver</code>).</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../transport-package-structure.md">transport package structure</a></span><span class="src">transport-package-structure.md</span></div>
+          <p>The sibling decomposition: how <code>transport</code> was split by protocol binding into a shared wire core over <code>http</code> and <code>hessian</code>, the <code>top ← http ← hessian</code> dependency DAG, and why the white-box tests moved with the code.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../admin-package-structure.md">admin package structure</a></span><span class="src">admin-package-structure.md</span></div>
+          <p>The third decomposition: how <code>admin</code> was split from a 39-file catch-all into a four-file control surface over six operator subsystems (<code>audit</code>, <code>retention</code>, <code>job</code>, <code>health</code>, <code>event</code>, <code>tenant</code>), with <code>audit</code> extracted first as the dependency hub.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Operations &amp; readiness</p>
+      <h2>Running it in production</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../admin-operator-ui.md">Admin operator UI</a></span><span class="src">admin-operator-ui.md</span></div>
+          <p>The operator UI over the admin control surface.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../production-readiness.md">Production readiness</a></span><span class="src">production-readiness.md</span></div>
+          <p>A production-readiness assessment, with the tracked backlog in <code>production-readiness-checklist.md</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The Vellum Workbench (Eclipse RCP)</p>
+      <h2>The reference Tier A frontend</h2>
+      <p>This family has its own sub-index.</p>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../vellum-rcp-index.md">Vellum Workbench — specification index</a></span><span class="src">vellum-rcp-index.md</span></div>
+          <p>The master application spec plus one drill-down per milestone (M0–M11 — scaffolding, EMF onboarding, local server + ACL, share/checkout, commit/update, merge wizard, history browser, file attachments, developer perspective, packaging &amp; tests), and the standalone notes.</p>
+          <div class="links"><a href="vellum-rcp-index.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/ab7d4c44-936b-4fd5-8fa2-dbd308b3a4f3">live ↗</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Specifications &amp; references</p>
+      <h2>The ground these notes stand on</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../vellum-offline-client.md">Specification: Vellum Offline Client</a></span><span class="src">vellum-offline-client.md</span></div>
+          <p>The offline-first client architecture (ADR 0006) the SDK notes build on.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../../EMFStore-NG-Specification.md">EMFStore-NG Specification</a></span><span class="src">../EMFStore-NG-Specification.md</span></div>
+          <p>The master specification these notes sit beside.</p>
+        </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../../adr/">Architecture decision records</a></span><span class="src">../adr/</span></div>
+          <p>The decisions these notes are the companion detail to.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Testing</p>
+      <h2>Stressing the engine to convergence</h2>
+      <div class="notes">
+        <div class="note">
+          <div class="top"><span class="name"><a href="../emfstore-test-harvest.md">EMFStore test harvest</a></span><span class="src">emfstore-test-harvest.md</span></div>
+          <p>Harvesting EMFStore's client test coverage — the difficulty corpus a harness seeds from.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../offline-torture-test-harness.md">An offline multi-user torture / stress test harness</a></span><span class="src">offline-torture-test-harness.md</span> <span class="v built">built</span></div>
+          <p>A configurable, seed-deterministic harness that stresses the offline client and server across eight axes. <strong>All four substrate tiers are realized</strong>, running the <em>same</em> actors and scenario behind a one-interface <code>Backend</code> seam — <strong>A</strong> in-process (default engine), <strong>B</strong> EMF-driven, <strong>C</strong> HTTP/Jetty loopback, <strong>D</strong> a JDBC fleet coordinating cross-node commits only through the database — under both the logical scheduler and the real-thread barrier runner, with replay/shrink on failure. The eight-layer <code>ConvergenceOracle</code> runs on every tier (convergence, referential integrity, reference uniqueness, serial-replay, reverse-cancellation, plus INV-1, the algebra axiom <code>(o⁻¹)⁻¹ = o</code>, and detector self-agreement). Building it surfaced and fixed five latent correctness bugs at their source — no OT, no CRDT.</p>
+          <div class="links"><a href="offline-torture-test-harness.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">live ↗</a></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · docs/design/README.md</span>
+    <span>Index of design notes</span>
+  </footer>
+</div>
+
+</body>
+</html>
