@@ -92,7 +92,8 @@ same six-point structural contract (identity, type, features, containment, order
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
 - **[emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md)** — *A sample EMF application over the Workspace SDK
-  (Extended Library)* (proposed). Options and considerations for a runnable sample that walks an EMF developer through
+  (Extended Library)* (**built** — `vellum-sdk-emf-sample`, all ten scenes running and asserted). Options and
+  considerations, and the realized module, for a runnable sample that walks an EMF developer through
   the whole offline collaboration loop — share, checkout, offline edit, commit, update, conflict detection/resolution,
   live auto-update, do/undo, attachments, history — driven through the `WorkspaceSdk` façade and the EMF binding, using
   the classic Extended Library metamodel so every rich EMF feature (inheritance, enums, bidirectional `eOpposite`s,

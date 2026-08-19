@@ -1,6 +1,7 @@
 # A sample EMF application over the Workspace SDK (Extended Library)
 
-**Status:** design note (proposed). Options and considerations for a runnable sample that shows an EMF developer the
+**Status:** design note + **built** (`vellum-sdk-emf-sample`, all ten scenes running and asserted — see
+[§Realized](#realized--vellum-sdk-emf-sample)). Options and considerations for a runnable sample that shows an EMF developer the
 *whole* Vellum offline collaboration loop — share, checkout, offline edit, commit, update, conflict detection and
 resolution, live events, do/undo, attachments, history — driven through the [`WorkspaceSdk`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/workspace/WorkspaceSdk.java)
 façade and the EMF binding, using the classic **Extended Library** metamodel so that every rich EMF metamodeling
@@ -225,6 +226,38 @@ the highest-value, flake-free core and it exercises the whole operation algebra 
 the HTTP-substrate scenes (live auto-update, blobs, presence) as a second pass, gated the same way the async tiers are.
 Keep it distinct from the `it/example` gallery: that suite is the *asserted* per-feature reference; this module is the
 *narrated* end-to-end story an EMF developer reads first.
+
+## Realized — `vellum-sdk-emf-sample`
+
+Built as the [`vellum-sdk-emf-sample`](../../vellum-sdk-emf-sample/) module (an `ExtendedLibraryTour` narrated `main`
++ an asserting `ExtendedLibraryTourTest` + a literate `README`), wired into the reactor. **All ten scenes run and are
+asserted**, so the tour doubles as a regression test:
+
+1–4 provision + share, two checkouts, offline divergence, and **commit-with-rebase convergence** (both EMF replicas
+re-map to the same neutral `Project` and equal the server head); **5** conflict detection + keep-local / take-incoming /
+interactive resolution; **6** live SSE auto-update; **7** EMF command-stack **do/undo**; **8** blob attachments; **9**
+history / tags / historical checkout; **10** presence over a real WebSocket ("also here"). The narrated run prints a
+one-line transcript per scene.
+
+Where the build refined the plan:
+
+- **Substrate split, as recommended.** Scenes 1–5 and 7 run in-process for determinism; 6/8/9 over one embedded
+  `RepositoryHttpServer` (secured, port 0, in-memory blob store, SSE); 10 over an embedded `JettyHttpServer` with a
+  `PresenceHub` — the JDK HTTP server has no WebSocket, so presence needs Jetty (and the sample supplies the runtime
+  Jetty stack, since `repository-server` keeps it `provided`). Still "clone and run" with only a JDK.
+- **The SDK spine, not the `WorkspaceSdk` façade.** The EMF write-through path needs the recorder installed on the
+  `ProjectSpace` the actor edits, so the tour drives `ProjectSpace` + `SynchronizationController` (and the kit
+  `ControllerSyncGateway` for the HTTP scenes) directly — the layer the façade delegates to — rather than
+  `WorkspaceSdk` + `InProcessServerConnection`. The façade remains the documented top-level entry; this is the honest
+  wiring an EMF integrator uses, and it makes the **recorder-suspension seam** (Option 5) visible.
+- **The fixture is built inline, not via `ExtendedLibraryGenerator`.** That generator lives in a Tycho/OSGi bundle
+  (`com.vellum.workbench.samples.extlibrary`), unreachable from a plain-Maven module, so the tour loads
+  `extlibrary.ecore` dynamically and builds a small deterministic library reflectively.
+- **Breadth deferred to the round-trip test.** To keep the first-run spine robustly green, the working scenes edit the
+  safe, high-value features (containment, the `Book.author`↔`Writer.books` opposite, scalar attributes, create,
+  title/merge). The trickier breadth items the metamodel carries — the `BookCategory` **enum**, the `Library.people`
+  **feature map**, and `unsettable`/derived features — are exercised for round-trip fidelity by
+  `ExtendedLibraryRoundTripTest` and left as the natural next increment (live editable scenes for each).
 
 ## Considerations & pitfalls
 

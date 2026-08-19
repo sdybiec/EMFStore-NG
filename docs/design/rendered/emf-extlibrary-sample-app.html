@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>The Extended Library Tour</title>
+<style>
+  :root {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+      --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+      --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+      --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+    --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+    --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.62; -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 40rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code, .card p code, .scene p code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* scenes */
+  .scenes { display: grid; gap: .55rem; margin-top: 1.4rem; }
+  .scene { display: flex; gap: .8rem; align-items: baseline; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem; }
+  .scene .n { font-family: var(--mono); font-size: .72rem; font-weight: 640; color: var(--accent-ink); background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none; }
+  .scene .t { font-size: .93rem; }
+  .scene .t b { color: var(--ink); font-weight: 640; }
+  .scene .t span { color: var(--faint); }
+  .scene .where { margin-left: auto; flex: none; }
+
+  /* status pills */
+  .v { font-family: var(--mono); font-size: .66rem; font-weight: 600; white-space: nowrap; padding: .12em .5em; border-radius: 4px; letter-spacing: .03em; text-transform: uppercase; }
+  .v.built { color: var(--good); background: var(--good-tint); }
+  .v.proc { color: var(--accent-ink); background: var(--accent-tint); }
+  .v.http { color: var(--caution); background: var(--caution-tint); }
+
+  /* cards */
+  .cards { display: grid; gap: .9rem; margin-top: 1.4rem; grid-template-columns: 1fr; }
+  @media (min-width: 34rem) { .cards.two { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.05rem 1.15rem; }
+  .card h3 { font-size: 1rem; font-weight: 640; margin: 0 0 .4rem; letter-spacing: -.005em; }
+  .card p { font-size: .93rem; color: var(--muted); margin: 0; }
+
+  /* tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: .9rem; }
+  thead th { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .7rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th { padding: .7rem .9rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap; font-family: var(--mono); font-size: .76rem; }
+  tbody tr:last-child th { border-bottom: 0; }
+
+  /* flag */
+  .flag { display: flex; align-items: flex-start; gap: .55rem; font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint); padding: .85rem 1rem; border-radius: 7px; margin-top: 1.3rem; }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+  .flag b { color: var(--accent-ink); font-weight: 680; }
+
+  /* lists */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · EMF sample · Design note + built</p>
+    <h1>The Extended Library tour</h1>
+    <p class="dek">A runnable, headless walkthrough of the whole Vellum offline-collaboration loop — driven through the EMF binding over the classic Extended Library metamodel, so every rich EMF feature rides the same path.</p>
+    <div class="meta">
+      <span><b>Subject</b> an EMF developer's end-to-end tour of the Workspace SDK</span>
+      <span><b>Refs</b> spec §7 · §8 · §9 · §10 · ADR 0008</span>
+      <span><b>Status</b> built — <code>vellum-sdk-emf-sample</code>, all ten scenes asserted</span>
+    </div>
+  </header>
+
+  <p class="thesis">The finding, as with the SDK itself: <span class="lead">most of this already exists.</span> The gap was never capability — it was one linear, narrated program an EMF developer can read top-to-bottom and see the whole story with the Extended Library they already know.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The bar</p>
+      <h2>What "full breadth" has to mean</h2>
+      <p>A convincing sample crosses two coverage axes at once — the EMF metamodeling features the Extended Library exercises, and the Vellum operations an offline-first client provides — and earns its keep only where the two <em>cross</em>: a rich EMF feature is touched by an edit that then flows through commit, update, and merge.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">EMF feature</th><th scope="col">In ExtLibrary</th><th scope="col">Drives</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Inheritance / abstract / interface</th><td><code>Item</code>, <code>Lendable</code>, <code>Person</code> subtypes</td><td>type fidelity through map + round-trip</td></tr>
+            <tr><th scope="row">EEnum (unsettable)</th><td><code>BookCategory</code>; <code>Book.category</code></td><td>enum attribute + set/unset ops</td></tr>
+            <tr><th scope="row">Bidirectional (<code>eOpposite</code>)</th><td><code>Book.author</code> ↔ <code>Writer.books</code></td><td>single/multi ref with opposite maintenance</td></tr>
+            <tr><th scope="row">Containment (unordered, multi)</th><td><code>Library.stock</code></td><td>create/delete under a container; move</td></tr>
+            <tr><th scope="row">Cross-ref, no opposite, multi</th><td><code>VideoCassette.cast</code></td><td>set-union merge in isolation</td></tr>
+            <tr><th scope="row">FeatureMap / mixed content</th><td><code>Library.people</code> group</td><td><code>FeatureMapOperation</code> (+ move)</td></tr>
+            <tr><th scope="row">Derived / volatile</th><td><code>Writer.name</code>, <code>Library.books</code></td><td>must <em>not</em> leak into the op stream</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The one enabling fact</p>
+      <h2>Assembly, not construction</h2>
+      <p>Before proposing new code: the pieces were already built. A seeded <code>ExtendedLibraryGenerator</code> that deliberately exercises the feature map, both opposites, and the enum; an <code>ExtendedLibraryRoundTripTest</code> that pins map fidelity; the whole EMF sync loop as the <code>it/example</code> gallery (onboarding, conflict, auto-update, attachments, the command-stack do/undo path); and the RCP "Generate Extended Library" walkthrough. The sample composes them into one narrated artifact.</p>
+    </section>
+
+    <section>
+      <p class="kicker">The tour · two librarians, one shared library</p>
+      <h2>Ten scenes — all built and asserted</h2>
+      <p>Ada and Bob curate one shared Extended Library. Each Vellum operation is a concrete ExtLibrary edit, chosen so a rich EMF feature rides it. Deterministic scenes run in-process; the wire-only scenes run over an embedded loopback server; presence runs over an embedded Jetty WebSocket — all in one JVM, "clone and run" with only a JDK.</p>
+      <div class="scenes">
+        <div class="scene"><span class="n">1</span><span class="t"><b>Provision &amp; share</b> <span>— seed a library, map + share</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">2</span><span class="t"><b>Two checkouts</b> <span>— write-through <code>EmfProject</code>s</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">3</span><span class="t"><b>Offline divergence</b> <span>— collide on a title + disjoint edits</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">4</span><span class="t"><b>Commit-with-rebase convergence</b> <span>— both replicas reach one head</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">5</span><span class="t"><b>Conflict resolution</b> <span>— detect, then keep-local / take-incoming / interactive</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">6</span><span class="t"><b>Live auto-update</b> <span>— SSE push, no polling</span></span><span class="where"><span class="v http">HTTP</span></span></div>
+        <div class="scene"><span class="n">7</span><span class="t"><b>Do / undo</b> <span>— EMF <code>CommandStack</code>, reverse = inverse op</span></span><span class="where"><span class="v proc">in-proc</span></span></div>
+        <div class="scene"><span class="n">8</span><span class="t"><b>Attachments</b> <span>— blob upload + content-addressed open</span></span><span class="where"><span class="v http">HTTP</span></span></div>
+        <div class="scene"><span class="n">9</span><span class="t"><b>History &amp; revert</b> <span>— list, tag, checkout an earlier version</span></span><span class="where"><span class="v http">HTTP</span></span></div>
+        <div class="scene"><span class="n">10</span><span class="t"><b>Presence</b> <span>— "also here" over a WebSocket</span></span><span class="where"><span class="v http">WS</span></span></div>
+      </div>
+      <div class="flag">
+        <span class="dot"></span>
+        <span><b>The one seam to get right.</b> When <code>update()</code> applies an incoming span to a live write-through <code>EmfProject</code>, the notification recorder must be <strong>suspended</strong> (<code>suspend()</code> / <code>resume()</code>), or those applied mutations echo back as new local edits. It is the first thing a real EMF integrator trips on — so the tour shows it, visibly.</span>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Option 1 — the substrate</p>
+      <h2>Three tiers, one program</h2>
+      <div class="cards two">
+        <div class="card"><h3>In-process</h3><p>One <code>RepositoryService</code>; two clients call share/checkout/commit/update directly. Fastest, fully deterministic — the offline-edit, convergence, and <strong>conflict/merge</strong> scenes.</p></div>
+        <div class="card"><h3>Embedded HTTP</h3><p>A secured <code>RepositoryHttpServer</code> on port 0 with an in-memory blob store and SSE. The wire-only scenes: <strong>live auto-update</strong>, <strong>attachments</strong>, <strong>remote history</strong>.</p></div>
+        <div class="card"><h3>Embedded Jetty WS</h3><p>A <code>JettyHttpServer</code> with a <code>PresenceHub</code> — the JDK server has no WebSocket, so <strong>presence</strong> needs Jetty. The sample supplies the runtime Jetty stack itself.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Realized · <code>vellum-sdk-emf-sample</code></p>
+      <h2>Where the build refined the plan</h2>
+      <p>Built as a narrated <code>ExtendedLibraryTour</code> <code>main</code> + an asserting <code>ExtendedLibraryTourTest</code> + a literate README, wired into the reactor. Every scene asserts inline, so the tour doubles as a regression test. Four honest deviations from the proposal:</p>
+      <ul class="notes">
+        <li><b>The SDK spine, not the façade.</b> The EMF write-through path needs the recorder on the very <code>ProjectSpace</code> the actor edits, so the tour drives <code>ProjectSpace</code> + <code>SynchronizationController</code> (and the kit <code>ControllerSyncGateway</code> for HTTP) directly — the layer <code>WorkspaceSdk</code> delegates to — which is the honest wiring an EMF integrator uses.</li>
+        <li><b>The fixture is built inline.</b> <code>ExtendedLibraryGenerator</code> lives in a Tycho/OSGi bundle, unreachable from a plain-Maven module, so the tour loads <code>extlibrary.ecore</code> dynamically and builds a small deterministic library reflectively.</li>
+        <li><b>Substrate split, as recommended.</b> Deterministic scenes in-process; wire scenes over an embedded HTTP server; presence over an embedded Jetty — still clone-and-run with only a JDK.</li>
+        <li><b>Breadth deferred to the round-trip test.</b> To keep the first-run spine robustly green, the working scenes edit the safe, high-value features; the <code>BookCategory</code> enum, the <code>Library.people</code> feature map, and unsettable/derived features stay pinned by <code>ExtendedLibraryRoundTripTest</code> — the natural next increment is a live editable scene for each.</li>
+      </ul>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>One narrated program walks an EMF developer through the <strong>entire</strong> Vellum story over the Extended Library — provision, share, offline divergence, convergence, conflict resolution, live events, do/undo, attachments, history, and presence — every step asserted so CI keeps the sample honest. It runs with only a JDK, and it names the one seam every real EMF integrator hits.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · emf-extlibrary-sample-app</span>
+    <span>Design note + built</span>
+  </footer>
+</div>
+
+</body>
+</html>
