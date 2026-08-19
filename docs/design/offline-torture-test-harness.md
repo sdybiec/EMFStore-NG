@@ -268,9 +268,24 @@ Widening past attribute edits immediately turned up two things — the harness w
 2. **Concurrent same-value adds to a value-keyed multi-valued feature do not converge** — two actors adding the same
    target to a multi-*reference*, or the same value to a multi-*attribute*, leave a replica-dependent duplicate. The
    generator models multi-valued features as unique-valued (disjoint per-actor reference-target slices; globally-unique
-   tagged datatype values), so the convergence suite is green. Whether Vellum *should* converge a would-be-duplicate
-   (set semantics) or reject it (a precondition) is a **flagged follow-up** — a genuine question the harness raised on
-   its first widening, exactly the payoff of building it.
+   tagged datatype values), so the convergence suite is green while the underlying defect is investigated.
+
+   **Root cause (confirmed).** `MultiReferenceOperation.apply` and `MultiAttributeOperation.apply` implement the
+   *remove* branch as `list.removeAll(values)` — deleting **every** occurrence and ignoring the recorded `index` —
+   whereas *add* is `list.addAll(index, values)`, inserting **one** occurrence at a position. So `remove` is not the
+   faithful inverse of `add` once a value repeats: `reverse(add X)` over `[X, X]` yields `[]`, not `[X]`, breaking the
+   algebra axiom `(m + o) + o⁻¹ == m` that `Merger`'s rerecord phase (reverse local → apply incoming → re-apply local)
+   depends on. A minimal reproduction is pinned as the `@Disabled`
+   [`DuplicateValueReproTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/operation/DuplicateValueReproTest.java)
+   (re-enable when fixed). **Reachability:** EMF references default `unique=true` (the notification recorder never emits
+   a duplicate reference add), but EMF **attributes default `unique=false` — bags**, and the JSON-LD / Rubric / neutral
+   mappers allow duplicate references, so this is user-reachable, not merely a neutral-model artifact — a **latent
+   correctness bug**, not a set-vs-bag precondition (the code allows and creates duplicates yet cannot faithfully
+   reverse them). **Fix direction:** make the remove branch index/occurrence-precise — remove exactly `values.size()`
+   elements starting at `index`, the true inverse of `addAll(index, values)` — in both operation classes, then check
+   the §8.5 merge index tables and the binary codecs (the `index` is already carried) and re-run the algebra-axiom and
+   two-client convergence suites. That core-algebra change is held pending a decision, since it alters persisted
+   operation apply semantics.
 
 ## Risks & considerations
 
