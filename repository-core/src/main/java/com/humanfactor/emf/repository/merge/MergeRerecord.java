@@ -100,12 +100,36 @@ final class MergeRerecord {
         }
         if (op instanceof MultiReferenceOperation mr) {
             List<ModelElementId> ref = element.references(f);
-            if (!mr.isAdd() && removesNothing(ref, mr.index(), mr.values())) {
+            if (mr.isAdd()) {
+                List<ModelElementId> values = mr.values();
+                if (mr.unique()) {
+                    // A unique reference (every EMF EReference) cannot hold a target twice, so a synthesized add of a
+                    // value the reference already holds is a no-op whose reverse would remove the existing occurrence.
+                    // Already-present values are trimmed; if none remain the whole add is dropped — the add-analogue
+                    // of the double-remove drop below. This is how concurrent identical adds converge to one occurrence
+                    // (set-union) rather than a merge-synthesized duplicate the write-through EMF model would reject.
+                    // A non-unique reference (mixed/ordered content) keeps every value, as multi-attributes do.
+                    List<ModelElementId> absent = new ArrayList<>(values.size());
+                    for (ModelElementId v : values) {
+                        if (!ref.contains(v) && !absent.contains(v)) {
+                            absent.add(v);
+                        }
+                    }
+                    if (absent.isEmpty()) {
+                        return null;
+                    }
+                    values = absent;
+                }
+                int[] ixAdd = listIndex(ref, true, mr.index(), values);
+                return new MultiReferenceOperation(mr.modelElementId(), f, mr.bidirectional(),
+                        mr.oppositeFeature(), true, ixAdd[0], values, mr.unique());
+            }
+            if (removesNothing(ref, mr.index(), mr.values())) {
                 return null; // double-remove: the value is already gone; drop it
             }
-            int[] ix = listIndex(ref, mr.isAdd(), mr.index(), mr.values());
+            int[] ix = listIndex(ref, false, mr.index(), mr.values());
             return ix == null ? op : new MultiReferenceOperation(mr.modelElementId(), f, mr.bidirectional(),
-                    mr.oppositeFeature(), mr.isAdd(), ix[0], mr.values());
+                    mr.oppositeFeature(), false, ix[0], mr.values(), mr.unique());
         }
         if (op instanceof MAttributeMoveOperation m) { // before MultiAttributeOperation
             int[] ix = moveIndices(element.attributeValues(f), m.value(), m.oldIndex(), m.newIndex());

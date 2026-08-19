@@ -232,7 +232,11 @@ public final class JsonLdEditor {
         appendShapeChar(element, predicate, 'N');
         ModelElementId target = JsonLdModelMapping.storedId(targetId);
         List<ModelElementId> refs = element.references(predicate);
-        recorded.add(new MultiReferenceOperation(element.id(), predicate, true, refs.size(), List.of(target)));
+        // Mixed/ordered content is a non-unique reference: the same target may appear at more than one interleaved
+        // position, so this add is stamped unique=false (the merge must not trim a repeated target as it does for a
+        // plain unique reference set).
+        recorded.add(new MultiReferenceOperation(element.id(), predicate, false, null, true, refs.size(),
+                List.of(target), false));
         refs.add(target);
         addOrdered(element, predicate);
     }
@@ -263,7 +267,8 @@ public final class JsonLdEditor {
         } else {
             ModelElementId value = element.references(predicate).get(subIndex);
             element.references(predicate).remove(value);
-            recorded.add(new MultiReferenceOperation(element.id(), predicate, false, subIndex, List.of(value)));
+            recorded.add(new MultiReferenceOperation(element.id(), predicate, false, null, false, subIndex,
+                    List.of(value), false)); // non-unique mixed reference
         }
         String updated = shape.substring(0, position) + shape.substring(position + 1);
         Object newShape = updated.isEmpty() ? null : updated; // clear the shape when the predicate empties
@@ -285,12 +290,19 @@ public final class JsonLdEditor {
         recorded.add(new SingleReferenceOperation(element.id(), predicate, old, target));
     }
 
-    /** Adds a value to a many-valued cross-reference (an unordered set), recording the add. */
+    /**
+     * Adds a value to a many-valued cross-reference (an unordered set), recording the add. References are unique — a
+     * target already present is skipped (adding it is a no-op, recorded as nothing), so the set never holds
+     * duplicates, matching the neutral model's reference semantics (and EMF's {@code EReference} uniqueness).
+     */
     public void addReference(String nodeId, String predicate, String targetId) {
         requireDataPredicate(predicate);
         ModelElement element = require(nodeId);
         ModelElementId target = JsonLdModelMapping.storedId(targetId);
         List<ModelElementId> ref = element.references(predicate);
+        if (ref.contains(target)) {
+            return; // already a member of the set — a no-op on a unique reference
+        }
         int index = ref.size();
         ref.add(target);
         recorded.add(new MultiReferenceOperation(element.id(), predicate, true, index, List.of(target)));

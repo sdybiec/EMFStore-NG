@@ -306,7 +306,9 @@ Widening past attribute edits immediately turned up two things — the harness w
    family of value-vs-index fidelity defects in the operation algebra and sync paths — found in stages (**2a**, **2b**
    below), each a case of code assuming a value's first occurrence where a recorded index was what mattered. All are
    fixed; the generator no longer needs its unique-valued restriction, and convergence with repeated values is now a
-   standing regression test.
+   standing regression test. (Finding **#4** later refined *where* repeated values are legal: multi-valued **attributes**
+   keep this bag behavior, while **references** were made unique — so the reference form of this convergence is now
+   set-union. The #2a/#2b machinery below is what both feature kinds still run on and is unchanged.)
 
    **2a — the remove-inverse defect (FIXED).** `MultiReferenceOperation.apply` and `MultiAttributeOperation.apply`
    implemented the *remove* branch as `list.removeAll(values)` — deleting **every** occurrence and ignoring the recorded
@@ -389,6 +391,48 @@ Widening past attribute edits immediately turned up two things — the harness w
    [`MergeRerecordTest`](../../repository-core/src/test/java/com/humanfactor/emf/repository/merge/MergeRerecordTest.java)
    and the always-on harness oracle; no OT and no CRDT were needed.
 
+4. **The neutral model should not embrace duplicate *reference* values — references are unique (now FIXED).** Findings
+   #2a/#2b made ordered multi-valued features with *repeated* values converge, and the reference tests then asserted
+   set outcomes like `[x, x]`. Building the EMF driver (Tier B) surfaced the cost of that choice: EMF `EReference`s are
+   **unique** (`isUnique()` is always true for a reference — the runtime `EList` rejects a second occurrence), so
+   replaying a merge's neutral multi-reference add onto a live `EmfProject` tripped EMF's "no duplicates" constraint.
+   The duplicate was never a *use case*: it was a **merge artifact** — two clients each adding the same target to a
+   list that didn't have it, which the bag-semantics merge preserved as `[x, x]`. For a unique feature the correct
+   merge of concurrent identical adds is one occurrence (idempotent add / set-union), which is *also* trivially
+   convergent.
+
+   **Decision.** Uniqueness is a **per-feature property** mirroring EMF's `isUnique()`, not a blanket neutral-model
+   stance. Multi-valued **attributes** may be non-unique (an EMF attribute can declare `unique="false"`), so their bag
+   semantics — and the whole #2a/#2b value-vs-index machinery, which they still require — are **kept unchanged**.
+   Multi-valued **references** are unique by default: the modeling idiom for "the same target N times" is an occurrence
+   object, not a duplicate edge, and no metamodel that feeds the neutral model (EMF, and JSON-LD reference *sets*)
+   wants duplicate references. Genuinely non-unique reference content (a JSON-LD mixed/ordered predicate) is the one
+   exception and is represented explicitly.
+
+   **Fix (no new algebra, no OT/CRDT).** `MultiReferenceOperation` carries a `unique` flag (default `true`; the
+   operation's `apply`/`reverse` stay literal and index-faithful — the flag is metadata, so the primitive is unchanged
+   and still shared with the non-unique attribute path). Uniqueness is enforced at the two edit-production choke
+   points, exactly where EMF enforces it (at mutation) and where concurrency introduces it (at merge):
+   - **Producers** skip a duplicate-producing reference add: [`ApiChangeRecorder.addToReference`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/ApiChangeRecorder.java)
+     and [`JsonLdEditor.addReference`](../../repository-clientkit-jsonld/src/main/java/com/humanfactor/emf/repository/clientkit/jsonld/JsonLdEditor.java)
+     no-op an add of an already-present target (mirroring EMF's `EList`). The EMF `NotificationChangeRecorder` needs no
+     change — EMF never emits an add that its unique `EList` rejected. JSON-LD *mixed/ordered* content stays non-unique
+     (stamped `unique=false`).
+   - **The merge** re-records a synthesized redundant add away: [`MergeRerecord`](../../repository-core/src/main/java/com/humanfactor/emf/repository/merge/MergeRerecord.java)
+     trims already-present values from a unique reference add and drops the op if none remain — the add-analogue of the
+     double-remove drop, so concurrent identical adds converge to one occurrence and the merge history stays cleanly
+     invertible.
+
+   The `unique` flag rides the wire and the durable pending log ([`WireCodec`](../../repository-core/src/main/java/com/humanfactor/emf/repository/transport/WireCodec.java),
+   omitted only from the server version codec, which never re-records committed ops so never reads it — keeping the
+   on-disk format and its golden fixtures unchanged). The `ConvergenceOracle` gained a **reference-uniqueness** check
+   asserted on every run; [`SameValueAddConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/SameValueAddConvergenceTest.java)
+   pins concurrent same-target adds converging to `[x]`, while the ordered-with-duplicates convergence of #2b now lives
+   on a non-unique **attribute** in [`OrderedListConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/OrderedListConvergenceTest.java).
+   With references unique, [`EmfDrivenConvergenceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/torture/EmfDrivenConvergenceTest.java)
+   now drives multi-valued references through the live write-through EMF path with no impedance (finding #4 above,
+   under the EMF driver). Verified by the full non-RCP reactor.
+
 ### The EMF driver realization (Tier B)
 
 The harness above drives edits through the **neutral** `ApiChangeRecorder` (Option 2's default driver). The design's
@@ -409,19 +453,23 @@ does exactly that, reusing the `ConvergenceOracle` statics unchanged:
   applies an incoming span, so replaying the merged history onto the live resource is not echoed back as new local
   edits.
 - **What it proves.** Two clients edit offline with an overlapping collision (both set the same `Node.name`, both set
-  the same single reference), each add non-conflicting edits and a fresh element, then sync and drain. Both clients'
-  EMF models — re-mapped to neutral `Project`s — equal the server head, the created elements reached head, and all
-  three oracle checks pass: referential integrity, serial-replay reproduces head, and the whole accepted history
-  (merge commits included) reverses cleanly to base. So the EMF-recorded path inherits the finding-#1/#2b/#3 correctness
-  end to end.
-- **A documented impedance (multi-valued references).** The reference case is driven through **single** references
-  only. The neutral model deliberately embraces *duplicate* reference values (the ordered-convergence work, #2b), but
-  EMF `EReference`s are unique-constrained — an `EList` with `isUnique() == true` rejects a second occurrence. Replaying
-  a merge's neutral multi-reference add/move onto a *live* `EmfProject` can therefore trip EMF's "no duplicates"
-  constraint even though the neutral algebra is correct. This is a genuine EMF-vs-neutral impedance at the write-through
-  boundary, not an algebra defect (the neutral harness proves multi-valued convergence at Tier A). Reconciling it —
-  e.g. a duplicate-collapsing adapter, or driving EMF multi-refs through a non-unique bag mapping — is a scoped
-  follow-on; the single-reference realization is proven here and the limitation is called out in the test.
+  the same single reference, both add the same target to the same multi-valued reference), each add non-conflicting
+  edits and a fresh element, then sync and drain. Both clients' EMF models — re-mapped to neutral `Project`s — equal
+  the server head, the created elements reached head, and all the oracle checks pass: referential integrity, reference
+  uniqueness, serial-replay reproduces head, and the whole accepted history (merge commits included) reverses cleanly
+  to base. So the EMF-recorded path inherits the finding-#1/#2b/#3/#4 correctness end to end — attributes, single
+  references, and multi-valued references alike.
+- **The multi-valued-reference impedance is resolved (finding #4).** An earlier cut drove references through the EMF
+  path as *single* references only, because the neutral model then embraced *duplicate* reference values while EMF
+  `EReference`s are unique-constrained (`isUnique()`), so replaying a merge's neutral multi-reference add onto a *live*
+  `EmfProject` tripped EMF's "no duplicates" constraint. That impedance was a symptom of the neutral model being more
+  permissive than every metamodel that feeds it. Making **references unique** (finding #4 below) removes it: concurrent
+  same-target adds converge by set-union, the merge never synthesizes a duplicate add, and the multi-reference case now
+  runs through the same live write-through path and converges/inverts with no impedance. (One *separate* write-through
+  concern remains for **bidirectional** multi-references — EMF auto-maintains the opposite while the neutral op stream
+  also carries an explicit opposite-side add, so replaying both double-adds the opposite. That is an
+  opposite-maintenance concern, not a uniqueness one; the multi-reference realization here uses a plain reference with
+  no opposite to isolate uniqueness, and the bidirectional-opposite case is a scoped follow-on.)
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.

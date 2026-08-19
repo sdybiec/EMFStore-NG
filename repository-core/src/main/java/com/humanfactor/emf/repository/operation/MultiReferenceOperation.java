@@ -15,6 +15,15 @@ import java.util.Set;
  *
  * <p>The reverse of an add is a remove of the same values at the same index, and
  * vice versa — so cancellation restores the original ordered list.
+ *
+ * <p>{@link #unique() Uniqueness} is a per-feature property that mirrors EMF's {@code EReference.isUnique()}: a unique
+ * reference cannot hold the same target twice (the default, and always the case for an EMF {@code EReference}), while a
+ * <b>non</b>-unique reference (e.g. the interleaved reference values of a mixed/ordered predicate) may repeat a target.
+ * The flag is metadata read by the merge's re-record ({@code MergeRerecord}): for a unique reference a synthesized add
+ * of an already-present target is trimmed away, so concurrent identical adds converge to one occurrence (set-union)
+ * rather than a duplicate. {@link #apply} itself is literal and index-faithful regardless — the flag never changes the
+ * forward/reverse effect of a well-formed operation, so the operation stays a clean invertible primitive shared with
+ * the non-unique multi-attribute path.
  */
 public class MultiReferenceOperation extends ReferenceOperation {
 
@@ -24,19 +33,28 @@ public class MultiReferenceOperation extends ReferenceOperation {
     protected final boolean isAdd;
     protected final int index;
     protected final List<ModelElementId> values;
+    /** Whether the target reference is unique (no duplicate targets); true for every EMF {@code EReference}. */
+    protected final boolean unique;
 
     public MultiReferenceOperation(ModelElementId elementId, String featureName,
                                    boolean isAdd, int index, List<ModelElementId> values) {
-        this(elementId, featureName, false, null, isAdd, index, values);
+        this(elementId, featureName, false, null, isAdd, index, values, true);
     }
 
     public MultiReferenceOperation(ModelElementId elementId, String featureName,
                                    boolean bidirectional, String oppositeFeature,
                                    boolean isAdd, int index, List<ModelElementId> values) {
+        this(elementId, featureName, bidirectional, oppositeFeature, isAdd, index, values, true);
+    }
+
+    public MultiReferenceOperation(ModelElementId elementId, String featureName,
+                                   boolean bidirectional, String oppositeFeature,
+                                   boolean isAdd, int index, List<ModelElementId> values, boolean unique) {
         super(elementId, featureName, bidirectional, oppositeFeature);
         this.isAdd = isAdd;
         this.index = index;
         this.values = List.copyOf(values);
+        this.unique = unique;
     }
 
     public boolean isAdd() {
@@ -49,6 +67,11 @@ public class MultiReferenceOperation extends ReferenceOperation {
 
     public List<ModelElementId> values() {
         return values;
+    }
+
+    /** Whether the reference is unique (no duplicate targets); true for every EMF {@code EReference}. */
+    public boolean unique() {
+        return unique;
     }
 
     @Override
@@ -103,7 +126,7 @@ public class MultiReferenceOperation extends ReferenceOperation {
     @Override
     public MultiReferenceOperation reverse() {
         return new MultiReferenceOperation(
-                elementId, featureName, bidirectional, oppositeFeature, !isAdd, index, values);
+                elementId, featureName, bidirectional, oppositeFeature, !isAdd, index, values, unique);
     }
 
     @Override
@@ -119,6 +142,11 @@ public class MultiReferenceOperation extends ReferenceOperation {
             return false;
         }
         MultiReferenceOperation m = (MultiReferenceOperation) o;
+        // {@code unique} is intentionally excluded from identity: it is per-feature metadata that always agrees
+        // between two operations on the same feature, so it never distinguishes genuinely different operations, and
+        // excluding it keeps equality stable across legacy-serialized operations that predate the field (they
+        // deserialize with the default). Cancellation/canonization, which lean on equality, care only about
+        // value/index, not uniqueness.
         return m.isAdd == isAdd
                 && m.index == index
                 && m.elementId.equals(elementId)

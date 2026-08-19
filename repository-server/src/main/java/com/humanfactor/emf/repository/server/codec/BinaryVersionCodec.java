@@ -279,6 +279,10 @@ public final class BinaryVersionCodec implements VersionCodec {
             for (ModelElementId id : r.values()) {
                 writeStr(out, id.value());
             }
+            // Reference uniqueness is deliberately NOT persisted here: the server applies committed spans verbatim and
+            // never re-records them, so the merge's uniqueness handling (the only reader of the flag) never sees a
+            // server-decoded op. Decoding restores the default (unique=true), correct for every EMF EReference. This
+            // also keeps the on-disk version format — and its golden fixtures — unchanged.
         } else if (op instanceof SingleReferenceOperation s) {
             out.writeByte(OP_SINGLE_REF);
             writeStr(out, s.modelElementId().value());
@@ -375,7 +379,7 @@ public final class BinaryVersionCodec implements VersionCodec {
                 for (int i = 0; i < n; i++) {
                     values.add(id(readStr(in)));
                 }
-                return new MultiReferenceOperation(id, feature, bidi, opposite, isAdd, index, values);
+                return new MultiReferenceOperation(id, feature, bidi, opposite, isAdd, index, values); // unique defaults true
             }
             case OP_SINGLE_REF: {
                 ModelElementId id = id(readStr(in));

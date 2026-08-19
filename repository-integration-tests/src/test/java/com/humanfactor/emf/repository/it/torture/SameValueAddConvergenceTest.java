@@ -21,11 +21,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * End-to-end regression for the fix the torture harness drove out
- * ({@code docs/design/offline-torture-test-harness.md}, finding #2): two clients concurrently add the <b>same</b>
- * value to a multi-valued reference, and after both commit and drain, every replica converges — to {@code [x, x]}
- * (both adds survive, index-precise remove keeps reverse faithful through the rebase). Before the fix this diverged
- * (one replica held {@code [x]}, another {@code [x, x]}).
+ * End-to-end regression for concurrent same-value adds to a multi-valued <b>reference</b>. References are unique
+ * (every EMF {@code EReference} is {@code isUnique()}), so two clients concurrently adding the <b>same</b> target
+ * converge to a single occurrence {@code [x]} (<b>set-union</b>), not a duplicate: the merge's re-record drops the
+ * rebasing client's now-redundant add (the value the other client already added), so its rebased commit is empty and
+ * the history stays cleanly invertible (design note finding #2 / the reference-uniqueness change). Ordered convergence
+ * with genuinely repeated values is still exercised — on a non-unique multi-valued <i>attribute</i>, where duplicates
+ * are legal — by {@link OrderedListConvergenceTest}.
  */
 class SameValueAddConvergenceTest {
 
@@ -49,7 +51,7 @@ class SameValueAddConvergenceTest {
     }
 
     @Test
-    void concurrentSameValueMultiReferenceAddsConverge() {
+    void concurrentSameValueMultiReferenceAddsConvergeToOneOccurrence() {
         // Seed: element e (the owner) and x (a valid reference target), e.refs empty.
         InMemoryProject seed = new InMemoryProject();
         seed.addElement(ModelElement.create(id("e"), "T"));
@@ -67,13 +69,16 @@ class SameValueAddConvergenceTest {
         b.recorder.addToReference(id("e"), "refs", 0, List.of(id("x")));
         assertEquals(CommitResult.Status.REJECTED, b.controller.commit(log("b")).status(), "b's base has moved");
         b.controller.update(new PreferLocalPolicy());                       // rebase b's add over a's commit
-        assertEquals(CommitResult.Status.COMMITTED, b.controller.commit(log("b")).status());
+        // The rebase re-records b's add against a state that already holds x, so the redundant add is dropped and b's
+        // pending is now empty — there is nothing left to commit (set-union, not a second [x]).
+        assertEquals(CommitResult.Status.NOTHING_TO_COMMIT, b.controller.commit(log("b")).status(),
+                "b's redundant same-value add was merged away");
 
-        a.controller.update(); // a pulls b's commit
+        a.controller.update(); // a is already at head; nothing new to pull
 
         Project head = service.checkout("p").project();
-        assertEquals(List.of(id("x"), id("x")), head.element(id("e")).references("refs"),
-                "both same-value adds survive -> [x, x]");
+        assertEquals(List.of(id("x")), head.element(id("e")).references("refs"),
+                "concurrent same-value adds converge to one occurrence -> [x] (references are unique)");
         assertEquals(head, a.space().project(), "client a converged to head");
         assertEquals(head, b.space().project(), "client b converged to head");
     }

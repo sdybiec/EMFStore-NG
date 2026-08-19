@@ -71,6 +71,27 @@ class MergeRerecordTest {
     }
 
     @Test
+    void aRedundantReferenceAddIsDroppedAsSetUnion() {
+        // Base: book.tags = []. Both sides add the same target (author) to the unique reference. The incoming add
+        // already put author there, so the rebasing side's add is redundant on a unique reference — keeping it would
+        // duplicate author (and its reverse would remove the surviving one), so it is dropped. The references converge
+        // to a single occurrence [author] (set-union), and the merge history stays invertible.
+        InMemoryProject ws = base();
+        AbstractOperation addLocal = new MultiReferenceOperation(book, "tags", true, 0, List.of(author));
+        List<AbstractOperation> local = new ArrayList<>(List.of(addLocal));
+        addLocal.apply(ws); // ws: book.tags = [author]
+        List<AbstractOperation> incoming = List.of(new MultiReferenceOperation(book, "tags", true, 0, List.of(author)));
+
+        MergeResult r = merger.merge(ws, local, incoming, new PreferLocalPolicy());
+
+        assertTrue(r.mergedPending().isEmpty(),
+                "the redundant same-value add is dropped — references are unique (set-union), not [author, author]");
+        assertEquals(List.of(author), ws.element(book).references("tags"),
+                "the reference holds a single occurrence");
+        assertReversesToHead(incoming, r.mergedPending());
+    }
+
+    @Test
     void aDoubleRemoveDropsTheRedundantLocalRemove() {
         // Base: book.tags = [author]. Both sides remove author. The local remove is a no-op after the incoming remove;
         // keeping it would make the merge history un-invertible (its reverse re-adds author), so it is dropped.

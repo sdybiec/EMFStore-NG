@@ -200,10 +200,7 @@ class EmfDrivenConvergenceTest {
     @Test
     void emfSingleReferenceEditsConvergeAndInvertThroughAMerge() throws Exception {
         // Single references (topology's {@code singleRef}: plain, no opposite) exercise the SingleReferenceOperation
-        // path through EMF + a merge. Multi-valued references are deliberately not driven through this write-through
-        // EMF path: the neutral model embraces duplicate reference values (the ordered-convergence work, #2b), but EMF
-        // EReferences are unique-constrained, so replaying a merge's neutral ops onto a live EMF model can trip EMF's
-        // EList "no duplicates" constraint — a real EMF-vs-neutral impedance, out of scope here.
+        // path through EMF + a merge. Multi-valued references are driven through the same path by the next test.
         EmfModelMapper mapper = new EmfModelMapper();
         EPackage topology = mapper.loadMetamodel(mapper.newResourceSet(), topologyEcore()).get(0);
         EClass nodeClass = (EClass) topology.getEClassifier("Node");
@@ -237,6 +234,57 @@ class EmfDrivenConvergenceTest {
         assertEquals(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
         assertEquals(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
         ConvergenceOracle.assertReferentiallyConsistent(head);
+        ConvergenceOracle.assertSerialReplayReproducesHead(service, PROJECT, baseVersion.id(), head);
+        ConvergenceOracle.assertHistoryReversesToBase(service, PROJECT, baseVersion.id());
+    }
+
+    @Test
+    void emfMultiValuedReferenceEditsConvergeBySetUnionThroughAMerge() throws Exception {
+        // Multi-valued references now go through the live write-through EMF path. This once tripped EMF's EReference
+        // "no duplicates" constraint: two clients concurrently adding the same target produced a merge-synthesized
+        // duplicate add, which the live EList rejected. References are now unique end to end (set-union) — the merge
+        // trims the redundant add — so the same concurrent multi-ref edits converge and invert cleanly on EMF, with
+        // no impedance. Uses topology's {@code manyRef} (a plain many-valued reference, no opposite), so this isolates
+        // reference uniqueness. (A bidirectional multi-reference carries a *separate* write-through impedance — EMF
+        // auto-maintains the opposite while the neutral op stream also carries an explicit opposite-side add, so
+        // replaying both double-adds the opposite; that is an opposite-maintenance concern, not a uniqueness one, and
+        // is out of scope here.)
+        EmfModelMapper mapper = new EmfModelMapper();
+        EPackage topology = mapper.loadMetamodel(mapper.newResourceSet(), topologyEcore()).get(0);
+        EClass nodeClass = (EClass) topology.getEClassifier("Node");
+
+        ResourceSet seedRs = mapper.newResourceSet(topology);
+        XMIResource seed = (XMIResource) seedRs.createResource(URI.createURI("seed-multiref.xmi"));
+        for (String id : List.of("n0", "n1", "n2", "n3")) {
+            EObject n = EcoreUtil.create(nodeClass);
+            seed.setID(n, id);
+            n.eSet(nodeClass.getEStructuralFeature("name"), "orig-" + id);
+            seed.getContents().add(n);
+        }
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        Version baseVersion = service.share(PROJECT, mapper.toProject(seed), LOG);
+
+        EmfClient a = new EmfClient("a", service, mapper, topology);
+        EmfClient b = new EmfClient("b", service, mapper, topology);
+
+        // Both add n2 to n0.manyRef (the collision that used to synthesize a duplicate), plus a distinct target each.
+        a.addRef("n0", "manyRef", "n1");
+        a.addRef("n0", "manyRef", "n2");
+        b.addRef("n0", "manyRef", "n2");
+        b.addRef("n0", "manyRef", "n3");
+
+        a.syncWithRebase();
+        b.syncWithRebase();
+        a.drain();
+        b.drain();
+
+        Project head = service.checkout(PROJECT).project();
+        assertEquals(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        assertEquals(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        assertEquals(3, head.element(ModelElementId.fromString("n0")).references("manyRef").size(),
+                "n0.manyRef is the set-union {n1, n2, n3} — the shared n2 appears once, no duplicate");
+        ConvergenceOracle.assertReferentiallyConsistent(head);
+        ConvergenceOracle.assertReferencesAreUnique(head);
         ConvergenceOracle.assertSerialReplayReproducesHead(service, PROJECT, baseVersion.id(), head);
         ConvergenceOracle.assertHistoryReversesToBase(service, PROJECT, baseVersion.id());
     }

@@ -72,7 +72,10 @@ class ApiChangeRecorderTest {
         project.addElement(ModelElement.create(author, "Author"));
         rec.setSingleReference(book, "writtenBy", author);
         rec.addToReference(book, "tags", 0, List.of(author));
-        rec.addToReference(book, "tags", 1, List.of(author)); // a duplicate inbound edge — both must be scrubbed
+        // References are unique through the recorder, so a second recorded add of author would be a no-op. Craft the
+        // duplicate inbound edge directly on the model instead, to prove the delete-scrub still clears *every*
+        // occurrence (its defensive while-contains loop), even a duplicate no well-behaved recorder would produce.
+        project.element(book).references("tags").add(author);
         rec.addToReference(a, "related", 0, List.of(author));
         ps.clearPending(); // focus the assertions on the delete's own operations
 

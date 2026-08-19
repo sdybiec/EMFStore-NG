@@ -131,13 +131,29 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         record(new SingleReferenceOperation(id, feature, oldTarget, newTarget));
     }
 
-    /** Adds values to a multi-valued reference at {@code index} and records the add. */
+    /**
+     * Adds values to a multi-valued reference at {@code index} and records the add. Multi-valued references are
+     * <b>unique</b> — the same target may not appear twice, mirroring EMF's {@code EReference} {@code EList}
+     * ({@code isUnique()} is always true for references). A value already present is therefore skipped (adding it is a
+     * no-op, recorded as nothing), so a reference list never holds duplicates; only genuinely-absent values are added
+     * and recorded. Multi-valued <i>attributes</i> are not constrained this way — an EMF attribute may be declared
+     * non-unique, so their bag semantics (duplicates preserved) are kept.
+     */
     public void addToReference(ModelElementId id, String feature, int index, List<ModelElementId> values) {
         ModelElement element = require(id);
         List<ModelElementId> ref = element.references(feature);
+        List<ModelElementId> absent = new ArrayList<>(values.size());
+        for (ModelElementId v : values) {
+            if (!ref.contains(v) && !absent.contains(v)) {
+                absent.add(v);
+            }
+        }
+        if (absent.isEmpty()) {
+            return; // every value is already present — a no-op on a unique reference
+        }
         int i = Math.min(Math.max(index, 0), ref.size());
-        ref.addAll(i, values);
-        record(new MultiReferenceOperation(id, feature, true, i, values));
+        ref.addAll(i, absent);
+        record(new MultiReferenceOperation(id, feature, true, i, absent));
     }
 
     /** Removes a value from a multi-valued reference and records the remove at its index. */

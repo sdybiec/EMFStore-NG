@@ -13,6 +13,8 @@ import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 
@@ -24,9 +26,14 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Convergence regression for design-note finding <b>#2b — ordered multi-valued convergence with repeated values</b>.
- * It searches concurrent interleavings of add / remove / <b>move</b> on an ordered multi-reference whose values are
- * drawn from a tiny pool {@code {x, y}} — so the same value repeats in a single list — and asserts that after
- * commit-with-rebase and drain, <b>every</b> replica converges to the server head, order included.
+ * It searches concurrent interleavings of add / remove / <b>move</b> on an ordered multi-valued <b>attribute</b> whose
+ * values are drawn from a tiny pool {@code {x, y}} — so the same value repeats in a single list — and asserts that
+ * after commit-with-rebase and drain, <b>every</b> replica converges to the server head, order included.
+ *
+ * <p>A multi-valued attribute is the feature type that carries repeated values: an EMF attribute may be declared
+ * non-unique, so its list has bag semantics. (References are unique — they cannot repeat a target — so the same-value
+ * story for references is set-union convergence, covered by {@link SameValueAddConvergenceTest}.) The value-vs-index
+ * fidelity that makes duplicates converge is the shared operation-algebra machinery both feature types run on.
  *
  * <p>This once diverged (head {@code [x, x, x, y]} but a replica {@code [y, x, x, x]}: same multiset, different order)
  * and was mistaken for a problem requiring operational transformation or a CRDT sequence. It was instead a chain of
@@ -40,10 +47,9 @@ import org.junit.jupiter.api.Test;
  */
 class OrderedListConvergenceTest {
 
-    private static final String FEATURE = "refs";
+    private static final String FEATURE = "keywords"; // a non-unique multi-valued attribute (bag semantics)
     private static final ModelElementId E = ModelElementId.fromString("e");
-    private static final ModelElementId[] POOL =
-            {ModelElementId.fromString("x"), ModelElementId.fromString("y")};
+    private static final String[] POOL = {"x", "y"};
 
     private record Client(String name, ProjectSpace space, SynchronizationController controller,
                           ApiChangeRecorder recorder, List<String> log) {}
@@ -66,9 +72,7 @@ class OrderedListConvergenceTest {
     private String runScenario(long seed, int nClients, int rounds) {
         Random rnd = new Random(seed);
         InMemoryProject base = new InMemoryProject();
-        base.addElement(ModelElement.create(E, "T"));
-        base.addElement(ModelElement.create(POOL[0], "T"));
-        base.addElement(ModelElement.create(POOL[1], "T"));
+        base.addElement(ModelElement.create(E, "T")); // the owner; attribute values are plain scalars, not elements
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         service.share("p", base, log("seed", 0));
 
@@ -96,10 +100,10 @@ class OrderedListConvergenceTest {
             drain(c);
         }
 
-        List<ModelElementId> head = service.checkout("p").project().element(E).references(FEATURE);
+        List<Object> head = service.checkout("p").project().element(E).attributeValues(FEATURE);
         boolean diverged = false;
         for (Client c : clients) {
-            if (!c.space.project().element(E).references(FEATURE).equals(head)) {
+            if (!c.space.project().element(E).attributeValues(FEATURE).equals(head)) {
                 diverged = true;
             }
         }
@@ -108,31 +112,37 @@ class OrderedListConvergenceTest {
         }
         StringBuilder sb = new StringBuilder("head = ").append(names(head)).append('\n');
         for (Client c : clients) {
-            sb.append(c.name).append(" = ").append(names(c.space.project().element(E).references(FEATURE)))
+            sb.append(c.name).append(" = ").append(names(c.space.project().element(E).attributeValues(FEATURE)))
                     .append("   ops: ").append(c.log).append('\n');
         }
         return sb.toString();
     }
 
     private void applyRandomOp(Client c, Random rnd) {
-        List<ModelElementId> ref = c.space.project().element(E).references(FEATURE);
-        int size = ref.size();
+        List<Object> list = c.space.project().element(E).attributeValues(FEATURE);
+        int size = list.size();
         int choice = rnd.nextInt(3);
         if (size == 0 || choice == 0) {
-            ModelElementId v = POOL[rnd.nextInt(POOL.length)];
+            String v = POOL[rnd.nextInt(POOL.length)];
             int idx = rnd.nextInt(size + 1);
-            c.recorder.addToReference(E, FEATURE, idx, List.of(v));
-            c.log.add("add " + v.value() + "@" + idx);
+            applyAndRecord(c, new MultiAttributeOperation(E, FEATURE, true, idx, List.of(v)));
+            c.log.add("add " + v + "@" + idx);
         } else if (choice == 1) {
             int idx = rnd.nextInt(size);
-            c.recorder.removeFromReference(E, FEATURE, ref.get(idx));
+            applyAndRecord(c, new MultiAttributeOperation(E, FEATURE, false, idx, List.of(list.get(idx))));
             c.log.add("rm@" + idx);
         } else {
             int from = rnd.nextInt(size);
             int to = rnd.nextInt(size);
-            c.recorder.moveReference(E, FEATURE, ref.get(from), to);
+            applyAndRecord(c, new MAttributeMoveOperation(E, FEATURE, list.get(from), from, to));
             c.log.add("mv " + from + "->" + to);
         }
+    }
+
+    /** Applies an operation to a client's working copy and records it on its pending list (the recorder's own path). */
+    private void applyAndRecord(Client c, com.humanfactor.emf.repository.operation.AbstractOperation op) {
+        op.apply(c.space.project());
+        c.space.record(op);
     }
 
     private void syncWithRebase(Client c, long clock) {
@@ -173,10 +183,10 @@ class OrderedListConvergenceTest {
         return out;
     }
 
-    private static List<String> names(List<ModelElementId> ids) {
+    private static List<String> names(List<Object> values) {
         List<String> out = new ArrayList<>();
-        for (ModelElementId id : ids) {
-            out.add(id.value());
+        for (Object v : values) {
+            out.add(String.valueOf(v));
         }
         return out;
     }

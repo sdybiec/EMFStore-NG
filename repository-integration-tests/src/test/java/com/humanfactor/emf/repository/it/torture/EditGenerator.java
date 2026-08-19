@@ -45,12 +45,15 @@ import java.util.Random;
  * concurrent cases — so every replica converges to the same referentially-consistent, dangling-free head. Off by
  * default, so the base convergence runs stay within provably valid change packages.
  *
- * <p><b>Multi-valued features carry repeated values on purpose.</b> Multi-reference <em>targets</em> are drawn from a
- * <b>small shared pool</b> of seed elements (every actor from the same pool, and an add may re-add a value already
- * present), and multi-valued datatype adds (multi-attribute, feature-map) draw from <b>small shared value pools</b>. So
- * two actors routinely add the same {@code (element, feature, value)} and a single list accumulates duplicates — the
- * case that once diverged (design note finding #2b) and now converges. Convergence with repeated values is asserted by
- * the harness's {@link ConvergenceOracle} on every run and pinned directly by {@link OrderedListConvergenceTest}.
+ * <p><b>Multi-valued features draw from small shared pools, so actors collide.</b> Multi-reference <em>targets</em>,
+ * multi-attribute values, and feature-map values all come from <b>small shared pools</b> (every actor from the same
+ * pool), so two actors routinely edit the same {@code (element, feature, value)} and the merge must reconcile them.
+ * The two feature kinds diverge on duplicates by design: multi-valued <b>attributes</b> and feature-maps are bags, so
+ * a single list <em>accumulates</em> repeated values (the ordered-with-duplicates convergence of design-note finding
+ * #2b, pinned directly by {@link OrderedListConvergenceTest}); <b>references</b> are unique (every EMF
+ * {@code EReference} is {@code isUnique()}), so concurrent same-target adds converge by <b>set-union</b> to one
+ * occurrence — the recorder skips a duplicate add and the merge trims a synthesized redundant one. Both outcomes are
+ * asserted by the harness's {@link ConvergenceOracle} on every run (which also checks no reference holds a duplicate).
  */
 final class EditGenerator {
 

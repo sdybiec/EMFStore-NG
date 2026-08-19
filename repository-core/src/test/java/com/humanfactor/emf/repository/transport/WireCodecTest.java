@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +65,13 @@ class WireCodecTest {
                 roundTrip(new MultiReferenceOperation(book, "authors", true, 2, List.of(author))));
         assertEquals(new MReferenceMoveOperation(book, "authors", author, 3, 1),
                 roundTrip(new MReferenceMoveOperation(book, "authors", author, 3, 1)));
+
+        // Per-feature uniqueness survives the wire (it is not part of equals(), so assert it directly). A default
+        // reference add is unique; a non-unique reference (e.g. mixed/ordered content) round-trips as non-unique.
+        assertTrue(((MultiReferenceOperation) roundTrip(
+                new MultiReferenceOperation(book, "authors", true, 0, List.of(author)))).unique());
+        assertFalse(((MultiReferenceOperation) roundTrip(
+                new MultiReferenceOperation(book, "authors", false, null, true, 0, List.of(author), false))).unique());
     }
 
     @Test

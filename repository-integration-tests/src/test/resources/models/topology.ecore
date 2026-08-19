@@ -10,6 +10,8 @@
         eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <!-- 1:1 with no opposite: a plain single reference. -->
     <eStructuralFeatures xsi:type="ecore:EReference" name="singleRef" eType="#//Node"/>
+    <!-- N with no opposite: a plain multi-valued (unique) reference. -->
+    <eStructuralFeatures xsi:type="ecore:EReference" name="manyRef" upperBound="-1" eType="#//Node"/>
     <!-- 1:1 bidirectional (left <-> right). -->
     <eStructuralFeatures xsi:type="ecore:EReference" name="left" eType="#//Node" eOpposite="#//Node/right"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="right" eType="#//Node" eOpposite="#//Node/left"/>

@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The headline correctness check (design note §"Option 4 — the oracle"): after every actor has drained, each
@@ -38,6 +39,7 @@ final class ConvergenceOracle {
                     actor.name() + " did not converge to the server head after draining");
         }
         assertReferentiallyConsistent(head);
+        assertReferencesAreUnique(head);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
         // The reverse-cancellation axiom on the whole accepted history — including merge commits, which the merger now
         // re-records well-formed against the rebased state so they are cleanly invertible (design note finding #3,
@@ -102,6 +104,25 @@ final class ConvergenceOracle {
                             ownerId + "." + ref.getKey() + " references absent element " + target
                                     + " — a dangling reference survived the merge");
                 }
+            }
+        }
+    }
+
+    /**
+     * Reference uniqueness of the converged head: no multi-valued reference may name the same target twice. References
+     * are unique in the neutral model (every EMF {@code EReference} is {@code isUnique()}), enforced end to end — the
+     * recorder skips a duplicate add and the merge trims a synthesized redundant add (set-union). A duplicate here
+     * means a duplicate-producing edit escaped both, and would trip a write-through EMF model's "no duplicates"
+     * constraint. (The harness drives references only; genuinely non-unique features are the multi-valued attributes
+     * exercised by {@link OrderedListConvergenceTest}, which this check deliberately does not touch.)
+     */
+    static void assertReferencesAreUnique(Project project) {
+        for (ModelElementId ownerId : project.elementIds()) {
+            for (Map.Entry<String, List<ModelElementId>> ref : project.element(ownerId).allReferences().entrySet()) {
+                List<ModelElementId> targets = ref.getValue();
+                assertEquals(targets.size(), Set.copyOf(targets).size(),
+                        ownerId + "." + ref.getKey() + " holds a duplicate reference target " + targets
+                                + " — references are unique (set-union), a duplicate escaped the recorder and merge");
             }
         }
     }

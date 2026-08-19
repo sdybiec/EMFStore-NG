@@ -383,7 +383,8 @@ public final class WireCodec {
             return Json.obj("op", "multiRef",
                     "element", mr.modelElementId().value(), "feature", mr.featureName(),
                     "bidirectional", mr.bidirectional(), "opposite", mr.oppositeFeature(),
-                    "isAdd", mr.isAdd(), "index", (long) mr.index(), "values", encodeIds(mr.values()));
+                    "isAdd", mr.isAdd(), "index", (long) mr.index(), "values", encodeIds(mr.values()),
+                    "unique", mr.unique());
         }
         if (op instanceof SingleReferenceOperation sr) {
             return Json.obj("op", "singleRef",
@@ -452,7 +453,8 @@ public final class WireCodec {
                     id(m, "element"), str(m, "feature"), id(m, "value"), intt(m, "oldIndex"), intt(m, "newIndex"));
             case "multiRef" -> new MultiReferenceOperation(
                     id(m, "element"), str(m, "feature"), bool(m, "bidirectional"), (String) m.get("opposite"),
-                    bool(m, "isAdd"), intt(m, "index"), decodeIds(m.get("values")));
+                    bool(m, "isAdd"), intt(m, "index"), decodeIds(m.get("values")),
+                    m.containsKey("unique") ? bool(m, "unique") : true); // absent (pre-uniqueness records) => unique
             case "singleRef" -> new SingleReferenceOperation(
                     id(m, "element"), str(m, "feature"), bool(m, "bidirectional"), (String) m.get("opposite"),
                     optId(m.get("oldValue")), optId(m.get("newValue")));
