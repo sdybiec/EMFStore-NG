@@ -58,7 +58,10 @@ same six-point structural contract (identity, type, features, containment, order
 - **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (ADR 0011). The living
   status doc for extracting the existing client tiers into one embeddable SDK — the `WorkspaceSdk` façade, the
   de-static/inject/relocate refactor of the UI-coupled services, the `MetamodelBinding` bundle, and the `vellum-sdk`
-  aggregate. All four implementation phases complete; §3.3 cross-links the runnable example gallery.
+  aggregate. All four implementation phases complete; §3.3 cross-links the runnable example gallery. §5.4 adds the
+  binding's fifth collaborator, instance-conformance enforcement (ADR 0013): the neutral reusable `ModelValidator`, the
+  repair-vs-reject rule (posture follows the merge horizon), and the five seams from lint to the opt-in, self-provisioned,
+  incremental server trust boundary.
 - **[jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md)** — *`ModelMapper<JsonLdDocument>`* (ADR 0009). The
   identity-first JSON binding: `@id`/`@type`/`@context`/embedding/`@list` mapped onto the neutral graph, and the RDF
   set-default vs Vellum's ordered-default reconciliation.
@@ -83,6 +86,10 @@ same six-point structural contract (identity, type, features, containment, order
   documents. **Built** in `repository-clientkit-jsonld` (`…clientkit.jsonld.rubric`): `RubricParser` + the `Rubric`
   model/resolver enforce the grammar at runtime, `RubricConflictPolicy` derives a `FeatureConflictPolicy`, and a
   `RubricMetamodelBinding` + self-registered provider bind a distributed `rubric-json` `MetamodelArtifact`.
+  **Instance-conformance enforcement** (ADR 0013) is built on this grammar — a reusable `RubricValidator` invoked at
+  five seams with a repair-vs-reject posture per seam (lift/ingress repair, fail-fast edit guards, the pre-commit gate,
+  and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
+  [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
 
 ## Conflict detection & merge
 
