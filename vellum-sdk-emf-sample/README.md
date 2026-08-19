@@ -48,6 +48,18 @@ in one update, an `InteractiveMergePolicy` that answers each decision on its own
 grows 1 → 2 → 3) and the model stays in lock-step with the operation log; the redone edit then commits and a peer sees
 it at head. All of this is asserted by the tour, so the test guards do/undo too.
 
+**Scenes 6, 8, 9 run over the wire.** These three need a real server (SSE push, blob upload, remote history), so the
+tour starts one embedded loopback `RepositoryHttpServer` (secured, on an ephemeral port, with an in-memory blob store)
+and runs them against authenticated `RepositoryHttpClient`s — still "clone and run" with only a JDK:
+
+- **6 — live auto-update:** Bob's `AutoUpdater` subscribes to the project's event stream via `SseCommitNotifier`; when
+  Ada edits a `Book` title through EMF and commits over HTTP, the server pushes a `VersionEvent` and Bob's replica
+  updates itself — no polling.
+- **8 — attachments:** Ada `attach`es a cover-image blob (content-hashed, uploaded on commit) and commits a File node;
+  Bob checks out the reference and `open`s it to download the exact bytes.
+- **9 — history & revert:** Ada builds a version history, lists it through the `HttpHistoryGateway`, tags the head, and
+  checks out an earlier version to read the original title.
+
 ## What is scaffolded for later
 
 The tour prints a `[scaffold]` line for each remaining scene, naming what to wire and the existing
@@ -55,9 +67,6 @@ The tour prints a `[scaffold]` line for each remaining scene, naming what to wir
 
 | Scene | Wire | Existing example |
 |---|---|---|
-| Live auto-update | `AutoUpdater` + `SseCommitNotifier` over `RepositoryHttpServer` | `it/example/AutoUpdateOverSseTest` |
-| Attachments (blobs) | `WorkspaceSdk.dir` + `BlobService.attach` | `it/example/WorkbenchAttachmentsOverHttpTest` |
-| History & revert | `HistoryGateway` + `WorkspaceSdk.checkoutVersion` | `com.vellum.workbench.tests` history live tests |
 | Presence | `PresenceManager` | `repository-integration-tests/it/presence` |
 
 The richer EMF features the metamodel carries but the spine does not yet edit — the `BookCategory` enum, the

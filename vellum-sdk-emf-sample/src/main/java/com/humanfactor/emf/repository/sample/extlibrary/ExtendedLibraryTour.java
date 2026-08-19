@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.sample.extlibrary;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
@@ -16,17 +17,43 @@ import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.clientkit.files.Attachment;
+import com.humanfactor.emf.repository.clientkit.files.BlobService;
+import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
+import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
+import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
+import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
+import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Version;
 
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.common.util.EList;
@@ -74,6 +101,8 @@ public final class ExtendedLibraryTour {
 
     private static final String ECORE = "/models/extlibrary.ecore";
     private static final String PROJECT_ID = "extended-library";
+    private static final String USER = "librarian";
+    private static final String PASSWORD = "pw";
 
     private final EmfModelMapper mapper = new EmfModelMapper();
     private final EPackage extlib;
@@ -132,13 +161,16 @@ public final class ExtendedLibraryTour {
         boolean converged = head.equals(ada.state()) && head.equals(bob.state());
         say("   convergence: both replicas equal the server head → " + converged);
 
-        // Scenes 5–10. Scenes 5 (conflict) and 7 (do/undo) are fully wired; the rest are scaffolded with pointers.
+        // Scene 5 (conflict) and scene 7 (do/undo) run in-process. Scenes 6, 8, 9 need the wire (SSE, blob upload,
+        // remote history), so they share one embedded loopback HTTP server; scene 10 (presence) stays scaffolded.
         conflictResolutionScene(server);
-        liveAutoUpdateScene();
-        doUndoScene(server);
-        attachmentsScene();
-        historyScene();
-        presenceScene();
+        try (EmbeddedServer http = EmbeddedServer.start()) {
+            liveAutoUpdateScene(http);   // 6
+            doUndoScene(server);         // 7 — in-process; the HTTP server is simply open, unused, here
+            attachmentsScene(http);      // 8
+            historyScene(http);          // 9
+        }
+        presenceScene();                 // 10
 
         say("=== tour complete ===");
         return new TourResult(converged, server.checkout(PROJECT_ID).project() == null ? "?" : head.toString(),
@@ -148,6 +180,14 @@ public final class ExtendedLibraryTour {
     // ---- Scene 1: provision + share -------------------------------------------------------------------------------
 
     private Version provisionAndShare(RepositoryService server) {
+        return server.share(PROJECT_ID, mapper.toProject(buildSeed()), log("seed", "share the seeded library"));
+    }
+
+    /** Builds a small, deterministic Extended Library as an {@code XMIResource} (reused by the in-process and HTTP
+     *  scenes). Writers are top-level for this spine (the {@code Library.people} FeatureMap containment is exercised
+     *  for fidelity in {@code ExtendedLibraryRoundTripTest}); Books live under the containment reference
+     *  {@code Library.stock}, each with a required {@code author}. */
+    private XMIResource buildSeed() {
         ResourceSet rs = mapper.newResourceSet(extlib);
         XMIResource seed = (XMIResource) rs.createResource(URI.createURI("extended-library.xmi"));
 
@@ -155,8 +195,6 @@ public final class ExtendedLibraryTour {
         library.eSet(feature(libraryClass, "name"), "Metropolitan Central Library");
         seed.getContents().add(library);
 
-        // Writers are top-level for this spine (the Library.people FeatureMap containment is exercised for fidelity in
-        // ExtendedLibraryRoundTripTest); Books live under the containment reference Library.stock, each with an author.
         EObject ada = writer(seed, "w0", "Ada", "Turing");
         EObject grace = writer(seed, "w1", "Grace", "Hopper");
         seed.getContents().add(ada);
@@ -165,8 +203,7 @@ public final class ExtendedLibraryTour {
         addBookTo(library, seed, "b0", "The Litigators", 380, ada);
         addBookTo(library, seed, "b1", "Digital Minimalism", 304, grace);
         addBookTo(library, seed, "b2", "Dune", 412, grace);
-
-        return server.share(PROJECT_ID, mapper.toProject(seed), log("seed", "share the seeded library"));
+        return seed;
     }
 
     private EObject writer(XMIResource resource, String id, String first, String last) {
@@ -365,11 +402,56 @@ public final class ExtendedLibraryTour {
         return new ConflictClient(project, space, controller, recorder);
     }
 
-    private void liveAutoUpdateScene() {
-        todo("6. Live auto-update",
-                "Over an embedded RepositoryHttpServer, attach an AutoUpdater with an SseCommitNotifier to Bob; when "
-                        + "Ada commits a BookCategory change, Bob's replica updates itself and fires an AutoUpdateEvent. "
-                        + "See it/example/AutoUpdateOverSseTest and RealtimeSyncOverJettyTest.");
+    /**
+     * Live auto-update over a real SSE stream (spec §10). Bob's {@link AutoUpdater} subscribes to the project's event
+     * stream through an {@link SseCommitNotifier}; when Ada edits a Book title through EMF and commits over HTTP, the
+     * server pushes a {@code VersionEvent} down Bob's stream and his {@link ControllerSyncGateway} pulls the change in
+     * — no polling, no shared in-process bus. Mirrors {@code it/example/AutoUpdateOverSseTest}.
+     */
+    private void liveAutoUpdateScene(EmbeddedServer http) {
+        String proj = "auto-library";
+        ModelElementId b0 = ModelElementId.fromString("b0");
+        String liveTitle = "The Litigators (live edit)";
+
+        RepositoryHttpClient ada = http.login();
+        ada.share(proj, mapper.toProject(buildSeed()), log("Ada", "share for the live demo"));
+        RepositoryHttpClient bob = http.login();
+
+        // Ada: a write-through EMF workspace with a notification recorder.
+        CheckoutResult coA = ada.checkout(proj, Branch.DEFAULT);
+        ResourceSet rsA = mapper.newResourceSet(extlib);
+        XMIResource resA = mapper.toResource(coA.project(), extlib, rsA, URI.createURI("auto-ada.xmi"));
+        ProjectSpace adaSpace = new ProjectSpace(proj, new EmfProject(resA, extlib), coA.version());
+        new NotificationChangeRecorder(resA).install(adaSpace);
+
+        // Bob: a write-through EMF workspace watched by an AutoUpdater (no recorder, so applied ops don't echo).
+        CheckoutResult coB = bob.checkout(proj, Branch.DEFAULT);
+        ResourceSet rsB = mapper.newResourceSet(extlib);
+        XMIResource resB = mapper.toResource(coB.project(), extlib, rsB, URI.createURI("auto-bob.xmi"));
+        ProjectSpace bobSpace = new ProjectSpace(proj, new EmfProject(resB, extlib), coB.version());
+
+        CountDownLatch applied = new CountDownLatch(1);
+        AtomicReference<AutoUpdateEvent> seen = new AtomicReference<>();
+        try (AutoUpdater updater = new AutoUpdater(proj, Branch.DEFAULT,
+                new ControllerSyncGateway(bob, bobSpace), new SseCommitNotifier(bob))) {
+            updater.addListener(event -> {
+                seen.set(event);
+                applied.countDown();
+            });
+            updater.start();
+
+            resA.getEObject("b0").eSet(feature(bookClass, "title"), liveTitle);
+            new ControllerSyncGateway(ada, adaSpace).commit(log("Ada", "live edit b0.title"));
+
+            require(applied.await(15, TimeUnit.SECONDS), "Bob auto-updated over SSE within the timeout");
+            require(seen.get().wasApplied(), "the remote change was integrated into Bob's replica");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted waiting for the SSE update", e);
+        }
+        require(liveTitle.equals(bobSpace.project().element(b0).getAttribute("title")),
+                "Bob's model carries Ada's live edit");
+        say("6. Live auto-update — Ada committed b0.title over HTTP; Bob auto-updated over SSE and saw \"" + liveTitle + "\"");
     }
 
     /**
@@ -423,16 +505,72 @@ public final class ExtendedLibraryTour {
         say("7. Do / undo — SetCommand on b1.title, undo, redo (pending 1→2→3), committed; a peer reads \"" + edited + "\"");
     }
 
-    private void attachmentsScene() {
-        todo("8. Attachments (blobs)",
-                "Attach a cover-image blob to a Book via WorkspaceSdk.dir(...) + BlobService.attach, commit, and let "
-                        + "the other librarian open it. See it/example/WorkbenchAttachmentsOverHttpTest.");
+    /**
+     * File attachments (spec §M9). Ada attaches a cover-image blob via {@link BlobService} (content-hashed and cached
+     * locally, uploaded on commit, then a File node referencing it is committed); Bob checks the project out — bringing
+     * the File node, not the bytes — and {@code open}s it to download the exact content on demand. Mirrors
+     * {@code it/example/WorkbenchAttachmentsOverHttpTest}.
+     */
+    private void attachmentsScene(EmbeddedServer http) {
+        String proj = "blob-library";
+        RepositoryHttpClient ada = http.login();
+        ada.share(proj, mapper.toProject(buildSeed()), log("Ada", "share for attachments"));
+
+        CheckoutResult coA = ada.checkout(proj, Branch.DEFAULT);
+        ProjectSpace adaSpace = new ProjectSpace(proj, coA.project(), coA.version());
+        BlobService adaFiles = new BlobService(new ProjectSpaceFileNodeStore(adaSpace), new HttpBlobTransport(ada));
+        byte[] cover = "PNG… pretend Dune cover image bytes …".getBytes(StandardCharsets.UTF_8);
+        Attachment attached = adaFiles.attach("/", "dune-cover.png", cover, "image/png");
+        require(adaFiles.isPendingUpload(attached), "the cover is cache-only until commit");
+        require(adaFiles.uploadPending() == 1, "the one blob is uploaded on commit");
+        require(new ControllerSyncGateway(ada, adaSpace).commit(log("Ada", "attach the cover")).isCommitted(),
+                "the file-node commit landed");
+
+        RepositoryHttpClient bob = http.login();
+        CheckoutResult coB = bob.checkout(proj, Branch.DEFAULT);
+        ProjectSpace bobSpace = new ProjectSpace(proj, coB.project(), coB.version());
+        BlobService bobFiles = new BlobService(new ProjectSpaceFileNodeStore(bobSpace), new HttpBlobTransport(bob));
+        List<Attachment> listed = bobFiles.list("/");
+        require(listed.size() == 1 && "dune-cover.png".equals(listed.get(0).name()),
+                "the attachment checked out with the project as a reference");
+        require(Arrays.equals(cover, bobFiles.open(listed.get(0))), "Open downloads the exact bytes Ada attached");
+        say("8. Attachments — Ada attached dune-cover.png (" + cover.length + " B); Bob checked out and opened identical bytes");
     }
 
-    private void historyScene() {
-        todo("9. History & revert",
-                "List versions via HistoryGateway.history, tag the shared version, then WorkspaceSdk.checkoutVersion "
-                        + "to revisit an earlier state. See the history live tests under repository-rcp/com.vellum.workbench.tests.");
+    /**
+     * History, tags, and historical checkout (spec §M7). Ada builds a version history with two edits, lists it through
+     * the {@link HttpHistoryGateway}, tags the head, and then checks out an <em>earlier</em> version to revisit the
+     * original state — the read-only time-travel a client uses to browse or revert.
+     */
+    private void historyScene(EmbeddedServer http) {
+        String proj = "history-library";
+        ModelElementId b0 = ModelElementId.fromString("b0");
+        RepositoryHttpClient ada = http.login();
+        ada.share(proj, mapper.toProject(buildSeed()), log("Ada", "share for history"));
+
+        CheckoutResult co = ada.checkout(proj, Branch.DEFAULT);
+        VersionId seedVersion = co.version(); // remember v0 so we can travel back to it
+        ProjectSpace space = new ProjectSpace(proj, co.project(), co.version());
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        ControllerSyncGateway gateway = new ControllerSyncGateway(ada, space);
+
+        recorder.setAttribute(b0, "title", "The Litigators (2nd ed.)");
+        gateway.commit(log("Ada", "second edition"));
+        recorder.setAttribute(b0, "title", "The Litigators (3rd ed.)");
+        gateway.commit(log("Ada", "third edition"));
+
+        List<HistoryEntry> history = new HttpHistoryGateway(ada).history(proj, Branch.DEFAULT);
+        require(history.size() >= 3, "the history carries the seed plus two commits");
+
+        VersionId head = ada.headOf(proj, Branch.DEFAULT);
+        ada.tag(proj, head, "v1.0");
+        require(ada.tags(proj).containsKey("v1.0"), "the tag maps its name to a version");
+
+        // Travel back: check out the seed version and confirm the original title.
+        Object oldTitle = ada.checkoutVersion(proj, seedVersion).project().element(b0).getAttribute("title");
+        require("The Litigators".equals(oldTitle), "checking out the seed version shows the original title");
+        say("9. History & revert — " + history.size() + " versions, tagged head v1.0, and checked out v0 to read \"The Litigators\"");
     }
 
     private void presenceScene() {
@@ -477,6 +615,44 @@ public final class ExtendedLibraryTour {
     private static void require(boolean condition, String what) {
         if (!condition) {
             throw new IllegalStateException("tour invariant failed: " + what);
+        }
+    }
+
+    /**
+     * A self-contained loopback HTTP server for the wire-only scenes: a secured {@link RepositoryService} behind a
+     * {@link RepositoryHttpServer} on an ephemeral port, wired for SSE notifications, with a single {@code librarian}
+     * user. {@code login()} returns a fresh authenticated {@link RepositoryHttpClient}. Closing stops the server.
+     */
+    private static final class EmbeddedServer implements AutoCloseable {
+        private final RepositoryHttpServer server;
+        private final java.net.URI baseUri;
+
+        private EmbeddedServer(RepositoryHttpServer server, java.net.URI baseUri) {
+            this.server = server;
+            this.baseUri = baseUri;
+        }
+
+        static EmbeddedServer start() {
+            InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser(USER, PASSWORD);
+            SessionManager sessions = new SessionManager(users);
+            NotificationTransport bus = new InMemoryNotificationTransport();
+            RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus);
+            SecuredRepositoryService secured =
+                    new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
+            RepositoryHttpServer server = new RepositoryHttpServer(secured, sessions, 0)
+                    .withWorkerThreads(6).withNotifications(bus).withBlobStore(new InMemoryBlobStore()).start();
+            return new EmbeddedServer(server, java.net.URI.create("http://localhost:" + server.port()));
+        }
+
+        RepositoryHttpClient login() {
+            RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+            client.login(USER, PASSWORD);
+            return client;
+        }
+
+        @Override
+        public void close() {
+            server.stop();
         }
     }
 
