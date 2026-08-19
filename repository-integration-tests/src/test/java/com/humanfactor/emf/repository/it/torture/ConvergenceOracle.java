@@ -2,13 +2,22 @@ package com.humanfactor.emf.repository.it.torture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.conflict.ConflictResult;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
+import com.humanfactor.emf.repository.conflict.ReservationConflictDetector;
+import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
@@ -22,10 +31,22 @@ import java.util.Set;
  * of the accepted change packages — so equality-to-head is the convergence invariant. {@code InMemoryProject} has
  * value equality, so {@code assertEquals} compares whole-model state.
  *
- * <p>Richer oracles the design note enumerates (INV-* server invariants, algebra axioms, detector self-agreement,
- * an explicit serial-replay reference model) layer on top of this same shape.
+ * <p>The richer oracle layers the design note enumerates are asserted here too, on the real operations each run
+ * produced: the <b>INV-1</b> server invariant (the accepted version chain is a contiguous, single-parent, strictly
+ * increasing history — {@link #assertContiguousHistory}), the <b>algebra axiom</b> {@code (o⁻¹)⁻¹ = o} per committed
+ * operation ({@link #assertReverseIsDeterministic}), and <b>detector self-agreement</b> (the conflict detector is
+ * symmetric and its reservation-indexed, brute-force, and pairwise strategies agree — {@link #assertDetectorSelfAgreement}).
+ * Every substrate tier and both schedulers route through {@link #assertConverged}, so all of them exercise every layer.
  */
 final class ConvergenceOracle {
+
+    /**
+     * Cap on how many committed operations feed the O(n²) detector-agreement checks. The check is a pure algebraic
+     * property of the detector (it holds for <em>any</em> op set), so a bounded, deterministic prefix of each run's
+     * accepted history is enough to exercise it on every run without letting a large soak's history blow up the pair
+     * count. The prefix is fixed by the seed, so a failure still reproduces.
+     */
+    private static final int MAX_DETECTOR_OPS = 64;
 
     private ConvergenceOracle() {
     }
@@ -45,6 +66,91 @@ final class ConvergenceOracle {
         // re-records well-formed against the rebased state so they are cleanly invertible (design note finding #3,
         // resolved). Always asserted.
         assertHistoryReversesToBase(service, projectId, baseVersion);
+
+        // Extra oracle layers (design note §"Option 4"), asserted on the real ops the run produced.
+        VersionId headVersion = service.headOf(projectId, Branch.DEFAULT);
+        List<AbstractOperation> committed = service.getChanges(projectId, baseVersion, headVersion);
+        assertContiguousHistory(service, projectId);      // INV-1: no lost / phantom versions
+        assertReverseIsDeterministic(committed);          // algebra axiom (o⁻¹)⁻¹ = o, per committed op
+        assertDetectorSelfAgreement(committed);           // detector symmetry + strategy agreement
+    }
+
+    /**
+     * INV-1 (from {@code ConcurrencyInvariantTest}): the accepted version chain is well formed — the root has no
+     * parent, every later version links to its immediate predecessor, and the sequence number strictly increases. A
+     * torture run that converged its <em>replicas</em> could still have assembled a malformed <em>history</em> (a lost
+     * or phantom version, a broken parent link) under concurrent commits; this pins the server's linearization itself,
+     * on every run and every tier — where the JDBC fleet (Tier&nbsp;D) coordinates that chain across nodes.
+     */
+    static void assertContiguousHistory(RepositoryService service, String projectId) {
+        List<Version> history = service.getHistory(projectId, Branch.DEFAULT);
+        assertNull(history.get(0).previous(), "the root version has no parent");
+        for (int i = 1; i < history.size(); i++) {
+            assertNotNull(history.get(i).previous(), "non-root version must link to a parent (index " + i + ")");
+            assertEquals(history.get(i - 1).id(), history.get(i).previous(),
+                    "each version must chain to its immediate predecessor (index " + i + ")");
+            assertTrue(history.get(i).sequence() > history.get(i - 1).sequence(),
+                    "version sequence must strictly increase (index " + i + ")");
+        }
+    }
+
+    /**
+     * The reverse-determinism algebra axiom {@code (o⁻¹)⁻¹ = o} (spec §4.2, §8) asserted on the <em>real</em> committed
+     * operations rather than {@code AlgebraAxiomsTest}'s synthetic samples: for every operation the run linearized,
+     * inverting it twice must return an equal operation. Complements {@link #assertHistoryReversesToBase} (the
+     * cancellation axiom on the whole chain) with the per-operation reverse-idempotence law the merger's rerecord phase
+     * relies on — so a reverse that is forward-faithful but structurally lossy (loses an index, a recorded old value)
+     * is caught even when the chain still cancels.
+     */
+    static void assertReverseIsDeterministic(List<AbstractOperation> operations) {
+        for (AbstractOperation op : operations) {
+            assertEquals(op, op.reverse().reverse(),
+                    "(o⁻¹)⁻¹ must equal o for a committed operation: " + op);
+        }
+    }
+
+    /**
+     * Detector self-agreement (from {@code ReservationConflictDetectorTest}), asserted free on each run's real
+     * operations: the conflict detector must be <b>symmetric</b> ({@code severity(a,b) == severity(b,a)}) and its three
+     * realizations must agree — the reservation detector's per-pair verdict equals the {@link FineGrainedConflictStrategy}
+     * pairwise verdict, and over a whole list its inverted-index {@link ReservationConflictDetector#detect} equals the
+     * pairwise {@link ConflictDetector} as a set. A divergence means the detector's fast reservation path disagrees with
+     * the authoritative pairwise strategy on operations a real workload actually produced. Bounded to a seed-fixed
+     * prefix (see {@link #MAX_DETECTOR_OPS}) so the O(n²) pairing stays cheap. (The reservation detector's own
+     * inverted-index-vs-brute-force identity is pinned inside the core module, where that reference method is visible.)
+     */
+    static void assertDetectorSelfAgreement(List<AbstractOperation> operations) {
+        List<AbstractOperation> ops = operations.size() > MAX_DETECTOR_OPS
+                ? operations.subList(0, MAX_DETECTOR_OPS) : operations;
+        if (ops.isEmpty()) {
+            return;
+        }
+        FeatureConflictPolicy policy = FeatureConflictPolicy.defaults();
+        ReservationConflictDetector reservation = new ReservationConflictDetector(policy);
+        FineGrainedConflictStrategy pairwise = new FineGrainedConflictStrategy(policy);
+
+        // Per-pair: symmetry, and the reservation verdict equals the pairwise strategy's.
+        for (int i = 0; i < ops.size(); i++) {
+            for (int j = i; j < ops.size(); j++) {
+                AbstractOperation a = ops.get(i);
+                AbstractOperation b = ops.get(j);
+                Severity ab = reservation.severity(a, b);
+                assertEquals(ab, reservation.severity(b, a),
+                        "the conflict detector must be symmetric: " + a + " vs " + b);
+                assertEquals(pairwise.conflicts(a, b), ab,
+                        "the reservation detector must match the pairwise strategy: " + a + " vs " + b);
+            }
+        }
+
+        // Whole-list: the reservation detector's inverted index must equal the pairwise detector as a set. Split the
+        // prefix into two sides so both operands carry real, overlapping footprints.
+        int mid = ops.size() / 2;
+        List<AbstractOperation> incoming = ops.subList(0, mid);
+        List<AbstractOperation> local = ops.subList(mid, ops.size());
+        ConflictResult indexed = reservation.detect(incoming, local);
+        ConflictResult pair = new ConflictDetector(pairwise).detect(incoming, local);
+        assertEquals(Set.copyOf(pair.conflicts()), Set.copyOf(indexed.conflicts()),
+                "the reservation detector's inverted index must equal the pairwise detector as a set");
     }
 
     /**

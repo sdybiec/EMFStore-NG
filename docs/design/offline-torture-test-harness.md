@@ -249,13 +249,18 @@ The Tier-A spine is built and green under
 - **`TortureHarness`** — shares a seeded `GutenbergFixture.small(...)` model on one in-process
   `RepositoryService(InMemoryPersistenceProvider)`, checks out N actors, runs the plan, drains everyone to a common
   head, and invokes the oracle. Single-threaded, wall-clock-free, seed-deterministic.
-- **`ConvergenceOracle`** — three layered checks. (1) Every drained actor's `Project` equals a fresh
-  `checkout(head)` (the headline convergence invariant; `InMemoryProject` has value equality). (2) **Referential
-  integrity** — no reference at the converged head names an absent element (the adversarial delete scenarios' guard).
-  (3) **Serial-replay reference** — replaying the accepted commit history (`getChanges(base → head)`) onto the base
-  snapshot reproduces head, so the replicas agree on the *right* state, not merely on *a* state. (4)
+- **`ConvergenceOracle`** — the layered oracle, run on every tier and both schedulers. (1) Every drained actor's
+  `Project` equals a fresh `checkout(head)` (the headline convergence invariant; `InMemoryProject` has value equality).
+  (2) **Referential integrity** — no reference at the converged head names an absent element (the adversarial delete
+  scenarios' guard). (3) **Reference uniqueness** — no multi-valued reference names the same target twice (set-union).
+  (4) **Serial-replay reference** — replaying the accepted commit history (`getChanges(base → head)`) onto the base
+  snapshot reproduces head, so the replicas agree on the *right* state, not merely on *a* state. (5)
   **Reverse-cancellation** — reversing the whole history op-by-op lands back on base, so the accepted history (merge
-  commits included, since the merger now re-records them well-formed — finding #3) is cleanly invertible.
+  commits included, since the merger now re-records them well-formed — finding #3) is cleanly invertible. (6) **INV-1**
+  — the accepted version chain is contiguous, single-parent, strictly increasing (no lost/phantom versions). (7)
+  **Algebra axiom** `(o⁻¹)⁻¹ = o` per committed operation. (8) **Detector self-agreement** — the conflict detector is
+  symmetric and its reservation path agrees with the pairwise strategy, on the real ops the run produced (bounded to a
+  seed-fixed prefix). Checks 6–8 are the design note's [extra oracles](#the-extra-oracle-layers-inv-1--algebra-axiom--detector-agreement).
 - **`TierATortureTest`** — convergence across six seeds, a full-catalog-coverage case, a deep-divergence ("offline
   longer") case, an **adversarial cross-element** case (delete-vs-reference + double-delete), a **crash/restart** case
   (actors crash mid-edit and recover from their durable pending log), and three `-Dvellum.torture=true`-gated soaks
@@ -272,9 +277,10 @@ its on-disk pending log, then must still converge). The **EMF driver** (Option 2
 [HTTP substrate realization](#the-http-substrate-realization-tier-c) below — as is the **JDBC fleet (Tier D)**, the same
 actors and plan spread across a multi-node fleet over one shared datastore, see the
 [JDBC fleet realization](#the-jdbc-fleet-realization-tier-d) below. **All four substrate tiers (A–D) are now realized.**
-What is deliberately still stubbed maps onto the options above: the literal offline seam
-(`ConnectivityMonitor`/`SyncEngine`) is modelled only as deferred sync, and the remaining INV-* / algebra-axiom /
-detector-agreement oracles are the follow-on increments.
+The **extra oracle layers** the design note enumerated — INV-1, the per-operation algebra axiom, and detector
+self-agreement — are now realized as well, folded into the `ConvergenceOracle` so every tier asserts them; see
+[the extra oracle layers](#the-extra-oracle-layers-inv-1--algebra-axiom--detector-agreement) below. What is deliberately
+still stubbed is the literal offline seam (`ConnectivityMonitor`/`SyncEngine`), modelled only as deferred sync.
 
 ### Findings surfaced while building the generator
 
@@ -580,6 +586,35 @@ multi-seed / adversarial / soak cases are `-Dvellum.torture=true`-gated). Both d
 and both hold — including the adversarial delete-vs-reference / double-delete corpus reconciled while commits race
 across nodes. Because the H2 in-memory database is kept alive by `DB_CLOSE_DELAY=-1`, the fleet is `AutoCloseable` and
 issues a `SHUTDOWN` on close so a soak of many runs does not accumulate databases.
+
+### The extra oracle layers (INV-1 / algebra axiom / detector agreement)
+
+The [oracle menu](#option-4--the-oracle-what-makes-it-a-test-not-a-load-generator) lists more checks than the headline
+convergence one, and they are cheap enough to *layer* rather than test separately. Three that the harness had not yet
+folded in are now asserted inside `ConvergenceOracle.assertConverged` — so **every** substrate tier (A–D) and **both**
+schedulers (logical and real-thread) get them for free on every run, against the actual operations that run produced:
+
+- **INV-1 — the version chain is well formed.** `assertContiguousHistory` reuses the `ConcurrencyInvariantTest`
+  invariant: the accepted history is a contiguous, single-parent chain with strictly increasing sequence numbers — no
+  lost or phantom versions. A run can converge its *replicas* and still have assembled a malformed *history* under
+  concurrent commits; this pins the server's linearization itself, which on Tier&nbsp;D is coordinated across nodes.
+- **Algebra axiom `(o⁻¹)⁻¹ = o`, per committed operation.** `assertReverseIsDeterministic` asserts reverse-idempotence
+  on the *real* linearized operations, not `AlgebraAxiomsTest`'s synthetic samples. It complements the existing
+  whole-history reverse-cancellation check: cancellation shows the chain undoes to base; this catches a reverse that is
+  forward-faithful but structurally lossy (a dropped index or recorded old-value) on an operation a real workload
+  actually generated.
+- **Detector self-agreement.** `assertDetectorSelfAgreement` asserts the conflict detector is symmetric
+  (`severity(a,b) == severity(b,a)`) and that its fast reservation path agrees with the authoritative
+  `FineGrainedConflictStrategy` — per pair, and as a set over whole lists — on each run's operations. It is a pure
+  algebraic property of the detector (it holds for any op set), so it is bounded to a **seed-fixed prefix** (64 ops) to
+  keep the O(n²) pairing cheap even on a large soak, while a failure still reproduces from the seed. (The detector's own
+  inverted-index-vs-brute-force identity stays pinned inside the core module, where that package-private reference
+  method is visible; the harness asserts the cross-strategy agreement it *can* reach.)
+
+All three held immediately across every tier and the adversarial / EMF-driven / crash paths — no new defect surfaced —
+so their value here is standing regression pressure: any future change that breaks the version-chain shape, an
+operation's reverse fidelity, or the detector's fast-path agreement now fails a torture run rather than slipping past
+convergence.
 
 - **Flakiness** is the enemy of a torture suite that runs in CI. Keep the correctness engine wall-clock-free and
   daemon-free; the async tiers are opt-in and separately gated.
