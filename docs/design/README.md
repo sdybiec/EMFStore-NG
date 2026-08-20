@@ -104,14 +104,19 @@ same six-point structural contract (identity, type, features, containment, order
   operation to a concrete ExtLibrary edit, and the one load-bearing seam — suspending the recorder around `update()` on
   a live write-through `EmfProject`.
 - **[vellum-sdk-golden-paths.md](vellum-sdk-golden-paths.md)** — *Golden paths for the Workspace SDK — reducing developer
-  cognitive load* (proposed). Options and considerations for lowering the number of classes a developer must compose to
-  use Vellum, using the just-built `vellum-sdk-emf-sample` as evidence (its hand-rolled `Librarian` and `EmbeddedServer`
-  helpers are the missing abstractions). Diagnoses five load sources (the façade stops short of the rich scenarios; the
+  cognitive load* (**built** — all six options). Uses the `vellum-sdk-emf-sample` as evidence: its hand-rolled
+  `Librarian` and `EmbeddedServer` helpers were the missing abstractions, so building the sample was in effect a
+  usability test of the SDK. Diagnoses five load sources (the façade stops short of the rich scenarios; the
   recorder-suspend-around-update footgun; server-standup boilerplate; multi-object feature wiring; leaked result/latch
-  primitives) and weighs a menu: a rich **`WorkspaceProject` handle** that exposes verbs (edit/commit/onRemoteChange/
-  attach/history/presence) and hides the collaborators; an EMF-aware façade seam that **auto-manages the recorder**; a
-  **`LocalServer` server-in-a-box** builder; outcomes-over-primitives with a throwing fast path; a **golden-path
-  cookbook**; and progressive disclosure by layering/naming — all additive over the existing kit.
+  primitives) and **builds the whole convenience layer** above the existing kit, each piece headless-tested:
+  a rich **`WorkspaceProject` handle** whose `push` folds the commit-with-rebase loop into one verb (repository-client);
+  an EMF-aware **`EmfWorkspaceProject`** + reusable **`RecorderManagedController`** that auto-manage the recorder so the
+  footgun cannot fire (repository-clientkit-emf); a **`LocalServer`** server-in-a-box builder (repository-cli);
+  outcomes-over-primitives via **`orThrow()`** + a latch-free **`RemoteChangeWatch`** (repository-client/clientkit); a
+  drift-guarded **[cookbook](vellum-sdk-cookbook.md)** of seven compiled, tested recipes; and layering/naming discipline —
+  front-door vs SPI package docs, `@apiNote` signposts, and an ArchUnit rule that fails the build if the power layer
+  reaches up into the façade.
+  · [rendered one-page version](rendered/vellum-sdk-golden-paths.html) · [live ↗](https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26)
 
 ## Conflict detection & merge
 
