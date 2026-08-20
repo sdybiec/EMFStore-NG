@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -291,7 +292,7 @@ public final class SynchronizationController {
         return result;
     }
 
-    /** Locked update + commit in one step (spec §7.3). */
+    /** Locked update + commit in one step (spec §7.3), aborting on any hard conflict (no merge policy). */
     public SyncResult sync(LogMessage log) {
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
         try {
@@ -301,6 +302,40 @@ public final class SynchronizationController {
             }
             doCommit(log, clientId);
             return synced(projectSpace.baseVersion());
+        } finally {
+            server.releaseLock(projectSpace.projectId(), token);
+        }
+    }
+
+    /**
+     * Locked update-then-commit under a merge {@code policy} (spec §7.3). The lock is held across the whole
+     * read-latest, merge, and commit, so — unlike optimistic {@code push}, which retries against a moving head — no
+     * other writer can interleave, and the server rejects any competing commit while the lock is held. A
+     * non-aborting policy (e.g. {@link com.humanfactor.emf.repository.merge.PreferLocalPolicy}) integrates a stale
+     * writer's divergence and commits it in one call, returning {@link SyncResult.Status#MERGED}; a clean
+     * fast-forward returns {@link SyncResult.Status#SYNCED}; a policy that aborts leaves the workspace untouched and
+     * returns {@link SyncResult.Status#CONFLICT} (the lock released).
+     *
+     * <p>An {@link InteractiveMergePolicy} is rejected: prompting the user would hold the fleet-wide lock across
+     * human-paced decisions (risking lock-lease expiry and blocking every other writer). Resolve interactively with
+     * {@code update}/{@code resolve} first, then {@code sync} to commit atomically.
+     */
+    public SyncResult sync(LogMessage log, HeadlessMergePolicy policy) {
+        if (policy instanceof InteractiveMergePolicy) {
+            throw new IllegalArgumentException(
+                    "sync cannot use an InteractiveMergePolicy — it would hold the sync lock across user prompts; "
+                            + "resolve interactively via update/resolve, then sync to commit");
+        }
+        LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
+        try {
+            UpdateResult update = update(policy);
+            if (update.isConflict()) {
+                return syncConflict(update.version());
+            }
+            doCommit(log, clientId);
+            return update.status() == UpdateResult.Status.MERGED
+                    ? SyncResult.merged(projectSpace.baseVersion())
+                    : synced(projectSpace.baseVersion());
         } finally {
             server.releaseLock(projectSpace.projectId(), token);
         }

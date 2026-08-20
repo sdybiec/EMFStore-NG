@@ -76,9 +76,14 @@ public final class RecorderManagedController {
         return suspended(() -> controller.resolve(policy));
     }
 
-    /** Locked update-then-commit, recorder suspended around the update's apply. */
+    /** Locked update-then-commit (abort on hard conflict), recorder suspended around the update's apply. */
     public SyncResult sync(LogMessage log) {
         return suspended(() -> controller.sync(log));
+    }
+
+    /** Locked update-then-commit under a merge policy, recorder suspended around the merge's apply. */
+    public SyncResult sync(LogMessage log, HeadlessMergePolicy policy) {
+        return suspended(() -> controller.sync(log, policy));
     }
 
     /**

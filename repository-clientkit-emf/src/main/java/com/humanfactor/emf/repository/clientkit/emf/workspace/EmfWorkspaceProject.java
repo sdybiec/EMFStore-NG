@@ -218,9 +218,19 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         return managed.resolve(policy);
     }
 
-    /** Locked update-then-commit as one server-serialized step, recorder suspended around the apply. */
+    /** Locked update-then-commit as one server-serialized step (abort on conflict), recorder suspended around the apply. */
     public SyncResult sync(String message) {
         return managed.sync(log(message));
+    }
+
+    /**
+     * Locked update-then-commit under a merge {@code policy}, recorder suspended around the apply. The merge runs
+     * inside the server lock, so a non-aborting policy (e.g. {@code PreferLocalPolicy}) integrates a stale writer's
+     * divergence and commits it atomically ({@code MERGED}) where {@link #sync(String)} would conflict. An
+     * interactive policy is rejected (it would hold the lock across user prompts).
+     */
+    public SyncResult sync(String message, HeadlessMergePolicy policy) {
+        return managed.sync(log(message), policy);
     }
 
     private LogMessage log(String message) {

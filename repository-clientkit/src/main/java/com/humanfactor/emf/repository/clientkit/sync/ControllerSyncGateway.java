@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
@@ -69,6 +70,11 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public SyncResult sync(LogMessage log) {
         return controller.sync(log);
+    }
+
+    @Override
+    public SyncResult sync(LogMessage log, HeadlessMergePolicy policy) {
+        return controller.sync(log, policy);
     }
 
     @Override

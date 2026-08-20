@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.util.List;
@@ -55,6 +56,18 @@ public interface SyncGateway {
      * {@code SynchronizationController.sync(log)}.
      */
     SyncResult sync(LogMessage log);
+
+    /**
+     * Locked update-then-commit under a merge {@code policy} (spec §7.3): the merge runs inside the server lock, so a
+     * non-aborting policy integrates a stale writer's divergence and commits it atomically ({@code MERGED}) where the
+     * abort-only {@link #sync(LogMessage)} would return {@code CONFLICT}. Maps to
+     * {@code SynchronizationController.sync(log, policy)}. The default delegates to the abort-only {@link #sync(LogMessage)}
+     * (ignoring the policy) so a gateway that does not implement locked merge keeps working; a real controller-backed
+     * gateway overrides this to honor the policy.
+     */
+    default SyncResult sync(LogMessage log, HeadlessMergePolicy policy) {
+        return sync(log);
+    }
 
     /**
      * The current local-vs-incoming conflicts as a {@code ConflictInbox} a {@code MergeSession} resolves (M6). Built

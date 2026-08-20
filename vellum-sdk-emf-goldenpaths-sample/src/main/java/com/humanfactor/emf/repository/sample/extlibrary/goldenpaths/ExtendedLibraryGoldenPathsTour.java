@@ -128,7 +128,10 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * ({@link FileConflicts}), <b>version diffing &amp; diagnostics</b> ({@code changesBetween} / {@link ChangePackageInspector}
  * / {@link DiagnosticsRecorder}), and realtime <b>admission control</b> ({@link DeferWhileDirtyGuard}). Scene 20 shows
  * the <b>pessimistic-locking sync</b> — {@code sync(message)}, a server-locked update-then-commit (spec §7.3) — the
- * counterpart to the core loop's optimistic {@code push}/{@code update}.
+ * counterpart to the core loop's optimistic {@code push}/{@code update}. Scene 21 is the SDK extension scene 20
+ * motivated: <b>{@code sync(message, policy)}</b> threads a merge policy through the locked update-then-commit, so a
+ * stale writer's divergence is merged and committed atomically under the lock (the new {@code MERGED} outcome) instead
+ * of conflicting — with interactive policies refused (no user prompts under a held lock).
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -166,6 +169,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             versionDiffAndDiagnostics(server);
             admissionControl(server);
             pessimisticSync(conn);
+            syncWithMergePolicy(conn);
         }
     }
 
@@ -811,6 +815,66 @@ public final class ExtendedLibraryGoldenPathsTour {
         require("Foundation (sync ed.)".equals(book(ada, "b0").getTitle()), "Bob's synced retitle also survived — no lost update");
         say("20. Pessimistic sync — an at-head sync committed atomically under the lock; a stale writer was refused "
                 + "(CONFLICT, no lost update), then resolved");
+
+        ada.close();
+        bob.close();
+    }
+
+    // ---- Scene 21: pessimistic sync UNDER A MERGE POLICY (atomic resolve-and-commit) ----------------------------
+
+    /**
+     * The policy-taking sync — the SDK extension scene 20 motivated. Scene 20 showed a stale {@code sync} <em>refused</em>
+     * ({@code CONFLICT}), because the default {@code sync} takes no merge policy. {@code sync(message, policy)} threads a
+     * {@link com.humanfactor.emf.repository.merge.HeadlessMergePolicy} through the locked update-then-commit: the merge
+     * runs <em>inside</em> the server lock, so a non-aborting policy integrates the stale divergence and commits it in
+     * one call — an <b>atomic resolve-and-commit</b> that optimistic {@code push} can only reach by retrying against a
+     * moving head. It returns the new {@link SyncResult.Status#MERGED} outcome (distinct from a clean {@code SYNCED}).
+     *
+     * <p>Bob commits at head, leaving Ada stale with a <em>disjoint</em> pending edit. Where scene 20's Ada got
+     * {@code CONFLICT}, here {@code ada.sync(msg, new PreferLocalPolicy())} returns {@code MERGED}: her rename and Bob's
+     * retitle both land at one head, atomically, under the lock — a peer reads both. Finally the interactive-policy
+     * guard is asserted: {@code sync} rejects an {@link InteractiveMergePolicy} (it would hold the fleet-wide lock across
+     * user prompts) with an {@link IllegalArgumentException}.
+     */
+    private void syncWithMergePolicy(ServerConnection conn) {
+        String proj = "sync-policy-library";
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for policy sync");
+        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+
+        // Bob commits at head, moving it; Ada is left stale with a disjoint pending edit.
+        bob.edit(res -> book(res, "b0").setTitle("Foundation (policy ed.)"));
+        bob.push("bob moves the head");
+        ada.edit(res -> writer(res, "w0").setName("Isaac Asimov (merged)"));
+
+        // The default sync would CONFLICT here (scene 20). With a policy, the merge runs under the lock and commits.
+        SyncResult merged = ada.sync("ada syncs under a merge policy", new PreferLocalPolicy());
+        require(merged.status() == SyncResult.Status.MERGED,
+                "sync(policy) merged the stale divergence and committed atomically under the lock — MERGED, not CONFLICT");
+        require(merged.isCommitted() && !merged.isConflict(), "a MERGED sync is a committed outcome");
+        require("Isaac Asimov (merged)".equals(writer(ada, "w0").getName()), "Ada's rename committed");
+        require("Foundation (policy ed.)".equals(book(ada, "b0").getTitle()),
+                "Bob's retitle was integrated under the lock — both edits at one head");
+
+        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+        require("Isaac Asimov (merged)".equals(writer(peer, "w0").getName())
+                        && "Foundation (policy ed.)".equals(book(peer, "b0").getTitle()),
+                "a peer reads both merged edits at head");
+        peer.close();
+
+        // The interactive-policy guard: sync refuses to hold the lock across user prompts.
+        boolean rejected = false;
+        try {
+            ada.sync("ada tries an interactive policy",
+                    new InteractiveMergePolicy(decision -> MergeChoice.ACCEPT_LOCAL));
+        } catch (IllegalArgumentException expected) {
+            rejected = true;
+        }
+        require(rejected, "sync rejects an InteractiveMergePolicy — no user prompts under a held lock");
+        say("21. Sync under a merge policy — a stale sync(PreferLocal) merged and committed atomically (MERGED); "
+                + "interactive policies are refused under the lock");
 
         ada.close();
         bob.close();

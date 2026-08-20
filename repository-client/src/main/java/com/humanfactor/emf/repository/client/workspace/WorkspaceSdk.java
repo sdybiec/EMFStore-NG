@@ -168,7 +168,15 @@ public final class WorkspaceSdk {
     public SyncResult sync(String localName, String message) {
         use(localName);
         SyncResult result = controllers.get(localName).sync(log(message));
-        if (result.status() == SyncResult.Status.SYNCED) advance(localName);
+        if (result.isCommitted()) advance(localName);
+        return result;
+    }
+
+    /** Locked update-then-commit under {@code policy} (spec §7.3) — see {@link SynchronizationController#sync}. */
+    public SyncResult sync(String localName, String message, HeadlessMergePolicy policy) {
+        use(localName);
+        SyncResult result = controllers.get(localName).sync(log(message), policy);
+        if (result.isCommitted()) advance(localName);
         return result;
     }
 

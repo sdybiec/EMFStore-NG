@@ -159,9 +159,19 @@ public final class WorkspaceProject {
         return sdk.update(name, DEFAULT_MERGE_POLICY);
     }
 
-    /** Locked update-then-commit as one server-serialized step (spec §8.4). */
+    /** Locked update-then-commit as one server-serialized step (spec §8.4), aborting on any hard conflict. */
     public SyncResult sync(String message) {
         return sdk.sync(name, message);
+    }
+
+    /**
+     * Locked update-then-commit under {@code policy} (spec §8.4): the merge runs inside the server lock, so a
+     * non-aborting policy integrates a stale writer's divergence and commits it atomically ({@code MERGED}) where the
+     * default {@link #sync(String)} would conflict. An {@link com.humanfactor.emf.repository.merge.InteractiveMergePolicy}
+     * is rejected — it would hold the lock across user prompts.
+     */
+    public SyncResult sync(String message, HeadlessMergePolicy policy) {
+        return sdk.sync(name, message, policy);
     }
 
     /** Resolve the divergence against head through an operation-based merge, returning the decision record (spec §8.6). */

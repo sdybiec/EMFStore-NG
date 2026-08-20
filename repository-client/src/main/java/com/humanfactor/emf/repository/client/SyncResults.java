@@ -112,15 +112,27 @@ public final class SyncResults {
 
     /** Outcome of a sync (spec §7.3). */
     public record SyncResult(Status status, VersionId version) {
-        public enum Status { SYNCED, CONFLICT }
+        /**
+         * {@code SYNCED} = the locked update was a clean fast-forward (or a no-op at head) and the commit landed;
+         * {@code MERGED} = the locked update integrated a concurrent divergence via the supplied merge policy before
+         * committing (only reachable through the policy-taking {@code sync}); {@code CONFLICT} = the update could not be
+         * integrated (nothing committed, the lock released).
+         */
+        public enum Status { SYNCED, MERGED, CONFLICT }
 
         public boolean isConflict() {
             return status == Status.CONFLICT;
         }
 
+        /** True when the sync committed — either a clean {@code SYNCED} or a policy-resolved {@code MERGED}. */
+        public boolean isCommitted() {
+            return status != Status.CONFLICT;
+        }
+
         /**
-         * The throwing fast path (design note §Option 4): the head {@link VersionId} after a successful sync, or a
-         * {@link SyncOutcomeException} on {@code CONFLICT} (resolve under a merge policy first).
+         * The throwing fast path (design note §Option 4): the head {@link VersionId} after a successful sync (whether
+         * {@code SYNCED} or {@code MERGED}), or a {@link SyncOutcomeException} on {@code CONFLICT} (resolve under a merge
+         * policy first, or pass a non-aborting policy to {@code sync}).
          */
         public VersionId orThrow() {
             if (status == Status.CONFLICT) {
@@ -131,6 +143,10 @@ public final class SyncResults {
 
         static SyncResult synced(VersionId at) {
             return new SyncResult(Status.SYNCED, at);
+        }
+
+        static SyncResult merged(VersionId at) {
+            return new SyncResult(Status.MERGED, at);
         }
 
         static SyncResult conflict(VersionId head) {
