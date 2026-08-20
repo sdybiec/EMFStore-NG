@@ -21,9 +21,9 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (scenes 1–6, asserted)
+## What runs today (scenes 1–7, asserted)
 
-Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5 run
+Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5 and 7 run
 in-process; scene 6 runs over the server's HTTP + SSE:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
@@ -43,15 +43,20 @@ in-process; scene 6 runs over the server's HTTP + SSE:
    live resource without echoing — the honest state today, since the handle folds live-update in for an *editor* but a
    *watcher* workspace is still assembled by hand (a candidate handle extension).
 
+7. **Do / undo** — the design note's flagged **gap**: do/undo is an EMF.Edit command-stack model (a different edit
+   surface — execute a `Command` vs `edit(Consumer)`), so it is wired at the kit layer, not through the handle. A
+   `SetCommand` over the generated feature literal `EXTLibraryPackage.Literals.BOOK__TITLE` retitles the book;
+   `stack.undo()` / `stack.redo()` revert and restore it; the `CommandStackChangeRecorder` flushes on execute, undo,
+   *and* redo (pending grows 1 → 2 → 3); the redone edit commits and a peer reads it at head. Making do/undo a
+   first-class handle verb (a command-stack `EmfWorkspace` flavor) is the candidate extension this scene motivates.
+
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 
-## Scaffolded next (scenes 7–10)
+## Scaffolded next (scenes 8–10)
 
 Each names the layer it lives at today (see the design note's operation→verb table). The rest are candidate extensions
 of golden-paths Option&nbsp;1:
 
-- **7 — Do / undo:** a **gap** — needs `CommandStackChangeRecorder` + an `EditingDomain`; not yet an
-  `EmfWorkspaceProject` verb.
 - **8 — Attachments:** `BlobService` / `HttpBlobTransport` (kit).
 - **9 — History & revert:** `HttpHistoryGateway` (kit).
 - **10 — Presence:** `JettyHttpServer.withPresence` — `LocalServer` is JDK-only (no WebSocket).

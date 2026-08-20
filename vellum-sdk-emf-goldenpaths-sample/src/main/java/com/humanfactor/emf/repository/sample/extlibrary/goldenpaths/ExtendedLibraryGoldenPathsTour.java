@@ -1,11 +1,14 @@
 package com.humanfactor.emf.repository.sample.extlibrary.goldenpaths;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.cli.LocalServer;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
@@ -19,11 +22,17 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 
+import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
@@ -68,6 +77,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             provisionShareAndConverge(conn);
             resolveAConflict(conn);
             liveAutoUpdate(server);
+            doUndo(conn);
             scaffoldedScenes();
         }
     }
@@ -184,10 +194,56 @@ public final class ExtendedLibraryGoldenPathsTour {
         ada.close();
     }
 
-    // ---- Scenes 7–10: scaffolded (each names the layer it lives at; see the design note's operation→verb table) --
+    // ---- Scene 7: do / undo through an EMF.Edit command stack ----------------------------------------------------
+
+    /**
+     * Do / undo woven into the collaboration loop. This is the design note's flagged <b>gap</b>:
+     * {@link EmfWorkspaceProject} records via a notification recorder, but do/undo is an EMF.Edit command-stack
+     * editing model — a different edit surface (execute a {@link org.eclipse.emf.common.command.Command} vs
+     * {@code edit(Consumer)}) — so it is wired at the kit layer here, not through the handle. An
+     * {@link EditingDomain} over an undoable {@link BasicCommandStack} is recorded by a
+     * {@link CommandStackChangeRecorder}, which flushes on <em>execute, undo, and redo</em> — each captured as a
+     * further Vellum operation (pending grows 1 → 2 → 3), keeping the model in lock-step with the op log. The edits
+     * stay type-safe: {@link SetCommand} over the generated feature literal {@code EXTLibraryPackage.Literals.BOOK__TITLE},
+     * read back with {@code book.getTitle()}. Making do/undo a first-class handle verb (a command-stack
+     * {@code EmfWorkspace} flavor) is the candidate extension this scene motivates.
+     */
+    private void doUndo(ServerConnection conn) {
+        String proj = "undo-library";
+        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed").close();
+
+        CheckoutResult co = conn.checkout(proj);
+        ResourceSet rs = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource resource = mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE, rs, URI.createURI("undo.xmi"));
+        BasicCommandStack stack = new BasicCommandStack();
+        EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
+        ProjectSpace space = new ProjectSpace(proj, new EmfProject(resource, EXTLibraryPackage.eINSTANCE), co.version());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, stack);
+        recorder.install(space);
+        SynchronizationController controller = new SynchronizationController(conn.endpoint(), space);
+
+        Book book = (Book) resource.getEObject("b0");
+        String original = book.getTitle();
+        String edited = original + " (annotated)";
+
+        stack.execute(SetCommand.create(domain, book, EXTLibraryPackage.Literals.BOOK__TITLE, edited)); // do
+        require(edited.equals(book.getTitle()) && space.pendingOperations().size() == 1, "do: title set, one op recorded");
+        stack.undo();                                                                                   // undo
+        require(original.equals(book.getTitle()) && space.pendingOperations().size() == 2, "undo: reverted, reverse recorded");
+        stack.redo();                                                                                   // redo
+        require(edited.equals(book.getTitle()) && space.pendingOperations().size() == 3, "redo: restored, recorded again");
+
+        controller.commit(new LogMessage("ada", Instant.now(), "retitle b0 via command stack (do/undo/redo)"));
+        XMIResource peer = mapper.toResource(conn.checkout(proj).project(), EXTLibraryPackage.eINSTANCE,
+                mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI("undo-peer.xmi"));
+        require(edited.equals(((Book) peer.getEObject("b0")).getTitle()), "a peer sees the redone title at head");
+        say("7. Do / undo — SetCommand on b0.title, undo, redo (pending 1→2→3), committed; a peer reads it at head");
+    }
+
+    // ---- Scenes 8–10: scaffolded (each names the layer it lives at; see the design note's operation→verb table) --
 
     private void scaffoldedScenes() {
-        todo("7. Do / undo", "CommandStackChangeRecorder + EditingDomain — a gap: not yet an EmfWorkspaceProject verb");
         todo("8. Attachments", "BlobService / HttpBlobTransport (kit) — not yet folded onto the handle");
         todo("9. History & revert", "HttpHistoryGateway (kit) — not yet folded onto the handle");
         todo("10. Presence", "JettyHttpServer.withPresence — LocalServer is JDK-only (no WebSocket)");
