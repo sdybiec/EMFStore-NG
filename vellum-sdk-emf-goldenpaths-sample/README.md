@@ -21,10 +21,10 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all eleven scenes, asserted)
+## What runs today (all thirteen scenes, asserted)
 
-Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, and 11
-run in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted
+Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11, and
+13 run in-process; scenes 6, 8, 9, and 12 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted
 WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
@@ -71,6 +71,19 @@ WebSocket:
     **unsettable `BookCategory`** enum's tri-state is shown EMF-side (`setCategory` → `isSetCategory()` → `unsetCategory`
     → set again). Vellum records feature *values*, not the set/unset flag, so the tri-state is a local EMF truth (the
     note's "truthful edge") while the peer reads the final committed value.
+12. **Permissions** — the per-project ACL against the *secured* HTTP port (the in-process seam the other in-JVM scenes
+    use is unsecured). Ada owns the project as **ADMIN** on share; she grants Bob **READER** (he reads, but a type-safe
+    `push` is refused with `AccessDeniedException`), raises him to **WRITER** (the same edit commits, and Ada reads it at
+    head), then **revokes** him (a fresh checkout is denied). The **last-admin invariant** refuses Ada's own last-ADMIN
+    revocation, so a project can never be orphaned. Grants go through `RepositoryHttpClient.grantRole/revokeRole/listGrants`
+    — access control is a kit/transport concern, not a handle verb.
+13. **Branch & merge** — the canonical VCS story the core loop never tells (it only ever uses `Branch.DEFAULT`). A
+    `second-edition` branch forks from the seed; trunk retitles the seeded book while the branch adds a new authored
+    `Book`; the branch is then **merged across into trunk** — the same operation algebra as an update aimed sideways
+    (re-record the branch's changes since the fork over trunk head, survivors chosen by `PreferLocalPolicy`, committed as
+    one merge commit). Trunk ends with both books; the feature branch is untouched — all asserted type-safe. Branching
+    isn't a handle verb, so provisioning goes through the handle and the branch ops drop to the in-process
+    `RepositoryService` (`createBranch` / `getChanges` / `Merger` / `commit`).
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

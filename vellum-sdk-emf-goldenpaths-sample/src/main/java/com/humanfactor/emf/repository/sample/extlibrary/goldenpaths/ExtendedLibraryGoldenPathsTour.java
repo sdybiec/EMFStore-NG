@@ -1,13 +1,17 @@
 package com.humanfactor.emf.repository.sample.extlibrary.goldenpaths;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.CommitRejectedException;
+import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.cli.LocalServer;
+import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
@@ -26,10 +30,15 @@ import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -48,9 +57,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
@@ -75,7 +88,10 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * events and outcomes are handle verbs; do/undo, attachments, history, and presence still drop to the kit / Jetty,
  * and are candidate handle extensions. Scene 11 exercises the rich-metamodel breadth — the {@code Library.people}
  * FeatureMap, a no-opposite {@link VideoCassette#getCast() VideoCassette.cast}, and the unsettable {@code BookCategory}
- * tri-state — each a one-line type-safe edit that round-trips through the neutral op model.
+ * tri-state — each a one-line type-safe edit that round-trips through the neutral op model. Scenes 12–13 add the two
+ * collaboration features the core loop omitted: the per-project <b>ACL</b> (READER/WRITER/ADMIN, revocation, the
+ * last-admin invariant) against the secured HTTP port, and <b>branch &amp; merge</b> (fork a branch, diverge, merge
+ * across into trunk) — both kit/service-level, not handle verbs, so both are further candidate extensions.
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -104,6 +120,8 @@ public final class ExtendedLibraryGoldenPathsTour {
             historyAndRevert(server);
             presence();
             emfBreadth(conn);
+            permissions();
+            emfBranchAndMerge(server);
         }
     }
 
@@ -449,6 +467,174 @@ public final class ExtendedLibraryGoldenPathsTour {
 
         ada.close();
         peer.close();
+    }
+
+    // ---- Scene 12: access control (READER/WRITER/ADMIN, revocation, last-admin) -----------------------------------
+
+    /**
+     * Permissions — the per-project ACL (spec §10, M8), enforced by the <em>secured</em> HTTP port (the in-process
+     * seam the other in-JVM scenes use is deliberately unsecured). Ada owns the project (ADMIN on share); the whole
+     * role ladder is exercised against real enforcement:
+     *
+     * <ul>
+     *   <li>Ada grants Bob <b>READER</b>; Bob checks out (READ ok) but a type-safe {@code push} is refused with
+     *       {@link AccessDeniedException} — READER cannot WRITE.</li>
+     *   <li>Ada raises Bob to <b>WRITER</b>; the same push now commits, and Ada reads Bob's edit at head.</li>
+     *   <li>Ada <b>revokes</b> Bob; a fresh checkout is refused — no READ.</li>
+     *   <li>The <b>last-admin invariant</b>: Ada cannot revoke her own last ADMIN grant (the server's
+     *       {@code LastAdminException}, surfaced over the wire as a {@link CommitRejectedException}), so a project can
+     *       never be orphaned.</li>
+     * </ul>
+     *
+     * <p>Access control is a kit/transport concern, not a Golden-Path handle verb: the model edits stay type-safe
+     * through the handle, while grants go through {@code RepositoryHttpClient.grantRole/revokeRole/listGrants}.
+     */
+    private void permissions() {
+        try (LocalServer aclServer =
+                     LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").start()) {
+            String proj = "acl-library";
+            RepositoryHttpClient adaClient = aclServer.login("ada", "pw");
+            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                    .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for permissions").close();
+            require(adaClient.listGrants(proj).get("ada") == Role.ADMIN, "the sharer owns the project as ADMIN");
+
+            // READER: Bob can read, but a push is denied — READER does not satisfy WRITE.
+            adaClient.grantRole(proj, "bob", Role.READER);
+            RepositoryHttpClient bobClient = aclServer.login("bob", "pw");
+            EmfWorkspaceProject bobReader = EmfWorkspace.of(ServerConnection.http(bobClient), "bob", java.time.Clock.systemUTC())
+                    .checkout(proj, EXTLibraryPackage.eINSTANCE);
+            require("Foundation".equals(book(bobReader, "b0").getTitle()), "READER Bob can check out and read");
+            bobReader.edit(res -> book(res, "b0").setTitle("Bob's contribution"));
+            require(deniedByAcl(() -> bobReader.push("reader tries to write")),
+                    "a READER's push is refused with AccessDeniedException");
+
+            // WRITER: the same pending edit now commits.
+            adaClient.grantRole(proj, "bob", Role.WRITER);
+            bobReader.push("writer commits the same edit");
+            EmfWorkspaceProject adaView = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                    .checkout(proj, EXTLibraryPackage.eINSTANCE);
+            require("Bob's contribution".equals(book(adaView, "b0").getTitle()), "Ada reads Bob's WRITER commit at head");
+            bobReader.close();
+            adaView.close();
+
+            // Revoke: Bob loses READ, so a fresh checkout is refused.
+            adaClient.revokeRole(proj, "bob");
+            require(deniedByAcl(() -> EmfWorkspace.of(ServerConnection.http(bobClient), "bob", java.time.Clock.systemUTC())
+                    .checkout(proj, EXTLibraryPackage.eINSTANCE)), "a revoked user's checkout is refused — no READ");
+
+            // Last-admin invariant: the one remaining ADMIN cannot strand the project. The server's
+            // LastAdminException surfaces over the wire as a 409 (CommitRejectedException) whose message names it.
+            boolean stranded;
+            try {
+                adaClient.revokeRole(proj, "ada");
+                stranded = true;
+            } catch (CommitRejectedException lastAdmin) {
+                stranded = false;
+                require(lastAdmin.getMessage().contains("ADMIN"), "the refusal names the last-admin invariant");
+            }
+            require(!stranded, "the last ADMIN cannot be revoked (project can't be orphaned)");
+            require(adaClient.listGrants(proj).equals(Map.of("ada", Role.ADMIN)),
+                    "the final ACL is Ada=ADMIN alone");
+        }
+        say("12. Permissions — READER read-only (push denied), raised to WRITER (commits), revoked (checkout denied), "
+                + "last-ADMIN protected");
+    }
+
+    /** Runs {@code action}, returning true iff it was refused by the ACL ({@link AccessDeniedException}). */
+    private static boolean deniedByAcl(Runnable action) {
+        try {
+            action.run();
+            return false;
+        } catch (AccessDeniedException denied) {
+            return true;
+        }
+    }
+
+    // ---- Scene 13: branch & merge --------------------------------------------------------------------------------
+
+    /**
+     * Branching and cross-branch merge (spec §6, §9) — the canonical VCS story the core loop never tells because it
+     * only ever uses {@link Branch#DEFAULT}. Branching is <em>not</em> a Golden-Path handle verb today (a candidate
+     * extension, per the design note's operation→verb table), so provisioning goes through the handle and the branch
+     * operations drop to the in-process {@link RepositoryService}; the edits stay type-safe throughout.
+     *
+     * <p>A {@code second-edition} branch forks from the seed. Trunk retitles the seeded book; the branch adds a new
+     * authored {@link Book}. Merging the branch <em>across</em> into trunk is the same operation algebra as an update
+     * aimed sideways: re-record the branch's changes since the fork over trunk head (survivors chosen by
+     * {@link PreferLocalPolicy}, the side being merged in) and commit them as one merge commit. Trunk ends with both
+     * branches' work; the feature branch is untouched — all asserted through type-safe reads.
+     */
+    private void emfBranchAndMerge(LocalServer server) {
+        RepositoryService service = server.service();
+        ServerConnection conn = InProcessServerConnection.of(service);
+        String proj = "branch-library";
+
+        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for branching").close();
+
+        VersionId forkPoint = service.headOf(proj, Branch.DEFAULT);
+        service.createBranch(proj, forkPoint, "second-edition");
+        require(branchNames(service, proj).equals(Set.of(Branch.DEFAULT, "second-edition")),
+                "the project now carries a trunk and a second-edition branch");
+
+        // Diverge type-safely on each branch.
+        commitOnBranch(service, proj, Branch.DEFAULT, "trunk", res ->
+                book(res, "b0").setTitle("Foundation (trunk ed.)"));                 // trunk retitles the seed book
+        commitOnBranch(service, proj, "second-edition", "editor", res -> {           // branch adds an authored book
+            Library lib = (Library) res.getContents().get(0);
+            Book second = EXTLibraryFactory.eINSTANCE.createBook();
+            second.setTitle("Second Foundation");
+            second.setCategory(BookCategory.SCIENCE_FICTION_LITERAL);
+            lib.getStock().add(second);
+            second.setAuthor((Writer) res.getEObject("w0"));
+        });
+
+        // Merge the branch across into trunk: its changes since the fork are the side re-recorded over trunk head.
+        VersionId trunkHead = service.headOf(proj, Branch.DEFAULT);
+        VersionId branchHead = service.headOf(proj, "second-edition");
+        List<AbstractOperation> branchChanges = service.getChanges(proj, forkPoint, branchHead);
+        List<AbstractOperation> trunkChanges = service.getChanges(proj, forkPoint, trunkHead);
+        Project mergeWorkspace = service.checkout(proj, "second-edition").project();  // branch-head state, throwaway
+        MergeResult merged = new Merger().merge(mergeWorkspace, branchChanges, trunkChanges, new PreferLocalPolicy());
+        LogMessage mergeLog = new LogMessage("ada", Instant.now(), "merge second-edition into trunk");
+        service.commit(proj, Branch.DEFAULT, trunkHead, new ChangePackage(merged.mergedPending(), mergeLog), mergeLog);
+
+        // Trunk now carries both branches' work; the feature branch is untouched — read type-safely.
+        XMIResource trunk = branchResource(service, proj, Branch.DEFAULT);
+        Library trunkLib = (Library) trunk.getContents().get(0);
+        require(trunkLib.getBooks().size() == 2, "trunk gained the branch's new book");
+        require("Foundation (trunk ed.)".equals(((Book) trunk.getEObject("b0")).getTitle()), "trunk kept its own retitle");
+        require(trunkLib.getBooks().stream().anyMatch(b -> "Second Foundation".equals(b.getTitle())),
+                "trunk carries the merged-in Second Foundation");
+        XMIResource branch = branchResource(service, proj, "second-edition");
+        require("Foundation".equals(((Book) branch.getEObject("b0")).getTitle()),
+                "the second-edition branch was not altered by the merge");
+        say("13. Branch & merge — forked second-edition, diverged type-safely, merged across into trunk "
+                + "(both books on trunk, branch untouched)");
+    }
+
+    /** Checks out {@code branch}, applies a type-safe edit captured by a notification recorder, and commits it. */
+    private void commitOnBranch(RepositoryService service, String proj, String branch, String clientId,
+                                Consumer<XMIResource> editor) {
+        CheckoutResult co = service.checkout(proj, branch);
+        XMIResource res = mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE,
+                mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI(clientId + "-" + branch + ".xmi"));
+        ProjectSpace space = new ProjectSpace(proj, new EmfProject(res, EXTLibraryPackage.eINSTANCE), co.version());
+        NotificationChangeRecorder recorder = new NotificationChangeRecorder(res);
+        recorder.install(space);                       // after population, before edits — captures the type-safe setters
+        editor.accept(res);
+        SynchronizationController controller =
+                new SynchronizationController(service, space, branch, new FineGrainedConflictDetection(), clientId);
+        controller.commit(new LogMessage(clientId, Instant.now(), "edit on " + branch));
+    }
+
+    private XMIResource branchResource(RepositoryService service, String proj, String branch) {
+        return mapper.toResource(service.checkout(proj, branch).project(), EXTLibraryPackage.eINSTANCE,
+                mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI("read-" + branch + ".xmi"));
+    }
+
+    private static Set<String> branchNames(RepositoryService service, String proj) {
+        return service.getBranches(proj).stream().map(Branch::name).collect(Collectors.toSet());
     }
 
     private static long distinctUsers(List<Presence> snapshot) {

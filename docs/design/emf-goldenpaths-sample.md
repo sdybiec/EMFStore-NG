@@ -1,7 +1,7 @@
 # EMF Golden Paths — a type-safe Extended Library sample over the Workspace SDK
 
 **Status:** **built.** Shipped as [`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/) (a
-narrated, fully asserted 11-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
+narrated, fully asserted 13-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
 the type-safe [`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/). This note keeps its original options
 analysis below; the **[Realized](#realized--what-was-built)** section records what was actually built and how the choices
 resolved. It drives Vellum's offline collaboration loop through the **built Golden Paths** convenience layer —
@@ -35,10 +35,11 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Eleven asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining operation
-lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase convergence,
-(5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo, (8) attachments,
-(9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth.
+**Thirteen asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
+convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
+(8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
+(12) permissions, (13) branch & merge.
 
 What the build resolved from the options above:
 
@@ -62,6 +63,17 @@ What the build resolved from the options above:
   and the unsettable **`BookCategory`** tri-state shown EMF-side — Vellum records feature *values*, not the set/unset
   flag, so the tri-state is a local EMF truth while the peer reads the final committed value (Option 4's "truthful edge",
   now demonstrated rather than described).
+- **Two collaboration features the core loop omitted are now scenes 12–13, both confirming kit/service-level gaps.**
+  Scene 12 exercises the **per-project ACL** against the *secured* HTTP port (the in-process seam the other in-JVM scenes
+  use is deliberately unsecured): Ada owns the project as ADMIN on share, grants Bob READER (he reads, but a type-safe
+  `push` is refused with `AccessDeniedException`), raises him to WRITER (the same edit commits), revokes him (checkout
+  denied), and cannot revoke her own last ADMIN — the last-admin invariant, which surfaces over the wire as a 409
+  (`CommitRejectedException`). Scene 13 forks a `second-edition` **branch**, diverges type-safely, and **merges it across
+  into trunk** (the same operation algebra as an update aimed sideways: re-record the branch's changes since the fork
+  over trunk head, survivors by `PreferLocalPolicy`, one merge commit). Neither is a handle verb — ACL grants go through
+  `RepositoryHttpClient.grantRole/revokeRole/listGrants`, branching drops to the in-process `RepositoryService`
+  (`createBranch` / `getChanges` / `Merger` / `commit`) — so both are further candidate handle extensions, exactly the
+  usability signal the sample is built to produce.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use
