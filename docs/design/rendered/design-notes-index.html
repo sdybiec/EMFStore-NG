@@ -195,6 +195,11 @@
           <div class="top"><span class="name"><a href="../rubric-metamodel-grammar.md">The Rubric metamodel grammar</a></span><span class="src">rubric-metamodel-grammar.md</span> <span class="v built">built</span></div>
           <p>A small, EMF-free plain-JSON schema language that declares exactly the six facts ADR 0008 needs and refuses to grow past them — with per-feature conflict policy, cross-metamodel imports, and a <code>featureMap</code> kind. Built in <code>repository-clientkit-jsonld</code>; instance-conformance enforcement (ADR 0013) rests on it via a reusable <code>RubricValidator</code> invoked at five seams.</p>
         </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../vellum-sdk-golden-paths.md">Golden paths for the Workspace SDK</a></span><span class="src">vellum-sdk-golden-paths.md</span> <span class="v built">built</span></div>
+          <p>Reducing developer cognitive load, with the sample as evidence: its hand-rolled <code>Librarian</code> and <code>EmbeddedServer</code> were the missing abstractions. Diagnoses five load sources and <strong>builds the whole convenience layer</strong> above the kit — a <code>WorkspaceProject</code> handle whose <code>push</code> folds the commit-with-rebase loop into one verb; an EMF-aware <code>EmfWorkspaceProject</code> + <code>RecorderManagedController</code> that kill the recorder footgun; a <code>LocalServer</code> server-in-a-box; <code>orThrow()</code> outcomes + a latch-free <code>RemoteChangeWatch</code>; a drift-guarded cookbook of seven tested recipes; and layering/naming discipline with an ArchUnit rule. All six options built, each headless-tested.</p>
+          <div class="links"><a href="vellum-sdk-golden-paths.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26">live ↗</a></div>
+        </div>
       </div>
     </section>
 
