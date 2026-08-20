@@ -21,12 +21,12 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all twenty-six scenes, asserted)
+## What runs today (all twenty-eight scenes, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11,
-13–16, 20, 21, and 24 run in-process; scenes 6, 8, 9, 12, 17–19, 22, 25, and 26 run over the server's HTTP (+ SSE for
-6 and 19); scene 10 runs over a Jetty-hosted WebSocket; scene 23 spawns a real child process. Scenes 22–26 are the
-platform/admin tier — all kit/service-level, none yet handle verbs:
+13–16, 20, 21, 24, and 27 run in-process; scenes 6, 8, 9, 12, 17–19, 22, 25, and 26 run over the server's HTTP (+ SSE
+for 6 and 19); scenes 10 and 28 run over a Jetty-hosted WebSocket; scene 23 spawns a real child process. Scenes 22–28
+are the platform/admin & richness tier — all kit/service-level, none yet handle verbs:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -157,6 +157,21 @@ platform/admin tier — all kit/service-level, none yet handle verbs:
     server-wide, content-addressed catalog keyed by nsURI (returning the bytes' SHA-256 hash as the catalog id,
     idempotent); a second user `fetchCatalogMetamodel`s the exact bytes back. The per-project variant
     (`uploadMetamodel` ADMINISTER / `downloadMetamodel` READ) round-trips too.
+27. **Multi-server & session persistence** — one `WorkspaceSdk` spans **two** servers via a dispatching
+    `ConnectionProvider` keyed by `server.id()`; a project is shared on each, and reopening the workspace restores both
+    server registrations and both project handles *offline*. Session persistence is the truthful edge: the SDK's
+    `login(…, remember)` boolean is a **documented no-op** (the token is memory-only, never written — §13.2), so the
+    real "remember me" is a `CredentialStore` that seals the *secret* at rest — shown with the AES-GCM
+    `EncryptedFileCredentialStore`, whose reopened store restores Ada's passphrase and re-authenticates a fresh client
+    without a prompt (the same seam the Eclipse workbench wires to "remember password").
+28. **Presence richness** — the same Jetty WebSocket channel as scene 10, exercising the richness that rides inside its
+    one opaque pointer. **Per-element:** Ada and Bob announce *different* elements, and a `PresenceRegistry` answers
+    `peersAt(element)` per node. **Character cursors:** a caret offset is encoded into the pointer by
+    `PresenceLocation.caret(el, 42).toPointer()` and read back through `cursorsAt(element)` → `PresenceCursor` — no new
+    wire, just a richer pointer that survives the round trip (Bob reads Ada's caret at offset 42). **`SpeculativeShadow`:**
+    the overlay of a peer's uncommitted ops — today a standalone in-memory lifecycle (`apply` → `SPECULATING`,
+    `reconcileOnCommit` → `RECONCILED`, the overlay replaced by the authoritative op), driven by hand because it binds
+    to a future bidirectional frontier the commit-only socket does not yet provide.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

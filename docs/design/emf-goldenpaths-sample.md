@@ -35,14 +35,15 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Twenty-six asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+**Twenty-eight asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
 (12) permissions, (13) branch & merge, (14) interactive conflict inbox, (15) declarative conflict policy,
 (16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control,
 (20) pessimistic-locking sync, (21) sync under a merge policy, (22) repository admin, (23) local-server
-adopt/reaper, (24) directory hierarchy, (25) export/import bundles, (26) metamodel catalog.
+adopt/reaper, (24) directory hierarchy, (25) export/import bundles, (26) metamodel catalog,
+(27) multi-server workspace & session persistence, (28) presence richness.
 
 What the build resolved from the options above:
 
@@ -146,6 +147,21 @@ What the build resolved from the options above:
   the `RepositoryGateway` history bundle are the two capabilities whose *production* path is off the sample's classpath;
   both were demonstrated through the reachable equivalent (kit types for the former, the service seam for the latter),
   and named as such.
+- **Scenes 27–28 add multi-server workspaces and presence richness — and one more truthful edge.** Scene 27 opens one
+  `WorkspaceSdk` over a *dispatching* `ConnectionProvider` keyed by `server.id()`, shares a project on each of two
+  in-process servers, and reopens the workspace to restore both server registrations and both project handles offline.
+  Its honest edge is **session persistence**: the SDK's `login(…, remember)` boolean is a documented no-op (the token is
+  memory-only, never written — §13.2), so the scene demonstrates the *real* "remember me" seam instead — an AES-GCM
+  `EncryptedFileCredentialStore` that seals the secret at rest and, on a reopened store, restores the passphrase and
+  re-authenticates a fresh client (the same seam the Eclipse workbench wires to "remember password"). Scene 28 exercises
+  **presence richness** over the same Jetty WebSocket as scene 10: per-element granularity (two peers announce different
+  elements; a `PresenceRegistry` answers `peersAt(element)`), character-level cursors (a caret offset encoded into the
+  one opaque pointer via `PresenceLocation.caret(…).toPointer()` and read back through `cursorsAt` → `PresenceCursor` —
+  Bob reads Ada's caret at offset 42, proving the richness needs no new wire or channel method), and the
+  `SpeculativeShadow` uncommitted-edit overlay — which is a genuine but *standalone* lifecycle today (it binds to a
+  future bidirectional frontier the commit-only socket does not provide), so the scene drives it by hand and says so.
+  Between them, scenes 27–28 name two more honest edges (the no-op `remember` flag, the not-yet-wired shadow) exactly as
+  the reaper and history-bundle scenes did.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use

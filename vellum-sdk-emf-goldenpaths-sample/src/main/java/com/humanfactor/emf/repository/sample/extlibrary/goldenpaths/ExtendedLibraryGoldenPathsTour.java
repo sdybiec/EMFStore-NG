@@ -44,6 +44,16 @@ import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
 import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceCursor;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceLocation;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceRegistry;
+import com.humanfactor.emf.repository.clientkit.realtime.SpeculativeShadow;
+import com.humanfactor.emf.repository.client.workspace.credential.CredentialStore;
+import com.humanfactor.emf.repository.client.workspace.credential.EncryptedFileCredentialStore;
+import com.humanfactor.emf.repository.client.workspace.credential.Secret;
+import com.humanfactor.emf.repository.crypto.AesGcmPayloadCipher;
+import com.humanfactor.emf.repository.crypto.PayloadCipher;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
@@ -151,7 +161,11 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * counterpart to the core loop's optimistic {@code push}/{@code update}. Scene 21 is the SDK extension scene 20
  * motivated: <b>{@code sync(message, policy)}</b> threads a merge policy through the locked update-then-commit, so a
  * stale writer's divergence is merged and committed atomically under the lock (the new {@code MERGED} outcome) instead
- * of conflicting — with interactive policies refused (no user prompts under a held lock).
+ * of conflicting — with interactive policies refused (no user prompts under a held lock). Scenes 22–26 add the
+ * platform &amp; admin surfaces (repository admin, local-server adopt/reaper, directory hierarchy, export/import bundles,
+ * metamodel catalog); scenes 27–28 add a multi-server workspace with the honest state of "remember me" (the SDK flag is
+ * a no-op; a sealed {@link CredentialStore} is the real seam) and presence richness (per-element {@code peersAt},
+ * character cursors, the {@link SpeculativeShadow} overlay).
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -195,6 +209,8 @@ public final class ExtendedLibraryGoldenPathsTour {
             directoryHierarchy(server);
             exportImportBundles(server);
             metamodelCatalog(server);
+            multiServerAndPersistence();
+            presenceRichness();
         }
     }
 
@@ -1516,6 +1532,152 @@ public final class ExtendedLibraryGoldenPathsTour {
         } catch (java.io.IOException e) {
             throw new IllegalStateException("cannot launch the orphan sleeper child", e);
         }
+    }
+
+    // ---- Scene 27: multi-server workspace & session persistence -------------------------------------------------
+
+    /**
+     * One workspace spanning two servers, plus the honest state of "remember me". A single {@link WorkspaceSdk} is
+     * opened over a <em>dispatching</em> {@link ConnectionProvider} keyed by {@code server.id()}, so
+     * {@code shareProject("alpha", …)} and {@code shareProject("beta", …)} reach two different in-process servers;
+     * reopening the workspace restores both server registrations and both project handles <em>offline</em> from the
+     * on-disk registry, no re-share.
+     *
+     * <p>Session persistence is the truthful edge. The SDK's {@code login(…, remember)} boolean is a <b>documented
+     * no-op</b> in the headless SDK — the session token is held in memory only and never written (spec §13.2), so a
+     * reopened workspace restores project handles but not an authenticated session. The real "remember me" mechanism
+     * is a {@link CredentialStore} that seals the <em>secret</em> at rest (only ciphertext hits disk) and
+     * re-authenticates on reopen — demonstrated here with the AES-GCM {@link EncryptedFileCredentialStore}, the same
+     * seam the Eclipse workbench wires to its "remember password" preference.
+     */
+    private void multiServerAndPersistence() {
+        Path root;
+        try {
+            root = java.nio.file.Files.createTempDirectory("vellum-multi-ws");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create the workspace root", e);
+        }
+        try (LocalServer alpha = LocalServer.inMemory().withUser("ada", "pw").start();
+             LocalServer beta = LocalServer.inMemory().withUser("ada", "pw").start()) {
+            Map<String, LocalServer> byId = Map.of("alpha", alpha, "beta", beta);
+            ConnectionProvider provider = (info, session) ->
+                    InProcessServerConnection.of(byId.get(info.id()).service());
+
+            WorkspaceSdk sdk = WorkspaceSdk.open(root, provider);
+            sdk.addServer("alpha", "localhost", alpha.port(), Protocol.IN_PROCESS, "");
+            sdk.addServer("beta", "localhost", beta.port(), Protocol.IN_PROCESS, "");
+            sdk.shareProject("alpha", "library-a", "lib-a", buildSeed());
+            sdk.shareProject("beta", "library-b", "lib-b", buildSeed());
+            require(sdk.servers().size() == 2, "one workspace registers two servers");
+            require(sdk.list().size() == 2, "a project is shared on each server, in the one workspace");
+            sdk.close();
+
+            // Reopen: the registry (servers + project handles) is restored offline — no re-share, no server round-trip.
+            WorkspaceSdk reopened = WorkspaceSdk.open(root, provider);
+            require(reopened.servers().size() == 2 && reopened.list().size() == 2,
+                    "reopening restored both servers and both project handles offline");
+            reopened.close();
+        }
+
+        // "Remember me", done honestly: seal the secret at rest, reopen the store, re-authenticate a fresh client.
+        try (LocalServer secured = LocalServer.inMemory().withUser("ada", "s3cr3t-passphrase").start()) {
+            Path credDir = java.nio.file.Files.createTempDirectory("vellum-cred");
+            javax.crypto.KeyGenerator keygen = javax.crypto.KeyGenerator.getInstance("AES");
+            keygen.init(128);
+            javax.crypto.SecretKey masterKey = keygen.generateKey(); // in production this lives in the OS keychain
+            PayloadCipher cipher = new AesGcmPayloadCipher(masterKey);
+
+            new EncryptedFileCredentialStore(credDir, cipher)
+                    .store("secured", "ada", new Secret("s3cr3t-passphrase".toCharArray()));
+
+            // A fresh store over the same sealed directory + keychain-held key restores the secret; no re-prompt.
+            CredentialStore reopenedStore = new EncryptedFileCredentialStore(credDir, cipher);
+            char[] remembered = reopenedStore.load("secured", "ada").orElseThrow().value();
+            RepositoryHttpClient client = secured.login("ada", new String(remembered));
+            require(client.listProjects() != null,
+                    "the remembered secret re-authenticated a fresh client without a password prompt");
+            java.util.Arrays.fill(remembered, '\0'); // scrub the recovered secret
+        } catch (java.security.GeneralSecurityException | java.io.IOException e) {
+            throw new IllegalStateException("credential-store round-trip failed", e);
+        }
+        say("27. Multi-server & persistence — one workspace over two servers, reopened offline; a sealed credential "
+                + "store re-authenticated on reopen (the SDK's own remember flag persists no token)");
+    }
+
+    // ---- Scene 28: presence richness (per-element, character cursors, speculative shadow) ------------------------
+
+    /**
+     * Presence beyond "also here" — the same Jetty WebSocket channel scene 10 uses, but exercising the richness that
+     * rides inside its one opaque pointer. <b>Per-element granularity:</b> Ada and Bob announce <em>different</em>
+     * elements, and a {@link PresenceRegistry} answers {@code peersAt(element)} per node. <b>Character cursors:</b> a
+     * caret offset is encoded into the pointer by {@link PresenceLocation#caret} / {@code toPointer()} and read back
+     * through {@code cursorsAt(element)} → {@link PresenceCursor} — no new wire, no new channel method, just a richer
+     * pointer that survives the round trip. <b>{@link SpeculativeShadow}:</b> the L3 overlay of a peer's uncommitted
+     * ops; today it is a standalone in-memory lifecycle (it binds to a future bidirectional frontier the commit-only
+     * SSE/WebSocket does not yet provide), so the scene drives it by hand and says so.
+     */
+    private void presenceRichness() {
+        try (LocalServer presenceServer =
+                     LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").withPresence().start()) {
+            String proj = "presence-rich-library";
+            RepositoryHttpClient adaClient = presenceServer.login("ada", "pw");
+            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                    .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for rich presence").close();
+            adaClient.grantRole(proj, "bob", Role.READER);
+            RepositoryHttpClient bobClient = presenceServer.login("bob", "pw");
+
+            ModelElementId chapter = ModelElementId.fromString("chapter-1"); // Ada edits here, with a caret
+            ModelElementId preface = ModelElementId.fromString("preface");   // Bob edits a different element
+            PresenceRegistry adaView = new PresenceRegistry();
+            PresenceRegistry bobView = new PresenceRegistry();
+            try (PresenceChannel ada =
+                         new WebSocketPresenceTransport(adaClient).open(proj, peers -> adaView.replace(proj, peers));
+                 PresenceChannel bob =
+                         new WebSocketPresenceTransport(bobClient).open(proj, peers -> bobView.replace(proj, peers))) {
+                // Re-announce each poll (beat the subscription race): Ada carries a caret at offset 42 on chapter-1.
+                require(awaitCondition(() -> {
+                    ada.announce(PresenceLocation.caret(chapter, 42).toPointer());
+                    bob.announce(preface);
+                    return adaView.presentIn(proj).size() == 2 && bobView.presentIn(proj).size() == 2
+                            && !bobView.cursorsAt(proj, chapter).isEmpty();
+                }, 20_000), "both peers present; Bob's registry carries Ada's caret on chapter-1");
+
+                // Per-element granularity: each peer is queryable by the element they occupy.
+                require(bobView.peersAt(proj, chapter).stream().anyMatch(p -> p.username().equals("ada"))
+                                && bobView.peersAt(proj, chapter).stream().noneMatch(p -> p.username().equals("bob")),
+                        "peersAt(chapter-1) returns Ada, not Bob — per-element granularity");
+                require(adaView.peersAt(proj, preface).stream().anyMatch(p -> p.username().equals("bob")),
+                        "Ada sees Bob on the preface element, a different node");
+
+                // Character-level cursor: Bob reads Ada's caret offset off the same opaque pointer.
+                List<PresenceCursor> carets = bobView.cursorsAt(proj, chapter);
+                require(carets.size() == 1 && "ada".equals(carets.get(0).username())
+                                && carets.get(0).location().caret() == 42,
+                        "Bob reads Ada's character cursor (caret offset 42) on chapter-1");
+            }
+        }
+
+        // SpeculativeShadow — the uncommitted-edit overlay, driven by hand (not yet fed by the presence WebSocket).
+        SpeculativeShadow shadow = new SpeculativeShadow();
+        require(shadow.state() == SpeculativeShadow.State.EMPTY, "a fresh shadow is EMPTY");
+        shadow.apply(previewOp("b0"));
+        shadow.apply(previewOp("b0"));
+        require(shadow.state() == SpeculativeShadow.State.SPECULATING && shadow.preview().size() == 2,
+                "two speculative ops overlay the model while the peer is still typing");
+        shadow.reconcileOnCommit(List.of(previewOp("b0")));
+        require(shadow.state() == SpeculativeShadow.State.RECONCILED && shadow.preview().size() == 1,
+                "on the peer's commit the speculative overlay is replaced by the authoritative op");
+        say("28. Presence richness — per-element peersAt, a character caret (offset 42) read across the socket, "
+                + "and a SpeculativeShadow overlay reconciled on commit");
+    }
+
+    /** A throwaway no-op operation for scene 28's speculative overlay (held, never applied to a real project). */
+    private static AbstractOperation previewOp(String elementId) {
+        return new AbstractOperation() {
+            @Override public void apply(Project project) { /* speculative preview — intentionally does nothing */ }
+            @Override public AbstractOperation reverse() { return this; }
+            @Override public ModelElementId modelElementId() { return ModelElementId.fromString(elementId); }
+        };
     }
 
     // ---- type-safe fixture + helpers ------------------------------------------------------------------------------
