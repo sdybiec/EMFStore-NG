@@ -21,10 +21,10 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (scenes 1–9, asserted)
+## What runs today (all ten scenes, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5 and 7 run
-in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6):
+in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -57,13 +57,20 @@ in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6):
 9. **History & revert** — Ada retitles the book twice through her EMF handle (type-safe), lists the version graph through
    the kit's `HttpHistoryGateway`, tags the head `v1.0`, and checks out an earlier version to read the original title
    back. (History browse/tag is kit; the edits are handle verbs.)
+10. **Presence** — the "also here" co-editing signal over a WebSocket. This scene stands up its own Jetty-hosted server
+    via the new **`LocalServer.inMemory().…withPresence()`** — the one capability the default JDK host lacks. Ada
+    (owner) grants Bob READ (presence is READ-gated by the real `RepositoryPresenceAuthorizer`), both open a
+    `WebSocketPresenceTransport` channel and `announce` on the same `Library` element, and each awaits a snapshot
+    listing both peers.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 
-## Scaffolded next (scene 10)
+## The `LocalServer.withPresence()` addition
 
-- **10 — Presence:** `JettyHttpServer.withPresence` — `LocalServer` is JDK-only (no WebSocket), so presence needs the
-  Jetty route (a `LocalServer.withPresence` addition, or a separate `JettyHttpServer`).
+Scene 10 motivated a small SDK improvement: `LocalServer` gained a `withPresence()` builder option that hosts the node
+on embedded Jetty with a WebSocket presence hub (READ-gated by the same sessions/ACL the REST port enforces), instead of
+the default zero-dependency JDK host. It compiles in `repository-cli` without Jetty on that module's classpath (Jetty is
+`provided` on `repository-server`); a caller that opts in — like this sample — supplies the Jetty runtime jars.
 
 ## The breadth this unlocks
 

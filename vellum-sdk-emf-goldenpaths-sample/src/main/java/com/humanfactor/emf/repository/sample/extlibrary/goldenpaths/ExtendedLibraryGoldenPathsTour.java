@@ -19,12 +19,17 @@ import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
 import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -44,6 +49,8 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
@@ -90,7 +97,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             doUndo(conn);
             attachments(server);
             historyAndRevert(server);
-            scaffoldedScenes();
+            presence();
         }
     }
 
@@ -320,10 +327,58 @@ public final class ExtendedLibraryGoldenPathsTour {
         ada.close();
     }
 
-    // ---- Scene 10: scaffolded (see the design note's operation→verb table) --------------------------------------
+    // ---- Scene 10: presence ("also here") over a WebSocket -------------------------------------------------------
 
-    private void scaffoldedScenes() {
-        todo("10. Presence", "JettyHttpServer.withPresence — LocalServer is JDK-only (no WebSocket)");
+    /**
+     * Presence — the "also here" co-editing signal — over a WebSocket, on a Jetty-hosted {@link LocalServer}
+     * ({@code withPresence()}). Two logged-in librarians open a {@link WebSocketPresenceTransport} channel on the same
+     * project, announce their location on the same {@code Library} element, and each receives a snapshot listing both
+     * peers. Presence is the one scene that needs a WebSocket, so it stands up its own presence-enabled server (the
+     * default JDK host has none); a real socket handshake and push are genuinely asynchronous, so the snapshot is
+     * awaited with a generous timeout.
+     */
+    private void presence() {
+        try (LocalServer presenceServer =
+                     LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").withPresence().start()) {
+            String proj = "presence-library";
+            RepositoryHttpClient adaClient = presenceServer.login("ada", "pw");
+            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                    .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for presence").close();
+            adaClient.grantRole(proj, "bob", Role.READER); // presence is READ-gated; Ada (owner) grants Bob READ
+            RepositoryHttpClient bobClient = presenceServer.login("bob", "pw");
+
+            AtomicReference<List<Presence>> adaSnapshot = new AtomicReference<>(List.of());
+            AtomicReference<List<Presence>> bobSnapshot = new AtomicReference<>(List.of());
+            try (PresenceChannel ada = new WebSocketPresenceTransport(adaClient).open(proj, adaSnapshot::set);
+                 PresenceChannel bob = new WebSocketPresenceTransport(bobClient).open(proj, bobSnapshot::set)) {
+                ModelElementId library = ModelElementId.fromString("lib");
+                ada.announce(library);
+                bob.announce(library);
+                require(awaitCondition(() -> distinctUsers(adaSnapshot.get()) == 2 && distinctUsers(bobSnapshot.get()) == 2,
+                        20_000), "Ada and Bob each saw both peers on the Library element");
+            }
+        }
+        say("10. Presence — Ada and Bob announced on the same Library element and each saw the other (\"also here\")");
+    }
+
+    private static long distinctUsers(List<Presence> snapshot) {
+        return snapshot.stream().map(Presence::username).distinct().count();
+    }
+
+    private static boolean awaitCondition(BooleanSupplier condition, long timeoutMillis) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return condition.getAsBoolean();
     }
 
     // ---- type-safe fixture + helpers ------------------------------------------------------------------------------
@@ -368,10 +423,6 @@ public final class ExtendedLibraryGoldenPathsTour {
         if (!condition) {
             throw new IllegalStateException("tour invariant failed: " + what);
         }
-    }
-
-    private static void todo(String title, String how) {
-        say(title + " — [scaffold] " + how);
     }
 
     private static void say(String line) {

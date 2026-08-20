@@ -6,6 +6,8 @@ import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.event.NotificationTransport;
+import com.humanfactor.emf.repository.presence.PresenceHub;
+import com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
@@ -14,6 +16,7 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -46,8 +49,9 @@ import java.util.Map;
  * joins the client SDK to a concrete server (see {@link InProcessServerConnection}); the client SDK itself never
  * depends on the server.
  *
- * <p>Presence (the WebSocket "also here" signal) needs the Jetty transport and is intentionally out of scope here —
- * it was a separate helper in the sample too; stand up a {@code JettyHttpServer.withPresence(...)} for it.
+ * <p>The default host is the zero-dependency JDK server (REST + SSE + blobs), so no Jetty is needed. Opt into
+ * {@link Builder#withPresence()} to host on embedded Jetty with a WebSocket presence hub — the one capability the JDK
+ * host lacks — which then requires the Jetty stack on the runtime classpath.
  */
 public final class LocalServer implements AutoCloseable {
 
@@ -90,6 +94,7 @@ public final class LocalServer implements AutoCloseable {
         private final Map<String, String> users = new LinkedHashMap<>();
         private int port = 0;
         private int workerThreads = 6;
+        private boolean presence;
 
         /** Seed a login. Calling this more than once adds more users; the first added is {@link #login()}'s default. */
         public Builder withUser(String username, String password) {
@@ -109,6 +114,18 @@ public final class LocalServer implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Host the node on embedded Jetty with a WebSocket {@code PresenceHub} — the "also here" co-editing signal —
+         * READ-gated by the same sessions/ACL the REST port enforces. The one capability the default JDK host lacks
+         * (it has no WebSocket). <b>Requires the embedded Jetty stack on the runtime classpath</b> (it is
+         * {@code provided} scope on {@code repository-server}); a caller that opts in supplies the Jetty jars, else
+         * {@link #start()} fails with a {@link NoClassDefFoundError} naming them.
+         */
+        public Builder withPresence() {
+            this.presence = true;
+            return this;
+        }
+
         /** Compose and start the node, returning the live {@link LocalServer} bound to its real port. */
         public LocalServer start() {
             if (users.isEmpty()) {
@@ -122,14 +139,33 @@ public final class LocalServer implements AutoCloseable {
                     new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus);
             SecuredRepositoryService secured =
                     new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
-            RepositoryHttpServer server = new RepositoryHttpServer(secured, sessions, port)
-                    .withWorkerThreads(workerThreads)
-                    .withNotifications(bus)
-                    .withBlobStore(new InMemoryBlobStore())
-                    .start();
-            int boundPort = server.port();
+
+            int boundPort;
+            Runnable stop;
+            if (presence) {
+                // One Jetty server fronts the JDK request handler (REST + SSE + blobs) AND the WebSocket presence
+                // endpoint, READ-gated by the same sessions/ACL; a revoked READ severs the user's sockets.
+                RepositoryHttpServer handler = RepositoryHttpServer.handler(secured, sessions)
+                        .withNotifications(bus)
+                        .withBlobStore(new InMemoryBlobStore());
+                PresenceHub hub = new PresenceHub();
+                secured.withRevocationListener(hub::disconnect);
+                JettyHttpServer jetty = new JettyHttpServer(handler::handle, port)
+                        .withPresence(hub, new RepositoryPresenceAuthorizer(secured, sessions))
+                        .start();
+                boundPort = jetty.port();
+                stop = jetty::stop;
+            } else {
+                RepositoryHttpServer server = new RepositoryHttpServer(secured, sessions, port)
+                        .withWorkerThreads(workerThreads)
+                        .withNotifications(bus)
+                        .withBlobStore(new InMemoryBlobStore())
+                        .start();
+                boundPort = server.port();
+                stop = server::stop;
+            }
             URI uri = URI.create("http://localhost:" + boundPort);
-            return new LocalServer(service, sessions, Map.copyOf(users), uri, boundPort, server::stop);
+            return new LocalServer(service, sessions, Map.copyOf(users), uri, boundPort, stop);
         }
     }
 
