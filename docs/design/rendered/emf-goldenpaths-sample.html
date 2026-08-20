@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>EMF Golden Paths Sample</title>
+<style>
+  :root {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+      --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+      --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+      --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+    --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+    --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.62; -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 41rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  em { color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code, .opt p code, .opt li code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* status pills */
+  .v { font-family: var(--mono); font-size: .66rem; font-weight: 600; white-space: nowrap; padding: .12em .5em; border-radius: 4px; letter-spacing: .03em; text-transform: uppercase; }
+  .v.built { color: var(--good); background: var(--good-tint); }
+  .v.pick { color: var(--accent-ink); background: var(--accent-tint); }
+  .v.warn { color: var(--caution); background: var(--caution-tint); }
+  .v.kit { color: var(--faint); background: var(--ground-2); border: 1px solid var(--line); }
+
+  /* tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 540px; font-size: .89rem; }
+  thead th { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .7rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th { padding: .7rem .9rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap; font-family: var(--mono); font-size: .74rem; vertical-align: top; }
+  tbody tr:last-child th { border-bottom: 0; }
+
+  /* code sample */
+  pre { margin: .7rem 0 0; padding: .85rem 1rem; background: var(--ground-2); border: 1px solid var(--line); border-radius: 7px; overflow-x: auto; font-family: var(--mono); font-size: .8rem; line-height: 1.55; color: var(--ink); }
+  pre .c { color: var(--faint); }
+  pre .k { color: var(--accent-ink); }
+
+  /* flag */
+  .flag { display: flex; align-items: flex-start; gap: .55rem; font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint); padding: .85rem 1rem; border-radius: 7px; margin-top: 1.3rem; }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+  .flag b { color: var(--accent-ink); font-weight: 680; }
+
+  /* lists */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · EMF sample · Design note</p>
+    <h1>EMF Golden Paths — a type-safe Extended Library sample</h1>
+    <p class="dek">Drive the whole offline collaboration loop through the <em>built</em> Golden Paths layer, edited with the <em>type-safe generated</em> Extended Library classes — so the code reads the way an EMF developer thinks: <code>book.setAuthor(w)</code>, not <code>book.eSet(feature(bookClass,"author"), w)</code>.</p>
+    <div class="meta">
+      <span><b>Subject</b> a type-safe EMF sample over the Golden Paths handles</span>
+      <span><b>Refs</b> golden-paths · emf-extlibrary-sample-app · ADR 0008</span>
+      <span><b>Status</b> design note (proposed)</span>
+    </div>
+  </header>
+
+  <p class="thesis">The whole ask turns on one fact that is <span class="lead">already true:</span> the mapper builds EObjects through the registered <code>EFactory</code>, so type-safe classes need no change to Vellum — only a plain-Maven module that can see them.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The ask, and the enabling fact</p>
+      <h2>Type-safe, and cheap</h2>
+      <p>EMF developers want the Golden Paths exercised over the <strong>full breadth</strong> of EMF metamodeling — inheritance, abstract/interface types, enums (settable <em>and</em> unsettable), bidirectional <code>eOpposite</code>s, containment, feature maps, opposite-less cross-refs, derived/volatile features — and they want it in <strong>type-safe generated classes</strong>, so an edit is <code>book.setTitle("Dune")</code>.</p>
+      <p>The load-bearing fact: <code>EmfModelMapper</code> creates EObjects with <code>EcoreUtil.create(eClass)</code>, which routes through the metamodel's registered <code>EFactory</code>. The moment the generated <code>org.eclipse.emf.examples.extlibrary</code> package is on the classpath and registered, the mapper hands back real <code>BookImpl</code> instances that cast to <code>Book</code> — <strong>no Vellum change is needed</strong> for the core loop. Everything else is packaging.</p>
+      <div class="flag">
+        <span class="dot"></span>
+        <span><b>The only blocker is reachability.</b> The generated Extended Library sources live inside a <strong>Tycho/OSGi bundle</strong> (<code>repository-rcp/org.eclipse.emf.examples.library</code>), unreachable from a plain-Maven, JDK-only module. That is exactly why the first sample edits reflectively. Unblock reachability and the type-safe sample follows.</span>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Pair, don't replace</p>
+      <h2>Two samples, one metamodel</h2>
+      <p>The <a href="emf-extlibrary-sample-app.html">first EMF sample</a> is deliberately low-level and reflective: it drives <code>ProjectSpace</code> + <code>SynchronizationController</code> + the kit gateways directly, editing through <code>eSet(feature(...), ...)</code>. That is the honest "what the platform actually does under the hood" artifact, and it stays.</p>
+      <p>This one is its complement — high-level and type-safe: it drives the Golden Paths handles and edits with generated classes. <strong>The pair is the pedagogy</strong>: one shows the machinery, the other the ergonomics, over the same metamodel the reader already knows. Replacing the first would lose the contrast that makes either legible.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Option 1 — the enabling decision</p>
+      <h2>Where the type-safe model comes from</h2>
+      <p>Everything hinges on a plain-Maven module being able to <code>import org.eclipse.emf.examples.extlibrary.*</code>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Option</th><th scope="col">What it is</th><th scope="col">Trade-off</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">A1 · generate <span class="v pick">pick</span></th><td>a plain-Maven <code>vellum-sdk-emf-sample-model</code> that runs EMF codegen from <code>extlibrary.ecore</code> + <code>.genmodel</code></td><td>single source of truth (the <code>.ecore</code>); JDK-only; reusable by sample, cookbook, tests. Cost: wiring the codegen mojo</td></tr>
+            <tr><th scope="row">A2 · vendor</th><td>copy the generated <code>src/**/extlibrary/**</code> from the RCP bundle, minus the OSGi manifest</td><td>fastest, no plugin — but two copies to keep in sync; EPL headers travel</td></tr>
+            <tr><th scope="row">A3 · reuse</th><td>depend on a published Maven artifact of the EMF library example</td><td>zero maintenance <em>if</em> a clean one exists — but the Eclipse examples aren't reliably on Central; likely fails</td></tr>
+            <tr><th scope="row">A4 · RCP bundle</th><td>point the sample at <code>org.eclipse.emf.examples.library</code></td><td>rejected — drags Tycho/OSGi/Eclipse into a JDK-only module</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1rem"><strong>Recommend A1.</strong> Generate into a small model module — one source of truth, JDK-only, reusable. A2 is the pragmatic fallback if the mojo proves fiddly. Neither touches Vellum: the module registers <code>ExtlibraryPackage.eINSTANCE</code> and the mapper does the rest.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Option 2 — packaging</p>
+      <h2>Where the sample lives</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Option</th><th scope="col">Shape</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">B1 · sibling module <span class="v pick">pick</span></th><td><code>vellum-sdk-emf-goldenpaths-sample</code>: a narrated <code>ExtendedLibraryGoldenPathsTour</code> + asserting test, over the model module + <code>vellum-sdk-emf</code> + <code>repository-cli</code> (<code>LocalServer</code>). Leaves the first, reflective tour intact.</td></tr>
+            <tr><th scope="row">B2 · track in the first sample</th><td>golden-path scenes alongside the reflective tour in one module — but mixes two didactic messages</td></tr>
+            <tr><th scope="row">B3 · cookbook taster</th><td>rewrite the cookbook's <code>onboard-emf-model</code> recipe to the generated classes — cheap, drift-guarded, but recipes are one-screenful, not a breadth showcase</td></tr>
+            <tr><th scope="row">B4 · literate note</th><td>an "EMF Golden Paths" note that quotes the compiled tour, cookbook-style (drift-guarded)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1rem"><strong>Recommend B1 + B4</strong>, with <strong>B3</strong> as a small taster so the cookbook and the tour agree on the idiom.</p>
+    </section>
+
+    <section>
+      <p class="kicker">Option 3 — operation → verb</p>
+      <h2>Where each Golden Path stops</h2>
+      <p>The type-safe model is <em>orthogonal</em> to which SDK layer drives each operation. The handles cover the core loop; several operations still drop to the kit — and that gap list is a <strong>finding</strong>, exactly how the first sample's hand-rolled <code>Librarian</code> / <code>EmbeddedServer</code> revealed the missing abstractions. The sample is, again, a usability test.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Operation</th><th scope="col">Golden-path verb today</th><th scope="col">Layer</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">login / session</th><td><code>LocalServer.login</code> → <code>ServerConnection.http(client)</code></td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">share</th><td><code>EmfWorkspace.of(conn).share("library", seed, ExtlibraryPackage.eINSTANCE, …)</code></td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">checkout</th><td><code>EmfWorkspace.of(conn).checkout("library", ExtlibraryPackage.eINSTANCE)</code></td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">commit / push</th><td><code>p.push("edit")</code> — commit-with-rebase, recorder managed</td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">update</th><td><code>p.update()</code> — recorder auto-suspended (footgun gone)</td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">conflict resolve</th><td><code>p.update()</code> → <code>CONFLICT</code>, then <code>p.resolve(new PreferLocalPolicy())</code></td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">outcomes</th><td><code>p.commit(msg).orThrow()</code> — throwing fast path</td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">live events</th><td><code>RemoteChangeWatch.onRemoteChange</code> / <code>awaitRemoteChange</code></td><td><span class="v built">handle</span></td></tr>
+            <tr><th scope="row">do / undo</th><td>needs <code>CommandStackChangeRecorder</code> + an <code>EditingDomain</code></td><td><span class="v warn">gap</span></td></tr>
+            <tr><th scope="row">attachments / history</th><td><code>BlobService</code> / <code>HttpHistoryGateway</code> — not yet handle verbs</td><td><span class="v kit">kit</span></td></tr>
+            <tr><th scope="row">presence</th><td><code>JettyHttpServer.withPresence</code> — <code>LocalServer</code> is JDK-only (no WebSocket)</td><td><span class="v kit">jetty</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1rem">Use the handle for everything it covers and drop to the layer each remaining operation lives at, <strong>saying so</strong> — each gap is a candidate extension of golden-paths Option&nbsp;1 (fold events/blobs/history/presence, and a command-stack editing flavor, onto the handle).</p>
+    </section>
+
+    <section>
+      <p class="kicker">Option 4 — what type-safety unlocks</p>
+      <h2>The breadth, as one-line edits</h2>
+      <p>Typed accessors make the rich features demonstrable in a way reflective <code>eSet</code> cannot — several were only <em>described</em> in the first sample's prose (the "truthful edge" of scene 4b) and become obvious edits here.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">EMF feature</th><th scope="col">In ExtLibrary</th><th scope="col">Type-safe edit</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Inheritance / abstract / interface</th><td><code>Item</code>, <code>Lendable</code>, <code>Person</code></td><td>subtype references, compiler-checked</td></tr>
+            <tr><th scope="row">EEnum + <b>unsettable</b></th><td><code>BookCategory</code>; <code>Book.category</code></td><td><code>book.setCategory(SCIENCE_FICTION)</code>, then <code>book.unsetCategory()</code> / <code>isSetCategory()</code></td></tr>
+            <tr><th scope="row">Bidirectional (<code>eOpposite</code>)</th><td><code>Book.author</code> ↔ <code>Writer.books</code></td><td><code>book.setAuthor(w)</code> — <code>w.getBooks()</code> updates itself</td></tr>
+            <tr><th scope="row">Containment (multi)</th><td><code>Library.stock</code> / <code>books</code></td><td><code>library.getBooks().add(book)</code></td></tr>
+            <tr><th scope="row">FeatureMap / mixed content</th><td><code>Library.people</code> group</td><td><code>getPeople()</code> (map) vs derived <code>getWriters()</code></td></tr>
+            <tr><th scope="row">Cross-ref, no opposite, multi</th><td><code>VideoCassette.cast</code></td><td><code>cassette.getCast().add(person)</code></td></tr>
+            <tr><th scope="row">Derived / volatile</th><td><code>Writer.name</code></td><td>assert it never enters the pending op stream</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1rem">Because the mapper is factory-based, the <strong>seed is authored type-safely too</strong>: create <code>Library</code> / <code>Book</code> / <code>Writer</code> via <code>LibraryFactory</code>, add to a <code>Resource</code>, <code>mapper.toProject(resource)</code> → a neutral <code>Project</code>, then <code>share</code> — type-safe end to end.</p>
+      <pre><span class="k">Library</span> lib = LibraryFactory.eINSTANCE.createLibrary();
+<span class="k">Writer</span> w = LibraryFactory.eINSTANCE.createWriter();  w.setName(<span class="c">"Herbert"</span>);
+<span class="k">Book</span>   b = LibraryFactory.eINSTANCE.createBook();
+b.setTitle(<span class="c">"Dune"</span>);  b.setCategory(BookCategory.SCIENCE_FICTION);
+b.setAuthor(w);                         <span class="c">// eOpposite: w.getBooks() now contains b</span>
+lib.getWriters().add(w);  lib.getBooks().add(b);</pre>
+    </section>
+
+    <section>
+      <p class="kicker">Considerations &amp; pitfalls</p>
+      <h2>What to protect, what to watch</h2>
+      <ul class="notes">
+        <li><b>No Vellum change for the core loop.</b> The mapper's <code>EcoreUtil.create</code> is factory-based; registering <code>ExtlibraryPackage.eINSTANCE</code> is the entire requirement. Protect it — don't add a bespoke typed-mapper path when the generic one already yields typed instances.</li>
+        <li><b>do/undo is a real handle gap.</b> Demonstrate it through the low-level <code>CommandStackChangeRecorder</code> (honest, but off the golden path), or motivate an <code>EmfWorkspace</code> variant that records from an <code>EditingDomain</code> / <code>BasicCommandStack</code>. Let the sample force the choice.</li>
+        <li><b>Presence, blobs, and history aren't handle verbs yet.</b> Use the handle for the core loop and drop to the kit / Jetty for those, and name it — the sample measures the remaining reach of Option&nbsp;1.</li>
+        <li><b>Keep it asserted and JDK-only</b> (presence excepted, as the first sample). Typed reads make the assertions crisper: <code>assertEquals("Dune", book.getTitle())</code>.</li>
+        <li><b>Single source of truth + license.</b> Generate from the <code>.ecore</code>/<code>.genmodel</code> rather than hand-maintaining code; the Extended Library is Eclipse's EPL example, so carry its attribution.</li>
+        <li><b>Same neutral operation.</b> A typed edit and a reflective edit key on the same resource id and produce the <em>same</em> neutral operation — an equivalence the sample can assert if useful.</li>
+      </ul>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Recommended shape</p>
+        <p>A1 (a generated <strong><code>vellum-sdk-emf-sample-model</code></strong> module) → B1 (a new <strong><code>vellum-sdk-emf-goldenpaths-sample</code></strong> with a narrated, asserted, type-safe tour) → B4 (a drift-guarded literate note), with B3 as a cookbook taster. Drive the core loop through the handles; show do/undo, attachments, history, and presence honestly at the layer they live today, each flagged as a candidate handle extension. The proof it is the right shape will be the same as before: <strong>the sample will tell us exactly which Golden-Path verbs EMF breadth still needs.</strong></p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · emf-goldenpaths-sample</span>
+    <span>Design note · proposed</span>
+  </footer>
+</div>
+
+</body>
+</html>

@@ -128,6 +128,7 @@ same six-point structural contract (identity, type, features, containment, order
   with the first reflective tour, plus a literate note and a cookbook taster), and maps every operation to its
   golden-path verb — flagging do/undo, attachments, history, and presence as the verbs the handle does not yet fold in
   (the sample as usability test, again).
+  · [rendered one-page version](rendered/emf-goldenpaths-sample.html) · [live ↗](https://claude.ai/code/artifact/99edebfc-1743-48b5-aad6-e5cfc52f7e35)
 
 ## Conflict detection & merge
 
