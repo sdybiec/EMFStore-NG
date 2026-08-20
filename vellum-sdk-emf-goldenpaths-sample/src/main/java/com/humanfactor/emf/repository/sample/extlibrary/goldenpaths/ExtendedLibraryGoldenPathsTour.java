@@ -1,18 +1,30 @@
 package com.humanfactor.emf.repository.sample.extlibrary.goldenpaths;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.cli.LocalServer;
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
+import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+
+import java.time.Duration;
+import java.util.Optional;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
@@ -55,6 +67,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             ServerConnection conn = InProcessServerConnection.of(server.service());
             provisionShareAndConverge(conn);
             resolveAConflict(conn);
+            liveAutoUpdate(server);
             scaffoldedScenes();
         }
     }
@@ -130,10 +143,50 @@ public final class ExtendedLibraryGoldenPathsTour {
         bob.close();
     }
 
-    // ---- Scenes 6–10: scaffolded (each names the layer it lives at; see the design note's operation→verb table) --
+    // ---- Scene 6: live auto-update over SSE ----------------------------------------------------------------------
+
+    /**
+     * Live events: Ada edits type-safely through her EMF Golden Path handle and pushes over HTTP; Bob's replica
+     * auto-updates via SSE, awaited through {@link RemoteChangeWatch} (no {@code CountDownLatch}). Bob is a
+     * <em>recorder-less</em> write-through watcher — a plain {@link EmfProject}-backed {@link ProjectSpace} with no
+     * notification recorder, so the auto-updater's applied span mutates his live resource without echoing. That
+     * kit-level wiring is the honest state today: {@code EmfWorkspaceProject} folds live-update in for an editor via
+     * its managed recorder, but a watcher workspace is still assembled by hand (a candidate handle extension — see
+     * the design note's operation→verb table).
+     */
+    private void liveAutoUpdate(LocalServer server) {
+        String proj = "live-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for live demo");
+
+        RepositoryHttpClient bobClient = server.login("ada", "pw");
+        CheckoutResult co = bobClient.checkout(proj, Branch.DEFAULT);
+        ResourceSet rs = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource bobResource =
+                mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE, rs, URI.createURI("live-bob.xmi"));
+        ProjectSpace bobSpace = new ProjectSpace(proj, new EmfProject(bobResource, EXTLibraryPackage.eINSTANCE), co.version());
+
+        try (RemoteChangeWatch watch = new RemoteChangeWatch(proj, Branch.DEFAULT,
+                new ControllerSyncGateway(bobClient, bobSpace), new SseCommitNotifier(bobClient)).start()) {
+            ada.edit(res -> book(res, "b0").setTitle("Foundation (live edit)"));
+            ada.push("live retitle over HTTP");
+
+            Optional<AutoUpdateEvent> event = watch.awaitRemoteChange(Duration.ofSeconds(15));
+            require(event.isPresent() && event.get().wasApplied(), "Bob's replica auto-updated over SSE");
+            require("Foundation (live edit)".equals(((Book) bobResource.getEObject("b0")).getTitle()),
+                    "Bob's write-through replica carries Ada's live edit (type-safe read)");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted awaiting the live update", e);
+        }
+        say("6. Live auto-update — Ada committed b0.title over HTTP; Bob auto-updated over SSE, no polling");
+        ada.close();
+    }
+
+    // ---- Scenes 7–10: scaffolded (each names the layer it lives at; see the design note's operation→verb table) --
 
     private void scaffoldedScenes() {
-        todo("6. Live auto-update", "RemoteChangeWatch.onRemoteChange / awaitRemoteChange over LocalServer HTTP (a handle verb)");
         todo("7. Do / undo", "CommandStackChangeRecorder + EditingDomain — a gap: not yet an EmfWorkspaceProject verb");
         todo("8. Attachments", "BlobService / HttpBlobTransport (kit) — not yet folded onto the handle");
         todo("9. History & revert", "HttpHistoryGateway (kit) — not yet folded onto the handle");
