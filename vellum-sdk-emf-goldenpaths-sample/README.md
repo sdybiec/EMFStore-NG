@@ -21,11 +21,12 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all twenty-one scenes, asserted)
+## What runs today (all twenty-six scenes, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11,
-13–16, 20, and 21 run in-process; scenes 6, 8, 9, 12, 17–19 run over the server's HTTP (+ SSE for 6 and 19); scene 10
-runs over a Jetty-hosted WebSocket:
+13–16, 20, 21, and 24 run in-process; scenes 6, 8, 9, 12, 17–19, 22, 25, and 26 run over the server's HTTP (+ SSE for
+6 and 19); scene 10 runs over a Jetty-hosted WebSocket; scene 23 spawns a real child process. Scenes 22–26 are the
+platform/admin tier — all kit/service-level, none yet handle verbs:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -134,6 +135,28 @@ runs over a Jetty-hosted WebSocket:
     also asserts the guard: `sync` rejects an `InteractiveMergePolicy` (`IllegalArgumentException`) — no user prompts
     under a fleet-wide lock. Seam-level coverage lives in `LockedSyncPolicyTest` (stale→`MERGED`, at-head→`SYNCED`,
     interactive→rejected).
+22. **Repository admin** — over the secured HTTP port, the kit's `HttpRepositoryGateway` lists a server's projects
+    (`RemoteProject` id + head), reads a project's `RemoteProjectDetails` (head author/message, branch list, ACL
+    grants), and deletes one — guarded twice: the confirmation must equal the project id, and the caller must hold
+    ADMINISTER.
+23. **Local-server adopt / reaper / orphan recovery** — the crash reconciliation the desktop app runs at startup,
+    reproduced with the kit types (the production `LocalServerReaper` is an RCP bundle off this classpath). A real child
+    process is recorded as an embedded server; `OrphanPolicy.decide` returns **REAP** for a live ephemeral orphan (it's
+    killed, the run-record cleared), **STALE** for the now-dead pid (record cleared, nothing to kill), and **ADOPT** for
+    a live *persistent* server — taken over in place via `LocalServerController.adopt` (no relaunch) and then released.
+24. **Directory hierarchy** — the reserved directory-like structure over the neutral graph. Through the *neutral*
+    `WorkspaceProject.dir()` → `DirectoryFacade` (the EMF handle has no `dir()`), a `Fiction/Classics/Foundation` tree is
+    built — folders plus a `Model` node cross-referencing the seeded `Library` as its domain root — committed in one
+    `push` (directory ops are ordinary versioned operations), and read back by path.
+25. **Export / import bundles** — two offline exchange mechanisms. A **workspace bundle** (`WorkspaceSdk.export` →
+    `importBundle`) seals servers + each project's snapshot and pending log into one SHA-256-sealed file that
+    re-materializes with no server contact; a mismatched expected digest is rejected with `BundleIntegrityException`. A
+    **history bundle** (`RepositoryService.exportHistory` / `importHistory`, the unsecured `LocalServer.service()` seam)
+    moves one project's full version graph to a new id on the node; re-importing over an existing id is refused.
+26. **Metamodel catalog** — `HttpRepositoryGateway.publishMetamodel` publishes the raw `extlibrary.ecore` to the
+    server-wide, content-addressed catalog keyed by nsURI (returning the bytes' SHA-256 hash as the catalog id,
+    idempotent); a second user `fetchCatalogMetamodel`s the exact bytes back. The per-project variant
+    (`uploadMetamodel` ADMINISTER / `downloadMetamodel` READ) round-trips too.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

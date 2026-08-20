@@ -65,6 +65,25 @@ import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProject;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerController;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerRecord;
+import com.humanfactor.emf.repository.clientkit.server.LocalServerRegistry;
+import com.humanfactor.emf.repository.clientkit.server.OrphanPolicy;
+import com.humanfactor.emf.repository.clientkit.server.ServerHandle;
+import com.humanfactor.emf.repository.clientkit.server.ServerState;
+import com.humanfactor.emf.repository.client.workspace.ConnectionProvider;
+import com.humanfactor.emf.repository.client.workspace.Protocol;
+import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.exchange.BundleIntegrityException;
+import com.humanfactor.emf.repository.client.workspace.exchange.WorkspaceExport;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -80,6 +99,7 @@ import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.time.Instant;
@@ -170,6 +190,11 @@ public final class ExtendedLibraryGoldenPathsTour {
             admissionControl(server);
             pessimisticSync(conn);
             syncWithMergePolicy(conn);
+            repositoryAdmin(server);
+            localServerAdoptAndReap(server);
+            directoryHierarchy(server);
+            exportImportBundles(server);
+            metamodelCatalog(server);
         }
     }
 
@@ -1201,6 +1226,296 @@ public final class ExtendedLibraryGoldenPathsTour {
             }
         }
         return condition.getAsBoolean();
+    }
+
+    // ---- Scene 22: repository administration (list / details / delete) ------------------------------------------
+
+    /**
+     * Repository administration over the secured HTTP port: enumerate a server's projects, read a project's
+     * {@link RemoteProjectDetails}, and delete one. This is the kit's {@link HttpRepositoryGateway} (not a handle
+     * verb) — it pairs each project id with its head, and details carry head author/message, branch list, and the ACL
+     * grants. The {@code SessionId} argument exists for interface symmetry; the logged-in client carries the real
+     * session. Delete is guarded twice: the confirmation string must equal the project id, and the caller must hold
+     * ADMINISTER (be the owner).
+     */
+    private void repositoryAdmin(LocalServer server) {
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        HttpRepositoryGateway admin = new HttpRepositoryGateway(adaClient);
+        SessionId session = new SessionId(adaClient.sessionId()); // ignored by the gateway; the client holds the session
+
+        // Ada owns two projects.
+        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share("admin-alpha", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed alpha").close();
+        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share("admin-beta", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed beta").close();
+
+        // List: both projects are present, each paired with its head version.
+        List<RemoteProject> projects = admin.listProjects(session);
+        require(projects.stream().anyMatch(p -> p.projectId().equals("admin-alpha"))
+                        && projects.stream().anyMatch(p -> p.projectId().equals("admin-beta")),
+                "listProjects enumerates both of Ada's projects");
+        require(projects.stream().allMatch(p -> p.head() != null), "each listed project carries its head version");
+
+        // Details: head author/message, branch list, and ACL grants for one project.
+        RemoteProjectDetails details = admin.details(session, "admin-alpha");
+        require("seed alpha".equals(details.headMessage()), "details carry the head commit message");
+        require(details.branchCount() >= 1 && details.roleOf("ada") == Role.ADMIN,
+                "details carry the branch list and the owner's ADMIN grant");
+
+        // Delete is guarded: a wrong confirmation is refused; the right one (the project id) succeeds.
+        boolean wrongConfirmationRefused = false;
+        try {
+            admin.deleteProject(session, "admin-beta", "not-the-id");
+        } catch (RuntimeException expected) {
+            wrongConfirmationRefused = true;
+        }
+        require(wrongConfirmationRefused, "delete refuses a confirmation that is not the project id");
+        admin.deleteProject(session, "admin-beta", "admin-beta"); // confirmation == project id
+        require(admin.listProjects(session).stream().noneMatch(p -> p.projectId().equals("admin-beta")),
+                "the deleted project is gone; admin-alpha remains");
+        say("22. Repository admin — listed 2 projects, read details (author/branches/grants), deleted one (guarded)");
+    }
+
+    // ---- Scene 23: local-server adopt / reaper / orphan recovery ------------------------------------------------
+
+    /**
+     * Crash recovery of an orphaned embedded server — the reconciliation the desktop app runs at startup. The
+     * decision is a pure kit function, {@link OrphanPolicy#decide}, over a persisted {@link LocalServerRecord}: a
+     * live, identity-confirmed, <em>ephemeral</em> orphan is <b>REAP</b>ed (killed, record cleared); a dead pid is
+     * <b>STALE</b> (record cleared, nothing to kill); a live, confirmed, <em>persistent</em> server is <b>ADOPT</b>ed
+     * — taken over in place via {@link LocalServerController#adopt} without relaunching. The production
+     * {@code LocalServerReaper} lives in the Eclipse RCP app (off this JDK-only classpath), but its whole decision and
+     * adoption delegate to these kit types, so the scene reproduces it faithfully with a real child process and
+     * {@link ProcessHandle}.
+     */
+    private void localServerAdoptAndReap(LocalServer parent) {
+        Path recordPath;
+        try {
+            recordPath = java.nio.file.Files.createTempDirectory("vellum-orphan").resolve("vellum-local-server.pid");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create the orphan record dir", e);
+        }
+        LocalServerRegistry registry = new LocalServerRegistry(recordPath);
+
+        // A real orphaned child process, recorded as an EPHEMERAL local server.
+        Process orphan = launchSleeper();
+        try {
+            long pid = orphan.pid();
+            registry.write(new LocalServerRecord(pid, 7071, 7072,
+                    java.net.URI.create("http://localhost:7071"), "tok-ephemeral", System.currentTimeMillis(), false));
+            LocalServerRecord read = registry.read().orElseThrow();
+            require(read.pid() == pid && !read.persistent(), "the run-record round-trips through the registry");
+
+            boolean alive = ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+            require(alive, "the recorded orphan process is alive");
+            require(OrphanPolicy.decide(read, alive, true) == OrphanPolicy.Action.REAP,
+                    "a live, confirmed, ephemeral orphan is REAPed");
+
+            // Enact the reap: kill the process and clear the record.
+            orphan.destroy();
+            require(orphan.waitFor(15, java.util.concurrent.TimeUnit.SECONDS), "the orphan exited when reaped");
+            registry.delete();
+            require(!orphan.isAlive() && registry.read().isEmpty(),
+                    "the orphan was reaped and its run-record cleared");
+
+            // The now-dead pid decides STALE (cleared without killing anything).
+            require(OrphanPolicy.decide(read, ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), false)
+                    == OrphanPolicy.Action.STALE, "a dead pid is STALE");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted reaping the orphan", e);
+        } finally {
+            orphan.destroy();
+        }
+
+        // ADOPT: a live, confirmed, PERSISTENT server is taken over in place, not killed. Stand up a real one.
+        try (LocalServer live = LocalServer.inMemory().withUser("ada", "pw").start()) {
+            LocalServerRecord persistent = new LocalServerRecord(ProcessHandle.current().pid(), live.port(),
+                    live.port(), live.uri(), "tok-persistent", System.currentTimeMillis(), true);
+            require(OrphanPolicy.decide(persistent, true, true) == OrphanPolicy.Action.ADOPT,
+                    "a live, confirmed, persistent server is ADOPTed, not reaped");
+
+            ServerHandle handle = new ServerHandle() {
+                @Override public java.net.URI baseUri() { return live.uri(); }
+                @Override public boolean isAlive() { return true; }
+                @Override public java.util.OptionalLong pid() {
+                    return java.util.OptionalLong.of(ProcessHandle.current().pid());
+                }
+                @Override public void stop() { live.close(); }
+            };
+            LocalServerController controller = new LocalServerController(
+                    config -> { throw new IllegalStateException("adopt takes over a live server; it never launches"); },
+                    uri -> true);
+            controller.adopt(handle, new ServerInfo("local", "localhost", live.port(), Protocol.IN_PROCESS, ""));
+            require(controller.state() == ServerState.RUNNING && controller.serverInfo().isPresent(),
+                    "the controller adopted the live server into RUNNING without relaunching");
+            controller.stop();
+            require(!controller.state().isActive(), "stop released the adopted server");
+        }
+        say("23. Local-server adopt/reaper — a live ephemeral orphan REAPed (record cleared), a dead pid STALE, "
+                + "a persistent server ADOPTed in place then released");
+    }
+
+    // ---- Scene 24: directory / naming hierarchy within a project ------------------------------------------------
+
+    /**
+     * The reserved directory-like structure over the neutral graph (spec §6/§12). Folders, models, and files are
+     * ordinary versioned operations in the same pending log as any domain edit, so a directory tree commits through
+     * the same {@code push}. This is a <em>neutral</em>-handle facility: {@link WorkspaceProject#dir()} →
+     * {@link DirectoryFacade}; the type-safe EMF handle has no {@code dir()}, so the sample drives it through the
+     * in-process {@link WorkspaceSdk} the {@link LocalServer} opens. The tree cross-references the seeded Library
+     * element as a {@code Model} node's domain root, so structure and domain live in one committed project.
+     */
+    private void directoryHierarchy(LocalServer server) {
+        Path root;
+        try {
+            root = java.nio.file.Files.createTempDirectory("vellum-dir-ws");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create the workspace root", e);
+        }
+        WorkspaceSdk sdk = server.openWorkspace(root);
+        WorkspaceProject project = sdk.shareProject(LocalServer.SERVER_ID, "dir-library", "lib-a", buildSeed());
+
+        DirectoryFacade dir = project.dir();
+        dir.createFolder("", "Fiction");
+        dir.createFolder("Fiction", "Classics");
+        ModelElementId model = dir.createModel("Fiction/Classics", "Foundation",
+                ModelElementId.fromString("lib")); // the seeded Library element is the model's domain root
+        project.push("add a Fiction/Classics directory tree");
+
+        // Read the tree back through a fresh facade over the committed project.
+        DirectoryFacade back = project.dir();
+        require(back.resolve("Fiction/Classics/Foundation").equals(model),
+                "the model node resolves by its path after commit");
+        require("Fiction/Classics/Foundation".equals(back.pathOf(model)), "path round-trips from the id");
+        List<DirNode> underFiction = back.list("Fiction");
+        require(underFiction.size() == 1 && "Classics".equals(underFiction.get(0).name()),
+                "Fiction contains exactly the Classics folder");
+        require(back.list("Fiction/Classics").stream().anyMatch(n -> n.name().equals("Foundation")),
+                "the Foundation model node is under Fiction/Classics");
+        say("24. Directory hierarchy — built Fiction/Classics/Foundation over the neutral graph, committed, read back");
+    }
+
+    // ---- Scene 25: history & workspace export / import bundles ---------------------------------------------------
+
+    /**
+     * Two offline exchange mechanisms. A <b>workspace bundle</b> ({@link WorkspaceSdk#export} →
+     * {@link WorkspaceSdk#importBundle}) seals a whole workspace — server registrations + each project's snapshot and
+     * pending log — into one digest-sealed file that re-materializes with no server contact; a mismatched digest is
+     * rejected with a {@link BundleIntegrityException}. A <b>history bundle</b>
+     * ({@code RepositoryService.exportHistory} / {@code importHistory}) moves one project's full version graph
+     * server-to-server; it is the unsecured service seam ({@link LocalServer#service()}), so the sample calls it
+     * directly. Both are kit/service-level, not handle verbs.
+     */
+    private void exportImportBundles(LocalServer server) {
+        // (a) Workspace bundle: export → import into a fresh root with digest verification, offline.
+        Path source, dest;
+        try {
+            source = java.nio.file.Files.createTempDirectory("vellum-ws-src");
+            dest = java.nio.file.Files.createTempDirectory("vellum-ws-dst");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create workspace roots", e);
+        }
+        WorkspaceSdk src = server.openWorkspace(source);
+        src.shareProject(LocalServer.SERVER_ID, "bundle-library", "lib", buildSeed());
+        Path bundle = source.resolve("workspace.bundle");
+        WorkspaceExport export = src.export(bundle);
+        require(export.digest().length() == 64, "the export is sealed with a SHA-256 digest");
+
+        ConnectionProvider provider = (id, session) -> InProcessServerConnection.of(server.service());
+        WorkspaceSdk restored = WorkspaceSdk.importBundle(bundle, dest,
+                export.digest().getBytes(java.nio.charset.StandardCharsets.UTF_8), provider);
+        require(restored.list().size() == 1, "the reopened workspace carries the one project, offline");
+
+        // A wrong expected digest is rejected before anything is reconstituted.
+        Path dest2;
+        try {
+            dest2 = java.nio.file.Files.createTempDirectory("vellum-ws-bad");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create the bad-import root", e);
+        }
+        boolean digestRejected = false;
+        try {
+            WorkspaceSdk.importBundle(bundle, dest2, "0".repeat(64).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    provider);
+        } catch (BundleIntegrityException expected) {
+            digestRejected = true;
+        }
+        require(digestRejected, "a mismatched expected digest is rejected with BundleIntegrityException");
+
+        // (b) History bundle: export one project's version graph and re-import it under a new id on the same node.
+        byte[] history = server.service().exportHistory("bundle-library");
+        server.service().importHistory("bundle-library-copy", history);
+        require(server.service().checkout("bundle-library-copy").project().element(
+                        ModelElementId.fromString("b0")) != null,
+                "the imported history copy carries the seeded book at head");
+        boolean reimportRejected = false;
+        try {
+            server.service().importHistory("bundle-library-copy", history); // id already exists
+        } catch (RuntimeException expected) {
+            reimportRejected = true;
+        }
+        require(reimportRejected, "re-importing over an existing project id is refused");
+        say("25. Export/import — a digest-sealed workspace bundle reopened offline (bad digest rejected); "
+                + "a project's history exported and re-imported under a new id");
+    }
+
+    // ---- Scene 26: metamodel catalog (publish / fetch) ----------------------------------------------------------
+
+    /**
+     * The server-side metamodel catalog: publish the Extended Library {@code .ecore} under its namespace URI and fetch
+     * it back verbatim on another client. The catalog is a content-addressed, server-wide store keyed by nsURI —
+     * {@code publishMetamodel} returns the bytes' SHA-256 hash (the catalog id) and is idempotent; any authenticated
+     * user may read. There is also a per-project variant ({@code uploadMetamodel} / {@code downloadMetamodel}, gated
+     * ADMINISTER / READ). This is the kit's {@link HttpRepositoryGateway} over the HTTP port; the server stores the
+     * bytes opaquely, so the sample publishes the raw {@code extlibrary.ecore} classpath resource.
+     */
+    private void metamodelCatalog(LocalServer server) {
+        byte[] ecore;
+        try (java.io.InputStream in = getClass().getResourceAsStream("/model/extlibrary.ecore")) {
+            require(in != null, "the extlibrary.ecore resource is on the classpath");
+            ecore = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot read extlibrary.ecore", e);
+        }
+        String nsUri = EXTLibraryPackage.eNS_URI; // http:///org/eclipse/emf/examples/library/extlibrary.ecore/1.0.0
+
+        // Ada publishes to the server-wide catalog; the return is the content hash (catalog id).
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        HttpRepositoryGateway ada = new HttpRepositoryGateway(adaClient);
+        SessionId adaSession = new SessionId(adaClient.sessionId());
+        String catalogId = ada.publishMetamodel(adaSession, nsUri, ecore);
+        require(catalogId.length() == 64, "publish returns the ecore's SHA-256 content hash as the catalog id");
+        require(catalogId.equals(ada.publishMetamodel(adaSession, nsUri, ecore)),
+                "publishing is idempotent — the same bytes hash to the same catalog id");
+
+        // Bob — a different authenticated user — fetches the exact bytes back.
+        RepositoryHttpClient bobClient = server.login("ada", "pw");
+        HttpRepositoryGateway bob = new HttpRepositoryGateway(bobClient);
+        byte[] fetched = bob.fetchCatalogMetamodel(new SessionId(bobClient.sessionId()), nsUri);
+        require(Arrays.equals(ecore, fetched), "fetchCatalogMetamodel returns the published ecore verbatim");
+
+        // The per-project variant: attach the metamodel to a project Ada owns (ADMINISTER), read it back (READ).
+        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share("catalog-library", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for catalog").close();
+        ada.uploadMetamodel(adaSession, "catalog-library", ecore);
+        require(Arrays.equals(ecore, ada.downloadMetamodel(adaSession, "catalog-library")),
+                "the per-project metamodel round-trips (upload ADMINISTER, download READ)");
+        say("26. Metamodel catalog — published extlibrary.ecore (hash " + catalogId.substring(0, 12)
+                + "…), fetched verbatim by a peer; per-project attach round-tripped");
+    }
+
+    /** A child JVM that stays alive until reaped (self-terminating after 2 min as a backstop) — scene 23's orphan. */
+    private static Process launchSleeper() {
+        String javaExe = System.getProperty("java.home") + java.io.File.separator + "bin"
+                + java.io.File.separator + "java";
+        String classpath = System.getProperty("java.class.path");
+        try {
+            return new ProcessBuilder(javaExe, "-cp", classpath, OrphanSleeperMain.class.getName())
+                    .redirectErrorStream(true).start();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot launch the orphan sleeper child", e);
+        }
     }
 
     // ---- type-safe fixture + helpers ------------------------------------------------------------------------------

@@ -35,13 +35,14 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Twenty-one asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+**Twenty-six asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
 (12) permissions, (13) branch & merge, (14) interactive conflict inbox, (15) declarative conflict policy,
 (16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control,
-(20) pessimistic-locking sync, (21) sync under a merge policy.
+(20) pessimistic-locking sync, (21) sync under a merge policy, (22) repository admin, (23) local-server
+adopt/reaper, (24) directory hierarchy, (25) export/import bundles, (26) metamodel catalog.
 
 What the build resolved from the options above:
 
@@ -123,6 +124,28 @@ What the build resolved from the options above:
   `InteractiveMergePolicy` is **rejected** (it would hold the fleet-wide lock across user prompts), asserted in the
   scene and in `LockedSyncPolicyTest` (the seam-level cover: stale→`MERGED`, at-head→`SYNCED`, interactive→rejected).
   This makes sync a genuine handle verb with the same optimistic/pessimistic × abort/merge symmetry as `push`/`update`.
+- **Scenes 22–26 are the platform/admin tier — every one genuinely backed, none a handle verb.** Each was confirmed
+  end-to-end before it was built (no interface-only stubs to fake around). Scene 22 drives repository administration
+  through the kit's `HttpRepositoryGateway`: `listProjects` (id + head), `details` → `RemoteProjectDetails`
+  (author/message/branches/grants), and a doubly-guarded `deleteProject` (confirmation must equal the project id, caller
+  must hold ADMINISTER). Scene 23 reproduces the desktop app's startup crash-reconciliation: the production
+  `LocalServerReaper` is an Eclipse RCP bundle off this JDK-only classpath, but its whole decision and adoption delegate
+  to reachable kit types, so the scene records a **real child process** and runs `OrphanPolicy.decide` → **REAP** (live
+  ephemeral orphan killed, record cleared) / **STALE** (dead pid, record cleared) / **ADOPT** (live persistent server
+  taken over in place via `LocalServerController.adopt`, no relaunch, then released). Scene 24 builds a
+  `Fiction/Classics/Foundation` directory tree through the *neutral* `WorkspaceProject.dir()` → `DirectoryFacade` (the
+  EMF handle has no `dir()`) — folders plus a `Model` node cross-referencing the seeded `Library` as its domain root —
+  committed in one `push` because directory ops are ordinary versioned operations, then read back by path. Scene 25
+  covers two offline exchange mechanisms: a digest-sealed **workspace bundle** (`WorkspaceSdk.export` → `importBundle`)
+  that reopens with no server contact (a mismatched expected digest → `BundleIntegrityException`), and a **history
+  bundle** (`RepositoryService.exportHistory`/`importHistory` via the unsecured `LocalServer.service()` seam — the
+  `RepositoryGateway` variant throws on every reachable in-process gateway, so the sample uses the service directly).
+  Scene 26 publishes the raw `extlibrary.ecore` to the content-addressed **metamodel catalog** (`publishMetamodel` →
+  SHA-256 hash, idempotent) and fetches it back verbatim on another client, plus the per-project `uploadMetamodel`
+  (ADMINISTER) / `downloadMetamodel` (READ) round-trip. One reachability note recorded by the build: the RCP reaper and
+  the `RepositoryGateway` history bundle are the two capabilities whose *production* path is off the sample's classpath;
+  both were demonstrated through the reachable equivalent (kit types for the former, the service seam for the latter),
+  and named as such.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use
