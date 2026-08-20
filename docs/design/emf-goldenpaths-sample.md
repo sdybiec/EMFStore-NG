@@ -1,7 +1,7 @@
 # EMF Golden Paths — a type-safe Extended Library sample over the Workspace SDK
 
 **Status:** **built.** Shipped as [`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/) (a
-narrated, fully asserted 13-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
+narrated, fully asserted 14-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
 the type-safe [`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/). This note keeps its original options
 analysis below; the **[Realized](#realized--what-was-built)** section records what was actually built and how the choices
 resolved. It drives Vellum's offline collaboration loop through the **built Golden Paths** convenience layer —
@@ -39,7 +39,7 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
-(12) permissions, (13) branch & merge.
+(12) permissions, (13) branch & merge, (14) interactive conflict inbox.
 
 What the build resolved from the options above:
 
@@ -74,6 +74,14 @@ What the build resolved from the options above:
   `RepositoryHttpClient.grantRole/revokeRole/listGrants`, branching drops to the in-process `RepositoryService`
   (`createBranch` / `getChanges` / `Merger` / `commit`) — so both are further candidate handle extensions, exactly the
   usability signal the sample is built to produce.
+- **Scene 14 upgrades scene 5's conflict resolution from a blanket policy to a per-element walk.** Where scene 5
+  resolves one collision with a whole-merge `PreferLocalPolicy`, scene 14 sets up *two* independent collisions (both
+  sides retitle the same `Book` and rename the same `Library`) and resolves them through an `InteractiveMergePolicy`:
+  the SDK presents one `Decision` per conflicting element, and the prompt inspects the decision's element id to keep
+  Bob's book title (`ACCEPT_LOCAL`) while yielding the library name to Ada (`ACCEPT_INCOMING`) — a mixed head no single
+  policy can produce. Interactive resolution is a kit-level merge policy (not a handle verb) but composes cleanly with
+  the handle's type-safe `resolve(policy)`; the blanket (scene 5) and interactive (scene 14) forms are kept as a
+  deliberate contrast, the same simple-vs-rich pairing as the two samples themselves.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use

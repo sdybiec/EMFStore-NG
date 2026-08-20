@@ -30,6 +30,8 @@ import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
@@ -56,6 +58,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -91,7 +94,9 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * tri-state — each a one-line type-safe edit that round-trips through the neutral op model. Scenes 12–13 add the two
  * collaboration features the core loop omitted: the per-project <b>ACL</b> (READER/WRITER/ADMIN, revocation, the
  * last-admin invariant) against the secured HTTP port, and <b>branch &amp; merge</b> (fork a branch, diverge, merge
- * across into trunk) — both kit/service-level, not handle verbs, so both are further candidate extensions.
+ * across into trunk) — both kit/service-level, not handle verbs, so both are further candidate extensions. Scene 14 is
+ * the per-element upgrade of scene 5: instead of one blanket merge policy, it <b>walks the conflict inbox</b> and
+ * chooses a side per conflicting element (an {@link InteractiveMergePolicy}).
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -122,6 +127,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             emfBreadth(conn);
             permissions();
             emfBranchAndMerge(server);
+            interactiveConflictInbox(conn);
         }
     }
 
@@ -635,6 +641,79 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private static Set<String> branchNames(RepositoryService service, String proj) {
         return service.getBranches(proj).stream().map(Branch::name).collect(Collectors.toSet());
+    }
+
+    // ---- Scene 14: interactive conflict inbox (walk the decisions, choose per element) ---------------------------
+
+    /**
+     * The per-element upgrade of scene 5. There, a single collision was resolved with a <em>blanket</em>
+     * {@link PreferLocalPolicy} — one rule for the whole merge. Here two independent collisions are resolved by
+     * <b>walking the conflict inbox and choosing a side per element</b> — a split a single policy cannot express.
+     *
+     * <p>Ada and Bob both retitle the same {@code Book} <em>and</em> both rename the same {@link Library} offline.
+     * A plain {@code update} reports {@code CONFLICT} (nothing applied). Resolution then runs through an
+     * {@link InteractiveMergePolicy}: the SDK presents each {@link com.humanfactor.emf.repository.merge.Decision} —
+     * one per conflicting element — and the prompt inspects the decision's element id (from
+     * {@code decision.localOperations().get(0).modelElementId()}) to decide. Bob keeps <em>his</em> book title
+     * ({@link MergeChoice#ACCEPT_LOCAL}) but yields the library name to <em>Ada</em>
+     * ({@link MergeChoice#ACCEPT_INCOMING}); the mixed head is then pushed and read back on a peer. Interactive
+     * resolution is a kit-level merge policy, not a handle verb, but it composes cleanly with the EMF handle's
+     * {@code resolve(policy)} and type-safe reads.
+     */
+    private void interactiveConflictInbox(ServerConnection conn) {
+        String proj = "inbox-library";
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for the inbox");
+        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+
+        // Two independent element-level collisions: the SAME book title AND the SAME library name, both sides.
+        ada.edit(res -> {
+            book(res, "b0").setTitle("Ada's Foundation");
+            libraryOfResource(res).setName("Ada Memorial Library");
+        });
+        bob.edit(res -> {
+            book(res, "b0").setTitle("Bob's Foundation");
+            libraryOfResource(res).setName("Bob Community Library");
+        });
+        ada.push("ada retitles the book and renames the library");
+
+        // Detect: a plain update reports CONFLICT and changes nothing.
+        require(bob.update().status() == UpdateResult.Status.CONFLICT, "two collisions detected, nothing applied");
+
+        // Walk the inbox and choose PER ELEMENT: keep Bob's book title, take Ada's library name.
+        ModelElementId bookId = ModelElementId.fromString("b0");
+        ModelElementId libId = ModelElementId.fromString("lib");
+        Map<ModelElementId, MergeChoice> walked = new LinkedHashMap<>();
+        InteractiveMergePolicy perElement = new InteractiveMergePolicy(decision -> {
+            ModelElementId element = decision.localOperations().get(0).modelElementId();
+            MergeChoice choice = element.equals(bookId) ? MergeChoice.ACCEPT_LOCAL : MergeChoice.ACCEPT_INCOMING;
+            walked.put(element, choice);
+            return choice;
+        });
+        bob.resolve(perElement);
+
+        require(perElement.presented().size() == 2, "the inbox held two independent per-element decisions");
+        require(walked.get(bookId) == MergeChoice.ACCEPT_LOCAL && walked.get(libId) == MergeChoice.ACCEPT_INCOMING,
+                "the walk chose keep-local for the book and take-incoming for the library");
+        require("Bob's Foundation".equals(book(bob, "b0").getTitle()), "Bob's title survived (kept local)");
+        require("Ada Memorial Library".equals(libraryOf(bob).getName()), "Ada's library name won (took incoming)");
+
+        bob.push("resolved per element");
+        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+        require("Bob's Foundation".equals(book(peer, "b0").getTitle())
+                        && "Ada Memorial Library".equals(libraryOf(peer).getName()),
+                "a peer reads the mixed head — book title from Bob, library name from Ada");
+        say("14. Interactive conflict inbox — two collisions walked; kept Bob's title, took Ada's library name "
+                + "(per-element, not a blanket policy)");
+        ada.close();
+        bob.close();
+        peer.close();
+    }
+
+    private static Library libraryOfResource(XMIResource res) {
+        return (Library) res.getContents().get(0);
     }
 
     private static long distinctUsers(List<Presence> snapshot) {

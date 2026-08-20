@@ -21,11 +21,11 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all thirteen scenes, asserted)
+## What runs today (all fourteen scenes, asserted)
 
-Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11, and
-13 run in-process; scenes 6, 8, 9, and 12 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted
-WebSocket:
+Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11, 13,
+and 14 run in-process; scenes 6, 8, 9, and 12 run over the server's HTTP (+ SSE for 6); scene 10 runs over a
+Jetty-hosted WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -84,6 +84,12 @@ WebSocket:
     one merge commit). Trunk ends with both books; the feature branch is untouched — all asserted type-safe. Branching
     isn't a handle verb, so provisioning goes through the handle and the branch ops drop to the in-process
     `RepositoryService` (`createBranch` / `getChanges` / `Merger` / `commit`).
+14. **Interactive conflict inbox** — the per-element upgrade of scene 5. Where scene 5 resolved one collision with a
+    *blanket* `PreferLocalPolicy`, here Ada and Bob both retitle the same `Book` **and** both rename the same `Library`;
+    a plain `update` reports `CONFLICT`, then resolution **walks the inbox** through an `InteractiveMergePolicy` — the
+    SDK presents one `Decision` per conflicting element and the prompt inspects `decision.localOperations().get(0)
+    .modelElementId()` to choose. Bob keeps *his* book title (`ACCEPT_LOCAL`) but yields the library name to *Ada*
+    (`ACCEPT_INCOMING`); the mixed head is pushed and read back on a peer — a split a single policy can't express.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 
