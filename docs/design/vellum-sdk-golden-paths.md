@@ -1,0 +1,183 @@
+# Golden paths for the Workspace SDK — reducing developer cognitive load
+
+**Status:** design note (proposed). Options and considerations for lowering the number of moving parts a developer must
+understand to use Vellum programmatically, and for offering a short **golden path** per common scenario. Grounded in the
+just-built [`vellum-sdk-emf-sample`](../../vellum-sdk-emf-sample/): a ten-scene tour that, to show the whole platform,
+had to hand-wire roughly fifteen collaborators — `RepositoryService`, `Project` / `EmfProject`, `ProjectSpace`,
+`SynchronizationController`, `NotificationChangeRecorder` / `CommandStackChangeRecorder`, `ControllerSyncGateway`,
+`AutoUpdater` + `SseCommitNotifier`, `BlobService` + `ProjectSpaceFileNodeStore` + `HttpBlobTransport`,
+`HttpHistoryGateway`, `WebSocketPresenceTransport` + `PresenceChannel`, `RepositoryHttpServer` / `RepositoryHttpClient`,
+`SecuredRepositoryService` + `SessionManager` + auth, plus `CheckoutResult` / `CommitResult` / `UpdateResult` and a
+`CountDownLatch`. Each is well-designed in isolation; the cost is in the *assembly*.
+
+**Related:** [vellum-sdk.md](vellum-sdk.md) (the `WorkspaceSdk` façade this note extends), [ADR 0011](../adr/) (the SDK
+packaging), [tier-a-client.md](tier-a-client.md) (the recorder backends), [emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md)
+(the sample whose hand-rolled helpers are the evidence, and the prototypes, for the abstractions proposed here).
+
+---
+
+## The problem, from the sample
+
+The sample is the clearest possible statement of the gap. Its author needed a `Librarian` helper — a private class that
+bundles a checkout into a write-through `EmfProject`, installs a recorder on a `ProjectSpace`, holds a
+`SynchronizationController`, and wraps the commit-with-rebase loop *including the recorder-suspend-around-update dance* —
+and an `EmbeddedServer` helper that assembles a secured `RepositoryHttpServer` with sessions, a blob store, and SSE. In
+other words: **to use the platform, the sample had to first build the abstractions the platform doesn't ship.** Those two
+helpers are the missing SDK surface, discovered empirically.
+
+Five distinct sources of cognitive load, each addressable independently:
+
+1. **The façade stops short.** [`WorkspaceSdk`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/workspace/WorkspaceSdk.java)
+   covers open / login / share / checkout / commit / update / sync / resolve / conflicts, but its `edit()` returns a
+   *neutral* `ApiChangeRecorder`, and it exposes **no** surface for the rich scenarios — EMF write-through editing, live
+   events, blobs, presence, history. For those you drop through to `ProjectSpace` + `SynchronizationController` + the kit
+   gateways, i.e. back to hand-wiring.
+2. **A footgun on the critical path.** With a live write-through `EmfProject`, the notification recorder must be
+   **suspended around `update()`** or applied incoming ops echo back as local edits. It is invisible in the type system,
+   it is the first thing every EMF integrator hits, and the sample has to teach it explicitly.
+3. **Server standup is boilerplate.** Standing up anything past the in-process `RepositoryService` means composing
+   `SecuredRepositoryService` + `SessionManager` + `InMemoryAuthenticationStrategy` + `AclAuthorizationStrategy` +
+   `RepositoryHttpServer` (+ `.withBlobStore` + `.withNotifications` + Jetty for presence). Necessary for production;
+   pure ceremony for "let me try it."
+4. **Feature wiring is multi-object.** Every capability is a small constellation: auto-update = `AutoUpdater` +
+   `SseCommitNotifier` + `ControllerSyncGateway` + `ProjectSpace`; blobs = `BlobService` + `FileNodeStore` +
+   `BlobTransport`; presence = server `PresenceHub` + authorizer + client `WebSocketPresenceTransport` + `PresenceChannel`
+   + `PresenceRegistry`. The developer must know the constellation before writing a line.
+5. **Primitives leak.** Typed results are informative but plural (`CheckoutResult` / `CommitResult` / `UpdateResult` /
+   `SyncResult` / `MergeResult`); async scenes surface raw `CountDownLatch`. The 80%-case developer wants "commit and
+   tell me if it conflicted," not a status enum plus a latch.
+
+The through-line: **the SDK is a superb kit of orthogonal parts and a thin façade over the simplest slice; it lacks the
+task-shaped layer in between.** Nothing here argues for removing a part — the kit is the platform's power, and the RCP
+workbench and clientkit consumers rely on it. The argument is for *adding a task-shaped layer above it.*
+
+## Option 1 — a rich "project handle" (the highest-leverage move)
+
+Today `checkout` / `use` / `share` return a bare `ProjectSpace`. Return instead a **`WorkspaceProject`** handle that
+exposes the *verbs* and hides the collaborators — one object the developer discovers by autocomplete:
+
+```java
+WorkspaceProject p = sdk.checkout("server", "library");   // or sdk.use(...)
+p.edit(model -> model.get(book).setTitle("…"));           // metamodel-aware editing, recorder managed
+CommitOutcome c = p.commit("retitle");                    // one result, conflict is a state on it
+p.onRemoteChange(ev -> …);                                // auto-update, no AutoUpdater/SseCommitNotifier
+p.attach("/covers", "dune.png", bytes);                   // BlobService folded in
+p.history().tag("v1.0");                                  // HistoryGateway folded in
+p.presence().announce(book);                              // presence folded in
+p.close();
+```
+
+The handle owns the `ProjectSpace`, the recorder, the controller, and lazily the gateways — the constellations of source
+(4) collapse to method calls. This is precisely what the sample's `Librarian` is, promoted from a private helper to a
+first-class type. It is the single change that removes the most surface area, because it turns "know fifteen classes and
+how they compose" into "know one object and its verbs."
+
+## Option 2 — an EMF-aware façade seam (kill the recorder footgun)
+
+The façade is metamodel-agnostic by design; EMF must layer on, not merge in. Add an EMF-flavored entry that returns an
+**EMF-backed `WorkspaceProject`** whose `edit(...)` hands the developer a live `Resource`/`EObject` graph and whose
+`update()`/`resolve()` **auto-suspend the recorder** internally. Source (2) — the footgun — disappears entirely:
+
+```java
+EmfWorkspaceProject p = EmfWorkspace.of(sdk).checkout("server", "library", extlibPackage);
+p.edit(res -> ((Book) res.getEObject("b0")).setTitle("…"));   // ordinary EMF
+p.commit("edit");  p.update();                                 // recorder lifecycle handled for you
+```
+
+Same shape as Option 1, one binding down. The auto-managed recorder lifecycle is worth building even independent of the
+façade: a small wrapper that installs the recorder and brackets every `update`/`resolve` with `suspend`/`resume` removes
+the most dangerous manual step in the whole API.
+
+## Option 3 — a server-in-a-box builder
+
+Promote the sample's ad-hoc `EmbeddedServer` into the SDK as a **`LocalServer` / `TestServer` builder** with
+batteries-included defaults, so trying Vellum (or writing a test) is one line:
+
+```java
+try (LocalServer server = LocalServer.inMemory()          // auth, blob store, SSE, presence pre-wired; port 0
+        .withUser("ada", "pw").start()) {
+    WorkspaceSdk sdk = server.connect("ada", "pw");        // a logged-in SDK against it
+    …
+}
+```
+
+Defaults do the composition (`SecuredRepositoryService` + `SessionManager` + `AclAuthorizationStrategy` + blob store +
+notifications + optional Jetty-for-presence); a production deployment still assembles the pieces explicitly. This erases
+source (3) for the "try it / test it" path without touching the production path.
+
+## Option 4 — outcomes over primitives, with a throwing fast path
+
+Keep the typed results for callers that branch on status, but offer a **convenience overload that throws** on the
+unhappy path so the common case reads linearly, and fold "conflict" into one place:
+
+```java
+p.commit("edit");                     // throws CommitConflictException on a real conflict
+CommitOutcome c = p.commitOrReport("edit");   // typed result for callers that want to branch
+```
+
+And replace raw latches (source 5) with a callback/await surface on the handle — `onRemoteChange(Consumer)` and an
+`awaitRemoteChange(Duration)` for tests — so no one hand-rolls a `CountDownLatch`. Sensible **defaults** (default branch,
+`AbortOnHardConflictPolicy`, default heartbeat) let the developer specify less; the knobs stay available as overloads.
+
+## Option 5 — golden-path recipes (cheapest, ship first)
+
+Independent of any code change, a small **cookbook** of copy-paste recipes — one screenful each, compiled and tested —
+covers the top scenarios and is the fastest cognitive-load win:
+
+| Recipe | The task |
+|---|---|
+| **Single-user edit** | open → checkout → edit → commit |
+| **Two-user collaboration** | two workspaces, offline edits, commit, update, converge |
+| **Resolve a conflict** | detect, then pick a merge policy |
+| **Live co-editing** | subscribe to remote commits; auto-update |
+| **Attach a file** | attach a blob, commit, open it elsewhere |
+| **Browse & revert history** | list versions, tag, check out an earlier one |
+| **Onboard an EMF model** | map → share → edit through the recorder |
+
+The `it/example` gallery and the sample already *contain* these flows; a recipe extracts each into a named, minimal,
+literate snippet the docs quote from compiled source (so prose and code cannot drift). This is the same "quote the
+compiled source" discipline the sample's README uses.
+
+## Option 6 — progressive disclosure by layering & naming
+
+Make the 80% API visibly small and the power-user layer visibly separate, so a newcomer's autocomplete shows a handful
+of verbs, not the whole kit. Concretely: a `…client.workspace` façade package (façade + `WorkspaceProject` + outcomes)
+as the documented entry, with `ProjectSpace` / `SynchronizationController` / gateways / transport framed as the SPI /
+power layer (package-doc, `@since`/`@apiNote`, or a `spi` sub-package). Nothing moves that the RCP/kit consumers depend
+on; the *documentation and naming* tell the newcomer which door to use.
+
+## Considerations & pitfalls
+
+- **Hide collaborators, never decisions.** The seams that carry real semantics — merge policy, offline-vs-online,
+  conflict resolution — must stay explicit. A golden path that silently picks a merge policy hides the one choice that
+  changes correctness. Convenience defaults are fine *only* when the default is safe (`AbortOnHardConflictPolicy` is) and
+  the override is one argument away.
+- **Layer the neutral/EMF split, don't collapse it.** The metamodel-agnostic core is load-bearing (JSON-LD, Rubric, and
+  future bindings all ride it). The handle and façade must come in a neutral flavor and per-binding flavors, mirroring
+  `vellum-sdk` / `vellum-sdk-emf` — not fuse EMF into the core.
+- **Encode the threading contract.** `ProjectSpace` is single-writer; the handle must take (and default) an injectable
+  serializing executor, not assume one. Hiding the contract without honoring it just moves the footgun.
+- **Additive, not subtractive.** Everything proposed sits *above* the existing types. The kit stays; the conformance
+  TCK, the RCP workbench, and `VellumCli` keep using the low-level seams. This is a convenience layer, not a rewrite.
+- **The façade must stay headless-testable.** `WorkspaceProject` and `LocalServer` should run over the in-process
+  substrate so they are asserted the same way the SDK already is — the handle is only trustworthy if CI exercises it.
+- **Discoverability beats a flat façade.** A fluent handle whose verbs surface in autocomplete teaches the API better
+  than a `WorkspaceSdk` with thirty methods; prefer distributing the verbs onto the object they act on.
+
+## Recommended shape
+
+Sequence by leverage-per-effort:
+
+1. **Recipes first (Option 5).** Cheap, immediate, no API change; extract the seven golden paths from the existing
+   gallery + sample into a tested cookbook. This alone addresses most of the "where do I start" load.
+2. **The `WorkspaceProject` handle (Option 1) + auto-managed recorder (Option 2).** The structural win — promote the
+   sample's `Librarian` into the SDK, fold in events/blobs/history/presence as verbs, and make the EMF flavor own the
+   recorder lifecycle so the footgun cannot fire.
+3. **The `LocalServer` builder (Option 3).** Promote the sample's `EmbeddedServer`; erases standup ceremony for trying
+   and testing.
+4. **Outcome ergonomics + defaults (Option 4)** and **layering/naming discipline (Option 6)** as steady polish.
+
+The proof that these are the right abstractions is that the sample *already grew them by hand*. Building the sample was,
+in effect, a usability test of the SDK; the `Librarian` and `EmbeddedServer` helpers are its findings. Promoting them —
+plus a cookbook — turns "understand fifteen classes and how they compose" into "call the verbs on a project handle,"
+without taking a single seam away from the power users who need them.

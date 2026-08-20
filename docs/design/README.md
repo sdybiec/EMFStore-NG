@@ -103,6 +103,15 @@ same six-point structural contract (identity, type, features, containment, order
   `CommandStackChangeRecorder` do/undo path), the server substrate ladder, a two-librarian scenario mapping each Vellum
   operation to a concrete ExtLibrary edit, and the one load-bearing seam — suspending the recorder around `update()` on
   a live write-through `EmfProject`.
+- **[vellum-sdk-golden-paths.md](vellum-sdk-golden-paths.md)** — *Golden paths for the Workspace SDK — reducing developer
+  cognitive load* (proposed). Options and considerations for lowering the number of classes a developer must compose to
+  use Vellum, using the just-built `vellum-sdk-emf-sample` as evidence (its hand-rolled `Librarian` and `EmbeddedServer`
+  helpers are the missing abstractions). Diagnoses five load sources (the façade stops short of the rich scenarios; the
+  recorder-suspend-around-update footgun; server-standup boilerplate; multi-object feature wiring; leaked result/latch
+  primitives) and weighs a menu: a rich **`WorkspaceProject` handle** that exposes verbs (edit/commit/onRemoteChange/
+  attach/history/presence) and hides the collaborators; an EMF-aware façade seam that **auto-manages the recorder**; a
+  **`LocalServer` server-in-a-box** builder; outcomes-over-primitives with a throwing fast path; a **golden-path
+  cookbook**; and progressive disclosure by layering/naming — all additive over the existing kit.
 
 ## Conflict detection & merge
 
