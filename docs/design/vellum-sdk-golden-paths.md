@@ -1,7 +1,8 @@
 # Golden paths for the Workspace SDK — reducing developer cognitive load
 
-**Status:** design note (proposed). Options and considerations for lowering the number of moving parts a developer must
-understand to use Vellum programmatically, and for offering a short **golden path** per common scenario. Grounded in the
+**Status:** design note — **Options 1, 2, and 3 are built** (the structural core); Options 4–6 remain proposed. Options
+and considerations for lowering the number of moving parts a developer must understand to use Vellum programmatically,
+and for offering a short **golden path** per common scenario. Grounded in the
 just-built [`vellum-sdk-emf-sample`](../../vellum-sdk-emf-sample/): a ten-scene tour that, to show the whole platform,
 had to hand-wire roughly fifteen collaborators — `RepositoryService`, `Project` / `EmfProject`, `ProjectSpace`,
 `SynchronizationController`, `NotificationChangeRecorder` / `CommandStackChangeRecorder`, `ControllerSyncGateway`,
@@ -51,7 +52,15 @@ The through-line: **the SDK is a superb kit of orthogonal parts and a thin faça
 task-shaped layer in between.** Nothing here argues for removing a part — the kit is the platform's power, and the RCP
 workbench and clientkit consumers rely on it. The argument is for *adding a task-shaped layer above it.*
 
-## Option 1 — a rich "project handle" (the highest-leverage move)
+## Option 1 — a rich "project handle" (the highest-leverage move) — **BUILT**
+
+**Built** in `repository-client` as [`WorkspaceProject`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/workspace/WorkspaceProject.java)
+(+ `WorkspaceSdk.project` / `checkoutProject` / `shareProject` factories, `PushConflictException`, and a two-client
+`WorkspaceProjectTest`). The handle binds a local name once and delegates to the façade, so it and `WorkspaceSdk.use`
+always agree. The headline verb is `push(message[, policy])`: the optimistic commit-with-rebase loop (commit → on
+`REJECTED` update under the policy → retry) that the sample hand-rolled, promoted to one operation — the merge policy
+stays explicit, defaulting only to the safe `AbortOnHardConflictPolicy`, with a declined hard conflict surfaced as
+`PushConflictException` carrying the live inbox.
 
 Today `checkout` / `use` / `share` return a bare `ProjectSpace`. Return instead a **`WorkspaceProject`** handle that
 exposes the *verbs* and hides the collaborators — one object the developer discovers by autocomplete:
@@ -72,7 +81,16 @@ The handle owns the `ProjectSpace`, the recorder, the controller, and lazily the
 first-class type. It is the single change that removes the most surface area, because it turns "know fifteen classes and
 how they compose" into "know one object and its verbs."
 
-## Option 2 — an EMF-aware façade seam (kill the recorder footgun)
+## Option 2 — an EMF-aware façade seam (kill the recorder footgun) — **BUILT**
+
+**Built** in `repository-clientkit-emf` as [`EmfWorkspaceProject`](../../repository-clientkit-emf/src/main/java/com/humanfactor/emf/repository/clientkit/emf/workspace/EmfWorkspaceProject.java)
++ the reusable [`RecorderManagedController`](../../repository-clientkit-emf/src/main/java/com/humanfactor/emf/repository/clientkit/emf/workspace/RecorderManagedController.java)
++ the `EmfWorkspace.of(ServerConnection)` entry, with a two-client `EmfWorkspaceProjectTest`. `edit(Consumer<XMIResource>)`
+hands the developer a live EMF graph edited with ordinary EMF (recorded automatically); every incoming-applying verb —
+`update` / `resolve` / `sync` and the rebase step of `push` — brackets the notification recorder with `suspend`/`resume`,
+so the applied span cannot echo back as a local edit. The test's load-bearing assertion is that after `update()` the
+puller is **not** dirty. It takes a `ServerConnection` (HTTP or in-process) rather than the neutral SDK, so the EMF
+binding builds its own write-through project space — layering the neutral/EMF split, not collapsing it.
 
 The façade is metamodel-agnostic by design; EMF must layer on, not merge in. Add an EMF-flavored entry that returns an
 **EMF-backed `WorkspaceProject`** whose `edit(...)` hands the developer a live `Resource`/`EObject` graph and whose
@@ -88,7 +106,15 @@ Same shape as Option 1, one binding down. The auto-managed recorder lifecycle is
 façade: a small wrapper that installs the recorder and brackets every `update`/`resolve` with `suspend`/`resume` removes
 the most dangerous manual step in the whole API.
 
-## Option 3 — a server-in-a-box builder
+## Option 3 — a server-in-a-box builder — **BUILT**
+
+**Built** in `repository-cli` (the one module that joins the client SDK to a concrete server) as
+[`LocalServer`](../../repository-cli/src/main/java/com/humanfactor/emf/repository/cli/LocalServer.java) with a
+`LocalServerTest`. `LocalServer.inMemory().withUser("ada","pw").start()` composes the secured node (session auth + ACL +
+blob store + version-event notifications) on an ephemeral loopback port; `openWorkspace(root)` returns a `WorkspaceSdk`
+wired in-process to it, and `login([user,pw])` an authenticated `RepositoryHttpClient` over the wire. Non-durable by
+construction — the production path stays `ServerLauncher`. Presence (WebSocket/Jetty) stays out of this lean module, as
+it was a separate helper in the sample too.
 
 Promote the sample's ad-hoc `EmbeddedServer` into the SDK as a **`LocalServer` / `TestServer` builder** with
 batteries-included defaults, so trying Vellum (or writing a test) is one line:
@@ -166,15 +192,19 @@ on; the *documentation and naming* tell the newcomer which door to use.
 
 ## Recommended shape
 
-Sequence by leverage-per-effort:
+Sequence by leverage-per-effort. **The structural core (2 + 3 below) is now built**; the remaining items are the
+steady-polish tail.
 
-1. **Recipes first (Option 5).** Cheap, immediate, no API change; extract the seven golden paths from the existing
-   gallery + sample into a tested cookbook. This alone addresses most of the "where do I start" load.
-2. **The `WorkspaceProject` handle (Option 1) + auto-managed recorder (Option 2).** The structural win — promote the
-   sample's `Librarian` into the SDK, fold in events/blobs/history/presence as verbs, and make the EMF flavor own the
-   recorder lifecycle so the footgun cannot fire.
-3. **The `LocalServer` builder (Option 3).** Promote the sample's `EmbeddedServer`; erases standup ceremony for trying
-   and testing.
+1. **The `WorkspaceProject` handle (Option 1) + auto-managed recorder (Option 2).** ✅ **Built.** The structural win —
+   the sample's `Librarian` is promoted into the SDK as `WorkspaceProject` (neutral) and `EmfWorkspaceProject` (EMF), the
+   EMF flavor owns the recorder lifecycle through `RecorderManagedController` so the footgun cannot fire, and `push`
+   folds the commit-with-rebase loop into one verb. (Folding events/blobs/history/presence in as further verbs on the
+   handle is the remaining reach of Option 1.)
+2. **The `LocalServer` builder (Option 3).** ✅ **Built.** The sample's `EmbeddedServer` is promoted into `repository-cli`
+   as `LocalServer`; standup ceremony for trying and testing is one line.
+3. **Recipes (Option 5).** Cheap, immediate, no API change; extract the seven golden paths from the existing gallery +
+   sample into a tested cookbook. Now even cheaper to write, since the handles and `LocalServer` make each recipe a few
+   lines.
 4. **Outcome ergonomics + defaults (Option 4)** and **layering/naming discipline (Option 6)** as steady polish.
 
 The proof that these are the right abstractions is that the sample *already grew them by hand*. Building the sample was,

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Golden Paths for the Workspace SDK</title>
+<style>
+  :root {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+
+    --measure: 44rem;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+      --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+      --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+      --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #f6f9f7; --ground-2: #eef3f0; --surface: #ffffff; --ink: #16211b;
+    --muted: #54655c; --faint: #84948b; --line: #e0e8e3; --accent: #2f7d4f;
+    --accent-tint: #e6f2ea; --accent-ink: #245f3c; --caution: #8a5a00;
+    --caution-tint: #f6efe1; --good: #2f6f4f; --good-tint: #e6f1eb;
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d130f; --ground-2: #121a15; --surface: #131c17; --ink: #e8f0ea;
+    --muted: #93a89b; --faint: #6d8175; --line: #243029; --accent: #57b97e;
+    --accent-tint: #14311f; --accent-ink: #86d8a4; --caution: #d5a24a;
+    --caution-tint: #2c2413; --good: #6fbf95; --good-tint: #16281f;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.62; -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: calc(var(--measure) + 8rem); margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem) clamp(1.1rem, 4vw, 2.5rem) 5rem; }
+
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 1rem; }
+  h1 { font-weight: 680; letter-spacing: -.02em; text-wrap: balance; font-size: clamp(2rem, 5.4vw, 3rem); line-height: 1.04; margin: 0 0 .7rem; }
+  .dek { font-size: 1.12rem; color: var(--muted); max-width: 40rem; margin: 0 0 1.4rem; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem .9rem; font-family: var(--mono); font-size: .74rem; color: var(--faint); padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  .meta b { color: var(--muted); font-weight: 600; }
+
+  .thesis { font-family: var(--serif); font-size: clamp(1.3rem, 3.2vw, 1.72rem); line-height: 1.34; letter-spacing: -.01em; color: var(--ink); margin: clamp(2.2rem, 6vw, 3.4rem) 0; text-wrap: pretty; }
+  .thesis .lead { color: var(--accent); font-style: italic; }
+
+  .body { border-left: 1px solid var(--line); padding-left: clamp(1.1rem, 3.5vw, 2.2rem); }
+  section { margin: 2.7rem 0; max-width: var(--measure); }
+  section:first-child { margin-top: 0; }
+  h2 { position: relative; font-size: 1.28rem; font-weight: 660; letter-spacing: -.01em; margin: 0 0 .3rem; text-wrap: balance; }
+  h2::before { content: ""; position: absolute; left: calc(-1 * clamp(1.1rem, 3.5vw, 2.2rem) - 1px); top: .5em; width: 7px; height: 7px; transform: translateX(-50%); background: var(--accent); border-radius: 1px; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 0 0 1.1rem; }
+  p { margin: 0 0 1rem; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 640; color: var(--ink); }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  section p code, li code, td code, .card p code, .opt p code, .opt li code { color: var(--accent-ink); background: var(--accent-tint); padding: .06em .34em; border-radius: 3px; }
+
+  /* status pills */
+  .v { font-family: var(--mono); font-size: .66rem; font-weight: 600; white-space: nowrap; padding: .12em .5em; border-radius: 4px; letter-spacing: .03em; text-transform: uppercase; }
+  .v.built { color: var(--good); background: var(--good-tint); }
+  .v.prop { color: var(--faint); background: var(--ground-2); border: 1px solid var(--line); }
+
+  /* source-of-load table */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 1.3rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: .9rem; }
+  thead th { font-family: var(--mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; text-align: left; padding: .8rem .9rem; background: var(--ground-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: .7rem .9rem; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody th { padding: .7rem .9rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 600; color: var(--ink); white-space: nowrap; font-family: var(--mono); font-size: .72rem; vertical-align: top; }
+  tbody tr:last-child th { border-bottom: 0; }
+
+  /* option blocks */
+  .opt { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 1.15rem 1.25rem; margin-top: 1rem; }
+  .opt.done { border-color: color-mix(in srgb, var(--good) 40%, var(--line)); }
+  .opt-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .opt-head .num { font-family: var(--mono); font-size: .72rem; font-weight: 640; color: var(--accent-ink); background: var(--accent-tint); padding: .12em .5em; border-radius: 4px; flex: none; }
+  .opt-head h3 { font-size: 1.04rem; font-weight: 660; margin: 0; letter-spacing: -.005em; }
+  .opt-head .v { margin-left: auto; }
+  .opt p { font-size: .94rem; color: var(--muted); margin: 0 0 .6rem; }
+  .opt p:last-child { margin-bottom: 0; }
+  .opt .ships { font-size: .86rem; color: var(--good); }
+  .opt .ships b { color: var(--good); font-weight: 680; }
+  .opt code.t { color: var(--ink); background: var(--ground-2); }
+
+  /* code sample */
+  pre { margin: .7rem 0 0; padding: .85rem 1rem; background: var(--ground-2); border: 1px solid var(--line); border-radius: 7px; overflow-x: auto; font-family: var(--mono); font-size: .8rem; line-height: 1.55; color: var(--ink); }
+  pre .c { color: var(--faint); }
+  pre .k { color: var(--accent-ink); }
+
+  /* lists */
+  ul.notes { margin: 1.2rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
+  ul.notes li { position: relative; padding-left: 1.1rem; color: var(--muted); font-size: .96rem; }
+  ul.notes li::before { content: "—"; position: absolute; left: 0; color: var(--accent); }
+  ul.notes li b { color: var(--ink); font-weight: 640; }
+
+  /* flag */
+  .flag { display: flex; align-items: flex-start; gap: .55rem; font-size: .95rem; color: var(--accent-ink); background: var(--accent-tint); padding: .85rem 1rem; border-radius: 7px; margin-top: 1.3rem; }
+  .flag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; margin-top: .5em; }
+  .flag b { color: var(--accent-ink); font-weight: 680; }
+
+  .bottom { background: var(--accent-tint); border-radius: 8px; padding: 1.4rem 1.5rem; margin-top: 1.4rem; }
+  .bottom .kicker { color: var(--accent-ink); }
+  .bottom p { color: var(--accent-ink); font-size: 1.02rem; }
+  .bottom strong { color: var(--accent-ink); font-weight: 680; }
+
+  footer { margin-top: 3rem; padding-top: 1.1rem; border-top: 1px solid var(--line); font-family: var(--mono); font-size: .72rem; color: var(--faint); display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <p class="eyebrow">Vellum · Workspace SDK · Design note</p>
+    <h1>Golden paths for the Workspace SDK</h1>
+    <p class="dek">Lowering the number of moving parts a developer must understand to use Vellum programmatically — turning "know fifteen classes and how they compose" into "call the verbs on a project handle."</p>
+    <div class="meta">
+      <span><b>Subject</b> reducing developer cognitive load; a golden path per scenario</span>
+      <span><b>Refs</b> vellum-sdk · ADR 0011 · emf-extlibrary-sample-app</span>
+      <span><b>Status</b> Options 1–3 <span class="v built">built</span> · 4–6 proposed</span>
+    </div>
+  </header>
+
+  <p class="thesis">The SDK is a superb kit of orthogonal parts and a thin façade over the simplest slice. <span class="lead">It lacked the task-shaped layer in between</span> — and the sample proved it by growing that layer by hand before it could tell its story.</p>
+
+  <div class="body">
+
+    <section>
+      <p class="kicker">The evidence</p>
+      <h2>The sample had to build what the platform doesn't ship</h2>
+      <p>The <a href="emf-extlibrary-sample-app.html"><code>vellum-sdk-emf-sample</code></a> is the clearest statement of the gap. To show the whole platform its author needed a <code>Librarian</code> helper — a checkout bundled into a write-through <code>EmfProject</code>, a recorder installed on a <code>ProjectSpace</code>, a <code>SynchronizationController</code>, and the commit-with-rebase loop <em>including the recorder-suspend-around-update dance</em> — plus an <code>EmbeddedServer</code> helper assembling a secured HTTP server with sessions, blobs, and SSE. In other words: to use the platform, the sample first built the abstractions the platform doesn't ship. <strong>Those two helpers are the missing SDK surface, discovered empirically.</strong></p>
+    </section>
+
+    <section>
+      <p class="kicker">The diagnosis</p>
+      <h2>Five sources of cognitive load</h2>
+      <p>Each is addressable independently — and none argues for removing a part. The kit is the platform's power; the RCP workbench and clientkit consumers rely on it. The argument is for <em>adding</em> a task-shaped layer above it.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Source</th><th scope="col">The load</th><th scope="col">Addressed by</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">1 · Façade stops short</th><td><code>WorkspaceSdk</code> covers the simple slice but its <code>edit()</code> returns a neutral recorder and it has no surface for EMF editing, events, blobs, presence, history.</td><td>Option 1</td></tr>
+            <tr><th scope="row">2 · Footgun on the path</th><td>With a live <code>EmfProject</code>, the recorder must be suspended around <code>update()</code> or applied ops echo back as local edits. Invisible in the type system.</td><td>Option 2</td></tr>
+            <tr><th scope="row">3 · Server standup</th><td>Anything past the in-process service means composing secured service + sessions + auth + HTTP server + blobs + notifications by hand.</td><td>Option 3</td></tr>
+            <tr><th scope="row">4 · Multi-object wiring</th><td>Every capability is a constellation: auto-update = updater + notifier + gateway + space; blobs, presence likewise.</td><td>Options 1 · 4</td></tr>
+            <tr><th scope="row">5 · Primitives leak</th><td>Typed results are plural; async scenes surface a raw <code>CountDownLatch</code>. The 80%-case developer wants "commit and tell me if it conflicted."</td><td>Option 4</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The structural core · now built</p>
+      <h2>The task-shaped layer, added above the kit</h2>
+      <p>The three highest-leverage moves are built and asserted. Each promotes a hand-rolled helper from the sample into a first-class, headless-tested SDK type — additive, sitting <em>above</em> the existing seams, taking nothing away from the power users.</p>
+
+      <div class="opt done">
+        <div class="opt-head"><span class="num">1</span><h3>A rich project handle</h3><span class="v built">built</span></div>
+        <p>Bind the local name once; distribute the verbs onto the object they act on, discovered by autocomplete instead of a thirty-method façade. The headline verb <code class="t">push</code> folds the optimistic commit-with-rebase loop into one call; the merge policy stays explicit, defaulting only to the safe <code>AbortOnHardConflictPolicy</code>.</p>
+        <pre><span class="k">WorkspaceProject</span> p = sdk.checkoutProject(<span class="c">"s"</span>, <span class="c">"library"</span>, <span class="c">"lib"</span>);
+p.edit(r -&gt; r.setAttribute(book, <span class="c">"title"</span>, <span class="c">"Dune"</span>));
+VersionId head = p.push(<span class="c">"retitle"</span>);   <span class="c">// commit → rebase → retry, one verb</span></pre>
+        <p class="ships"><b>Ships:</b> <code>repository-client</code> — <code>WorkspaceProject</code>, <code>WorkspaceSdk.project/checkoutProject/shareProject</code>, <code>PushConflictException</code>, two-client <code>WorkspaceProjectTest</code>.</p>
+      </div>
+
+      <div class="opt done">
+        <div class="opt-head"><span class="num">2</span><h3>EMF-aware seam — kills the recorder footgun</h3><span class="v built">built</span></div>
+        <p>The same shape, one binding down. <code class="t">edit(Consumer&lt;XMIResource&gt;)</code> hands over a live EMF graph edited with ordinary EMF; every incoming-applying verb brackets the notification recorder with <code>suspend</code>/<code>resume</code>, so an applied span can never echo back as a local edit. The test's load-bearing assertion: after <code>update()</code>, the puller is <strong>not</strong> dirty.</p>
+        <pre><span class="k">EmfWorkspaceProject</span> p = EmfWorkspace.of(conn).checkout(<span class="c">"library"</span>, extlibPackage);
+p.edit(res -&gt; ((Book) res.getEObject(<span class="c">"b0"</span>)).setTitle(<span class="c">"…"</span>));
+p.push(<span class="c">"edit"</span>);  p.update();   <span class="c">// recorder lifecycle handled for you</span></pre>
+        <p class="ships"><b>Ships:</b> <code>repository-clientkit-emf</code> — <code>EmfWorkspaceProject</code>, the reusable <code>RecorderManagedController</code>, <code>EmfWorkspace.of(ServerConnection)</code>, two-client <code>EmfWorkspaceProjectTest</code>.</p>
+      </div>
+
+      <div class="opt done">
+        <div class="opt-head"><span class="num">3</span><h3>A server-in-a-box builder</h3><span class="v built">built</span></div>
+        <p>Trying Vellum (or writing a test) is one line. The defaults do the composition — secured service + sessions + ACL + blob store + notifications — on an ephemeral loopback port. Non-durable by construction; the production path stays <code>ServerLauncher</code>.</p>
+        <pre><span class="k">try</span> (LocalServer server = LocalServer.inMemory().withUser(<span class="c">"ada"</span>, <span class="c">"pw"</span>).start()) {
+    RepositoryHttpClient ada = server.login(<span class="c">"ada"</span>, <span class="c">"pw"</span>);  <span class="c">// wire path</span>
+    WorkspaceSdk sdk = server.openWorkspace(root);           <span class="c">// in-process loop</span>
+}</pre>
+        <p class="ships"><b>Ships:</b> <code>repository-cli</code> (the module joining client to a concrete server) — <code>LocalServer</code> + builder, <code>LocalServerTest</code>.</p>
+      </div>
+
+      <div class="flag">
+        <span class="dot"></span>
+        <span><b>The footgun, killed structurally.</b> The recorder-suspend-around-apply step — the first thing every EMF integrator trips on, invisible in the type system — is now owned by <code>RecorderManagedController</code>: it installs the recorder and brackets <code>update</code>/<code>resolve</code>/<code>sync</code>, while <code>commit</code> stays live (it applies nothing locally). A caller cannot forget.</span>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">The polish tail · proposed</p>
+      <h2>What remains</h2>
+
+      <div class="opt">
+        <div class="opt-head"><span class="num">4</span><h3>Outcomes over primitives, with a throwing fast path</h3><span class="v prop">proposed</span></div>
+        <p>Keep the typed results for callers that branch, but add a convenience overload that throws on the unhappy path so the common case reads linearly — and replace raw latches with <code>onRemoteChange(Consumer)</code> / <code>awaitRemoteChange(Duration)</code> so no one hand-rolls a <code>CountDownLatch</code>.</p>
+      </div>
+
+      <div class="opt">
+        <div class="opt-head"><span class="num">5</span><h3>Golden-path recipes</h3><span class="v prop">proposed</span></div>
+        <p>A small cookbook of copy-paste, compiled-and-tested recipes for the top scenarios — single-user edit, two-user collaboration, resolve a conflict, live co-editing, attach a file, browse &amp; revert history, onboard an EMF model. Now even cheaper to write: the handles and <code>LocalServer</code> make each recipe a few lines.</p>
+      </div>
+
+      <div class="opt">
+        <div class="opt-head"><span class="num">6</span><h3>Progressive disclosure by layering &amp; naming</h3><span class="v prop">proposed</span></div>
+        <p>Make the 80% API visibly small and the power-user layer visibly separate — a documented <code>…client.workspace</code> façade package, with <code>ProjectSpace</code> / controller / gateways / transport framed as the SPI / power layer. Nothing moves; the documentation and naming tell the newcomer which door to use.</p>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Considerations &amp; pitfalls — honored by the build</p>
+      <h2>What the layer must not do</h2>
+      <ul class="notes">
+        <li><b>Hide collaborators, never decisions.</b> The merge policy stays an explicit argument on <code>push</code> / <code>update</code> / <code>resolve</code>; the default is only the safe <code>AbortOnHardConflictPolicy</code>, one argument from an override.</li>
+        <li><b>Layer the neutral/EMF split, don't collapse it.</b> The EMF handle takes a <code>ServerConnection</code> and builds its own write-through space above the neutral core — mirroring <code>vellum-sdk</code> / <code>vellum-sdk-emf</code>, not fusing EMF in.</li>
+        <li><b>Additive, not subtractive.</b> Everything sits above the existing types; the conformance TCK, the RCP workbench, and <code>VellumCli</code> keep using the low-level seams. A convenience layer, not a rewrite.</li>
+        <li><b>Stay headless-testable.</b> Every handle and <code>LocalServer</code> runs over the in-process substrate and is asserted in CI — the layer is only trustworthy if the tests exercise it.</li>
+      </ul>
+    </section>
+
+    <section>
+      <div class="bottom">
+        <p class="kicker">Bottom line</p>
+        <p>The proof that these were the right abstractions is that the sample <strong>already grew them by hand</strong>. Building the sample was a usability test of the SDK; the <code>Librarian</code> and <code>EmbeddedServer</code> helpers were its findings. Promoting them — <code>WorkspaceProject</code>, <code>EmfWorkspaceProject</code>, <code>LocalServer</code>, each headless-tested — turns "understand fifteen classes and how they compose" into "call the verbs on a project handle," without taking a single seam away from the power users who need them.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <footer>
+    <span>Vellum · vellum-sdk-golden-paths</span>
+    <span>Design note · Options 1–3 built</span>
+  </footer>
+</div>
+
+</body>
+</html>
