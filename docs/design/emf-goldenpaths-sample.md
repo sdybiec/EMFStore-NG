@@ -24,12 +24,21 @@ The sample shipped as two plain-Maven, JDK-only modules, and the load-bearing pr
 Vellum changed to edit type-safely.** Registering the generated package was the whole requirement — the mapper's
 `EcoreUtil.create` handed back real `BookImpl`/`LibraryImpl` instances that cast straight to `Book`/`Library`.
 
-- **[`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/)** — the type-safe Extended Library model. Built
-  as **Option A2 (vendor the generated sources)**, not A1 (codegen): 35 generated `org.eclipse.emf.examples.extlibrary`
-  sources vendored JDK-only from the Eclipse EPL example (carrying their EPL headers), plus `extlibrary.ecore`/`.genmodel`
-  under `resources/model` as the source of truth, and a 3-test `ExtendedLibraryModelSmokeTest` pinning package
-  self-registration, the `Book.author`↔`Writer.books` `eOpposite`, and the unsettable enum. A2 over A1 because the
-  codegen mojo added build-time weight for a fixed, rarely-changing metamodel; the smoke test guards the vendoring.
+- **[`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/)** — the type-safe Extended Library model. Now
+  built as **Option A1 (generate from the `.genmodel`)**: the 35 `org.eclipse.emf.examples.extlibrary` Model sources are
+  regenerated in a plain-Maven, JDK-only build by [`emf-codegen-maven-plugin`](https://github.com/sdybiec/EMF-Model-Evolution)
+  (`emf-codegen:generate`, `projectTypes=MODEL`) directly from `extlibrary.ecore`/`.genmodel` under `resources/model` —
+  no Eclipse / Tycho / p2 runtime. `extlibrary.genmodel` is the single source of truth; the generated Java stays
+  source-controlled and is regenerated **in place** over `src/main/java` so JMerge preserves the classic example's one
+  `@generated NOT` hand edit — `Writer.getName`/`setName`, which split the derived, transient, volatile `name` into
+  `firstName`/`lastName` (the same derived-`name` fact scene 29 leans on). Regeneration is idempotent and opt-in
+  (`mvn -Pemf-regen generate-sources`), so ordinary `mvn install` compiles the committed sources and never rewrites a
+  tracked file. A 3-test `ExtendedLibraryModelSmokeTest` pins package self-registration, the `Book.author`↔`Writer.books`
+  `eOpposite`, and the unsettable enum — and the `Writer.setName` split, which a pure regeneration into a clean output
+  dir would have reverted to a throwing stub, is exactly what proves JMerge is doing its job. The Tycho/OSGi bundle
+  `repository-rcp/org.eclipse.emf.examples.library` remains the RCP-side copy; this is its EMF-only sibling. A1 supersedes
+  the earlier A2 (vendoring) now that the codegen mojo runs without an Eclipse runtime — this validates the generator path
+  that Edit/Editor generation will build on.
 - **[`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/)** — the narrated
   `ExtendedLibraryGoldenPathsTour` (**Option B1**), with its README as the literate companion (a lighter B4). Every
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
@@ -221,9 +230,16 @@ Everything hinges on a plain-Maven module being able to `import org.eclipse.emf.
 | **A3 — Reuse a published artifact** | Depend on an existing Maven artifact of the EMF library example | Zero maintenance *if* a clean one exists — but the Eclipse examples aren't reliably on Central in plain-Maven form; needs research, likely fails. |
 | **A4 — Depend on the RCP bundle** | Point the sample at `org.eclipse.emf.examples.library` | Rejected: drags Tycho/OSGi/Eclipse runtime into a module whose whole point is "clone and run with a JDK." |
 
-**Recommend A1.** Generate into a small model module — one source of truth (the `.ecore`), JDK-only, and reusable. A2
-is the pragmatic fallback if the codegen mojo proves fiddly. Neither touches Vellum: the model module registers
-`ExtlibraryPackage.eINSTANCE` and the mapper does the rest.
+**Recommend A1 — and A1 is now what ships.** The module first landed as A2 (vendoring) while the codegen path was
+unproven off an Eclipse runtime; it now generates from the `.genmodel` with `emf-codegen-maven-plugin`
+([EMF-Model-Evolution](https://github.com/sdybiec/EMF-Model-Evolution)), which runs the EMF generator + JMerge in a
+plain-Maven build with no Tycho/p2. One source of truth (`extlibrary.ecore`/`.genmodel`), JDK-only, reusable. The one
+wrinkle the proof surfaced: the classic metamodel ships a single `@generated NOT` hand edit (`Writer.getName`/`setName`),
+so the module generates **in place** over the committed `src/main/java` — JMerge refreshes the `@generated` methods and
+leaves the hand edit alone — rather than into a throwaway `target/` dir, where there would be nothing for JMerge to
+preserve. Regeneration is idempotent and opt-in (`mvn -Pemf-regen generate-sources`). Neither A1 nor A2 touches Vellum:
+the model module registers `EXTLibraryPackage.eINSTANCE` and the mapper does the rest. This A1 proof is the enabling step
+for generating the Edit and Editor tiers next.
 
 ## Option 2 — packaging the sample
 
