@@ -117,7 +117,7 @@ try (LocalServer server = LocalServer.inMemory().start()) {
 
 ## 5 · Live co-editing (auto-update over SSE)
 
-Subscribe to a project's commit stream: when a peer commits over HTTP, an `AutoUpdater` integrates the change into the local replica with no polling. (Kit layer — a handle does not fold this in yet.)
+Subscribe to a project's commit stream: when a peer commits over HTTP, the change is integrated into the local replica with no polling. A `RemoteChangeWatch` (§Option&nbsp;4) gives an `awaitRemoteChange(...)` — no hand-rolled `CountDownLatch`. (Kit layer.)
 
 <!-- recipe: live-co-editing -->
 ```java
@@ -128,13 +128,10 @@ try (LocalServer server = LocalServer.inMemory().withUser("ada", "pw").start()) 
 
     CheckoutResult co = bob.checkout(proj, Branch.DEFAULT);
     ProjectSpace bobSpace = new ProjectSpace(proj, co.project(), co.version());
-    CountDownLatch applied = new CountDownLatch(1);
-    try (AutoUpdater updater = new AutoUpdater(proj, Branch.DEFAULT,
-            new ControllerSyncGateway(bob, bobSpace), new SseCommitNotifier(bob))) {
-        updater.addListener(event -> applied.countDown());
-        updater.start();
+    try (RemoteChangeWatch watch = new RemoteChangeWatch(proj, Branch.DEFAULT,
+            new ControllerSyncGateway(bob, bobSpace), new SseCommitNotifier(bob)).start()) {
 
-        // Ada commits a title over HTTP; Bob's replica auto-updates via SSE — no polling.
+        // Ada commits a title over HTTP; Bob's replica auto-updates via SSE. Await it — no CountDownLatch.
         CheckoutResult adaCo = ada.checkout(proj, Branch.DEFAULT);
         ProjectSpace adaSpace = new ProjectSpace(proj, adaCo.project(), adaCo.version());
         ApiChangeRecorder rec = new ApiChangeRecorder();
@@ -142,7 +139,7 @@ try (LocalServer server = LocalServer.inMemory().withUser("ada", "pw").start()) 
         rec.setAttribute(DOC, "title", "live edit");
         new ControllerSyncGateway(ada, adaSpace).commit(new LogMessage("ada", Instant.now(), "live"));
 
-        applied.await(15, TimeUnit.SECONDS);
+        watch.awaitRemoteChange(Duration.ofSeconds(15));
         return (String) bobSpace.project().element(DOC).getAttribute("title");
     }
 }

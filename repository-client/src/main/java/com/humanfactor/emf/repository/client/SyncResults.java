@@ -42,6 +42,21 @@ public final class SyncResults {
             return status == Status.INVALID;
         }
 
+        /**
+         * The throwing fast path (design note §Option 4): the committed (or already-current) {@link VersionId} on a
+         * happy outcome, or a {@link SyncOutcomeException} on {@code REJECTED} (stale base — update first) or
+         * {@code INVALID} (carrying the {@link #violations()}). Lets {@code p.commit(msg).orThrow()} read linearly.
+         */
+        public VersionId orThrow() {
+            return switch (status) {
+                case COMMITTED, NOTHING_TO_COMMIT -> newVersion;
+                case REJECTED -> throw new SyncOutcomeException(
+                        "commit rejected: the server head moved — update before committing");
+                case INVALID -> throw new SyncOutcomeException(
+                        "commit invalid: " + violations, violations);
+            };
+        }
+
         static CommitResult committed(VersionId v) {
             return new CommitResult(Status.COMMITTED, v);
         }
@@ -67,6 +82,17 @@ public final class SyncResults {
             return status == Status.CONFLICT;
         }
 
+        /**
+         * The throwing fast path (design note §Option 4): the head {@link VersionId} the working copy now sits on, or
+         * a {@link SyncOutcomeException} on {@code CONFLICT} (resolve under a merge policy first).
+         */
+        public VersionId orThrow() {
+            if (status == Status.CONFLICT) {
+                throw new SyncOutcomeException("update conflicted: resolve under a merge policy before continuing");
+            }
+            return version;
+        }
+
         static UpdateResult upToDate(VersionId at) {
             return new UpdateResult(Status.UP_TO_DATE, at);
         }
@@ -90,6 +116,17 @@ public final class SyncResults {
 
         public boolean isConflict() {
             return status == Status.CONFLICT;
+        }
+
+        /**
+         * The throwing fast path (design note §Option 4): the head {@link VersionId} after a successful sync, or a
+         * {@link SyncOutcomeException} on {@code CONFLICT} (resolve under a merge policy first).
+         */
+        public VersionId orThrow() {
+            if (status == Status.CONFLICT) {
+                throw new SyncOutcomeException("sync conflicted: resolve under a merge policy before continuing");
+            }
+            return version;
         }
 
         static SyncResult synced(VersionId at) {

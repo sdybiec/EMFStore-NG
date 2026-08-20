@@ -18,7 +18,7 @@ import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
-import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
@@ -35,10 +35,9 @@ import org.eclipse.emf.ecore.EPackage;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The Vellum cookbook — one compiled, tested recipe per common programmatic scenario (golden-paths design note
@@ -159,13 +158,10 @@ final class Cookbook {
 
             CheckoutResult co = bob.checkout(proj, Branch.DEFAULT);
             ProjectSpace bobSpace = new ProjectSpace(proj, co.project(), co.version());
-            CountDownLatch applied = new CountDownLatch(1);
-            try (AutoUpdater updater = new AutoUpdater(proj, Branch.DEFAULT,
-                    new ControllerSyncGateway(bob, bobSpace), new SseCommitNotifier(bob))) {
-                updater.addListener(event -> applied.countDown());
-                updater.start();
+            try (RemoteChangeWatch watch = new RemoteChangeWatch(proj, Branch.DEFAULT,
+                    new ControllerSyncGateway(bob, bobSpace), new SseCommitNotifier(bob)).start()) {
 
-                // Ada commits a title over HTTP; Bob's replica auto-updates via SSE — no polling.
+                // Ada commits a title over HTTP; Bob's replica auto-updates via SSE. Await it — no CountDownLatch.
                 CheckoutResult adaCo = ada.checkout(proj, Branch.DEFAULT);
                 ProjectSpace adaSpace = new ProjectSpace(proj, adaCo.project(), adaCo.version());
                 ApiChangeRecorder rec = new ApiChangeRecorder();
@@ -173,7 +169,7 @@ final class Cookbook {
                 rec.setAttribute(DOC, "title", "live edit");
                 new ControllerSyncGateway(ada, adaSpace).commit(new LogMessage("ada", Instant.now(), "live"));
 
-                applied.await(15, TimeUnit.SECONDS);
+                watch.awaitRemoteChange(Duration.ofSeconds(15));
                 return (String) bobSpace.project().element(DOC).getAttribute("title");
             }
         }
