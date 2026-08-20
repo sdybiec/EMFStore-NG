@@ -117,6 +117,17 @@ same six-point structural contract (identity, type, features, containment, order
   front-door vs SPI package docs, `@apiNote` signposts, and an ArchUnit rule that fails the build if the power layer
   reaches up into the façade.
   · [rendered one-page version](rendered/vellum-sdk-golden-paths.html) · [live ↗](https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26)
+- **[emf-goldenpaths-sample.md](emf-goldenpaths-sample.md)** — *EMF Golden Paths — a type-safe Extended Library sample over
+  the Workspace SDK* (proposed). A second EMF sample that drives the offline loop through the **built Golden Paths**
+  layer (`EmfWorkspace` / `EmfWorkspaceProject` / `push` / `update` / `resolve` / `RemoteChangeWatch` / `orThrow`) and
+  edits with the **type-safe generated** Extended Library classes (`book.setAuthor(w)`, `book.setCategory(BookCategory.
+  SCIENCE_FICTION)`) so the code reads the way an EMF developer thinks. Turns on one fact — `EmfModelMapper` creates via
+  the registered `EFactory`, so typed classes need no mapper change — leaving a single enabling decision: get the
+  generated model (today trapped in the RCP Tycho bundle) onto a JDK-only classpath. Weighs where the model comes from
+  (generate from the ecore vs vendor vs reuse), how to package it (a sibling `vellum-sdk-emf-goldenpaths-sample` paired
+  with the first reflective tour, plus a literate note and a cookbook taster), and maps every operation to its
+  golden-path verb — flagging do/undo, attachments, history, and presence as the verbs the handle does not yet fold in
+  (the sample as usability test, again).
 
 ## Conflict detection & merge
 
