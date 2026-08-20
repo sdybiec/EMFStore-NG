@@ -35,12 +35,13 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Nineteen asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+**Twenty asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
 (12) permissions, (13) branch & merge, (14) interactive conflict inbox, (15) declarative conflict policy,
-(16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control.
+(16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control,
+(20) pessimistic-locking sync.
 
 What the build resolved from the options above:
 
@@ -98,6 +99,16 @@ What the build resolved from the options above:
   while the workspace is dirty and `retryDeferred()` applies it once clean — the mid-edit-protection scene 6 lacks.
   Detection is a neutral-operation concern, so scene 15 drives the `Merger` directly; the rest drop to the kit
   controller / gateways, exactly the layer the design note's operation→verb table predicts.
+- **Scene 20 adds the pessimistic-locking sync — the one write verb the optimistic core loop never showed.** `push` /
+  `update` are optimistic (commit-with-rebase, retried on a moved head); `sync(message)` is the pessimistic counterpart
+  (spec §7.3): it takes a *server lock* on the project, does an update-then-commit *inside* the lock, and releases it
+  (`acquireLock` → `update` → `commit` → `releaseLock`), so read-latest-then-write is one server-serialized step no
+  other writer can interleave. Two asserted beats: an **at-head** `sync` commits atomically (`SYNCED`, a peer reads it)
+  — the guarantee optimistic `push` can only *retry* toward — and a **stale** `sync` is **refused** (`CONFLICT`,
+  committing nothing, releasing the lock: no silent lost update), recovered the ordinary way. The build clarified the
+  honest edge: `sync` is a locked update-then-commit, *not* an auto-merger — its in-lock update uses the default
+  `AbortOnHardConflictPolicy` and takes no policy argument, so any concurrent divergence against a pending edit surfaces
+  as a conflict to resolve. The lock serializes writers; it does not merge them.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use

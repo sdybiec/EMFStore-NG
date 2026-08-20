@@ -21,11 +21,11 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all nineteen scenes, asserted)
+## What runs today (all twenty scenes, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11,
-13–16 run in-process; scenes 6, 8, 9, 12, 17–19 run over the server's HTTP (+ SSE for 6 and 19); scene 10 runs over a
-Jetty-hosted WebSocket:
+13–16, and 20 run in-process; scenes 6, 8, 9, 12, 17–19 run over the server's HTTP (+ SSE for 6 and 19); scene 10 runs
+over a Jetty-hosted WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -116,6 +116,15 @@ Jetty-hosted WebSocket:
     (`AutoUpdateEvent.isDeferred()`, nothing clobbered) instead of applied. When Bob discards his edit and the workspace
     goes clean, `retryDeferred()` applies the held change (the recorder is `suspend`ed around the applied span so it
     doesn't echo).
+20. **Pessimistic sync** — the locked write path (`sync(message)`), the counterpart to the core loop's optimistic
+    `push`/`update`. `sync` takes a **server lock** on the project, does an update-then-commit *inside* the lock, and
+    releases it (spec §7.3: `acquireLock` → `update` → `commit` → `releaseLock`), so read-latest-then-write is one
+    server-serialized step no other writer can interleave. Two beats: Bob, **at head**, `sync`s and commits atomically
+    (`SYNCED`; a peer reads it) — the race optimistic `push` can only *retry* toward; then Ada, having diverged before
+    Bob's commit, `sync`s **while stale** and is **refused** (`CONFLICT`, nothing committed — no silent lost update),
+    recovering via `resolve` + `push` so both disjoint edits survive. Honest edge: `sync` is a locked
+    update-then-commit, not an auto-merger — its update takes no policy, so any concurrent divergence surfaces as a
+    conflict to resolve.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

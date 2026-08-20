@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
@@ -125,7 +126,9 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * collaboration seams: a declarative per-feature <b>conflict policy</b> ({@link FeatureConflictPolicy}), a pre-commit
  * <b>validation</b> gate ({@link ModelValidator} → {@link Violation}), a <b>file conflict</b> resolved choose-side
  * ({@link FileConflicts}), <b>version diffing &amp; diagnostics</b> ({@code changesBetween} / {@link ChangePackageInspector}
- * / {@link DiagnosticsRecorder}), and realtime <b>admission control</b> ({@link DeferWhileDirtyGuard}).
+ * / {@link DiagnosticsRecorder}), and realtime <b>admission control</b> ({@link DeferWhileDirtyGuard}). Scene 20 shows
+ * the <b>pessimistic-locking sync</b> — {@code sync(message)}, a server-locked update-then-commit (spec §7.3) — the
+ * counterpart to the core loop's optimistic {@code push}/{@code update}.
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -162,6 +165,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             fileConflict(server);
             versionDiffAndDiagnostics(server);
             admissionControl(server);
+            pessimisticSync(conn);
         }
     }
 
@@ -749,6 +753,69 @@ public final class ExtendedLibraryGoldenPathsTour {
         peer.close();
     }
 
+    // ---- Scene 20: pessimistic-locking sync (locked update-then-commit) ------------------------------------------
+
+    /**
+     * The <b>pessimistic-locking</b> sync path — the one write verb the core loop's optimistic {@code push} / {@code
+     * update} pair never shows. {@code push} is optimistic (commit-with-rebase, retried on a moved head); {@code sync}
+     * is its pessimistic counterpart: it takes a <em>server lock</em> on the project, does an update-then-commit
+     * <em>inside</em> the lock, and releases it — so the whole read-latest-then-write is one server-serialized step
+     * that no other writer can interleave (spec §7.3, {@code acquireLock} → {@code update} → {@code commit} →
+     * {@code releaseLock}). The EMF handle exposes it as {@code sync(message)}, recorder suspended around the applied
+     * span exactly as {@code update} is.
+     *
+     * <p>Two beats, both asserted:
+     * <ul>
+     *   <li><b>An at-head sync is an atomic locked commit.</b> Bob, sitting on the current head, edits and calls
+     *       {@code sync}: it locks the project, its in-lock update is a no-op (he is already at head), it commits, and
+     *       it unlocks — one server-serialized step that no other writer can interleave. Returns {@code SYNCED}; a peer
+     *       reads the edit at head. This is the guarantee optimistic {@code push} can only <em>retry</em> toward: with
+     *       the lock held there is no window between reading head and committing.</li>
+     *   <li><b>A stale writer is refused, never silently clobbered.</b> Ada diverged before Bob's commit, so her base
+     *       is now behind head. Her {@code sync} takes the lock, its in-lock update sees the moved head against her
+     *       pending edit and reports {@code CONFLICT} (committing nothing, releasing the lock) — the pessimistic
+     *       guarantee against a lost update. She recovers the ordinary way ({@code resolve} + {@code push}), and
+     *       because her edit was on a different element, <em>both</em> her change and Bob's survive at the final head.</li>
+     * </ul>
+     *
+     * <p>Note the honest edge: {@code sync} is a locked update-then-commit, not an auto-merger. Its update uses the
+     * default {@code AbortOnHardConflictPolicy} (it takes no policy argument), so any concurrent divergence against a
+     * pending edit surfaces as {@code CONFLICT} to resolve — the lock serializes writers, it does not merge them.
+     */
+    private void pessimisticSync(ServerConnection conn) {
+        String proj = "sync-library";
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for sync");
+        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+
+        // Beat 1 — Bob is at head: sync is an atomic locked update-then-commit.
+        bob.edit(res -> book(res, "b0").setTitle("Foundation (sync ed.)"));
+        SyncResult bobSync = bob.sync("bob syncs at head");
+        require(bobSync.status() == SyncResult.Status.SYNCED, "an at-head sync commits atomically under the lock");
+        require(bobSync.version() != null, "sync returns the committed head version");
+        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+        require("Foundation (sync ed.)".equals(book(peer, "b0").getTitle()), "a peer reads Bob's synced edit at head");
+        peer.close();
+
+        // Beat 2 — Ada is now stale (she diverged before Bob's commit): her sync is refused, not clobbered.
+        ada.edit(res -> writer(res, "w0").setName("Isaac Asimov (ed.)")); // a different element than Bob's b0
+        require(ada.sync("ada syncs while stale").isConflict(),
+                "sync refuses the stale writer — the lock serialized Bob ahead; no silent lost update");
+
+        // Recover the ordinary way; because the edits were disjoint, both survive at the final head.
+        ada.resolve(new PreferLocalPolicy());
+        ada.push("ada resolves and pushes");
+        require("Isaac Asimov (ed.)".equals(writer(ada, "w0").getName()), "Ada's rename survived the recovery");
+        require("Foundation (sync ed.)".equals(book(ada, "b0").getTitle()), "Bob's synced retitle also survived — no lost update");
+        say("20. Pessimistic sync — an at-head sync committed atomically under the lock; a stale writer was refused "
+                + "(CONFLICT, no lost update), then resolved");
+
+        ada.close();
+        bob.close();
+    }
+
     private static Library libraryOfResource(XMIResource res) {
         return (Library) res.getContents().get(0);
     }
@@ -1104,6 +1171,14 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private static Book book(XMIResource res, String id) {
         return (Book) res.getEObject(id);
+    }
+
+    private static Writer writer(EmfWorkspaceProject p, String id) {
+        return (Writer) p.eObject(id);
+    }
+
+    private static Writer writer(XMIResource res, String id) {
+        return (Writer) res.getEObject(id);
     }
 
     private static Library libraryOf(EmfWorkspaceProject p) {
