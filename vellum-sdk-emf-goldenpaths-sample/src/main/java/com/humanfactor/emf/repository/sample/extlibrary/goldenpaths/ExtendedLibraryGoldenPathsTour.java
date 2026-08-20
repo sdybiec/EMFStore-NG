@@ -88,8 +88,10 @@ import com.humanfactor.emf.repository.clientkit.server.ServerState;
 import com.humanfactor.emf.repository.client.workspace.ConnectionProvider;
 import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
+import com.humanfactor.emf.repository.client.workspace.MergePreview;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.exchange.BundleIntegrityException;
@@ -165,7 +167,9 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * platform &amp; admin surfaces (repository admin, local-server adopt/reaper, directory hierarchy, export/import bundles,
  * metamodel catalog); scenes 27–28 add a multi-server workspace with the honest state of "remember me" (the SDK flag is
  * a no-op; a sealed {@link CredentialStore} is the real seam) and presence richness (per-element {@code peersAt},
- * character cursors, the {@link SpeculativeShadow} overlay).
+ * character cursors, the {@link SpeculativeShadow} overlay). Scene 29 adds the speculative {@code previewUpdate}
+ * (dry-run) — "what would this update change, and would it conflict?" answered on a copy without mutating the
+ * workspace.
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -211,6 +215,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             metamodelCatalog(server);
             multiServerAndPersistence();
             presenceRichness();
+            previewUpdateDryRun(server);
         }
     }
 
@@ -1678,6 +1683,74 @@ public final class ExtendedLibraryGoldenPathsTour {
             @Override public AbstractOperation reverse() { return this; }
             @Override public ModelElementId modelElementId() { return ModelElementId.fromString(elementId); }
         };
+    }
+
+    // ---- Scene 29: previewUpdate (dry-run — "what would this update change?") -----------------------------------
+
+    /**
+     * The speculative update (spec §8.5): {@code previewUpdate(policy)} answers "what will this incoming update change,
+     * and would it conflict?" <em>before</em> touching the workspace. It merges on a <b>copy</b> and returns a
+     * {@link MergePreview} — the {@link MergeResult.Status} it would reach, the {@link com.humanfactor.emf.repository.merge.Decision}s
+     * it would face, and the rebased pending list it would produce — mutating nothing. This is a <em>neutral-handle</em>
+     * verb: {@link WorkspaceProject#previewUpdate} / {@link WorkspaceSdk#previewUpdate}; the type-safe EMF handle has
+     * none, so (as with the directory scene) the sample drives it through the in-process {@link WorkspaceSdk}.
+     *
+     * <p>Two beats, each asserting the preview foretells the real {@code update} <b>and</b> leaves the workspace
+     * untouched: a <em>clean</em> merge (a disjoint incoming edit previews {@code MERGED}, then applies to match) and a
+     * <em>conflict</em> (a same-element collision previews {@code ABORTED} with a decision, then really conflicts).
+     */
+    private void previewUpdateDryRun(LocalServer server) {
+        Path root;
+        try {
+            root = java.nio.file.Files.createTempDirectory("vellum-preview-ws");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create the workspace root", e);
+        }
+        WorkspaceSdk sdk = server.openWorkspace(root);
+        ModelElementId bookId = ModelElementId.fromString("b0");
+        ModelElementId libraryId = ModelElementId.fromString("lib");
+
+        // Beat 1 — a clean merge. Bob moves the head with a DISJOINT edit (the library's name — a persisted
+        //          attribute, unlike the derived Writer.name); Ada is left behind with a pending title edit.
+        WorkspaceProject ada = sdk.shareProject(LocalServer.SERVER_ID, "preview-library", "pv-ada", buildSeed());
+        WorkspaceProject bob = sdk.checkoutProject(LocalServer.SERVER_ID, "preview-library", "pv-bob");
+        bob.edit(rec -> rec.setAttribute(libraryId, "name", "City Archive"));
+        bob.push("bob renames the library");
+        ada.edit(rec -> rec.setAttribute(bookId, "title", "Foundation (ada)"));
+
+        VersionId baseBefore = ada.baseVersion();
+        MergePreview preview = ada.previewUpdate(new PreferLocalPolicy());
+        require(preview.merged(), "the dry run says the disjoint update would merge cleanly (MERGED)");
+        require(preview.decisions().isEmpty(), "no conflicting decisions to face");
+        require(!preview.mergedPending().isEmpty(), "the preview shows the rebased pending it would produce");
+        // The dry run mutated NOTHING: base unchanged, Bob's rename not yet pulled in.
+        require(ada.baseVersion().equals(baseBefore), "previewUpdate did not advance the base version");
+        require("Metropolitan Central Library".equals(ada.model().element(libraryId).getAttribute("name")),
+                "previewUpdate did not pull Bob's change into Ada's live model");
+
+        // Apply for real — the outcome matches the preview.
+        require(ada.update(new PreferLocalPolicy()).status() == UpdateResult.Status.MERGED,
+                "the real update merges, exactly as previewed");
+        require("City Archive".equals(ada.model().element(libraryId).getAttribute("name"))
+                        && "Foundation (ada)".equals(ada.model().element(bookId).getAttribute("title")),
+                "after applying, Ada carries Bob's rename and her own edit survived");
+
+        // Beat 2 — a conflict. Both edit the SAME element; the dry run flags it (ABORTED) without mutating anything.
+        WorkspaceProject ada2 = sdk.shareProject(LocalServer.SERVER_ID, "preview-conflict", "cf-ada", buildSeed());
+        WorkspaceProject bob2 = sdk.checkoutProject(LocalServer.SERVER_ID, "preview-conflict", "cf-bob");
+        bob2.edit(rec -> rec.setAttribute(bookId, "title", "Bob's title"));
+        bob2.push("bob retitles");
+        ada2.edit(rec -> rec.setAttribute(bookId, "title", "Ada's title"));
+
+        MergePreview conflictPreview = ada2.previewUpdate(new AbortOnHardConflictPolicy());
+        require(!conflictPreview.merged() && !conflictPreview.decisions().isEmpty(),
+                "the preview flags the collision (ABORTED, one decision) before any apply");
+        require("Ada's title".equals(ada2.model().element(bookId).getAttribute("title")),
+                "the conflict preview left Ada's workspace untouched");
+        require(ada2.update().status() == UpdateResult.Status.CONFLICT, "the real update conflicts, as previewed");
+
+        say("29. Preview update (dry-run) — a clean merge and a conflict both foretold by previewUpdate, "
+                + "each without mutating the workspace");
     }
 
     // ---- type-safe fixture + helpers ------------------------------------------------------------------------------

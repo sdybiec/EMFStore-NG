@@ -21,12 +21,12 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all twenty-eight scenes, asserted)
+## What runs today (all twenty-nine scenes, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11,
-13–16, 20, 21, 24, and 27 run in-process; scenes 6, 8, 9, 12, 17–19, 22, 25, and 26 run over the server's HTTP (+ SSE
-for 6 and 19); scenes 10 and 28 run over a Jetty-hosted WebSocket; scene 23 spawns a real child process. Scenes 22–28
-are the platform/admin & richness tier — all kit/service-level, none yet handle verbs:
+13–16, 20, 21, 24, 27, and 29 run in-process; scenes 6, 8, 9, 12, 17–19, 22, 25, and 26 run over the server's HTTP
+(+ SSE for 6 and 19); scenes 10 and 28 run over a Jetty-hosted WebSocket; scene 23 spawns a real child process. Scenes
+22–29 are the platform/admin & richness tier — all kit/service-level, none yet handle verbs:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -172,6 +172,13 @@ are the platform/admin & richness tier — all kit/service-level, none yet handl
     the overlay of a peer's uncommitted ops — today a standalone in-memory lifecycle (`apply` → `SPECULATING`,
     `reconcileOnCommit` → `RECONCILED`, the overlay replaced by the authoritative op), driven by hand because it binds
     to a future bidirectional frontier the commit-only socket does not yet provide.
+29. **Preview update (dry-run)** — `previewUpdate(policy)` answers "what would this incoming update change, and would
+    it conflict?" *before* touching the workspace. It merges on a **copy** and returns a `MergePreview` (the
+    `MergeResult.Status` it would reach, the `Decision`s it would face, the rebased pending it would produce), mutating
+    nothing — a neutral-handle verb (`WorkspaceProject.previewUpdate`; the EMF handle has none, so this drives the
+    in-process `WorkspaceSdk`). Two beats: a disjoint incoming edit previews `MERGED` then applies to match, and a
+    same-element collision previews `ABORTED` (with a decision) then really conflicts — each asserted to leave the
+    workspace untouched until the real `update`.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

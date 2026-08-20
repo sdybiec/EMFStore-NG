@@ -35,7 +35,7 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Twenty-eight asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+**Twenty-nine asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
@@ -43,7 +43,7 @@ convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`Remote
 (16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control,
 (20) pessimistic-locking sync, (21) sync under a merge policy, (22) repository admin, (23) local-server
 adopt/reaper, (24) directory hierarchy, (25) export/import bundles, (26) metamodel catalog,
-(27) multi-server workspace & session persistence, (28) presence richness.
+(27) multi-server workspace & session persistence, (28) presence richness, (29) preview update (dry-run).
 
 What the build resolved from the options above:
 
@@ -162,6 +162,16 @@ What the build resolved from the options above:
   future bidirectional frontier the commit-only socket does not provide), so the scene drives it by hand and says so.
   Between them, scenes 27–28 name two more honest edges (the no-op `remember` flag, the not-yet-wired shadow) exactly as
   the reaper and history-bundle scenes did.
+- **Scene 29 adds the speculative `previewUpdate` (dry-run).** It answers "what would this incoming update change, and
+  would it conflict?" *before* touching the workspace — `ConflictSurface.preview` merges on a `project.copy()` and
+  returns a `MergePreview` (the `MergeResult.Status` it would reach, the `Decision`s it would face, the rebased pending
+  it would produce). Like the directory scene it is a **neutral-handle** verb (`WorkspaceProject.previewUpdate`; the EMF
+  handle exposes none), driven through the in-process `WorkspaceSdk`. Two beats each assert the preview foretells the
+  real `update` *and* mutates nothing until the real apply: a disjoint incoming edit previews `MERGED` then applies to
+  match, and a same-element collision previews `ABORTED` (with one decision) then really conflicts. Building it also
+  re-surfaced Option 4's derived/volatile finding concretely — the disjoint edit had to move off `Writer.name` (derived,
+  never projected to the neutral graph) onto the persisted `Library.name`, a small proof that the note's "derived
+  features never enter the op stream" claim holds on the read side too.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use
