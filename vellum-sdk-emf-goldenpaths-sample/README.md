@@ -21,10 +21,10 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all fourteen scenes, asserted)
+## What runs today (all nineteen scenes, asserted)
 
-Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11, 13,
-and 14 run in-process; scenes 6, 8, 9, and 12 run over the server's HTTP (+ SSE for 6); scene 10 runs over a
+Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, 11,
+13–16 run in-process; scenes 6, 8, 9, 12, 17–19 run over the server's HTTP (+ SSE for 6 and 19); scene 10 runs over a
 Jetty-hosted WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
@@ -90,6 +90,32 @@ Jetty-hosted WebSocket:
     SDK presents one `Decision` per conflicting element and the prompt inspects `decision.localOperations().get(0)
     .modelElementId()` to choose. Bob keeps *his* book title (`ACCEPT_LOCAL`) but yields the library name to *Ada*
     (`ACCEPT_INCOMING`); the mixed head is pushed and read back on a peer — a split a single policy can't express.
+15. **Custom conflict policy** — the declarative policy seams the tour otherwise leaves at their defaults. A per-feature
+    **detection** policy changes *what counts as a conflict*: two clients each add a `Book` titled "Dune" to
+    `Library.stock`; the built-in default lets them coexist, but a `FeatureConflictPolicy` with a keyed-uniqueness rule
+    on `stock.title` makes the duplicate a **hard conflict** (same ops, same merge policy, only the per-feature policy
+    differs). The policy can be **derived from the metamodel** (`mapper.conflictPolicy(EXTLibraryPackage.eINSTANCE)`
+    reads the ecore's `ordered` flags; `RubricConflictPolicy.of(rubric)` is the JSON equivalent), and the kit's
+    `ConflictPolicyStore` holds a per-project **resolution** override (`KEEP_MINE` → accept-local, applied by
+    `PolicyMerge`).
+16. **Validation before commit** — a conformance gate (ADR 0013). A neutral `ModelValidator` rule — every `Book` must
+    have a non-blank title — is installed via `SynchronizationController.withPreCommitValidator`; blanking the seeded
+    book's title makes `commit` return `CommitResult.isInvalid()` with a `Violation` and **nothing reaches the server**,
+    then the fixed title commits cleanly and a peer reads only the validated head. (`RubricValidator.of(rubric)` is the
+    schema-driven validator over the same seam.)
+17. **File conflict** — the blob-conflict complement to scene 8. Two clients `replace` the same attached cover with
+    different bytes and both `uploadPending`; Bob's `update` collides on the file's `blobHash`. `FileConflicts.detect`
+    recognises the two-sided blob collision and `FileConflictRenderer` renders the inbox row as a **choose-side file
+    row** (name + both content hashes); Bob keeps his side (`ACCEPT_LOCAL`), and `open` returns his exact bytes.
+18. **Version diff & diagnostics** — the read-side complement to scene 9. `HttpHistoryGateway.changesBetween(v0, head)`
+    returns the operations spanning two versions; a `ChangePackageInspector` renders per-element semantic labels and
+    leaf/composite counts; and a `DiagnosticsRecorder` wraps a `push` in a timed, W3C-trace-scoped span whose
+    `TraceEntry` carries the op, status, and 32-hex trace id — the readouts behind a bug report.
+19. **Admission control** — the realtime guard scene 6 lacks. Bob keeps an uncommitted local edit (dirty), and his
+    `AutoUpdater` is gated by **`DeferWhileDirtyGuard`**: when Ada commits over HTTP, the live SSE update is **deferred**
+    (`AutoUpdateEvent.isDeferred()`, nothing clobbered) instead of applied. When Bob discards his edit and the workspace
+    goes clean, `retryDeferred()` applies the held change (the recorder is `suspend`ed around the applied span so it
+    doesn't echo).
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 

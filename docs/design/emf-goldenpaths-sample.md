@@ -1,7 +1,7 @@
 # EMF Golden Paths — a type-safe Extended Library sample over the Workspace SDK
 
 **Status:** **built.** Shipped as [`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/) (a
-narrated, fully asserted 14-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
+narrated, fully asserted 19-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
 the type-safe [`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/). This note keeps its original options
 analysis below; the **[Realized](#realized--what-was-built)** section records what was actually built and how the choices
 resolved. It drives Vellum's offline collaboration loop through the **built Golden Paths** convenience layer —
@@ -39,7 +39,8 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
-(12) permissions, (13) branch & merge, (14) interactive conflict inbox.
+(12) permissions, (13) branch & merge, (14) interactive conflict inbox, (15) declarative conflict policy,
+(16) validation before commit, (17) file conflict, (18) version diff & diagnostics, (19) realtime admission control.
 
 What the build resolved from the options above:
 
@@ -82,6 +83,21 @@ What the build resolved from the options above:
   policy can produce. Interactive resolution is a kit-level merge policy (not a handle verb) but composes cleanly with
   the handle's type-safe `resolve(policy)`; the blanket (scene 5) and interactive (scene 14) forms are kept as a
   deliberate contrast, the same simple-vs-rich pairing as the two samples themselves.
+- **Scenes 15–19 exercise the remaining kit-level collaboration seams the core loop left at their defaults** — each a
+  distinct usability signal, none yet a handle verb. Scene 15 shows the two declarative conflict-policy seams the tour
+  otherwise ignores: a per-feature *detection* policy (`FeatureConflictPolicy`, hand-built *and* derived from the ecore
+  via `mapper.conflictPolicy(pkg)`) that turns a duplicate `stock.title` into a hard conflict the default allows, and
+  the project-scoped *resolution* store (`ConflictPolicyStore` / `ConflictPolicy.KEEP_MINE`, applied by `PolicyMerge`).
+  Scene 16 puts the neutral `ModelValidator` + `Violation` gate into the tour (it previously appeared only in tests):
+  `SynchronizationController.withPreCommitValidator` refuses a blank-title commit with `CommitResult.isInvalid()` and
+  sends nothing (`RubricValidator` is the schema-driven implementation of the same seam). Scene 17 extends attachments
+  into a *file* conflict — a two-sided `blobHash` collision recognised by `FileConflicts.detect` and resolved
+  choose-side through a `MergeSession` + `FileConflictRenderer`. Scene 18 is the read-side complement to history:
+  `changesBetween` diffs two versions, `ChangePackageInspector` summarises the change package, and `DiagnosticsRecorder`
+  captures a traced span. Scene 19 adds realtime admission control: a `DeferWhileDirtyGuard` holds a live SSE update
+  while the workspace is dirty and `retryDeferred()` applies it once clean — the mid-edit-protection scene 6 lacks.
+  Detection is a neutral-operation concern, so scene 15 drives the `Merger` directly; the rest drop to the kit
+  controller / gateways, exactly the layer the design note's operation→verb table predicts.
 
 One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
 (`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use

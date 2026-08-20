@@ -9,8 +9,13 @@ import com.humanfactor.emf.repository.cli.LocalServer;
 import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.diag.ChangePackageInspector;
+import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
+import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -24,20 +29,39 @@ import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
 import com.humanfactor.emf.repository.client.workspace.realtime.Presence;
+import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicy;
+import com.humanfactor.emf.repository.clientkit.merge.ConflictPolicyStore;
+import com.humanfactor.emf.repository.clientkit.merge.FileConflict;
+import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
+import com.humanfactor.emf.repository.clientkit.merge.FileConflicts;
+import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
+import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
+import com.humanfactor.emf.repository.clientkit.realtime.DeferWhileDirtyGuard;
+import com.humanfactor.emf.repository.clientkit.realtime.EditActivity;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceChannel;
 import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
 import com.humanfactor.emf.repository.clientkit.realtime.WebSocketPresenceTransport;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
+import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.server.RepositoryService;
@@ -56,6 +80,7 @@ import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -96,7 +121,11 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  * last-admin invariant) against the secured HTTP port, and <b>branch &amp; merge</b> (fork a branch, diverge, merge
  * across into trunk) — both kit/service-level, not handle verbs, so both are further candidate extensions. Scene 14 is
  * the per-element upgrade of scene 5: instead of one blanket merge policy, it <b>walks the conflict inbox</b> and
- * chooses a side per conflicting element (an {@link InteractiveMergePolicy}).
+ * chooses a side per conflicting element (an {@link InteractiveMergePolicy}). Scenes 15–19 add the remaining kit-level
+ * collaboration seams: a declarative per-feature <b>conflict policy</b> ({@link FeatureConflictPolicy}), a pre-commit
+ * <b>validation</b> gate ({@link ModelValidator} → {@link Violation}), a <b>file conflict</b> resolved choose-side
+ * ({@link FileConflicts}), <b>version diffing &amp; diagnostics</b> ({@code changesBetween} / {@link ChangePackageInspector}
+ * / {@link DiagnosticsRecorder}), and realtime <b>admission control</b> ({@link DeferWhileDirtyGuard}).
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -128,6 +157,11 @@ public final class ExtendedLibraryGoldenPathsTour {
             permissions();
             emfBranchAndMerge(server);
             interactiveConflictInbox(conn);
+            customConflictPolicy(conn);
+            validationBeforeCommit(conn);
+            fileConflict(server);
+            versionDiffAndDiagnostics(server);
+            admissionControl(server);
         }
     }
 
@@ -382,10 +416,13 @@ public final class ExtendedLibraryGoldenPathsTour {
             try (PresenceChannel ada = new WebSocketPresenceTransport(adaClient).open(proj, adaSnapshot::set);
                  PresenceChannel bob = new WebSocketPresenceTransport(bobClient).open(proj, bobSnapshot::set)) {
                 ModelElementId library = ModelElementId.fromString("lib");
-                ada.announce(library);
-                bob.announce(library);
-                require(awaitCondition(() -> distinctUsers(adaSnapshot.get()) == 2 && distinctUsers(bobSnapshot.get()) == 2,
-                        20_000), "Ada and Bob each saw both peers on the Library element");
+                // Re-announce on each poll: a single announce can race a peer's still-completing socket
+                // subscription, so keep announcing (idempotent) until both snapshots list both peers.
+                require(awaitCondition(() -> {
+                    ada.announce(library);
+                    bob.announce(library);
+                    return distinctUsers(adaSnapshot.get()) == 2 && distinctUsers(bobSnapshot.get()) == 2;
+                }, 20_000), "Ada and Bob each saw both peers on the Library element");
             }
         }
         say("10. Presence — Ada and Bob announced on the same Library element and each saw the other (\"also here\")");
@@ -714,6 +751,305 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private static Library libraryOfResource(XMIResource res) {
         return (Library) res.getContents().get(0);
+    }
+
+    // ---- Scene 15: declarative / custom conflict policy ---------------------------------------------------------
+
+    /**
+     * The declarative conflict-policy seams the tour otherwise leaves at their defaults. Scenes 5 and 14 resolve
+     * with the built-in {@link PreferLocalPolicy}; that is a <em>resolution</em> policy (which side wins). This scene
+     * shows the other two:
+     *
+     * <ul>
+     *   <li><b>A per-feature <em>detection</em> policy changes what counts as a conflict.</b> Conflict detection is a
+     *       neutral-operation concern, so this drives the {@link Merger} directly. Two clients each add a {@code Book}
+     *       titled "Dune" to {@code Library.stock}. Under the built-in default the two additions coexist; under a
+     *       {@link FeatureConflictPolicy} with a keyed-uniqueness rule on {@code stock.title} the duplicate is a
+     *       <em>hard</em> conflict — same operations, same merge policy, only the per-feature policy differs.</li>
+     *   <li><b>The per-feature policy can be derived from the metamodel</b> with no hand authoring:
+     *       {@code mapper.conflictPolicy(EXTLibraryPackage.eINSTANCE)} reads the ecore's {@code ordered} flags
+     *       ({@code Library.stock} unordered, {@code VideoCassette.cast} ordered). {@code RubricConflictPolicy.of(rubric)}
+     *       is the JSON-schema-driven equivalent.</li>
+     *   <li><b>The kit's project-scoped resolution-policy store.</b> {@link ConflictPolicyStore} holds a per-project
+     *       {@link ConflictPolicy} override (ASK / KEEP_MINE / KEEP_THEIRS / LAST_WRITE_WINS); an automatic policy
+     *       resolves without a prompt (the kit's {@code PolicyMerge} applies it over the offline sync gateway).</li>
+     * </ul>
+     */
+    private void customConflictPolicy(ServerConnection conn) {
+        String proj = "policy-library";
+        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for policy").close();
+        Project base = conn.checkout(proj).project();
+
+        // Two concurrent additions of a same-titled Book to Library.stock (the neutral operations a type-safe
+        // getStock().add(book) records).
+        ModelElementId lib = ModelElementId.fromString("lib");
+        List<AbstractOperation> incoming = List.of(addBookToStock(lib, "dune-a", "Dune"));
+        List<AbstractOperation> local = List.of(addBookToStock(lib, "dune-b", "Dune"));
+
+        // (a) Default per-feature policy: the two additions coexist — no conflict.
+        Merger defaultMerger = new Merger(new ConflictDetector(new FineGrainedConflictStrategy()));
+        require(!defaultMerger.merge(base, local, incoming, new AbortOnHardConflictPolicy()).isAborted(),
+                "default policy: two same-title books coexist (no uniqueness rule)");
+
+        // (a) Keyed-by-title policy: the duplicate title is now a hard conflict the merge aborts on.
+        FeatureConflictPolicy keyed = FeatureConflictPolicy.builder().keyedBy("stock", "title").build();
+        Merger keyedMerger = new Merger(new ConflictDetector(new FineGrainedConflictStrategy(keyed)));
+        require(keyedMerger.merge(base, local, incoming, new AbortOnHardConflictPolicy()).isAborted(),
+                "keyed-by-title policy: the duplicate title is a hard conflict");
+
+        // (b) The per-feature policy derived straight from the Extended Library metamodel.
+        FeatureConflictPolicy derived = mapper.conflictPolicy(EXTLibraryPackage.eINSTANCE);
+        require(!derived.isOrdered("stock"), "the metamodel marks Library.stock unordered");
+        require(derived.isOrdered("cast"), "the metamodel marks VideoCassette.cast ordered");
+
+        // (c) The project-scoped resolution-policy store.
+        ConflictPolicyStore store = new ConflictPolicyStore(ConflictPolicy.ASK);
+        store.setPolicy(proj, ConflictPolicy.KEEP_MINE);
+        require(store.hasOverride(proj) && store.policyFor(proj) == ConflictPolicy.KEEP_MINE,
+                "the project carries a KEEP_MINE resolution override");
+        require(ConflictPolicy.KEEP_MINE.automaticChoice().orElseThrow() == MergeChoice.ACCEPT_LOCAL,
+                "KEEP_MINE resolves automatically to accept-local");
+        say("15. Custom conflict policy — keyed-by-title detection flags a duplicate the default allows; a policy "
+                + "derived from the metamodel; a KEEP_MINE resolution stored per project");
+    }
+
+    /** The neutral operations a type-safe {@code library.getStock().add(book)} of a titled Book records. */
+    private static AbstractOperation addBookToStock(ModelElementId parent, String id, String title) {
+        ModelElementId bookId = ModelElementId.fromString(id);
+        ModelElement book = ModelElement.create(bookId, "Book");
+        book.setAttribute("title", title);
+        return new CompositeOperation(List.of(
+                new CreateDeleteOperation(book, false),
+                new MultiReferenceOperation(parent, "stock", true, 0, List.of(bookId))));
+    }
+
+    // ---- Scene 16: model validation before commit --------------------------------------------------------------
+
+    /**
+     * A conformance gate refusing an invalid commit before it reaches the server (ADR 0013). The neutral
+     * {@link ModelValidator} runs over the {@code Project} a commit is about to send and returns {@link Violation}s;
+     * {@link SynchronizationController#withPreCommitValidator} installs it so {@code commit} returns
+     * {@link CommitResult#isInvalid()} (nothing sent) instead of committing. Here the rule is a domain invariant —
+     * every {@code Book} must have a non-blank title — expressed over the neutral model; the kit's
+     * {@code RubricValidator.of(rubric)} is the schema-driven validator that implements the same {@code ModelValidator}
+     * seam. Validation is a kit/controller concern, not a handle verb, so the scene drops to the controller.
+     */
+    private void validationBeforeCommit(ServerConnection conn) {
+        String proj = "validate-library";
+        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for validation").close();
+
+        CheckoutResult co = conn.checkout(proj);
+        XMIResource resource = mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE,
+                mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI("validate.xmi"));
+        ProjectSpace space = new ProjectSpace(proj, new EmfProject(resource, EXTLibraryPackage.eINSTANCE), co.version());
+        new NotificationChangeRecorder(resource).install(space);
+
+        ModelValidator everyBookHasATitle = project -> {
+            List<Violation> violations = new ArrayList<>();
+            for (ModelElementId id : project.elementIds()) {
+                ModelElement element = project.element(id);
+                if (element != null && "Book".equals(element.type())) {
+                    Object title = element.getAttribute("title");
+                    if (title == null || title.toString().isBlank()) {
+                        violations.add(Violation.feature("blank-title", id.value(), "title",
+                                "a Book must have a non-blank title"));
+                    }
+                }
+            }
+            return violations;
+        };
+        SynchronizationController controller =
+                new SynchronizationController(conn.endpoint(), space).withPreCommitValidator(everyBookHasATitle);
+
+        // Blank the seeded book's title (type-safe) — the model now violates the rule.
+        ((Book) resource.getEObject("b0")).setTitle("");
+        CommitResult rejected = controller.commit(new LogMessage("ada", Instant.now(), "blank the title"));
+        require(rejected.isInvalid(), "the pre-commit gate refused the invalid commit");
+        require(rejected.violations().size() == 1 && "blank-title".equals(rejected.violations().get(0).code()),
+                "the refusal names the blank-title Violation");
+
+        // Fix it and the same commit path goes through.
+        ((Book) resource.getEObject("b0")).setTitle("Foundation (validated)");
+        require(controller.commit(new LogMessage("ada", Instant.now(), "valid title")).isCommitted(),
+                "with a valid title the commit is accepted");
+
+        XMIResource peer = mapper.toResource(conn.checkout(proj).project(), EXTLibraryPackage.eINSTANCE,
+                mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI("validate-peer.xmi"));
+        require("Foundation (validated)".equals(((Book) peer.getEObject("b0")).getTitle()),
+                "a peer reads only the validated title at head");
+        say("16. Validation before commit — a ModelValidator rule refused the blank-title commit with a Violation; "
+                + "the fixed commit went through");
+    }
+
+    // ---- Scene 17: file / attachment conflict ------------------------------------------------------------------
+
+    /**
+     * A file conflict — two clients replace the same attachment — resolved choose-side. A File node's {@code blobHash}
+     * is a plain attribute, so a same-file replace is an ordinary attribute conflict on the model-merge path; the kit's
+     * {@link FileConflicts#detect} recognises it as a two-sided blob collision and {@link FileConflictRenderer} renders
+     * the inbox row as a choose-side <em>file</em> row (name + both content hashes) rather than raw op text. This
+     * extends scene 8 (attach/open) into a conflict, and reuses scene 14's choose-side flow — a kit concern, not a
+     * handle verb.
+     */
+    private void fileConflict(LocalServer server) {
+        String proj = "fileconflict-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for file conflict").close();
+
+        // Ada attaches a cover image and commits it.
+        CheckoutResult coA = adaClient.checkout(proj, Branch.DEFAULT);
+        ProjectSpace adaSpace = new ProjectSpace(proj, coA.project(), coA.version());
+        BlobService adaFiles = new BlobService(new ProjectSpaceFileNodeStore(adaSpace), new HttpBlobTransport(adaClient));
+        adaFiles.attach("/", "cover.png", "original-bytes".getBytes(StandardCharsets.UTF_8), "image/png");
+        adaFiles.uploadPending();
+        new ControllerSyncGateway(adaClient, adaSpace).commit(new LogMessage("ada", Instant.now(), "attach cover"));
+
+        // Bob checks out the version that has the cover.
+        RepositoryHttpClient bobClient = server.login("ada", "pw");
+        CheckoutResult coB = bobClient.checkout(proj, Branch.DEFAULT);
+        ProjectSpace bobSpace = new ProjectSpace(proj, coB.project(), coB.version());
+        BlobService bobFiles = new BlobService(new ProjectSpaceFileNodeStore(bobSpace), new HttpBlobTransport(bobClient));
+
+        // Both repoint the same file at different bytes; Ada commits first.
+        byte[] adaBytes = "ada-version".getBytes(StandardCharsets.UTF_8);
+        adaFiles.replace(adaFiles.list("/").get(0), adaBytes);
+        adaFiles.uploadPending();
+        new ControllerSyncGateway(adaClient, adaSpace).commit(new LogMessage("ada", Instant.now(), "ada's cover"));
+
+        byte[] bobBytes = "bob-version".getBytes(StandardCharsets.UTF_8);
+        bobFiles.replace(bobFiles.list("/").get(0), bobBytes);
+        bobFiles.uploadPending(); // Bob's chosen bytes must be on the server before he resolves keep-mine
+
+        // Bob's update collides on the same file's blobHash.
+        ControllerSyncGateway bobGateway = new ControllerSyncGateway(bobClient, bobSpace);
+        require(bobGateway.update().status() == UpdateResult.Status.CONFLICT, "the same-file replace is a conflict");
+
+        // The inbox recognises the collision as a choose-side file row (name + differing content hashes).
+        ConflictInbox inbox = bobGateway.conflicts();
+        FileConflict conflict = FileConflicts.detect(inbox.decisions().get(0), bobSpace.project()).orElseThrow();
+        require("cover.png".equals(conflict.name()) && conflict.differs(),
+                "the conflict is recognised as a file replace with differing content hashes");
+
+        // Bob keeps his side and resolves.
+        MergeSession session = new MergeSession(inbox, new FileConflictRenderer(bobSpace.project()));
+        session.resolve(0, MergeChoice.ACCEPT_LOCAL);
+        require(bobGateway.resolveWith(session.prompt()).status() == UpdateResult.Status.MERGED,
+                "choose-side resolved the file merge");
+        require(Arrays.equals(bobBytes, bobFiles.open(bobFiles.list("/").get(0))),
+                "keep-mine left Bob's chosen bytes at the file node");
+        say("17. File conflict — two clients replaced the same cover; the inbox rendered a choose-side file row, "
+                + "Bob kept his bytes (a blobHash attribute conflict resolved per file)");
+    }
+
+    // ---- Scene 18: version diffing & diagnostics ---------------------------------------------------------------
+
+    /**
+     * Diffing two versions and inspecting the change package — the read-side complement to scene 9's history list.
+     * {@link HttpHistoryGateway#changesBetween} returns the operations that carried one version to another;
+     * {@link ChangePackageInspector} turns them into per-element semantic labels and leaf/composite counts; and a
+     * {@link DiagnosticsRecorder} wraps an SDK call in a timed, W3C-trace-scoped span for a bug report. All three are
+     * kit/diagnostics concerns; the edits stay type-safe through the EMF handle.
+     */
+    private void versionDiffAndDiagnostics(LocalServer server) {
+        String proj = "diff-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for diff");
+        VersionId original = ada.baseVersion();
+
+        // A diagnostics recorder wraps one SDK call in a timed, traced span.
+        DiagnosticsRecorder diagnostics = new DiagnosticsRecorder();
+        ada.edit(res -> book(res, "b0").setTitle("Foundation (revised)"));
+        diagnostics.around("push", proj, () -> ada.push("revise the title"), version -> "COMMITTED");
+        ada.edit(res -> book(res, "b0").setPages(999));
+        ada.push("bump the page count");
+
+        // Diff v0 → head: the operations that span the two commits since the seed.
+        HttpHistoryGateway history = new HttpHistoryGateway(adaClient);
+        VersionId head = history.headOf(proj, Branch.DEFAULT);
+        List<AbstractOperation> between = history.changesBetween(proj, original, head);
+        require(!between.isEmpty(), "changesBetween spans the two commits since the seed");
+
+        // Inspect the change package: one semantic label per top-level change, plus leaf/composite counts.
+        ChangePackageInspector inspector = new ChangePackageInspector();
+        List<String> labels = inspector.semantic(between);
+        require(inspector.overallCount(between) >= 2 && labels.size() == inspector.compositeCount(between),
+                "the inspector counts the leaf changes and labels each top-level change");
+
+        // Read the diagnostics trace back.
+        require(diagnostics.entries().size() == 1, "one diagnostics span was recorded");
+        TraceEntry span = diagnostics.entries().get(0);
+        require("push".equals(span.op()) && "COMMITTED".equals(span.status()) && !span.error()
+                        && span.traceId().matches("[0-9a-f]{32}"),
+                "the span carries the op, status, and a W3C trace id");
+        say("18. Version diff & diagnostics — diffed v0→head (" + between.size() + " ops), inspected "
+                + inspector.overallCount(between) + " leaf changes, recorded a traced push span");
+        ada.close();
+    }
+
+    // ---- Scene 19: realtime admission control ------------------------------------------------------------------
+
+    /**
+     * Admission control over live auto-update. Scene 6 applies a remote change the instant it arrives; a real editor
+     * must not let a live update clobber a half-finished local edit. An {@link com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission}
+     * policy gates the {@link AutoUpdater}: {@link DeferWhileDirtyGuard} holds the update while the workspace is dirty
+     * and {@link AutoUpdater#retryDeferred()} applies it once clean. Bob keeps a recorder-backed write-through
+     * workspace (bracketed with {@code suspend()}/{@code resume()} around the applied span, so it doesn't echo).
+     */
+    private void admissionControl(LocalServer server) {
+        String proj = "admission-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for admission");
+
+        RepositoryHttpClient bobClient = server.login("ada", "pw");
+        CheckoutResult co = bobClient.checkout(proj, Branch.DEFAULT);
+        ResourceSet rs = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
+        XMIResource bobResource = mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE, rs,
+                URI.createURI("admission-bob.xmi"));
+        ProjectSpace bobSpace = new ProjectSpace(proj, new EmfProject(bobResource, EXTLibraryPackage.eINSTANCE), co.version());
+        NotificationChangeRecorder recorder = new NotificationChangeRecorder(bobResource);
+        recorder.install(bobSpace);
+        ControllerSyncGateway bobGateway = new ControllerSyncGateway(bobClient, bobSpace);
+
+        // Bob starts a local edit and leaves it uncommitted — the workspace is dirty.
+        ((Library) bobResource.getContents().get(0)).setName("Bob's Working Copy");
+        require(bobSpace.hasPendingOperations(), "Bob has an uncommitted local edit");
+
+        AutoUpdater updater = new AutoUpdater(proj, Branch.DEFAULT, bobGateway, new SseCommitNotifier(bobClient))
+                .withAdmission(new DeferWhileDirtyGuard(), EditActivity.NONE);
+        try (RemoteChangeWatch watch = new RemoteChangeWatch(updater)) {
+            AtomicReference<AutoUpdateEvent> lastEvent = new AtomicReference<>();
+            watch.onRemoteChange(lastEvent::set);
+            watch.start();
+
+            // Ada commits a disjoint change over HTTP; Bob hears it over SSE but the gate holds it back.
+            ada.edit(res -> book(res, "b0").setTitle("Foundation (pushed while Bob edits)"));
+            ada.push("ada commits while Bob is mid-edit");
+
+            require(awaitCondition(updater::hasDeferredUpdate, 15_000), "the live update was deferred while dirty");
+            require(lastEvent.get() != null && lastEvent.get().isDeferred() && !lastEvent.get().wasApplied(),
+                    "the deferred event applied nothing");
+            require("Foundation".equals(((Book) bobResource.getEObject("b0")).getTitle()),
+                    "Bob's replica still shows the old title — nothing was clobbered mid-edit");
+
+            // Bob discards his uncommitted edit; the workspace goes clean and the held update is retried. The
+            // recorder is suspended around both the revert and the applied span, so neither echoes back into pending.
+            recorder.suspend();
+            bobSpace.revert();
+            updater.retryDeferred();
+            recorder.resume();
+            require(!bobSpace.hasPendingOperations(), "Bob's workspace is clean after discarding his edit");
+            require(!updater.hasDeferredUpdate(), "the held update was retried once clean");
+            require("Foundation (pushed while Bob edits)".equals(((Book) bobResource.getEObject("b0")).getTitle()),
+                    "the deferred remote change applied after Bob committed");
+        }
+        say("19. Admission control — a DeferWhileDirty gate held a live update while Bob's edit was dirty, then "
+                + "applied it once he cleared the edit (no clobbering mid-edit)");
+        ada.close();
     }
 
     private static long distinctUsers(List<Presence> snapshot) {
