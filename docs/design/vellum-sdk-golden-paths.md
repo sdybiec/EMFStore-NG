@@ -1,8 +1,9 @@
 # Golden paths for the Workspace SDK — reducing developer cognitive load
 
-**Status:** design note — **Options 1, 2, 3, and 5 are built** (the structural core plus the cookbook); Options 4 and 6
-remain proposed. Options and considerations for lowering the number of moving parts a developer must understand to use
-Vellum programmatically, and for offering a short **golden path** per common scenario. Grounded in the
+**Status:** design note — **all six options are built.** Options 1–3 landed the structural core (the handles, the EMF
+seam, the server-in-a-box); Option 5 the drift-guarded cookbook; Option 4 the outcome ergonomics; and Option 6 the
+layering/naming discipline. Options and considerations for lowering the number of moving parts a developer must
+understand to use Vellum programmatically, and for offering a short **golden path** per common scenario. Grounded in the
 just-built [`vellum-sdk-emf-sample`](../../vellum-sdk-emf-sample/): a ten-scene tour that, to show the whole platform,
 had to hand-wire roughly fifteen collaborators — `RepositoryService`, `Project` / `EmfProject`, `ProjectSpace`,
 `SynchronizationController`, `NotificationChangeRecorder` / `CommandStackChangeRecorder`, `ControllerSyncGateway`,
@@ -132,7 +133,16 @@ Defaults do the composition (`SecuredRepositoryService` + `SessionManager` + `Ac
 notifications + optional Jetty-for-presence); a production deployment still assembles the pieces explicitly. This erases
 source (3) for the "try it / test it" path without touching the production path.
 
-## Option 4 — outcomes over primitives, with a throwing fast path
+## Option 4 — outcomes over primitives, with a throwing fast path — **BUILT**
+
+**Built** in two parts. In `repository-client`, `CommitResult` / `UpdateResult` / `SyncResult` gain an `orThrow()` that
+returns the useful `VersionId` on a happy outcome and throws a new `SyncOutcomeException` on the unhappy one (a
+stale-base rejection, a hard conflict, or a pre-commit `INVALID` whose violations ride the exception) — so
+`p.commit(msg).orThrow()` reads linearly while callers that branch keep the typed result (`SyncOutcomeOrThrowTest`). In
+`repository-clientkit`, [`RemoteChangeWatch`](../../repository-clientkit/src/main/java/com/humanfactor/emf/repository/clientkit/realtime/RemoteChangeWatch.java)
+wraps an `AutoUpdater` with `onRemoteChange(Consumer)` and a race-free `awaitRemoteChange(Duration)`, so live-editing
+code and tests no longer hand-roll a `CountDownLatch` (the cookbook's live recipe is rewired to it). The safe defaults —
+default branch, `AbortOnHardConflictPolicy` — were already baked into the handles.
 
 Keep the typed results for callers that branch on status, but offer a **convenience overload that throws** on the
 unhappy path so the common case reads linearly, and fold "conflict" into one place:
@@ -173,7 +183,17 @@ The `it/example` gallery and the sample already *contain* these flows; a recipe 
 literate snippet the docs quote from compiled source (so prose and code cannot drift). This is the same "quote the
 compiled source" discipline the sample's README uses.
 
-## Option 6 — progressive disclosure by layering & naming
+## Option 6 — progressive disclosure by layering & naming — **BUILT**
+
+**Built** as documentation and naming only — nothing moved. A `client.workspace` [`package-info`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/workspace/package-info.java)
+frames that package as the documented **front door** (`WorkspaceSdk` / `WorkspaceProject` / outcomes, with pointers to
+the EMF flavor, `LocalServer`, and the cookbook); the parent `client` [`package-info`](../../repository-client/src/main/java/com/humanfactor/emf/repository/client/package-info.java)
+frames itself as the **SPI / power layer** beneath it; and `@apiNote` signposts on `ProjectSpace`,
+`SynchronizationController`, and `ApiChangeRecorder` point a newcomer at the handle. The discipline has teeth: an
+ArchUnit rule (`ModuleBoundaryTest#thePowerLayerDoesNotDependOnTheWorkspaceFacade`) fails the build if the power layer
+ever reaches up into the façade — so the "which door" story cannot rot into one tangled surface.
+
+
 
 Make the 80% API visibly small and the power-user layer visibly separate, so a newcomer's autocomplete shows a handful
 of verbs, not the whole kit. Concretely: a `…client.workspace` façade package (façade + `WorkspaceProject` + outcomes)
@@ -201,8 +221,7 @@ on; the *documentation and naming* tell the newcomer which door to use.
 
 ## Recommended shape
 
-Sequence by leverage-per-effort. **The structural core (1–3 below) is now built**; the remaining item is the
-steady-polish tail.
+Sequence by leverage-per-effort. **All of it is now built** — the structural core first, then the polish tail.
 
 1. **The `WorkspaceProject` handle (Option 1) + auto-managed recorder (Option 2).** ✅ **Built.** The structural win —
    the sample's `Librarian` is promoted into the SDK as `WorkspaceProject` (neutral) and `EmfWorkspaceProject` (EMF), the
@@ -213,7 +232,9 @@ steady-polish tail.
    as `LocalServer`; standup ceremony for trying and testing is one line.
 3. **Recipes (Option 5).** ✅ **Built.** The seven golden paths are extracted into a drift-guarded, tested cookbook —
    each recipe a few lines, since the handles and `LocalServer` do the heavy lifting.
-4. **Outcome ergonomics + defaults (Option 4)** and **layering/naming discipline (Option 6)** as steady polish.
+4. **Outcome ergonomics + defaults (Option 4)** and **layering/naming discipline (Option 6)** — ✅ **Built** as the
+   steady polish: the `orThrow()` fast path and latch-free `RemoteChangeWatch`, and the front-door/power-layer
+   package docs plus the ArchUnit rule that keeps the two layers honest.
 
 The proof that these are the right abstractions is that the sample *already grew them by hand*. Building the sample was,
 in effect, a usability test of the SDK; the `Librarian` and `EmbeddedServer` helpers are its findings. Promoting them —

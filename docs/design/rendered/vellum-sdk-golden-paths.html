@@ -130,7 +130,7 @@
     <div class="meta">
       <span><b>Subject</b> reducing developer cognitive load; a golden path per scenario</span>
       <span><b>Refs</b> vellum-sdk · ADR 0011 · emf-extlibrary-sample-app</span>
-      <span><b>Status</b> Options 1–3, 5 <span class="v built">built</span> · 4, 6 proposed</span>
+      <span><b>Status</b> all six options <span class="v built">built</span></span>
     </div>
   </header>
 
@@ -216,17 +216,19 @@ VersionId head = notes.push(<span class="c">"first note"</span>);   <span class=
     </section>
 
     <section>
-      <p class="kicker">The polish tail · proposed</p>
-      <h2>What remains</h2>
+      <p class="kicker">The polish tail · now built</p>
+      <h2>Ergonomics &amp; discipline</h2>
 
-      <div class="opt">
-        <div class="opt-head"><span class="num">4</span><h3>Outcomes over primitives, with a throwing fast path</h3><span class="v prop">proposed</span></div>
-        <p>Keep the typed results for callers that branch, but add a convenience overload that throws on the unhappy path so the common case reads linearly — and replace raw latches with <code>onRemoteChange(Consumer)</code> / <code>awaitRemoteChange(Duration)</code> so no one hand-rolls a <code>CountDownLatch</code>.</p>
+      <div class="opt done">
+        <div class="opt-head"><span class="num">4</span><h3>Outcomes over primitives, with a throwing fast path</h3><span class="v built">built</span></div>
+        <p>The typed results stay for callers that branch, but each gains an <code class="t">orThrow()</code> that returns the useful version or throws a <code>SyncOutcomeException</code> (carrying the validation violations), so the common case reads linearly. And a <code class="t">RemoteChangeWatch</code> gives <code>onRemoteChange(Consumer)</code> / a race-free <code>awaitRemoteChange(Duration)</code> — no hand-rolled <code>CountDownLatch</code>. The safe defaults (default branch, <code>AbortOnHardConflictPolicy</code>) were already baked into the handles.</p>
+        <p class="ships"><b>Ships:</b> <code>SyncResults.orThrow</code> + <code>SyncOutcomeException</code> (<code>repository-client</code>); <code>RemoteChangeWatch</code> (<code>repository-clientkit</code>); the cookbook's live recipe rewired off the latch.</p>
       </div>
 
-      <div class="opt">
-        <div class="opt-head"><span class="num">6</span><h3>Progressive disclosure by layering &amp; naming</h3><span class="v prop">proposed</span></div>
-        <p>Make the 80% API visibly small and the power-user layer visibly separate — a documented <code>…client.workspace</code> façade package, with <code>ProjectSpace</code> / controller / gateways / transport framed as the SPI / power layer. Nothing moves; the documentation and naming tell the newcomer which door to use.</p>
+      <div class="opt done">
+        <div class="opt-head"><span class="num">6</span><h3>Progressive disclosure by layering &amp; naming</h3><span class="v built">built</span></div>
+        <p>Documentation and naming only — nothing moved. A <code>client.workspace</code> package-doc frames it as the <strong>front door</strong> (SDK, handle, outcomes); the parent <code>client</code> package-doc frames itself as the <strong>SPI / power layer</strong>; and <code>@apiNote</code> signposts on <code>ProjectSpace</code> / <code>SynchronizationController</code> / <code>ApiChangeRecorder</code> point a newcomer at the handle. It has teeth: an ArchUnit rule fails the build if the power layer ever reaches up into the façade.</p>
+        <p class="ships"><b>Ships:</b> two <code>package-info</code> docs + three <code>@apiNote</code>s (<code>repository-client</code>); <code>ModuleBoundaryTest#thePowerLayerDoesNotDependOnTheWorkspaceFacade</code>.</p>
       </div>
     </section>
 
@@ -252,7 +254,7 @@ VersionId head = notes.push(<span class="c">"first note"</span>);   <span class=
 
   <footer>
     <span>Vellum · vellum-sdk-golden-paths</span>
-    <span>Design note · Options 1–3 &amp; 5 built</span>
+    <span>Design note · all six options built</span>
   </footer>
 </div>
 

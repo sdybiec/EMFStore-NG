@@ -23,6 +23,9 @@ import java.util.List;
  * <p>An EMF {@code NotificationChangeRecorder} produces the <i>same</i> operations
  * automatically from EMF notifications; this class makes the mechanism explicit and
  * unit-testable without an EMF runtime.
+ *
+ * @apiNote Power / SPI layer. Prefer {@link com.humanfactor.emf.repository.client.workspace.WorkspaceProject#edit} —
+ *          it installs and returns this recorder on the handle's project space, so you rarely construct one directly.
  */
 public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
 

@@ -29,6 +29,11 @@ import java.util.UUID;
  * (spec §7): optimistic {@code commit} and {@code update}, and a locked {@code sync}.
  * Also the reconnection half of the offline flow (spec §7.4): after recording offline,
  * {@code update} then {@code commit}.
+ *
+ * @apiNote Power / SPI layer. The {@code client.workspace} façade drives this for you —
+ *          {@link com.humanfactor.emf.repository.client.workspace.WorkspaceProject#push},
+ *          {@code update}, and {@code sync} route through a controller. Use it directly only for custom sync
+ *          orchestration (the kit's gateways and the RCP workbench do).
  */
 public final class SynchronizationController {
 

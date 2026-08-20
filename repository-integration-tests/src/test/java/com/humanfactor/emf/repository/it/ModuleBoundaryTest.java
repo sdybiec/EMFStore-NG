@@ -211,4 +211,21 @@ class ModuleBoundaryTest {
                 .resideInAnyPackage("..transport.hessian.client..", "..transport.hessian.server..");
         rule.check(PRODUCTION);
     }
+
+    /**
+     * Layering / naming discipline (golden-paths design note §Option&nbsp;6): the {@code client.workspace} package is
+     * the documented <em>front door</em> (WorkspaceSdk / WorkspaceProject / outcomes), and the SPI / power layer — the
+     * exact {@code com.humanfactor.emf.repository.client} package holding {@code ProjectSpace},
+     * {@code SynchronizationController}, and the change recorders — sits <em>below</em> it. The façade depends on the
+     * power layer, never the reverse. This gives the naming teeth: were the SPI to reach up into the façade, the two
+     * "layers" would be one tangled surface and the "which door" story a fiction. The exact-package matcher targets
+     * the power layer without catching the façade sub-package (or the unrelated {@code transport.http.client}).
+     */
+    @Test
+    void thePowerLayerDoesNotDependOnTheWorkspaceFacade() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("com.humanfactor.emf.repository.client")
+                .should().dependOnClassesThat().resideInAPackage("..client.workspace..");
+        rule.check(PRODUCTION);
+    }
 }

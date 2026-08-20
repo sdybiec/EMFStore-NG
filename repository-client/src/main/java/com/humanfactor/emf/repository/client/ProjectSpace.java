@@ -26,6 +26,11 @@ import java.util.List;
  *
  * <p>When durability is enabled (spec §14.2) the pending list is mirrored to a
  * crash-recoverable {@link DurablePendingLog}, so offline work survives a restart.
+ *
+ * @apiNote Power / SPI layer. Most callers reach a project space through the {@code client.workspace} façade —
+ *          {@link com.humanfactor.emf.repository.client.workspace.WorkspaceProject} owns one and exposes its verbs —
+ *          rather than constructing and driving one directly. This type stays public for the kit, the RCP workbench,
+ *          and custom orchestration.
  */
 public final class ProjectSpace implements EditSessionSpace {
 
