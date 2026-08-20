@@ -35,7 +35,7 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
   tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
 
-**Thirteen asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
+**Nineteen asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining
 operation lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase
 convergence, (5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo,
 (8) attachments, (9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth,
