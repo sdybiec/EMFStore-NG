@@ -34,6 +34,7 @@
     <module>vellum-sdk-emf</module>
     <module>vellum-sdk-jsonld</module>
     <module>repository-clientkit-samples</module>
+    <module>vellum-sdk-emf-sample-model</module>
     <module>vellum-sdk-emf-sample</module>
     <module>repository-clientkit-testkit</module>
     <module>repository-clientkit-cli</module>
