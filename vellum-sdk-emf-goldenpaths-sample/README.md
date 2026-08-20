@@ -21,10 +21,11 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (all ten scenes, asserted)
+## What runs today (all eleven scenes, asserted)
 
-Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5 and 7 run
-in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted WebSocket:
+Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5, 7, and 11
+run in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6); scene 10 runs over a Jetty-hosted
+WebSocket:
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -62,6 +63,14 @@ in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6); scene 1
     (owner) grants Bob READ (presence is READ-gated by the real `RepositoryPresenceAuthorizer`), both open a
     `WebSocketPresenceTransport` channel and `announce` on the same `Library` element, and each awaits a snapshot
     listing both peers.
+11. **EMF breadth** — the rich-metamodel features the core loop only brushed, each now a one-line type-safe edit
+    that round-trips through Vellum's neutral op model, re-read on a peer checkout: an `Employee` added through the
+    typed `library.getEmployees()` view writes into the one **`Library.people` FeatureMap** (which demultiplexes back
+    into the typed writer/employee views — asserted both directions); a `VideoCassette` added to stock casts the
+    seeded `Writer` through **`VideoCassette.getCast()`**, a multi cross-ref with **no `eOpposite`**; and the
+    **unsettable `BookCategory`** enum's tri-state is shown EMF-side (`setCategory` → `isSetCategory()` → `unsetCategory`
+    → set again). Vellum records feature *values*, not the set/unset flag, so the tri-state is a local EMF truth (the
+    note's "truthful edge") while the peer reads the final committed value.
 
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 
@@ -77,5 +86,7 @@ the default zero-dependency JDK host. It compiles in `repository-cli` without Je
 Type-safe accessors make the rich EMF features one-line, obviously-correct edits — several were only *described* in the
 first sample's prose: the `BookCategory` **unsettable** enum (`setCategory` / `isSetCategory` / `unsetCategory`), the
 `Book.author` ↔ `Writer.books` **`eOpposite`**, containment (`Library.getStock()`), the `Library.people` **FeatureMap**
-(`getPeople()` vs derived `getWriters()`), and `VideoCassette.getCast()` (multi cross-ref, no opposite). The core loop
-exercises the enum, the opposite, and containment today; the remaining breadth features are the natural next scenes.
+(`getPeople()` vs derived `getWriters()` / `getEmployees()`), and `VideoCassette.getCast()` (multi cross-ref, no
+opposite). The core loop exercises the opposite and containment across scenes 1–5; **scene 11 exercises the rest** — the
+FeatureMap, the no-opposite multi cross-ref, and the unsettable-enum tri-state — each re-read on a peer to prove it
+survives the neutral op round-trip.

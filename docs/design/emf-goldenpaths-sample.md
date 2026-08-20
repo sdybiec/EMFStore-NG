@@ -1,16 +1,71 @@
 # EMF Golden Paths — a type-safe Extended Library sample over the Workspace SDK
 
-**Status:** design note (proposed). Options and considerations for a second EMF sample that drives Vellum's offline
-collaboration loop through the **built Golden Paths** convenience layer — `EmfWorkspace` / `EmfWorkspaceProject`,
-`LocalServer`, `RemoteChangeWatch`, `orThrow` — rather than the low-level spine, and edits with the **type-safe
-generated classes** of the classic Extended Library metamodel so the code reads the way an EMF developer thinks
-(`book.setAuthor(writer)`, `book.setCategory(BookCategory.SCIENCE_FICTION)`), not through reflection.
+**Status:** **built.** Shipped as [`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/) (a
+narrated, fully asserted 11-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
+the type-safe [`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/). This note keeps its original options
+analysis below; the **[Realized](#realized--what-was-built)** section records what was actually built and how the choices
+resolved. It drives Vellum's offline collaboration loop through the **built Golden Paths** convenience layer —
+`EmfWorkspace` / `EmfWorkspaceProject`, `LocalServer`, `RemoteChangeWatch`, `orThrow` — rather than the low-level spine,
+and edits with the **type-safe generated classes** of the classic Extended Library metamodel so the code reads the way an
+EMF developer thinks (`book.setAuthor(writer)`, `book.setCategory(BookCategory.SCIENCE_FICTION_LITERAL)`), not through
+reflection.
 
 **Related:** [vellum-sdk-golden-paths.md](vellum-sdk-golden-paths.md) (the six-option convenience layer this sample
 exercises — all built), [emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md) (the *first* EMF sample, which
 drives the raw spine reflectively — the companion this one pairs with), [vellum-sdk-cookbook.md](vellum-sdk-cookbook.md)
 (the drift-guarded recipe discipline this note's literate form reuses), [vellum-sdk.md](vellum-sdk.md) (the SDK façade),
 [ADR 0008](../adr/) (the metamodel-mapping contract).
+
+---
+
+## Realized — what was built
+
+The sample shipped as two plain-Maven, JDK-only modules, and the load-bearing prediction held exactly: **not one line of
+Vellum changed to edit type-safely.** Registering the generated package was the whole requirement — the mapper's
+`EcoreUtil.create` handed back real `BookImpl`/`LibraryImpl` instances that cast straight to `Book`/`Library`.
+
+- **[`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/)** — the type-safe Extended Library model. Built
+  as **Option A2 (vendor the generated sources)**, not A1 (codegen): 35 generated `org.eclipse.emf.examples.extlibrary`
+  sources vendored JDK-only from the Eclipse EPL example (carrying their EPL headers), plus `extlibrary.ecore`/`.genmodel`
+  under `resources/model` as the source of truth, and a 3-test `ExtendedLibraryModelSmokeTest` pinning package
+  self-registration, the `Book.author`↔`Writer.books` `eOpposite`, and the unsettable enum. A2 over A1 because the
+  codegen mojo added build-time weight for a fixed, rarely-changing metamodel; the smoke test guards the vendoring.
+- **[`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/)** — the narrated
+  `ExtendedLibraryGoldenPathsTour` (**Option B1**), with its README as the literate companion (a lighter B4). Every
+  scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
+  tour, and the seed is authored type-safely (`EXTLibraryFactory` → `mapper.toProject`) end to end.
+
+**Eleven asserted scenes**, driving the core loop through the handles and dropping to the layer each remaining operation
+lives at, naming it: (1) provision & share, (2) checkout, (3) offline divergence, (4) commit-with-rebase convergence,
+(5) conflict detect/resolve, (6) live auto-update over SSE (`RemoteChangeWatch`), (7) do/undo, (8) attachments,
+(9) history & revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth.
+
+What the build resolved from the options above:
+
+- **do/undo stayed a real handle gap (Option 3's ⚠️), now confirmed with a reason.** Scene 7 wires it at the kit layer
+  through a `CommandStackChangeRecorder` + `BasicCommandStack` + `SetCommand` over the generated feature literal
+  `EXTLibraryPackage.Literals.BOOK__TITLE`. The finding sharpened: the command-stack recorder needs **no** suspend/resume
+  bracketing (unlike the notification recorder the handle manages) because an applied update mutates the resource
+  directly, not through a command — so do/undo is a genuinely *different edit surface* (execute a `Command` vs
+  `edit(Consumer)`), and folding it in means a distinct command-stack `EmfWorkspace` flavor, not a new verb on the
+  existing handle. That is the candidate extension this scene now motivates concretely.
+- **Presence motivated a shipped SDK improvement, not just a drop to Jetty.** `LocalServer` gained a **`withPresence()`**
+  builder option (scene 10) that hosts the node on embedded Jetty with a READ-gated WebSocket `PresenceHub`, instead of
+  the default zero-dependency JDK host. It compiles in `repository-cli` with Jetty at `provided` scope; the sample
+  supplies the Jetty runtime jars. Presence is also **more honest than the first sample's**: it runs against the real
+  `RepositoryPresenceAuthorizer`, so the scene must have Ada (owner/ADMIN) `grantRole(proj, "bob", READER)` before Bob
+  can announce — presence is genuinely READ-gated, not faked.
+- **The breadth story (Option 4) is exercised, not just tabulated.** The core loop covers the `eOpposite` and
+  containment; **scene 11** covers the rest, each re-read on a peer to prove it survives the neutral op round-trip: the
+  `Library.people` **FeatureMap** (an `Employee` added through the typed `getEmployees()` view writes into the one group,
+  which demultiplexes back into the typed views), **`VideoCassette.getCast()`** (a multi cross-ref with no `eOpposite`),
+  and the unsettable **`BookCategory`** tri-state shown EMF-side — Vellum records feature *values*, not the set/unset
+  flag, so the tri-state is a local EMF truth while the peer reads the final committed value (Option 4's "truthful edge",
+  now demonstrated rather than described).
+
+One correction to the tables below: `BookCategory`'s generated literals use the `_LITERAL` suffix
+(`BookCategory.SCIENCE_FICTION_LITERAL`), the bare names being the `int` constants — the prose above and the sample use
+the literal form.
 
 ---
 

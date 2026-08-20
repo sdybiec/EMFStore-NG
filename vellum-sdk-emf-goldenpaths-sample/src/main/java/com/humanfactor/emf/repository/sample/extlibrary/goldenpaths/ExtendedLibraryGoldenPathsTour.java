@@ -55,7 +55,9 @@ import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
+import org.eclipse.emf.examples.extlibrary.Employee;
 import org.eclipse.emf.examples.extlibrary.Library;
+import org.eclipse.emf.examples.extlibrary.VideoCassette;
 import org.eclipse.emf.examples.extlibrary.Writer;
 
 /**
@@ -68,9 +70,12 @@ import org.eclipse.emf.examples.extlibrary.Writer;
  *
  * <p>Two librarians, <b>Ada</b> and <b>Bob</b>, curate one shared library over an embedded {@link LocalServer}.
  * The deterministic scenes (1–5) run in-process and are asserted inline, so the tour doubles as a regression test
- * ({@code ExtendedLibraryGoldenPathsTourTest}). Scenes 6–10 are scaffolded with a pointer to the layer each lives
- * at today (see the design note's operation→verb table): live events and outcomes are handle verbs; do/undo,
- * attachments, history, and presence still drop to the kit / Jetty, and are candidate handle extensions.
+ * ({@code ExtendedLibraryGoldenPathsTourTest}). Scenes 6–10 add live events, do/undo, attachments, history, and
+ * presence, each with a pointer to the layer it lives at today (see the design note's operation→verb table): live
+ * events and outcomes are handle verbs; do/undo, attachments, history, and presence still drop to the kit / Jetty,
+ * and are candidate handle extensions. Scene 11 exercises the rich-metamodel breadth — the {@code Library.people}
+ * FeatureMap, a no-opposite {@link VideoCassette#getCast() VideoCassette.cast}, and the unsettable {@code BookCategory}
+ * tri-state — each a one-line type-safe edit that round-trips through the neutral op model.
  */
 public final class ExtendedLibraryGoldenPathsTour {
 
@@ -98,6 +103,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             attachments(server);
             historyAndRevert(server);
             presence();
+            emfBreadth(conn);
         }
     }
 
@@ -359,6 +365,90 @@ public final class ExtendedLibraryGoldenPathsTour {
             }
         }
         say("10. Presence — Ada and Bob announced on the same Library element and each saw the other (\"also here\")");
+    }
+
+    // ---- Scene 11: the rich-metamodel breadth (FeatureMap, no-opposite multi cross-ref, unsettable enum) ---------
+
+    /**
+     * The breadth scene — the rich Extended Library features the core loop only <em>brushed</em>, each now a
+     * one-line type-safe edit that round-trips through Vellum's neutral op model. Three features, edited through the
+     * EMF Golden Path handle and re-read on a peer checkout:
+     *
+     * <ul>
+     *   <li><b>The {@code Library.people} FeatureMap.</b> {@code writers} / {@code employees} / {@code borrowers}
+     *       are typed <em>views</em> derived from one underlying {@code people} group (an {@code EFeatureMapEntry}
+     *       list). Adding an {@link Employee} through {@code getEmployees()} writes an entry into that one FeatureMap;
+     *       the map demultiplexes back into the typed views — asserted both directions.</li>
+     *   <li><b>{@link VideoCassette#getCast()} — a multi-valued cross-reference with <em>no</em> {@code eOpposite}.</b>
+     *       A film added to {@code stock} casts the seeded {@link Writer} (a {@code Person}); the reference points
+     *       with no back-pointer, and resolves to the same writer on the peer by id.</li>
+     *   <li><b>The unsettable {@code BookCategory} enum's tri-state,</b> shown EMF-side:
+     *       {@code setCategory} → {@code isSetCategory()} true, {@code unsetCategory()} → false, then set again.
+     *       Vellum's neutral op model records feature <em>values</em>, not the set/unset flag, so the tri-state is a
+     *       local EMF truth (the design note's "truthful edge"); the peer reads the final committed value.</li>
+     * </ul>
+     */
+    private void emfBreadth(ServerConnection conn) {
+        String proj = "breadth-library";
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for breadth");
+
+        ada.edit(res -> {
+            Library lib = (Library) res.getContents().get(0);
+
+            // (a) People FeatureMap — the seed's Writer already sits in the #people group; adding an Employee
+            //     through the typed getEmployees() view writes another entry into that one underlying FeatureMap.
+            int peopleBefore = lib.getPeople().size();
+            Employee clerk = EXTLibraryFactory.eINSTANCE.createEmployee();
+            clerk.setFirstName("Hari");
+            clerk.setLastName("Seldon");
+            lib.getEmployees().add(clerk);
+            require(lib.getPeople().size() == peopleBefore + 1,
+                    "the typed employees view wrote through to the one #people FeatureMap");
+            require(lib.getWriters().size() == 1 && lib.getEmployees().size() == 1,
+                    "the one FeatureMap demultiplexes back into typed writer/employee views");
+
+            // (b) VideoCassette.cast — a multi-valued cross-reference with NO eOpposite. Add a film to stock and
+            //     cast the seeded Writer (a Person); the reference points with no back-pointer to maintain.
+            VideoCassette film = EXTLibraryFactory.eINSTANCE.createVideoCassette();
+            film.setTitle("Foundation (film)");
+            lib.getStock().add(film);
+            film.getCast().add((Writer) res.getEObject("w0"));
+            require(film.getCast().size() == 1, "the writer is cast with no opposite back-reference to keep in sync");
+
+            // (c) Unsettable BookCategory enum tri-state, EMF-side: set / isSet / unset / set again. Vellum tracks
+            //     feature VALUES, not the set/unset flag, so this tri-state is a local EMF truth; the peer will see
+            //     the final committed value.
+            Book book = (Book) res.getEObject("b0");
+            book.setCategory(BookCategory.MYSTERY_LITERAL);
+            require(book.isSetCategory() && book.getCategory() == BookCategory.MYSTERY_LITERAL,
+                    "set: category is MYSTERY and isSetCategory() is true");
+            book.unsetCategory();
+            require(!book.isSetCategory(), "unset: category cleared to the no-value tri-state");
+            book.setCategory(BookCategory.SCIENCE_FICTION_LITERAL);
+            require(book.isSetCategory() && book.getCategory() == BookCategory.SCIENCE_FICTION_LITERAL,
+                    "re-set: category is SCIENCE_FICTION");
+        });
+        ada.push("breadth: an employee via the people FeatureMap, a cast film, a re-categorized book");
+
+        // A peer checkout confirms all three breadth features survived the neutral op round-trip.
+        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+                .checkout(proj, EXTLibraryPackage.eINSTANCE);
+        Library peerLib = libraryOf(peer);
+        require(peerLib.getEmployees().size() == 1 && "Seldon".equals(peerLib.getEmployees().get(0).getLastName()),
+                "the Employee crossed the wire inside the #people FeatureMap");
+        VideoCassette peerFilm = (VideoCassette) peerLib.getStock().stream()
+                .filter(VideoCassette.class::isInstance).findFirst().orElseThrow();
+        require(peerFilm.getCast().size() == 1
+                        && "Isaac Asimov".equals(((Writer) peerFilm.getCast().get(0)).getName()),
+                "the no-opposite cast reference resolved to the same Writer on the peer");
+        require(book(peer, "b0").getCategory() == BookCategory.SCIENCE_FICTION_LITERAL,
+                "the committed enum value (SCIENCE_FICTION) is what the peer reads");
+        say("11. EMF breadth — Employee via the #people FeatureMap, a no-opposite VideoCassette.cast, "
+                + "unsettable-enum tri-state; all three re-read on a peer");
+
+        ada.close();
+        peer.close();
     }
 
     private static long distinctUsers(List<Presence> snapshot) {
