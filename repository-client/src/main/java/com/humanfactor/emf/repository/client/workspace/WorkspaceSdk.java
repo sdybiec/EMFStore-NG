@@ -109,6 +109,27 @@ public final class WorkspaceSdk {
         return register(serverId, projectId, localName, r.project(), r.version(), conn);
     }
 
+    /**
+     * Publish a new project and return a task-shaped {@link WorkspaceProject} handle over it (design note
+     * golden-paths §Option&nbsp;1) — the same as {@link #share(String, String, String, Project)} but returning the
+     * handle whose verbs hide the collaborators, rather than the bare {@link ProjectSpace}.
+     */
+    public WorkspaceProject shareProject(String serverId, String projectId, String localName, Project initial) {
+        share(serverId, projectId, localName, initial);
+        return new WorkspaceProject(this, localName);
+    }
+
+    /** Fetch a project's head and return a task-shaped {@link WorkspaceProject} handle over it (design note §Option&nbsp;1). */
+    public WorkspaceProject checkoutProject(String serverId, String projectId, String localName) {
+        checkout(serverId, projectId, localName);
+        return new WorkspaceProject(this, localName);
+    }
+
+    /** A task-shaped {@link WorkspaceProject} handle over an already-registered project space (design note §Option&nbsp;1). */
+    public WorkspaceProject project(String localName) {
+        return new WorkspaceProject(this, localName);
+    }
+
     public List<ProjectSpaceHandle> list() { return workspace.projectSpaces(); }
 
     public List<ServerInfo> servers() { return workspace.servers(); }
