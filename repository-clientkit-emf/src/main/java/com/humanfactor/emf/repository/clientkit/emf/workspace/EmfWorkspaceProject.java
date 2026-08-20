@@ -1,0 +1,235 @@
+package com.humanfactor.emf.repository.clientkit.emf.workspace;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+
+import java.time.Clock;
+import java.util.function.Consumer;
+
+/**
+ * The EMF-flavored project handle (golden-paths design note §Option 2): the same task-shaped verbs as the neutral
+ * {@code WorkspaceProject}, one binding down — {@link #edit(Consumer)} hands the developer a live EMF
+ * {@link XMIResource} / {@link EObject} graph, and every incoming-applying verb ({@link #update()},
+ * {@link #resolve(HeadlessMergePolicy)}, {@link #sync(String)}, and the rebase step of {@link #push(String)})
+ * manages the notification-recorder lifecycle for you, so the suspend-around-apply footgun cannot fire.
+ *
+ * <pre>{@code
+ * EmfWorkspaceProject p = EmfWorkspace.of(conn).checkout("library", extlibPackage);
+ * p.edit(res -> ((Book) res.getEObject("b0")).setTitle("…"));   // ordinary EMF; recorded automatically
+ * p.push("retitle");                                            // commit-with-rebase, recorder managed
+ * p.update();                                                   // recorder suspended around the apply
+ * }</pre>
+ *
+ * <p>This promotes the sample's hand-rolled {@code Librarian} — the checkout → write-through {@code EmfProject} →
+ * {@code NotificationChangeRecorder} → {@code SynchronizationController} wiring, plus the suspend dance — to a
+ * first-class type. The neutral/EMF split is layered, not collapsed: this sits above {@code repository-client}'s
+ * neutral handle and the EMF mapper, mirroring {@code vellum-sdk} / {@code vellum-sdk-emf}.
+ */
+public final class EmfWorkspaceProject implements AutoCloseable {
+
+    /** The safe default: abort the merge on a hard conflict rather than silently choosing a side. */
+    public static final HeadlessMergePolicy DEFAULT_MERGE_POLICY = new AbortOnHardConflictPolicy();
+
+    /** Upper bound on rebase rounds in {@link #push}, matching the sample's {@code Librarian} loop. */
+    private static final int MAX_PUSH_ATTEMPTS = 16;
+
+    private final String projectId;
+    private final XMIResource resource;
+    private final EPackage metamodel;
+    private final EmfModelMapper mapper;
+    private final RecorderManagedController managed;
+    private final ProjectSpace space;
+    private final String clientId;
+    private final Clock clock;
+
+    private EmfWorkspaceProject(String projectId, XMIResource resource, EPackage metamodel, EmfModelMapper mapper,
+                                RecorderManagedController managed, ProjectSpace space, String clientId, Clock clock) {
+        this.projectId = projectId;
+        this.resource = resource;
+        this.metamodel = metamodel;
+        this.mapper = mapper;
+        this.managed = managed;
+        this.space = space;
+        this.clientId = clientId;
+        this.clock = clock;
+    }
+
+    // --- construction (promoted from the sample's Librarian) --------------------------------------------------
+
+    /**
+     * Check out a project's head and wire the whole EMF spine over it: a write-through {@link EmfProject} on a live
+     * {@link XMIResource}, a {@link NotificationChangeRecorder} whose lifecycle is managed, and a
+     * {@link SynchronizationController}. Edits made through {@link #edit(Consumer)} thereafter are recorded
+     * automatically.
+     */
+    static EmfWorkspaceProject checkout(ServerConnection conn, String projectId, EPackage metamodel,
+                                        String resourceName, String clientId, Clock clock) {
+        CheckoutResult co = conn.checkout(projectId);
+        return build(conn, projectId, co.project(), co.version(), metamodel, resourceName, clientId, clock);
+    }
+
+    /** Publish a seed project, then wire the EMF spine over it at the shared root version. */
+    static EmfWorkspaceProject share(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
+                                     String message, String resourceName, String clientId, Clock clock) {
+        VersionId root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message));
+        return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock);
+    }
+
+    private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,
+                                             EPackage metamodel, String resourceName, String clientId, Clock clock) {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet resourceSet = mapper.newResourceSet(metamodel);
+        // Populate the write-through resource from the checkout BEFORE the recorder is installed, so the initial
+        // load is not mistaken for local edits.
+        XMIResource resource = mapper.toResource(base, metamodel, resourceSet, URI.createURI(resourceName));
+        EmfProject project = new EmfProject(resource, metamodel);
+        ProjectSpace space = new ProjectSpace(projectId, project, version);
+        NotificationChangeRecorder recorder = new NotificationChangeRecorder(resource);
+        SynchronizationController controller = new SynchronizationController(conn.endpoint(), space);
+        RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
+        return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock);
+    }
+
+    // --- identity & state -------------------------------------------------------
+
+    /** The project id this handle is bound to. */
+    public String projectId() {
+        return projectId;
+    }
+
+    /** The live, write-through EMF resource — ordinary EMF, edited through {@link #edit(Consumer)}. */
+    public XMIResource resource() {
+        return resource;
+    }
+
+    /** The EMF object with the given resource id, or {@code null} if absent (a typed {@code resource().getEObject}). */
+    public EObject eObject(String id) {
+        return resource.getEObject(id);
+    }
+
+    /** A neutral {@link Project} snapshot of the current resource state (spec §5.3). */
+    public Project model() {
+        return mapper.toProject(resource);
+    }
+
+    /** The version this working copy is based on. */
+    public VersionId baseVersion() {
+        return space.baseVersion();
+    }
+
+    /** {@code true} when the working copy has uncommitted local operations. */
+    public boolean dirty() {
+        return space.hasPendingOperations();
+    }
+
+    /** The underlying {@link ProjectSpace} — the SPI seam. */
+    public ProjectSpace space() {
+        return space;
+    }
+
+    /** The recorder-managed controller — the SPI seam for the raw sync engine with the lifecycle handled. */
+    public RecorderManagedController sync() {
+        return managed;
+    }
+
+    // --- editing ----------------------------------------------------------------
+
+    /**
+     * Edit the live EMF graph. The {@code editor} receives the write-through {@link XMIResource}; ordinary EMF
+     * mutations ({@code eSet}, containment {@code EList} edits, {@code EcoreUtil.create}) fire notifications that the
+     * managed recorder translates into Vellum operations on the pending log — no explicit recording call. Returns
+     * this handle for chaining.
+     */
+    public EmfWorkspaceProject edit(Consumer<XMIResource> editor) {
+        editor.accept(resource);
+        return this;
+    }
+
+    // --- sync verbs -------------------------------------------------------------
+
+    /** One optimistic commit against the current base — the raw, single-attempt result (recorder stays live). */
+    public CommitResult commit(String message) {
+        return managed.commit(log(message));
+    }
+
+    /**
+     * Commit the local pending onto the server head, rebasing under {@code policy} as many rounds as the head keeps
+     * moving, and return the committed {@link VersionId}. The rebase step {@link #update(HeadlessMergePolicy)
+     * updates} with the recorder suspended, so the applied incoming span never echoes back as local edits. A hard
+     * conflict the policy declines to resolve throws {@link EmfPushConflictException}.
+     */
+    public VersionId push(String message, HeadlessMergePolicy policy) {
+        for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+            CommitResult r = managed.commit(log(message));
+            switch (r.status()) {
+                case COMMITTED -> { return r.newVersion(); }
+                case NOTHING_TO_COMMIT -> { return baseVersion(); }
+                case INVALID -> throw new IllegalStateException(
+                        "commit of '" + projectId + "' was invalid: " + r.violations());
+                case REJECTED -> {
+                    UpdateResult u = managed.update(policy); // recorder suspended around the apply
+                    if (u.status() == UpdateResult.Status.CONFLICT) {
+                        throw new EmfPushConflictException(projectId);
+                    }
+                }
+            }
+        }
+        throw new IllegalStateException("push of '" + projectId + "' did not converge in "
+                + MAX_PUSH_ATTEMPTS + " rounds");
+    }
+
+    /** {@link #push(String, HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
+    public VersionId push(String message) {
+        return push(message, DEFAULT_MERGE_POLICY);
+    }
+
+    /** Pull the server head into the live resource, merging under {@code policy}, recorder suspended around the apply. */
+    public UpdateResult update(HeadlessMergePolicy policy) {
+        return managed.update(policy);
+    }
+
+    /** {@link #update(HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
+    public UpdateResult update() {
+        return managed.update(DEFAULT_MERGE_POLICY);
+    }
+
+    /** Resolve the divergence against head under {@code policy}, recorder suspended around the apply. */
+    public MergeResult resolve(HeadlessMergePolicy policy) {
+        return managed.resolve(policy);
+    }
+
+    /** Locked update-then-commit as one server-serialized step, recorder suspended around the apply. */
+    public SyncResult sync(String message) {
+        return managed.sync(log(message));
+    }
+
+    private LogMessage log(String message) {
+        return new LogMessage(clientId, clock.instant(), message);
+    }
+
+    /** Releases the underlying project space (its durable pending-log handle, when durability is enabled). */
+    @Override
+    public void close() {
+        space.close();
+    }
+}
