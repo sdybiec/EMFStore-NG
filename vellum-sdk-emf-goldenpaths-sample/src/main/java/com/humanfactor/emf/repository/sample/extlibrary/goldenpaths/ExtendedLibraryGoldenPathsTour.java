@@ -223,12 +223,12 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private void provisionShareAndConverge(ServerConnection conn) {
         // 1 — Provision & share a seeded Extended Library, type-safe, through the EMF Golden Path handle.
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(PROJECT, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed the library");
         say("1. Provision & share — Ada shared '" + PROJECT + "' (a Library with one Writer and one Book)");
 
         // 2 — Bob checks out the head into his own write-through EMF workspace.
-        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(PROJECT, EXTLibraryPackage.eINSTANCE);
         require("Foundation".equals(book(bob, "b0").getTitle()), "Bob checked out the seeded book");
         say("2. Checkout — Bob opened a write-through EmfProject at head");
@@ -266,9 +266,9 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private void resolveAConflict(ServerConnection conn) {
         String proj = "conflict-library";
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed");
-        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
 
         // Both edit the SAME feature offline — a real collision.
@@ -304,7 +304,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void liveAutoUpdate(LocalServer server) {
         String proj = "live-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for live demo");
 
         RepositoryHttpClient bobClient = server.login("ada", "pw");
@@ -347,7 +347,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void doUndo(ServerConnection conn) {
         String proj = "undo-library";
-        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed").close();
 
         CheckoutResult co = conn.checkout(proj);
@@ -389,7 +389,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void attachments(LocalServer server) {
         String proj = "blob-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for attachments").close();
 
         CheckoutResult coA = adaClient.checkout(proj, Branch.DEFAULT);
@@ -420,7 +420,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void historyAndRevert(LocalServer server) {
         String proj = "history-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for history");
         VersionId original = ada.baseVersion(); // remember v0 so we can travel back to it
 
@@ -460,7 +460,7 @@ public final class ExtendedLibraryGoldenPathsTour {
                      LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").withPresence().start()) {
             String proj = "presence-library";
             RepositoryHttpClient adaClient = presenceServer.login("ada", "pw");
-            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+            emf(ServerConnection.http(adaClient), "ada")
                     .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for presence").close();
             adaClient.grantRole(proj, "bob", Role.READER); // presence is READ-gated; Ada (owner) grants Bob READ
             RepositoryHttpClient bobClient = presenceServer.login("bob", "pw");
@@ -505,7 +505,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void emfBreadth(ServerConnection conn) {
         String proj = "breadth-library";
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for breadth");
 
         ada.edit(res -> {
@@ -547,7 +547,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         ada.push("breadth: an employee via the people FeatureMap, a cast film, a re-categorized book");
 
         // A peer checkout confirms all three breadth features survived the neutral op round-trip.
-        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject peer = emf(conn, "bob")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
         Library peerLib = libraryOf(peer);
         require(peerLib.getEmployees().size() == 1 && "Seldon".equals(peerLib.getEmployees().get(0).getLastName()),
@@ -591,14 +591,14 @@ public final class ExtendedLibraryGoldenPathsTour {
                      LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").start()) {
             String proj = "acl-library";
             RepositoryHttpClient adaClient = aclServer.login("ada", "pw");
-            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+            emf(ServerConnection.http(adaClient), "ada")
                     .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for permissions").close();
             require(adaClient.listGrants(proj).get("ada") == Role.ADMIN, "the sharer owns the project as ADMIN");
 
             // READER: Bob can read, but a push is denied — READER does not satisfy WRITE.
             adaClient.grantRole(proj, "bob", Role.READER);
             RepositoryHttpClient bobClient = aclServer.login("bob", "pw");
-            EmfWorkspaceProject bobReader = EmfWorkspace.of(ServerConnection.http(bobClient), "bob", java.time.Clock.systemUTC())
+            EmfWorkspaceProject bobReader = emf(ServerConnection.http(bobClient), "bob")
                     .checkout(proj, EXTLibraryPackage.eINSTANCE);
             require("Foundation".equals(book(bobReader, "b0").getTitle()), "READER Bob can check out and read");
             bobReader.edit(res -> book(res, "b0").setTitle("Bob's contribution"));
@@ -608,7 +608,7 @@ public final class ExtendedLibraryGoldenPathsTour {
             // WRITER: the same pending edit now commits.
             adaClient.grantRole(proj, "bob", Role.WRITER);
             bobReader.push("writer commits the same edit");
-            EmfWorkspaceProject adaView = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+            EmfWorkspaceProject adaView = emf(ServerConnection.http(adaClient), "ada")
                     .checkout(proj, EXTLibraryPackage.eINSTANCE);
             require("Bob's contribution".equals(book(adaView, "b0").getTitle()), "Ada reads Bob's WRITER commit at head");
             bobReader.close();
@@ -616,7 +616,7 @@ public final class ExtendedLibraryGoldenPathsTour {
 
             // Revoke: Bob loses READ, so a fresh checkout is refused.
             adaClient.revokeRole(proj, "bob");
-            require(deniedByAcl(() -> EmfWorkspace.of(ServerConnection.http(bobClient), "bob", java.time.Clock.systemUTC())
+            require(deniedByAcl(() -> emf(ServerConnection.http(bobClient), "bob")
                     .checkout(proj, EXTLibraryPackage.eINSTANCE)), "a revoked user's checkout is refused — no READ");
 
             // Last-admin invariant: the one remaining ADMIN cannot strand the project. The server's
@@ -666,7 +666,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         ServerConnection conn = InProcessServerConnection.of(service);
         String proj = "branch-library";
 
-        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for branching").close();
 
         VersionId forkPoint = service.headOf(proj, Branch.DEFAULT);
@@ -753,9 +753,9 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void interactiveConflictInbox(ServerConnection conn) {
         String proj = "inbox-library";
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for the inbox");
-        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
 
         // Two independent element-level collisions: the SAME book title AND the SAME library name, both sides.
@@ -791,7 +791,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         require("Ada Memorial Library".equals(libraryOf(bob).getName()), "Ada's library name won (took incoming)");
 
         bob.push("resolved per element");
-        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+        EmfWorkspaceProject peer = emf(conn, "carol")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
         require("Bob's Foundation".equals(book(peer, "b0").getTitle())
                         && "Ada Memorial Library".equals(libraryOf(peer).getName()),
@@ -834,9 +834,9 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void pessimisticSync(ServerConnection conn) {
         String proj = "sync-library";
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for sync");
-        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
 
         // Beat 1 — Bob is at head: sync is an atomic locked update-then-commit.
@@ -844,7 +844,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         SyncResult bobSync = bob.sync("bob syncs at head");
         require(bobSync.status() == SyncResult.Status.SYNCED, "an at-head sync commits atomically under the lock");
         require(bobSync.version() != null, "sync returns the committed head version");
-        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+        EmfWorkspaceProject peer = emf(conn, "carol")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
         require("Foundation (sync ed.)".equals(book(peer, "b0").getTitle()), "a peer reads Bob's synced edit at head");
         peer.close();
@@ -884,9 +884,9 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void syncWithMergePolicy(ServerConnection conn) {
         String proj = "sync-policy-library";
-        EmfWorkspaceProject ada = EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for policy sync");
-        EmfWorkspaceProject bob = EmfWorkspace.of(conn, "bob", java.time.Clock.systemUTC())
+        EmfWorkspaceProject bob = emf(conn, "bob")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
 
         // Bob commits at head, moving it; Ada is left stale with a disjoint pending edit.
@@ -903,7 +903,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         require("Foundation (policy ed.)".equals(book(ada, "b0").getTitle()),
                 "Bob's retitle was integrated under the lock — both edits at one head");
 
-        EmfWorkspaceProject peer = EmfWorkspace.of(conn, "carol", java.time.Clock.systemUTC())
+        EmfWorkspaceProject peer = emf(conn, "carol")
                 .checkout(proj, EXTLibraryPackage.eINSTANCE);
         require("Isaac Asimov (merged)".equals(writer(peer, "w0").getName())
                         && "Foundation (policy ed.)".equals(book(peer, "b0").getTitle()),
@@ -954,7 +954,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void customConflictPolicy(ServerConnection conn) {
         String proj = "policy-library";
-        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for policy").close();
         Project base = conn.checkout(proj).project();
 
@@ -1014,7 +1014,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void validationBeforeCommit(ServerConnection conn) {
         String proj = "validate-library";
-        EmfWorkspace.of(conn, "ada", java.time.Clock.systemUTC())
+        emf(conn, "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for validation").close();
 
         CheckoutResult co = conn.checkout(proj);
@@ -1073,7 +1073,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void fileConflict(LocalServer server) {
         String proj = "fileconflict-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for file conflict").close();
 
         // Ada attaches a cover image and commits it.
@@ -1133,7 +1133,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void versionDiffAndDiagnostics(LocalServer server) {
         String proj = "diff-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for diff");
         VersionId original = ada.baseVersion();
 
@@ -1179,7 +1179,7 @@ public final class ExtendedLibraryGoldenPathsTour {
     private void admissionControl(LocalServer server) {
         String proj = "admission-library";
         RepositoryHttpClient adaClient = server.login("ada", "pw");
-        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        EmfWorkspaceProject ada = emf(ServerConnection.http(adaClient), "ada")
                 .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for admission");
 
         RepositoryHttpClient bobClient = server.login("ada", "pw");
@@ -1265,9 +1265,9 @@ public final class ExtendedLibraryGoldenPathsTour {
         SessionId session = new SessionId(adaClient.sessionId()); // ignored by the gateway; the client holds the session
 
         // Ada owns two projects.
-        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        emf(ServerConnection.http(adaClient), "ada")
                 .share("admin-alpha", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed alpha").close();
-        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        emf(ServerConnection.http(adaClient), "ada")
                 .share("admin-beta", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed beta").close();
 
         // List: both projects are present, each paired with its head version.
@@ -1310,12 +1310,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      * {@link ProcessHandle}.
      */
     private void localServerAdoptAndReap(LocalServer parent) {
-        Path recordPath;
-        try {
-            recordPath = java.nio.file.Files.createTempDirectory("vellum-orphan").resolve("vellum-local-server.pid");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create the orphan record dir", e);
-        }
+        Path recordPath = tempDir("vellum-orphan").resolve("vellum-local-server.pid");
         LocalServerRegistry registry = new LocalServerRegistry(recordPath);
 
         // A real orphaned child process, recorded as an EPHEMERAL local server.
@@ -1388,12 +1383,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      * element as a {@code Model} node's domain root, so structure and domain live in one committed project.
      */
     private void directoryHierarchy(LocalServer server) {
-        Path root;
-        try {
-            root = java.nio.file.Files.createTempDirectory("vellum-dir-ws");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create the workspace root", e);
-        }
+        Path root = tempDir("vellum-dir-ws");
         WorkspaceSdk sdk = server.openWorkspace(root);
         WorkspaceProject project = sdk.shareProject(LocalServer.SERVER_ID, "dir-library", "lib-a", buildSeed());
 
@@ -1430,13 +1420,8 @@ public final class ExtendedLibraryGoldenPathsTour {
      */
     private void exportImportBundles(LocalServer server) {
         // (a) Workspace bundle: export → import into a fresh root with digest verification, offline.
-        Path source, dest;
-        try {
-            source = java.nio.file.Files.createTempDirectory("vellum-ws-src");
-            dest = java.nio.file.Files.createTempDirectory("vellum-ws-dst");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create workspace roots", e);
-        }
+        Path source = tempDir("vellum-ws-src");
+        Path dest = tempDir("vellum-ws-dst");
         WorkspaceSdk src = server.openWorkspace(source);
         src.shareProject(LocalServer.SERVER_ID, "bundle-library", "lib", buildSeed());
         Path bundle = source.resolve("workspace.bundle");
@@ -1449,12 +1434,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         require(restored.list().size() == 1, "the reopened workspace carries the one project, offline");
 
         // A wrong expected digest is rejected before anything is reconstituted.
-        Path dest2;
-        try {
-            dest2 = java.nio.file.Files.createTempDirectory("vellum-ws-bad");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create the bad-import root", e);
-        }
+        Path dest2 = tempDir("vellum-ws-bad");
         boolean digestRejected = false;
         try {
             WorkspaceSdk.importBundle(bundle, dest2, "0".repeat(64).getBytes(java.nio.charset.StandardCharsets.UTF_8),
@@ -1517,7 +1497,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         require(Arrays.equals(ecore, fetched), "fetchCatalogMetamodel returns the published ecore verbatim");
 
         // The per-project variant: attach the metamodel to a project Ada owns (ADMINISTER), read it back (READ).
-        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+        emf(ServerConnection.http(adaClient), "ada")
                 .share("catalog-library", buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for catalog").close();
         ada.uploadMetamodel(adaSession, "catalog-library", ecore);
         require(Arrays.equals(ecore, ada.downloadMetamodel(adaSession, "catalog-library")),
@@ -1556,12 +1536,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      * seam the Eclipse workbench wires to its "remember password" preference.
      */
     private void multiServerAndPersistence() {
-        Path root;
-        try {
-            root = java.nio.file.Files.createTempDirectory("vellum-multi-ws");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create the workspace root", e);
-        }
+        Path root = tempDir("vellum-multi-ws");
         try (LocalServer alpha = LocalServer.inMemory().withUser("ada", "pw").start();
              LocalServer beta = LocalServer.inMemory().withUser("ada", "pw").start()) {
             Map<String, LocalServer> byId = Map.of("alpha", alpha, "beta", beta);
@@ -1626,7 +1601,7 @@ public final class ExtendedLibraryGoldenPathsTour {
                      LocalServer.inMemory().withUser("ada", "pw").withUser("bob", "pw").withPresence().start()) {
             String proj = "presence-rich-library";
             RepositoryHttpClient adaClient = presenceServer.login("ada", "pw");
-            EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+            emf(ServerConnection.http(adaClient), "ada")
                     .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for rich presence").close();
             adaClient.grantRole(proj, "bob", Role.READER);
             RepositoryHttpClient bobClient = presenceServer.login("bob", "pw");
@@ -1700,12 +1675,7 @@ public final class ExtendedLibraryGoldenPathsTour {
      * <em>conflict</em> (a same-element collision previews {@code ABORTED} with a decision, then really conflicts).
      */
     private void previewUpdateDryRun(LocalServer server) {
-        Path root;
-        try {
-            root = java.nio.file.Files.createTempDirectory("vellum-preview-ws");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("cannot create the workspace root", e);
-        }
+        Path root = tempDir("vellum-preview-ws");
         WorkspaceSdk sdk = server.openWorkspace(root);
         ModelElementId bookId = ModelElementId.fromString("b0");
         ModelElementId libraryId = ModelElementId.fromString("lib");
@@ -1797,6 +1767,20 @@ public final class ExtendedLibraryGoldenPathsTour {
 
     private static Library libraryOf(EmfWorkspaceProject p) {
         return (Library) p.resource().getContents().get(0);
+    }
+
+    /** An EMF Golden Path workspace for {@code user} over {@code conn}, on the system-UTC clock (the tour's default). */
+    private static EmfWorkspace emf(ServerConnection conn, String user) {
+        return EmfWorkspace.of(conn, user, java.time.Clock.systemUTC());
+    }
+
+    /** A fresh temporary directory, wrapping the checked {@code IOException} as an unchecked tour failure. */
+    private static Path tempDir(String prefix) {
+        try {
+            return java.nio.file.Files.createTempDirectory(prefix);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot create a temp directory (" + prefix + ")", e);
+        }
     }
 
     private static void require(boolean condition, String what) {
