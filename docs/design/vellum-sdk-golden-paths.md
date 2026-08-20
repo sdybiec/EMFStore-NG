@@ -1,8 +1,8 @@
 # Golden paths for the Workspace SDK — reducing developer cognitive load
 
-**Status:** design note — **Options 1, 2, and 3 are built** (the structural core); Options 4–6 remain proposed. Options
-and considerations for lowering the number of moving parts a developer must understand to use Vellum programmatically,
-and for offering a short **golden path** per common scenario. Grounded in the
+**Status:** design note — **Options 1, 2, 3, and 5 are built** (the structural core plus the cookbook); Options 4 and 6
+remain proposed. Options and considerations for lowering the number of moving parts a developer must understand to use
+Vellum programmatically, and for offering a short **golden path** per common scenario. Grounded in the
 just-built [`vellum-sdk-emf-sample`](../../vellum-sdk-emf-sample/): a ten-scene tour that, to show the whole platform,
 had to hand-wire roughly fifteen collaborators — `RepositoryService`, `Project` / `EmfProject`, `ProjectSpace`,
 `SynchronizationController`, `NotificationChangeRecorder` / `CommandStackChangeRecorder`, `ControllerSyncGateway`,
@@ -13,7 +13,8 @@ had to hand-wire roughly fifteen collaborators — `RepositoryService`, `Project
 
 **Related:** [vellum-sdk.md](vellum-sdk.md) (the `WorkspaceSdk` façade this note extends), [ADR 0011](../adr/) (the SDK
 packaging), [tier-a-client.md](tier-a-client.md) (the recorder backends), [emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md)
-(the sample whose hand-rolled helpers are the evidence, and the prototypes, for the abstractions proposed here).
+(the sample whose hand-rolled helpers are the evidence, and the prototypes, for the abstractions proposed here),
+[vellum-sdk-cookbook.md](vellum-sdk-cookbook.md) (the built Option 5 recipes).
 
 ---
 
@@ -145,7 +146,15 @@ And replace raw latches (source 5) with a callback/await surface on the handle �
 `awaitRemoteChange(Duration)` for tests — so no one hand-rolls a `CountDownLatch`. Sensible **defaults** (default branch,
 `AbortOnHardConflictPolicy`, default heartbeat) let the developer specify less; the knobs stay available as overloads.
 
-## Option 5 — golden-path recipes (cheapest, ship first)
+## Option 5 — golden-path recipes (cheapest, ship first) — **BUILT**
+
+**Built** as [`docs/design/vellum-sdk-cookbook.md`](vellum-sdk-cookbook.md), quoting seven recipes verbatim from
+[`Cookbook.java`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/cookbook/Cookbook.java)
+in `repository-integration-tests`. `CookbookTest` both runs every recipe end to end (each stands up its own
+`LocalServer`, so it runs with only a JDK) **and** enforces the "quote the compiled source" discipline mechanically: a
+drift-guard test dedents each `// #region` and asserts the doc's quoted block matches it byte-for-byte, so prose and
+code cannot diverge. Recipes 1–4 ride the golden-path handles (`WorkspaceProject` / `EmfWorkspaceProject`); 5–7 use the
+kit gateways for the flows a handle does not yet fold in.
 
 Independent of any code change, a small **cookbook** of copy-paste recipes — one screenful each, compiled and tested —
 covers the top scenarios and is the fastest cognitive-load win:
@@ -192,7 +201,7 @@ on; the *documentation and naming* tell the newcomer which door to use.
 
 ## Recommended shape
 
-Sequence by leverage-per-effort. **The structural core (2 + 3 below) is now built**; the remaining items are the
+Sequence by leverage-per-effort. **The structural core (1–3 below) is now built**; the remaining item is the
 steady-polish tail.
 
 1. **The `WorkspaceProject` handle (Option 1) + auto-managed recorder (Option 2).** ✅ **Built.** The structural win —
@@ -202,9 +211,8 @@ steady-polish tail.
    handle is the remaining reach of Option 1.)
 2. **The `LocalServer` builder (Option 3).** ✅ **Built.** The sample's `EmbeddedServer` is promoted into `repository-cli`
    as `LocalServer`; standup ceremony for trying and testing is one line.
-3. **Recipes (Option 5).** Cheap, immediate, no API change; extract the seven golden paths from the existing gallery +
-   sample into a tested cookbook. Now even cheaper to write, since the handles and `LocalServer` make each recipe a few
-   lines.
+3. **Recipes (Option 5).** ✅ **Built.** The seven golden paths are extracted into a drift-guarded, tested cookbook —
+   each recipe a few lines, since the handles and `LocalServer` do the heavy lifting.
 4. **Outcome ergonomics + defaults (Option 4)** and **layering/naming discipline (Option 6)** as steady polish.
 
 The proof that these are the right abstractions is that the sample *already grew them by hand*. Building the sample was,

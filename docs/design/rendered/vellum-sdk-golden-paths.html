@@ -130,7 +130,7 @@
     <div class="meta">
       <span><b>Subject</b> reducing developer cognitive load; a golden path per scenario</span>
       <span><b>Refs</b> vellum-sdk · ADR 0011 · emf-extlibrary-sample-app</span>
-      <span><b>Status</b> Options 1–3 <span class="v built">built</span> · 4–6 proposed</span>
+      <span><b>Status</b> Options 1–3, 5 <span class="v built">built</span> · 4, 6 proposed</span>
     </div>
   </header>
 
@@ -202,17 +202,26 @@ p.push(<span class="c">"edit"</span>);  p.update();   <span class="c">// recorde
     </section>
 
     <section>
+      <p class="kicker">The cookbook · now built</p>
+      <h2>Seven recipes, quoted from compiled source</h2>
+
+      <div class="opt done">
+        <div class="opt-head"><span class="num">5</span><h3>Golden-path recipes</h3><span class="v built">built</span></div>
+        <p>One compiled, tested recipe per common scenario — single-user edit, two-user collaboration, resolve a conflict, onboard an EMF model, live co-editing, attach a file, browse &amp; revert history. Each stands up its own <code class="t">LocalServer</code>, so it runs with only a JDK; recipes 1–4 ride the built handles, 5–7 the kit gateways. The doc quotes each recipe <strong>verbatim from compiled source</strong> — and a drift-guard test dedents each source region and asserts the doc's block matches byte-for-byte, so prose and code cannot diverge.</p>
+        <pre>WorkspaceProject notes = sdk.shareProject(<span class="c">"local"</span>, <span class="c">"notes"</span>, <span class="c">"notes"</span>, seed(<span class="c">"draft"</span>));
+notes.edit(rec -&gt; rec.setAttribute(DOC, <span class="c">"title"</span>, <span class="c">"hello, vellum"</span>));
+VersionId head = notes.push(<span class="c">"first note"</span>);   <span class="c">// recipe 1, in full</span></pre>
+        <p class="ships"><b>Ships:</b> <code>docs/design/vellum-sdk-cookbook.md</code> + <code>Cookbook.java</code> / <code>CookbookTest</code> (7 recipes run end-to-end + a doc-drift guard) in <code>repository-integration-tests</code>.</p>
+      </div>
+    </section>
+
+    <section>
       <p class="kicker">The polish tail · proposed</p>
       <h2>What remains</h2>
 
       <div class="opt">
         <div class="opt-head"><span class="num">4</span><h3>Outcomes over primitives, with a throwing fast path</h3><span class="v prop">proposed</span></div>
         <p>Keep the typed results for callers that branch, but add a convenience overload that throws on the unhappy path so the common case reads linearly — and replace raw latches with <code>onRemoteChange(Consumer)</code> / <code>awaitRemoteChange(Duration)</code> so no one hand-rolls a <code>CountDownLatch</code>.</p>
-      </div>
-
-      <div class="opt">
-        <div class="opt-head"><span class="num">5</span><h3>Golden-path recipes</h3><span class="v prop">proposed</span></div>
-        <p>A small cookbook of copy-paste, compiled-and-tested recipes for the top scenarios — single-user edit, two-user collaboration, resolve a conflict, live co-editing, attach a file, browse &amp; revert history, onboard an EMF model. Now even cheaper to write: the handles and <code>LocalServer</code> make each recipe a few lines.</p>
       </div>
 
       <div class="opt">
@@ -235,7 +244,7 @@ p.push(<span class="c">"edit"</span>);  p.update();   <span class="c">// recorde
     <section>
       <div class="bottom">
         <p class="kicker">Bottom line</p>
-        <p>The proof that these were the right abstractions is that the sample <strong>already grew them by hand</strong>. Building the sample was a usability test of the SDK; the <code>Librarian</code> and <code>EmbeddedServer</code> helpers were its findings. Promoting them — <code>WorkspaceProject</code>, <code>EmfWorkspaceProject</code>, <code>LocalServer</code>, each headless-tested — turns "understand fifteen classes and how they compose" into "call the verbs on a project handle," without taking a single seam away from the power users who need them.</p>
+        <p>The proof that these were the right abstractions is that the sample <strong>already grew them by hand</strong>. Building the sample was a usability test of the SDK; the <code>Librarian</code> and <code>EmbeddedServer</code> helpers were its findings. Promoting them — <code>WorkspaceProject</code>, <code>EmfWorkspaceProject</code>, <code>LocalServer</code>, each headless-tested, plus a drift-guarded cookbook — turns "understand fifteen classes and how they compose" into "call the verbs on a project handle," without taking a single seam away from the power users who need them.</p>
       </div>
     </section>
 
@@ -243,7 +252,7 @@ p.push(<span class="c">"edit"</span>);  p.update();   <span class="c">// recorde
 
   <footer>
     <span>Vellum · vellum-sdk-golden-paths</span>
-    <span>Design note · Options 1–3 built</span>
+    <span>Design note · Options 1–3 &amp; 5 built</span>
   </footer>
 </div>
 
