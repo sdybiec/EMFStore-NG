@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk-emf-goldenpaths-sample</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK — EMF Golden Paths sample (Extended Library)</name>
+  <description>A runnable, headless walkthrough of the Vellum offline collaboration loop driven through the built
+    Golden Paths convenience layer (EmfWorkspace / EmfWorkspaceProject / push / update / resolve / RemoteChangeWatch /
+    orThrow) and edited with the type-safe generated Extended Library classes (book.setAuthor(w),
+    book.setCategory(...LITERAL)) instead of reflective eSet. The ergonomic complement to vellum-sdk-emf-sample (which
+    drives the raw spine reflectively). See docs/design/emf-goldenpaths-sample.md.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>vellum-sdk-emf-sample-model</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>vellum-sdk-emf</artifactId>
+      <version>${project.version}</version>
+      <type>pom</type>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-cli</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.1.0</version>
+        <configuration>
+          <mainClass>com.humanfactor.emf.repository.sample.extlibrary.goldenpaths.ExtendedLibraryGoldenPathsTour</mainClass>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>
