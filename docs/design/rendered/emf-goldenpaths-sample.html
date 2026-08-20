@@ -120,13 +120,33 @@
     <div class="meta">
       <span><b>Subject</b> a type-safe EMF sample over the Golden Paths handles</span>
       <span><b>Refs</b> golden-paths · emf-extlibrary-sample-app · ADR 0008</span>
-      <span><b>Status</b> design note (proposed)</span>
+      <span><b>Status</b> <span class="v built">built</span> · 11-scene tour, asserted</span>
     </div>
   </header>
 
-  <p class="thesis">The whole ask turns on one fact that is <span class="lead">already true:</span> the mapper builds EObjects through the registered <code>EFactory</code>, so type-safe classes need no change to Vellum — only a plain-Maven module that can see them.</p>
+  <p class="thesis">The whole ask turned on one fact that was <span class="lead">already true:</span> the mapper builds EObjects through the registered <code>EFactory</code>, so type-safe classes needed no change to Vellum — only a plain-Maven module that can see them. It shipped that way — <span class="lead">not one line of Vellum changed.</span></p>
 
   <div class="body">
+
+    <section>
+      <p class="kicker">Realized — what was built</p>
+      <h2>Shipped as two JDK-only modules</h2>
+      <p>The load-bearing prediction held exactly: <strong>not one line of Vellum changed to edit type-safely.</strong> Registering the generated package was the whole requirement — the mapper's <code>EcoreUtil.create</code> handed back real <code>BookImpl</code> / <code>LibraryImpl</code> instances that cast straight to <code>Book</code> / <code>Library</code>.</p>
+      <ul class="notes">
+        <li><b><code>vellum-sdk-emf-sample-model</code></b> — the type-safe model, built as <b>Option A2 (vendor)</b>, not A1 (codegen): 35 generated <code>org.eclipse.emf.examples.extlibrary</code> sources vendored JDK-only from the Eclipse EPL example (EPL headers intact), plus <code>extlibrary.ecore</code> / <code>.genmodel</code> as the source of truth and a 3-test smoke test pinning package self-registration, the <code>eOpposite</code>, and the unsettable enum. A2 over A1 because the codegen mojo added build weight for a fixed metamodel; the smoke test guards the vendoring.</li>
+        <li><b><code>vellum-sdk-emf-goldenpaths-sample</code></b> — the narrated <code>ExtendedLibraryGoldenPathsTour</code> (<b>Option B1</b>) with its README as a lighter literate companion (B4). Every scene asserts inline via <code>require(...)</code>, so <code>ExtendedLibraryGoldenPathsTourTest</code> is a regression test over the whole tour; the seed is authored type-safely end to end.</li>
+      </ul>
+      <p style="margin-top:1rem"><strong>Eleven asserted scenes:</strong> (1) provision &amp; share, (2) checkout, (3) offline divergence, (4) commit-with-rebase convergence, (5) conflict detect/resolve, (6) live auto-update over SSE, (7) do/undo, (8) attachments, (9) history &amp; revert, (10) presence over a WebSocket, (11) the rich-metamodel breadth.</p>
+      <ul class="notes">
+        <li><b>do/undo stayed a real handle gap — now confirmed with a reason.</b> Scene 7 wires it at the kit layer through a <code>CommandStackChangeRecorder</code> + <code>SetCommand</code> over the generated literal <code>EXTLibraryPackage.Literals.BOOK__TITLE</code>. The finding sharpened: the command-stack recorder needs <em>no</em> suspend/resume bracketing (unlike the notification recorder the handle manages), because an applied update mutates the resource directly, not through a command — so do/undo is a genuinely <em>different edit surface</em> (execute a <code>Command</code> vs <code>edit(Consumer)</code>), and folding it in means a distinct command-stack <code>EmfWorkspace</code> flavor, not a new verb on the existing handle.</li>
+        <li><b>Presence motivated a shipped SDK improvement</b>, not just a drop to Jetty: <code>LocalServer</code> gained a <code>withPresence()</code> builder that hosts on embedded Jetty with a READ-gated WebSocket <code>PresenceHub</code>. It is <em>more honest than the first sample's</em> — it runs against the real <code>RepositoryPresenceAuthorizer</code>, so Ada (owner/ADMIN) must <code>grantRole(proj, "bob", READER)</code> before Bob can announce; presence is genuinely READ-gated, not faked.</li>
+        <li><b>The breadth story is exercised, not just tabulated.</b> Scene 11 covers the <code>Library.people</code> FeatureMap (an <code>Employee</code> added through the typed <code>getEmployees()</code> view writes into the one group, which demultiplexes back into the typed views), <code>VideoCassette.getCast()</code> (multi cross-ref, no opposite), and the unsettable <code>BookCategory</code> tri-state — each re-read on a peer to prove it survives the neutral op round-trip. Vellum records feature <em>values</em>, not the set/unset flag, so the tri-state is a local EMF truth while the peer reads the final committed value (Option 4's "truthful edge", now demonstrated).</li>
+      </ul>
+      <div class="flag">
+        <span class="dot"></span>
+        <span>The design analysis that follows is preserved as written; the choices resolved to <b>A2 → B1 → B4</b>, and <code>BookCategory</code>'s generated literals carry the <code>_LITERAL</code> suffix (<code>SCIENCE_FICTION_LITERAL</code>) — the bare names are the <code>int</code> constants.</span>
+      </div>
+    </section>
 
     <section>
       <p class="kicker">The ask, and the enabling fact</p>
@@ -135,7 +155,7 @@
       <p>The load-bearing fact: <code>EmfModelMapper</code> creates EObjects with <code>EcoreUtil.create(eClass)</code>, which routes through the metamodel's registered <code>EFactory</code>. The moment the generated <code>org.eclipse.emf.examples.extlibrary</code> package is on the classpath and registered, the mapper hands back real <code>BookImpl</code> instances that cast to <code>Book</code> — <strong>no Vellum change is needed</strong> for the core loop. Everything else is packaging.</p>
       <div class="flag">
         <span class="dot"></span>
-        <span><b>The only blocker is reachability.</b> The generated Extended Library sources live inside a <strong>Tycho/OSGi bundle</strong> (<code>repository-rcp/org.eclipse.emf.examples.library</code>), unreachable from a plain-Maven, JDK-only module. That is exactly why the first sample edits reflectively. Unblock reachability and the type-safe sample follows.</span>
+        <span><b>The only blocker was reachability</b> — now cleared. The generated Extended Library sources lived inside a <strong>Tycho/OSGi bundle</strong> (<code>repository-rcp/org.eclipse.emf.examples.library</code>), unreachable from a plain-Maven, JDK-only module. Vendoring them into <code>vellum-sdk-emf-sample-model</code> (Option A2) unblocked it, and the type-safe sample followed.</span>
       </div>
     </section>
 
@@ -197,9 +217,9 @@
             <tr><th scope="row">conflict resolve</th><td><code>p.update()</code> → <code>CONFLICT</code>, then <code>p.resolve(new PreferLocalPolicy())</code></td><td><span class="v built">handle</span></td></tr>
             <tr><th scope="row">outcomes</th><td><code>p.commit(msg).orThrow()</code> — throwing fast path</td><td><span class="v built">handle</span></td></tr>
             <tr><th scope="row">live events</th><td><code>RemoteChangeWatch.onRemoteChange</code> / <code>awaitRemoteChange</code></td><td><span class="v built">handle</span></td></tr>
-            <tr><th scope="row">do / undo</th><td>needs <code>CommandStackChangeRecorder</code> + an <code>EditingDomain</code></td><td><span class="v warn">gap</span></td></tr>
-            <tr><th scope="row">attachments / history</th><td><code>BlobService</code> / <code>HttpHistoryGateway</code> — not yet handle verbs</td><td><span class="v kit">kit</span></td></tr>
-            <tr><th scope="row">presence</th><td><code>JettyHttpServer.withPresence</code> — <code>LocalServer</code> is JDK-only (no WebSocket)</td><td><span class="v kit">jetty</span></td></tr>
+            <tr><th scope="row">do / undo</th><td>scene 7 — <code>CommandStackChangeRecorder</code> + <code>SetCommand</code>; a distinct edit surface, not a new handle verb</td><td><span class="v warn">gap</span></td></tr>
+            <tr><th scope="row">attachments / history</th><td>scenes 8–9 — <code>BlobService</code> / <code>HttpHistoryGateway</code>, not yet handle verbs</td><td><span class="v kit">kit</span></td></tr>
+            <tr><th scope="row">presence</th><td>scene 10 — shipped <code>LocalServer.withPresence()</code> (embedded Jetty, READ-gated WebSocket)</td><td><span class="v kit">jetty</span></td></tr>
           </tbody>
         </table>
       </div>
@@ -215,11 +235,11 @@
           <thead><tr><th scope="col">EMF feature</th><th scope="col">In ExtLibrary</th><th scope="col">Type-safe edit</th></tr></thead>
           <tbody>
             <tr><th scope="row">Inheritance / abstract / interface</th><td><code>Item</code>, <code>Lendable</code>, <code>Person</code></td><td>subtype references, compiler-checked</td></tr>
-            <tr><th scope="row">EEnum + <b>unsettable</b></th><td><code>BookCategory</code>; <code>Book.category</code></td><td><code>book.setCategory(SCIENCE_FICTION)</code>, then <code>book.unsetCategory()</code> / <code>isSetCategory()</code></td></tr>
-            <tr><th scope="row">Bidirectional (<code>eOpposite</code>)</th><td><code>Book.author</code> ↔ <code>Writer.books</code></td><td><code>book.setAuthor(w)</code> — <code>w.getBooks()</code> updates itself</td></tr>
-            <tr><th scope="row">Containment (multi)</th><td><code>Library.stock</code> / <code>books</code></td><td><code>library.getBooks().add(book)</code></td></tr>
-            <tr><th scope="row">FeatureMap / mixed content</th><td><code>Library.people</code> group</td><td><code>getPeople()</code> (map) vs derived <code>getWriters()</code></td></tr>
-            <tr><th scope="row">Cross-ref, no opposite, multi</th><td><code>VideoCassette.cast</code></td><td><code>cassette.getCast().add(person)</code></td></tr>
+            <tr><th scope="row">EEnum + <b>unsettable</b> <span class="v built">scene 11</span></th><td><code>BookCategory</code>; <code>Book.category</code></td><td><code>book.setCategory(SCIENCE_FICTION_LITERAL)</code>, then <code>book.unsetCategory()</code> / <code>isSetCategory()</code></td></tr>
+            <tr><th scope="row">Bidirectional (<code>eOpposite</code>) <span class="v built">scenes 1–5</span></th><td><code>Book.author</code> ↔ <code>Writer.books</code></td><td><code>book.setAuthor(w)</code> — <code>w.getBooks()</code> updates itself</td></tr>
+            <tr><th scope="row">Containment (multi) <span class="v built">scenes 1–5</span></th><td><code>Library.stock</code> / <code>books</code></td><td><code>library.getBooks().add(book)</code></td></tr>
+            <tr><th scope="row">FeatureMap / mixed content <span class="v built">scene 11</span></th><td><code>Library.people</code> group</td><td><code>getEmployees()</code> writes the one <code>getPeople()</code> map; typed views demultiplex</td></tr>
+            <tr><th scope="row">Cross-ref, no opposite, multi <span class="v built">scene 11</span></th><td><code>VideoCassette.cast</code></td><td><code>cassette.getCast().add(person)</code> — no back-pointer to keep</td></tr>
             <tr><th scope="row">Derived / volatile</th><td><code>Writer.name</code></td><td>assert it never enters the pending op stream</td></tr>
           </tbody>
         </table>
@@ -228,7 +248,7 @@
       <pre><span class="k">Library</span> lib = LibraryFactory.eINSTANCE.createLibrary();
 <span class="k">Writer</span> w = LibraryFactory.eINSTANCE.createWriter();  w.setName(<span class="c">"Herbert"</span>);
 <span class="k">Book</span>   b = LibraryFactory.eINSTANCE.createBook();
-b.setTitle(<span class="c">"Dune"</span>);  b.setCategory(BookCategory.SCIENCE_FICTION);
+b.setTitle(<span class="c">"Dune"</span>);  b.setCategory(BookCategory.SCIENCE_FICTION_LITERAL);
 b.setAuthor(w);                         <span class="c">// eOpposite: w.getBooks() now contains b</span>
 lib.getWriters().add(w);  lib.getBooks().add(b);</pre>
     </section>
@@ -248,8 +268,8 @@ lib.getWriters().add(w);  lib.getBooks().add(b);</pre>
 
     <section>
       <div class="bottom">
-        <p class="kicker">Recommended shape</p>
-        <p>A1 (a generated <strong><code>vellum-sdk-emf-sample-model</code></strong> module) → B1 (a new <strong><code>vellum-sdk-emf-goldenpaths-sample</code></strong> with a narrated, asserted, type-safe tour) → B4 (a drift-guarded literate note), with B3 as a cookbook taster. Drive the core loop through the handles; show do/undo, attachments, history, and presence honestly at the layer they live today, each flagged as a candidate handle extension. The proof it is the right shape will be the same as before: <strong>the sample will tell us exactly which Golden-Path verbs EMF breadth still needs.</strong></p>
+        <p class="kicker">Shipped shape</p>
+        <p>A2 (a vendored <strong><code>vellum-sdk-emf-sample-model</code></strong>) → B1 (a narrated, asserted, type-safe <strong><code>vellum-sdk-emf-goldenpaths-sample</code></strong>) → B4 (its README as the literate companion). The core loop runs through the handles; do/undo, attachments, history, and presence run honestly at the layer they live, each named. And it did what a usability test should: <strong>it told us exactly which Golden-Path verbs EMF breadth still needs</strong> — a command-stack <code>EmfWorkspace</code> flavor for do/undo, and handle verbs for events/blobs/history/presence — and it shipped one of them, <code>LocalServer.withPresence()</code>, along the way.</p>
       </div>
     </section>
 
@@ -257,7 +277,7 @@ lib.getWriters().add(w);  lib.getBooks().add(b);</pre>
 
   <footer>
     <span>Vellum · emf-goldenpaths-sample</span>
-    <span>Design note · proposed</span>
+    <span>Design note · built</span>
   </footer>
 </div>
 
