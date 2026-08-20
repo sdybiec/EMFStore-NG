@@ -21,10 +21,10 @@ Type-safe classes come from the plain-Maven [`vellum-sdk-emf-sample-model`](../v
 EObjects through the registered `EFactory`, the mapper hands back real `BookImpl` instances that cast to `Book` — **no
 change to Vellum was needed** to edit type-safely.
 
-## What runs today (scenes 1–7, asserted)
+## What runs today (scenes 1–9, asserted)
 
 Two librarians, **Ada** and **Bob**, curate one shared library over an embedded `LocalServer`. Scenes 1–5 and 7 run
-in-process; scene 6 runs over the server's HTTP + SSE:
+in-process; scenes 6, 8, and 9 run over the server's HTTP (+ SSE for 6):
 
 1. **Provision & share** — Ada authors a seeded `Library` (a `Writer` and a `Book`) with `EXTLibraryFactory` and shares
    it through `EmfWorkspace.of(conn).share(…, EXTLibraryPackage.eINSTANCE, …)`.
@@ -50,16 +50,20 @@ in-process; scene 6 runs over the server's HTTP + SSE:
    *and* redo (pending grows 1 → 2 → 3); the redone edit commits and a peer reads it at head. Making do/undo a
    first-class handle verb (a command-stack `EmfWorkspace` flavor) is the candidate extension this scene motivates.
 
+8. **Attachments** — Ada attaches a content-addressed cover-image blob through the kit's `BlobService` (cached, uploaded
+   on `uploadPending`, then a File node committed); Bob checks out the *reference* and `open`s it to download the exact
+   bytes. Attachments are opaque bytes orthogonal to the model, so this runs on plain `ProjectSpace`s. (Kit — not yet a
+   handle verb.)
+9. **History & revert** — Ada retitles the book twice through her EMF handle (type-safe), lists the version graph through
+   the kit's `HttpHistoryGateway`, tags the head `v1.0`, and checks out an earlier version to read the original title
+   back. (History browse/tag is kit; the edits are handle verbs.)
+
 Every scene asserts inline (via `require(...)`), so `ExtendedLibraryGoldenPathsTourTest` guards the tour.
 
-## Scaffolded next (scenes 8–10)
+## Scaffolded next (scene 10)
 
-Each names the layer it lives at today (see the design note's operation→verb table). The rest are candidate extensions
-of golden-paths Option&nbsp;1:
-
-- **8 — Attachments:** `BlobService` / `HttpBlobTransport` (kit).
-- **9 — History & revert:** `HttpHistoryGateway` (kit).
-- **10 — Presence:** `JettyHttpServer.withPresence` — `LocalServer` is JDK-only (no WebSocket).
+- **10 — Presence:** `JettyHttpServer.withPresence` — `LocalServer` is JDK-only (no WebSocket), so presence needs the
+  Jetty route (a `LocalServer.withPresence` addition, or a separate `JettyHttpServer`).
 
 ## The breadth this unlocks
 

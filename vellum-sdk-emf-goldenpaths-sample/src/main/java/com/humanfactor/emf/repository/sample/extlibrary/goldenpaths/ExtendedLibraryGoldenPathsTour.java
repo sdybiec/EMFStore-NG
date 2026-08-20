@@ -13,6 +13,12 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.clientkit.files.Attachment;
+import com.humanfactor.emf.repository.clientkit.files.BlobService;
+import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
+import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
+import com.humanfactor.emf.repository.clientkit.history.HistoryEntry;
+import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateEvent;
 import com.humanfactor.emf.repository.clientkit.realtime.RemoteChangeWatch;
 import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
@@ -21,6 +27,7 @@ import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.util.URI;
@@ -31,8 +38,11 @@ import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import org.eclipse.emf.examples.extlibrary.Book;
 import org.eclipse.emf.examples.extlibrary.BookCategory;
@@ -78,6 +88,8 @@ public final class ExtendedLibraryGoldenPathsTour {
             resolveAConflict(conn);
             liveAutoUpdate(server);
             doUndo(conn);
+            attachments(server);
+            historyAndRevert(server);
             scaffoldedScenes();
         }
     }
@@ -241,11 +253,76 @@ public final class ExtendedLibraryGoldenPathsTour {
         say("7. Do / undo — SetCommand on b0.title, undo, redo (pending 1→2→3), committed; a peer reads it at head");
     }
 
-    // ---- Scenes 8–10: scaffolded (each names the layer it lives at; see the design note's operation→verb table) --
+    // ---- Scene 8: attachments (content-addressed blobs) ---------------------------------------------------------
+
+    /**
+     * File attachments over the kit's {@link BlobService} (not yet a handle verb). Ada attaches a cover-image blob —
+     * content-hashed, cached locally, uploaded on {@code uploadPending}, then a File node committed — and Bob checks
+     * out the <em>reference</em> (not the bytes) and {@code open}s it to download the exact content. Attachments are
+     * opaque bytes orthogonal to the model, so this scene runs on plain {@link ProjectSpace}s, not the EMF handle.
+     */
+    private void attachments(LocalServer server) {
+        String proj = "blob-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for attachments").close();
+
+        CheckoutResult coA = adaClient.checkout(proj, Branch.DEFAULT);
+        ProjectSpace adaSpace = new ProjectSpace(proj, coA.project(), coA.version());
+        BlobService adaFiles = new BlobService(new ProjectSpaceFileNodeStore(adaSpace), new HttpBlobTransport(adaClient));
+        byte[] cover = "…pretend Dune cover-image bytes…".getBytes(StandardCharsets.UTF_8);
+        adaFiles.attach("/", "dune-cover.png", cover, "image/png");
+        adaFiles.uploadPending();                    // push the cached blob to the server
+        new ControllerSyncGateway(adaClient, adaSpace).commit(new LogMessage("ada", Instant.now(), "attach the cover"));
+
+        RepositoryHttpClient bobClient = server.login("ada", "pw");
+        CheckoutResult coB = bobClient.checkout(proj, Branch.DEFAULT);
+        ProjectSpace bobSpace = new ProjectSpace(proj, coB.project(), coB.version());
+        BlobService bobFiles = new BlobService(new ProjectSpaceFileNodeStore(bobSpace), new HttpBlobTransport(bobClient));
+        Attachment ref = bobFiles.list("/").get(0);
+        require("dune-cover.png".equals(ref.name()), "the attachment checked out with the project as a reference");
+        require(Arrays.equals(cover, bobFiles.open(ref)), "Open downloads the exact bytes Ada attached");
+        say("8. Attachments — Ada attached dune-cover.png (" + cover.length + " B); Bob opened identical bytes");
+    }
+
+    // ---- Scene 9: history, tags, and revert ---------------------------------------------------------------------
+
+    /**
+     * History and read-only time travel over the kit's {@link HttpHistoryGateway} (not yet a handle verb), with the
+     * edits driven type-safely through the EMF Golden Path handle. Ada retitles the book twice, listing the version
+     * graph, tags the head, and checks out an <em>earlier</em> version to read the original title back — type-safe.
+     */
+    private void historyAndRevert(LocalServer server) {
+        String proj = "history-library";
+        RepositoryHttpClient adaClient = server.login("ada", "pw");
+        EmfWorkspaceProject ada = EmfWorkspace.of(ServerConnection.http(adaClient), "ada", java.time.Clock.systemUTC())
+                .share(proj, buildSeed(), EXTLibraryPackage.eINSTANCE, "seed for history");
+        VersionId original = ada.baseVersion(); // remember v0 so we can travel back to it
+
+        ada.edit(res -> book(res, "b0").setTitle("Foundation (2nd ed.)"));
+        ada.push("second edition");
+        ada.edit(res -> book(res, "b0").setTitle("Foundation (3rd ed.)"));
+        ada.push("third edition");
+
+        HttpHistoryGateway history = new HttpHistoryGateway(adaClient);
+        List<HistoryEntry> versions = history.history(proj, Branch.DEFAULT);
+        require(versions.size() >= 3, "the history carries the seed plus two commits");
+        history.tag(proj, history.headOf(proj, Branch.DEFAULT), "v1.0");
+        require(history.tags(proj).containsKey("v1.0"), "the tag maps its name to a version");
+
+        // Travel back: check out the seed version and confirm the original title, type-safe.
+        XMIResource back = mapper.toResource(adaClient.checkoutVersion(proj, original).project(),
+                EXTLibraryPackage.eINSTANCE, mapper.newResourceSet(EXTLibraryPackage.eINSTANCE),
+                URI.createURI("history-v0.xmi"));
+        require("Foundation".equals(((Book) back.getEObject("b0")).getTitle()),
+                "checkout of v0 shows the original title");
+        say("9. History & revert — 2 edits, listed " + versions.size() + " versions, tagged v1.0, read v0's title");
+        ada.close();
+    }
+
+    // ---- Scene 10: scaffolded (see the design note's operation→verb table) --------------------------------------
 
     private void scaffoldedScenes() {
-        todo("8. Attachments", "BlobService / HttpBlobTransport (kit) — not yet folded onto the handle");
-        todo("9. History & revert", "HttpHistoryGateway (kit) — not yet folded onto the handle");
         todo("10. Presence", "JettyHttpServer.withPresence — LocalServer is JDK-only (no WebSocket)");
     }
 
