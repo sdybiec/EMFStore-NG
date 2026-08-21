@@ -237,7 +237,7 @@
       recorder turns every EMF notification into an invertible operation appended to the commit log — no other editor
       code touches Vellum.</p>
     <figure>
-      <div class="code"><span class="cap">VellumModelEditor.createPartControl — the spine</span><pre><span class="cm">// 1. a configured ResourceSet + the opened ProjectSpace (from WorkspaceView — feature 2)</span>
+      <div class="code"><span class="cap">VellumEmfEditingSession (+ the SWT view) — the spine</span><pre><span class="cm">// 1. a configured ResourceSet + the opened ProjectSpace (from WorkspaceView — feature 2)</span>
 <span class="ty">ResourceSet</span> rs   = mapper.<span class="kw">newResourceSet</span>(metamodel);
 <span class="ty">ProjectSpace</span> space = projectView.<span class="kw">open</span>();               <span class="cm">// lazy, idempotent</span>
 <span class="ty">XMIResource</span> res  = mapper.<span class="kw">toResource</span>(<span class="ty">EmfModelMapper</span>.domainOnly(space.project()),
@@ -361,24 +361,28 @@ autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</spa
   <section>
     <h2><span class="num">07</span>The module</h2>
     <p class="lede">A new neutral module — the plain-SWT counterpart of the RCP bundles, and the kit's second reference
-      consumer alongside <code>repository-clientkit-cli</code>. Sketched on disk, not yet reactor-wired.</p>
+      consumer alongside <code>repository-clientkit-cli</code>. In the reactor; the integration core compiles and is
+      smoke-tested with no display.</p>
     <figure>
-      <div class="code slim"><span class="cap">vellum-sdk-emf-swt-editor/</span><pre>pom.xml                     <span class="cm">// clientkit + clientkit-emf + emf.edit(.ui) + SWT/JFace fragment</span>
-README.md                   <span class="cm">// status + the two things to resolve to build</span>
-src/main/java/com/humanfactor/emf/swt/editor/
-├─ <span class="ty">SwtUiExecutor</span>.java       <span class="cm">// host.UiExecutor over an SWT Display</span>
-├─ <span class="ty">VellumEditorSession</span>.java <span class="cm">// replaces WorkbenchSession + every *Service</span>
-├─ <span class="ty">VellumModelEditor</span>.java   <span class="cm">// the spine: ResourceSet + ItemProviders + command stack + recorder</span>
-└─ <span class="ty">TimeTravel</span>.java          <span class="cm">// the feature-9 helper the SDK is missing</span></pre></div>
-      <figcaption>Depends only on the neutral kit, EMF.Edit, and SWT/JFace as plain jars — never on OSGi or
-        <code>repository-rcp</code>. It's the honest proof the whole feature set runs outside the workbench.</figcaption>
+      <div class="code slim"><span class="cap">vellum-sdk-emf-swt-editor/ — default build is SWT-free</span><pre>src/main/java/com/humanfactor/emf/swt/editor/   <span class="cm">// compiled + tested, in the reactor</span>
+├─ <span class="ty">VellumEmfEditingSession</span>.java  <span class="cm">// the spine: editing domain + command stack + recorder</span>
+├─ <span class="ty">VellumEditorSession</span>.java      <span class="cm">// app shell: replaces WorkbenchSession + every *Service</span>
+└─ <span class="ty">TimeTravel</span>.java             <span class="cm">// the feature-9 helper the SDK is missing</span>
+src/test/java/...
+└─ <span class="ty">VellumEmfEditingSessionSmokeTest</span>.java  <span class="cm">// 3 tests, no display: edit→op, undo, time-travel</span>
+src/swt/java/...                               <span class="cm">// opt-in: mvn -Pswt</span>
+└─ <span class="ty">SwtUiExecutor</span>.java          <span class="cm">// host.UiExecutor over an SWT Display</span></pre></div>
+      <figcaption>Depends only on the neutral kit and EMF.Edit — never on OSGi or <code>repository-rcp</code>. The
+        integration core is SWT-free, so it builds and tests everywhere; the SWT view/executor sit behind a profile.</figcaption>
     </figure>
     <div class="callout build">
-      <span class="tag">Status — design sketch</span>
-      <p>The skeleton names the real SDK seams but is <strong>not compiled</strong>, and is deliberately kept out of the
-        root reactor so the build stays green. Two things turn it into a building module: add the OS-specific SWT/JFace
-        dependencies, and complete a couple of <code>World</code> record constructors. Then wire it into
-        <code>&lt;modules&gt;</code>.</p>
+      <span class="tag">Status — compiles + smoke-tested</span>
+      <p>The SWT-free core is in the reactor and green: three headless tests prove a command-stack edit is recorded to
+        the <code>ProjectSpace</code> pending log, that undo canonizes it away, and that <code>TimeTravel</code>
+        round-trips. The SWT binding is opt-in (<code>-Pswt</code>): plain Maven Central is not a reliable SWT source —
+        the <code>org.eclipse.swt</code> aggregator POM is broken for Maven and <code>emf.edit.ui</code> isn't published
+        for every release — so SWT/JFace come from the same p2/target-platform tooling the RCP side uses. Exactly the one
+        packaging wrinkle §06 called out.</p>
     </div>
   </section>
 

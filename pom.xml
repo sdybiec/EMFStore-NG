@@ -41,6 +41,7 @@
     <module>vellum-sdk-emf-goldenpaths-sample</module>
     <module>repository-clientkit-testkit</module>
     <module>repository-clientkit-cli</module>
+    <module>vellum-sdk-emf-swt-editor</module>
     <module>repository-integration-tests</module>
     <module>repository-rcp</module>
   </modules>

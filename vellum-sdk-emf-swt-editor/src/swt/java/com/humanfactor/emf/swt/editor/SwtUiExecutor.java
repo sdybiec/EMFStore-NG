@@ -5,12 +5,13 @@ import java.util.function.Supplier;
 import org.eclipse.swt.widgets.Display;
 
 /**
- * SKETCH — the standalone SWT binding of the SDK's {@link UiExecutor}.
+ * The standalone SWT binding of the SDK's {@link UiExecutor} — the identical ~15 lines of the RCP {@code
+ * DisplayUiExecutor}, with no workbench dependency. Hand it your editor's {@link Display}; every live subsystem
+ * (auto-update, presence, sync-drain, connectivity) then marshals its UI work through it, and getting this one class
+ * right is what makes threading correct across all nine features.
  *
- * <p>Every live subsystem in the kit (auto-update, presence, sync-drain, connectivity) calls back off its own thread
- * and funnels UI work through a {@link UiExecutor}. In the RCP workbench that binding is {@code DisplayUiExecutor};
- * this is the identical ~15 lines with no workbench dependency — hand it your editor's {@link Display}. Getting this
- * one class right is what makes threading correct across all nine features.
+ * <p>Compiled under the opt-in {@code swt} Maven profile, since SWT ships as a platform-specific fragment (see the
+ * module pom). The default build stays SWT-free and headless-testable.
  */
 public final class SwtUiExecutor implements UiExecutor {
 

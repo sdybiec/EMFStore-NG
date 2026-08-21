@@ -13,59 +13,102 @@
   <artifactId>vellum-sdk-emf-swt-editor</artifactId>
   <packaging>jar</packaging>
 
-  <name>Vellum SDK — EMF SWT editor (design sketch)</name>
-  <description>SKETCH / not yet built. A standalone SWT model editor that integrates the Vellum Workspace SDK
-    (repository-clientkit + repository-clientkit-emf) and EMF.Edit ItemProviders with no RCP/Eclipse-workbench coupling —
-    the plain-SWT counterpart of the com.vellum.workbench.* bundles and the second reference consumer of the kit
-    alongside repository-clientkit-cli. Deliberately NOT listed in the root reactor pom, so it does not affect the build
-    until the SWT/JFace dependencies below are resolved. See the design note "Vellum in Plain SWT".</description>
+  <name>Vellum SDK — EMF SWT editor (headless integration core)</name>
+  <description>A standalone (non-RCP) SWT model editor that integrates the Vellum Workspace SDK
+    (repository-clientkit + repository-clientkit-emf) and EMF.Edit ItemProviders — the plain-SWT counterpart of the
+    com.vellum.workbench.* bundles, and the kit's second reference consumer alongside repository-clientkit-cli.
+
+    The default build is the headless, SWT-free INTEGRATION CORE: VellumEmfEditingSession (an EMF
+    AdapterFactoryEditingDomain + BasicCommandStack with a CommandStackChangeRecorder installed on a ProjectSpace — the
+    deep integration itself), a VellumEditorSession app-shell, and TimeTravel (the version-reconstruction helper the SDK
+    lacks). A headless smoke test proves an EMF command-stack edit is recorded to the ProjectSpace pending log, that undo
+    canonizes it away, and that TimeTravel round-trips — all with no display. The SWT UI binding (SwtUiExecutor over an
+    SWT Display; a TreeViewer over the ItemProviders) is compiled under the opt-in `swt` profile, since SWT ships as a
+    platform-specific fragment; see that profile below. See docs/design/vellum-plain-swt.html.</description>
 
   <dependencies>
-    <!-- The neutral Workspace SDK: everything the nine features need is here (headless, SWT-free). -->
+    <!-- The neutral Workspace SDK — everything the live features need, headless and SWT-free. -->
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit</artifactId>
       <version>${project.version}</version>
     </dependency>
-    <!-- The neutral EMF bridge: EmfModelMapper + the ChangeRecorder implementations (the integration seam). -->
+    <!-- The neutral EMF bridge — EmfModelMapper + the ChangeRecorder implementations (the integration seam). -->
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit-emf</artifactId>
       <version>${project.version}</version>
     </dependency>
-
-    <!-- EMF.Edit runtime (ItemProviders, AdapterFactoryEditingDomain, BasicCommandStack) + its JFace UI helpers
-         (AdapterFactoryContentProvider / LabelProvider). Framework-neutral EMF, no RCP. -->
+    <!-- EMF.Edit runtime: ItemProviders, AdapterFactoryEditingDomain, BasicCommandStack, SetCommand. SWT-free. -->
     <dependency>
       <groupId>org.eclipse.emf</groupId>
       <artifactId>org.eclipse.emf.edit</artifactId>
     </dependency>
+
     <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.edit.ui</artifactId>
-      <!-- version managed alongside emf.edit; this artifact pulls in JFace -->
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
     </dependency>
-
-    <!--
-      SWT + JFace — the one real packaging wrinkle for a plain-Maven SWT app. The RCP side gets these from the Tycho
-      target platform (p2); here you use the Maven-published coordinates. JFace is portable; SWT is a
-      platform-specific fragment, so pick the fragment per OS/arch (or select it with profiles). Example (Linux/GTK):
-
-      <dependency>
-        <groupId>org.eclipse.platform</groupId>
-        <artifactId>org.eclipse.jface</artifactId>
-        <version>3.35.0</version>
-      </dependency>
-      <dependency>
-        <groupId>org.eclipse.platform</groupId>
-        <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
-        <version>3.129.0</version>
-      </dependency>
-
-      For macOS use org.eclipse.swt.cocoa.macosx.{x86_64,aarch64}; for Windows org.eclipse.swt.win32.win32.x86_64.
-      Wrap each in an OS-activated <profile> so one build resolves the right fragment. Until these are added this
-      module will not compile — it is a design sketch.
-    -->
   </dependencies>
+
+  <profiles>
+    <!--
+      The SWT UI layer. SWT ships as a platform-specific fragment (the RCP side gets it from the Tycho/p2 target
+      platform), so it is opt-in: `mvn -Pswt compile` adds the src/swt/java source root and the SWT/JFace/emf.edit.ui
+      dependencies. The default build stays SWT-free and headless-testable (it needs none of this).
+
+      NOTE — resolvability: these three coordinates are ILLUSTRATIVE and version-sensitive. Plain Maven Central is not a
+      reliable SWT source: the org.eclipse.platform:org.eclipse.swt aggregator POM is broken for Maven consumers (its
+      transitive dep uses an unresolved ${osgi.platform} placeholder), and emf.edit.ui is not published for every EMF
+      release. In practice you feed SWT/JFace/emf.edit.ui from the same p2/target-platform tooling the RCP side uses
+      (Tycho), or a Maven mirror that republishes the SWT fragments and a matching emf.edit.ui. Pick the SWT fragment for
+      your OS/arch — org.eclipse.swt.gtk.linux.x86_64 (below) / cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64,
+      usually one per OS-activated profile. SwtUiExecutor itself is ~15 lines and compiles against any SWT.
+    -->
+    <profile>
+      <id>swt</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.eclipse.emf</groupId>
+          <artifactId>org.eclipse.emf.edit.ui</artifactId>
+          <version>2.16.0</version>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.jface</artifactId>
+          <version>3.31.0</version>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
+          <version>3.124.0</version>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>build-helper-maven-plugin</artifactId>
+            <version>3.6.0</version>
+            <executions>
+              <execution>
+                <id>add-swt-source</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>add-source</goal>
+                </goals>
+                <configuration>
+                  <sources>
+                    <source>src/swt/java</source>
+                  </sources>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 
 </project>
