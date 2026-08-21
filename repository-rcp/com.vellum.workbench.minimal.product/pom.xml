@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.minimal.product</artifactId>
+  <!--
+    Materializes the runnable minimal model-editor shell (option B1). Same eclipse-repository mechanics as
+    com.vellum.workbench.product, but its .product binds com.vellum.workbench.minimal.application, so the director
+    assembles a launcher (vellum-model-editor) that opens only the editor perspective. Built only under `tycho`.
+  -->
+  <packaging>eclipse-repository</packaging>
+
+  <name>Vellum Workbench (minimal product)</name>
+
+  <build>
+    <plugins>
+      <!-- Assemble a self-contained p2 repository (feature + all its bundles, incl. the wrapped SDK). -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-p2-repository-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <includeAllDependencies>true</includeAllDependencies>
+        </configuration>
+      </plugin>
+
+      <!-- Materialize the runnable product (per target-platform environment) from that repository, then zip it. -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-p2-director-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>materialize-products</id>
+            <goals>
+              <goal>materialize-products</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>archive-products</id>
+            <goals>
+              <goal>archive-products</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <products>
+            <product>
+              <id>com.vellum.workbench.minimal.product</id>
+              <rootFolder>vellum-model-editor</rootFolder>
+            </product>
+          </products>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

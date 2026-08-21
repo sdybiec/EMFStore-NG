@@ -23,6 +23,10 @@
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.app"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
+   <!-- The minimal (non-full-app) shell: a second, headless-friendly application id
+        (com.vellum.workbench.minimal.application) that launches just the editor perspective. Carried in the same
+        feature so both products can be materialized from one p2 repository; the app product simply never selects it. -->
+   <plugin id="com.vellum.workbench.minimal" download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <!-- Extended Library evaluation sample. The generated EMF model / edit / editor trio (canonical
         org.eclipse.emf.examples.* ids, produced by repository-rcp/emf-codegen) plus the Vellum glue bundle that
         carries the parameterized data generator + deploy wizard (Generate Extended Library action). The generated
