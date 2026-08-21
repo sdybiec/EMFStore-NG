@@ -19,9 +19,14 @@ The design note *"Vellum in Plain SWT"* (`docs/design/vellum-plain-swt.html`) ex
 `VellumEmfEditingSessionSmokeTest` proves, with no display, that a command-stack edit is recorded to the `ProjectSpace`
 pending log, that undo canonizes it away, and that `TimeTravel` round-trips.
 
-**Opt-in `swt` profile (`mvn -Pswt compile`) — the SWT UI binding:**
+**Opt-in `swt` profile (`mvn -Pswt compile`) — the SWT UI binding (`src/swt/java`):**
 
-- `SwtUiExecutor` (`src/swt/java`) — the SDK `host.UiExecutor` over an SWT `Display`, the one threading funnel.
+- `SwtUiExecutor` — the SDK `host.UiExecutor` over an SWT `Display`, the one threading funnel.
+- `VellumModelEditorView` — the JFace `TreeViewer` over a `VellumEmfEditingSession`: `AdapterFactoryContentProvider` /
+  `AdapterFactoryLabelProvider` render the ItemProviders (labels, icons, tree structure); a New Child context menu
+  drives edits through the session's command stack (so they land in the pending log and are undoable); and selection is
+  reported as a `ModelElementId` for per-element presence. Stock EMF.Edit — the same wiring the RCP
+  `ReflectiveModelEditor` does in a workbench part, in a plain `Composite`.
 
 The `swt` profile adds the `src/swt/java` source root and the SWT/JFace/`emf.edit.ui` dependencies. It is opt-in
 because plain Maven Central is **not** a reliable SWT source (the `org.eclipse.platform:org.eclipse.swt` aggregator POM

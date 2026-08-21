@@ -371,7 +371,8 @@ autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</spa
 src/test/java/...
 └─ <span class="ty">VellumEmfEditingSessionSmokeTest</span>.java  <span class="cm">// 3 tests, no display: edit→op, undo, time-travel</span>
 src/swt/java/...                               <span class="cm">// opt-in: mvn -Pswt</span>
-└─ <span class="ty">SwtUiExecutor</span>.java          <span class="cm">// host.UiExecutor over an SWT Display</span></pre></div>
+├─ <span class="ty">SwtUiExecutor</span>.java          <span class="cm">// host.UiExecutor over an SWT Display</span>
+└─ <span class="ty">VellumModelEditorView</span>.java  <span class="cm">// JFace TreeViewer over the ItemProviders + New Child menu</span></pre></div>
       <figcaption>Depends only on the neutral kit and EMF.Edit — never on OSGi or <code>repository-rcp</code>. The
         integration core is SWT-free, so it builds and tests everywhere; the SWT view/executor sit behind a profile.</figcaption>
     </figure>
