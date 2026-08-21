@@ -58,31 +58,32 @@
       platform), so it is opt-in: `mvn -Pswt compile` adds the src/swt/java source root and the SWT/JFace/emf.edit.ui
       dependencies. The default build stays SWT-free and headless-testable (it needs none of this).
 
-      NOTE — resolvability: these three coordinates are ILLUSTRATIVE and version-sensitive. Plain Maven Central is not a
-      reliable SWT source: the org.eclipse.platform:org.eclipse.swt aggregator POM is broken for Maven consumers (its
-      transitive dep uses an unresolved ${osgi.platform} placeholder), and emf.edit.ui is not published for every EMF
-      release. In practice you feed SWT/JFace/emf.edit.ui from the same p2/target-platform tooling the RCP side uses
-      (Tycho), or a Maven mirror that republishes the SWT fragments and a matching emf.edit.ui. Pick the SWT fragment for
-      your OS/arch — org.eclipse.swt.gtk.linux.x86_64 (below) / cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64,
-      usually one per OS-activated profile. SwtUiExecutor itself is ~15 lines and compiles against any SWT.
+      This module's view wraps org.eclipse.emf.edit's AdapterFactoryItemDelegator directly, so it needs only JFace + SWT
+      + emf.edit — NOT emf.edit.ui, which is p2-only (not on Maven Central). JFace and emf.edit resolve from Maven; SWT
+      is a platform-specific fragment, so pick the one for your OS/arch: org.eclipse.swt.gtk.linux.x86_64 (below) /
+      cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64, usually one per OS-activated profile. JFace declares a
+      dependency on the org.eclipse.platform:org.eclipse.swt AGGREGATOR, whose POM is broken for Maven consumers (a
+      transitive dep with an unresolved ${osgi.platform} placeholder); exclude it and supply the real fragment instead.
     -->
     <profile>
       <id>swt</id>
       <dependencies>
         <dependency>
-          <groupId>org.eclipse.emf</groupId>
-          <artifactId>org.eclipse.emf.edit.ui</artifactId>
-          <version>2.16.0</version>
-        </dependency>
-        <dependency>
           <groupId>org.eclipse.platform</groupId>
           <artifactId>org.eclipse.jface</artifactId>
-          <version>3.31.0</version>
+          <version>3.35.0</version>
+          <exclusions>
+            <!-- The broken SWT aggregator POM; we bring the platform fragment in directly below. -->
+            <exclusion>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>org.eclipse.swt</artifactId>
+            </exclusion>
+          </exclusions>
         </dependency>
         <dependency>
           <groupId>org.eclipse.platform</groupId>
           <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
-          <version>3.124.0</version>
+          <version>3.128.0</version>
         </dependency>
       </dependencies>
       <build>

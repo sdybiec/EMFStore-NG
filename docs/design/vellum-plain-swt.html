@@ -352,9 +352,13 @@ autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</spa
         no-op (or <code>WorkspaceView.persist()</code>); the network verbs are <strong>Commit</strong> (push) and
         <strong>Update</strong> (pull). Design the File menu around that or users will distrust a Save that "does
         nothing."</li>
-      <li><b>SWT is the only packaging wrinkle.</b> JFace is portable; SWT ships as a platform-specific fragment. A
-        plain-Maven module resolves <code>org.eclipse.swt.gtk.linux.x86_64</code> / <code>cocoa.macosx.*</code> /
-        <code>win32.*</code> via OS-activated profiles — the one dependency the RCP side got for free from p2.</li>
+      <li><b>SWT is the only packaging wrinkle</b>, and it's tractable. JFace is portable; SWT ships as a
+        platform-specific fragment resolved via OS-activated profiles (<code>gtk.linux.x86_64</code> /
+        <code>cocoa.macosx.*</code> / <code>win32.*</code>). Two gotchas, both one-liners in the pom: exclude JFace's
+        broken <code>org.eclipse.swt</code> aggregator POM and supply the fragment directly; and since
+        <code>emf.edit.ui</code> is p2-only, drive the tree from <code>emf.edit</code>'s
+        <code>AdapterFactoryItemDelegator</code> (losing only ItemProvider icons). Then <code>mvn -Pswt</code> compiles
+        on plain Maven.</li>
     </ul>
   </section>
 
@@ -377,13 +381,15 @@ src/swt/java/...                               <span class="cm">// opt-in: mvn -
         integration core is SWT-free, so it builds and tests everywhere; the SWT view/executor sit behind a profile.</figcaption>
     </figure>
     <div class="callout build">
-      <span class="tag">Status — compiles + smoke-tested</span>
+      <span class="tag">Status — both halves compile</span>
       <p>The SWT-free core is in the reactor and green: three headless tests prove a command-stack edit is recorded to
         the <code>ProjectSpace</code> pending log, that undo canonizes it away, and that <code>TimeTravel</code>
-        round-trips. The SWT binding is opt-in (<code>-Pswt</code>): plain Maven Central is not a reliable SWT source —
-        the <code>org.eclipse.swt</code> aggregator POM is broken for Maven and <code>emf.edit.ui</code> isn't published
-        for every release — so SWT/JFace come from the same p2/target-platform tooling the RCP side uses. Exactly the one
-        packaging wrinkle §06 called out.</p>
+        round-trips. The SWT view compiles too — <code>mvn -Pswt compile</code>, verified on Linux/GTK from Maven (JFace
+        + the <code>swt.gtk.linux.x86_64</code> fragment + <code>emf.edit</code>). Two Maven-packaging facts, both handled
+        in the pom: <code>emf.edit.ui</code> is p2-only, so the view wraps <code>emf.edit</code>'s
+        <code>AdapterFactoryItemDelegator</code> directly (text labels; icons are the one thing that needs
+        <code>emf.edit.ui</code>); and JFace's broken <code>org.eclipse.swt</code> aggregator POM is excluded in favor of
+        the platform fragment. Exactly the packaging wrinkle §06 called out — now pinned down.</p>
     </div>
   </section>
 
