@@ -27,11 +27,13 @@ import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.window.Window;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
@@ -90,10 +92,28 @@ public final class VellumShell {
     private CTabFolder tabFolder;
     private VellumModelEditorView currentView; // the active tab's view, or null
 
+    private final IAction newModelAction = new Action("&New Model…") {
+        @Override
+        public void run() {
+            String name = prompt("New Model", "Model name:", "New Library");
+            if (name != null) {
+                newModel(name);
+            }
+        }
+    };
     private final IAction saveAction = new Action("&Save") {
         @Override
         public void run() {
             saveActive();
+        }
+    };
+    private final IAction saveAsAction = new Action("Save &As…") {
+        @Override
+        public void run() {
+            String name = prompt("Save As", "New model name:", activeBaseName() + " copy");
+            if (name != null) {
+                saveAsCopy(name);
+            }
         }
     };
     private final IAction closeAction = new Action("&Close Model") {
@@ -118,6 +138,7 @@ public final class VellumShell {
         this.session = session;
         this.metamodel = metamodel;
         saveAction.setEnabled(false);
+        saveAsAction.setEnabled(false);
         closeAction.setEnabled(false);
     }
 
@@ -208,7 +229,10 @@ public final class VellumShell {
         MenuManager bar = new MenuManager();
 
         MenuManager file = new MenuManager("&File");
+        file.add(newModelAction);
+        file.add(new Separator());
         file.add(saveAction);
+        file.add(saveAsAction);
         file.add(closeAction);
         file.add(new Separator());
         file.add(exitAction);
@@ -283,6 +307,7 @@ public final class VellumShell {
             propertySheet.setInput(firstEObject(tab.view().viewer().getSelection()));
         }
         saveAction.setEnabled(tab != null);
+        saveAsAction.setEnabled(tab != null);
         closeAction.setEnabled(tab != null);
         updateTitle();
     }
@@ -295,6 +320,84 @@ public final class VellumShell {
         tab.editing().space().canonizePending(); // collapse pending operations into canonical form
         session.workspace().persist();            // checkpoint workspace + project state
         onDirtyChanged(tab);
+    }
+
+    /**
+     * Create a new LOCAL project holding an empty model (a bare {@code Library} root) and open it. New in Vellum terms
+     * means a new {@link WorkspaceView#createLocal local project}; the user then adds content with Model &rArr; New
+     * Child. Separated from the menu prompt so it is directly testable.
+     */
+    ProjectSpaceView newModel(String name) {
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet rs = mapper.newResourceSet(metamodel);
+        String projectId = uniqueProjectId(name);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI(projectId + ".xmi"));
+
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EObject library = EcoreUtil.create(libraryClass);
+        library.eSet(libraryClass.getEStructuralFeature("name"), name);
+        resource.setID(library, projectId);
+        resource.getContents().add(library);
+
+        ProjectSpaceView node = session.workspace().createLocal(projectId, name, mapper.toProject(resource));
+        refreshNavigator();
+        openProject(node);
+        return node;
+    }
+
+    /**
+     * Save As = copy the active editor's <em>current</em> model (including unsaved edits, read straight from its live
+     * resource) into a new LOCAL project under {@code name}, and open that copy. The original project is untouched.
+     * Separated from the menu prompt so it is directly testable.
+     */
+    ProjectSpaceView saveAsCopy(String name) {
+        EditorTab active = activeTab();
+        if (active == null) {
+            return null;
+        }
+        EmfModelMapper mapper = new EmfModelMapper();
+        Project copy = mapper.toProject(active.editing().resource());
+        ProjectSpaceView node = session.workspace().createLocal(uniqueProjectId(name), name, copy);
+        refreshNavigator();
+        openProject(node);
+        return node;
+    }
+
+    private String uniqueProjectId(String name) {
+        java.util.Set<String> existing = session.workspace().projects().stream()
+                .map(ProjectSpaceView::projectId).collect(java.util.stream.Collectors.toSet());
+        String base = slug(name);
+        String id = base;
+        int suffix = 1;
+        while (existing.contains(id)) {
+            id = base + "-" + (++suffix);
+        }
+        return id;
+    }
+
+    private static String slug(String name) {
+        String s = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-+|-+$)", "");
+        return s.isEmpty() ? "model" : s;
+    }
+
+    private void refreshNavigator() {
+        if (navigator != null && !navigator.getControl().isDisposed()) {
+            navigator.setInput(session.workspace().projects());
+        }
+    }
+
+    private String activeBaseName() {
+        EditorTab tab = activeTab();
+        return tab == null ? "model" : tab.baseName();
+    }
+
+    private String prompt(String title, String message, String initial) {
+        InputDialog dialog = new InputDialog(shell, title, message, initial, null);
+        if (dialog.open() != Window.OK) {
+            return null;
+        }
+        String value = dialog.getValue().trim();
+        return value.isEmpty() ? null : value;
     }
 
     private void closeTab(EditorTab tab) {

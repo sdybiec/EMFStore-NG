@@ -116,6 +116,42 @@ class VellumShellSwtSmokeTest {
         assertSame(secondView, app.currentView(), "the remaining tab becomes active");
     }
 
+    @Test
+    void newModelAndSaveAsCreateLocalProjectsAndOpenThem() {
+        VellumShell.seedProject(session.workspace(), metamodel, "p1", "British Library");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        pumpEvents();
+
+        Table navTable = (Table) app.navigator().getControl();
+        assertEquals(1, navTable.getItemCount(), "one seeded project to start");
+
+        // New Model: a new LOCAL project with a bare Library root, opened in a tab.
+        ProjectSpaceView fresh = app.newModel("Fresh Catalogue");
+        pumpEvents();
+        assertNotNull(fresh, "New Model creates a LOCAL project");
+        assertEquals(2, session.workspace().projects().size(), "the workspace now has two projects");
+        assertEquals(2, navTable.getItemCount(), "the navigator refreshes to show the new project");
+        assertEquals(1, app.tabFolder().getItemCount(), "the new model opens in a tab");
+        Tree freshTree = (Tree) app.currentView().viewer().getControl();
+        assertEquals(1, freshTree.getItemCount(), "the new model has its Library root");
+
+        // Edit the new model, then Save As a copy — the copy is a distinct LOCAL project opened in its own tab.
+        Object library = freshTree.getItem(0).getData();
+        app.currentView().viewer().setSelection(new StructuredSelection(library), true);
+        pumpEvents();
+
+        ProjectSpaceView copy = app.saveAsCopy("Fresh Catalogue copy");
+        pumpEvents();
+        assertNotNull(copy, "Save As creates a copy project");
+        assertNotSame(fresh.projectId(), copy.projectId(), "the copy is a distinct project id");
+        assertEquals(3, session.workspace().projects().size(), "Save As added a third project");
+        assertEquals(3, navTable.getItemCount(), "the navigator shows the copy");
+        assertEquals(2, app.tabFolder().getItemCount(), "the copy opens in its own tab");
+    }
+
     private void pumpEvents() {
         if (display == null || display.isDisposed()) {
             return;
