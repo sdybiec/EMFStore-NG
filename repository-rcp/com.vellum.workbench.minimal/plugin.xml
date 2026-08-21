@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+   <!-- The RCP application entry: PlatformUI.createAndRunWorkbench under MinimalWorkbenchAdvisor.
+        Full application id = com.vellum.workbench.minimal.application. -->
+   <extension
+         id="application"
+         point="org.eclipse.core.runtime.applications">
+      <application>
+         <run class="com.vellum.workbench.minimal.MinimalWorkbenchApplication"/>
+      </application>
+   </extension>
+
+   <!-- A product so the shell can be launched as com.vellum.workbench.minimal.product. The runnable bundle set is a
+        separate .product/config concern (reuse com.vellum.workbench.target + a product listing this bundle plus
+        com.vellum.workbench.ui/.emf and the EMF example bundles); this extension only names the application. -->
+   <extension
+         id="product"
+         point="org.eclipse.core.runtime.products">
+      <product
+            application="com.vellum.workbench.minimal.application"
+            name="Vellum Model Editor">
+         <property name="appName" value="Vellum Model Editor"/>
+      </product>
+   </extension>
+
+   <!-- The single perspective: editor area, Model Explorer (to open a model), Properties view (the EMF property
+        sheet + cell editors the reflective editor supplies via getAdapter(IPropertySheetPage.class)), and Outline. -->
+   <extension
+         point="org.eclipse.ui.perspectives">
+      <perspective
+            id="com.vellum.workbench.minimal.editorPerspective"
+            name="Model Editor"
+            class="com.vellum.workbench.minimal.EditorPerspectiveFactory"/>
+   </extension>
+
+</plugin>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.minimal</artifactId>
+  <!--
+    The "minimal workbench shell" (design note vellum-plain-swt.html, option B1): the smallest RCP application that
+    hosts the existing reflective EMF editor so workbench-coupled EMF.Edit UI (ExtendedPropertySheetPage + cell
+    editors, retargetable Undo/Cut/Copy/Paste/CreateChild, the Properties + Outline views) works verbatim — the
+    counterpart to the plain-SWT vellum-sdk-emf-swt-editor, which reimplements those pieces. Tycho eclipse-plugin,
+    built against com.vellum.workbench.target; not in the default reactor.
+  -->
+  <packaging>eclipse-plugin</packaging>
+
+  <name>Vellum Workbench (minimal model-editor shell)</name>
+</project>

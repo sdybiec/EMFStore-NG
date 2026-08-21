@@ -58,6 +58,7 @@
         <module>com.vellum.workbench.ui</module>
         <module>com.vellum.workbench.dev</module>
         <module>com.vellum.workbench.app</module>
+        <module>com.vellum.workbench.minimal</module>
         <module>com.vellum.workbench.feature</module>
         <module>com.vellum.workbench.product</module>
         <module>com.vellum.workbench.tests</module>
