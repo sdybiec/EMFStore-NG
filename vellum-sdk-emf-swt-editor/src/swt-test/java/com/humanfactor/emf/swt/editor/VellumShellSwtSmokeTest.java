@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -201,6 +202,117 @@ class VellumShellSwtSmokeTest {
         VellumConnection.UpdateOutcome update = app.updateActive();
         assertNotNull(update);
         assertTrue(update.upToDate(), "a single-client project is already up to date");
+    }
+
+    @Test
+    void syncCommitsLocalEditsUnderALockInOneStep() {
+        session.connect(new InMemoryVellumConnection(session.workspace()));
+        ProjectSpaceView project = VellumShell.seedProject(session.workspace(), metamodel, "p1", "British Library");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(project);
+        pumpEvents();
+        assertTrue(app.shareActive(), "the project is on the server");
+
+        VellumEmfEditingSession editing = app.activeEditing();
+        EObject library = (EObject) ((Tree) app.currentView().viewer().getControl()).getItem(0).getData();
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        editing.commandStack().execute(SetCommand.create(editing.editingDomain(), library, name, "The British Library"));
+        pumpEvents();
+        assertTrue(editing.space().hasPendingOperations(), "the edit is pending before sync");
+
+        // Pessimistic sync: the locked update-then-commit lands the edit in one atomic step.
+        VellumConnection.SyncOutcome outcome = app.syncActive();
+        assertNotNull(outcome);
+        assertTrue(outcome.ok(), "the locked sync landed");
+        assertEquals(VellumConnection.SyncOutcome.Status.SYNCED, outcome.status(), "a single client fast-forwards");
+        assertTrue(outcome.committed() >= 1, "the pending edit was committed under the lock");
+        assertFalse(editing.space().hasPendingOperations(), "sync cleared the pending log");
+    }
+
+    @Test
+    void syncIsBlockedWhileAnotherClientHoldsTheProjectLock() {
+        InMemoryVellumServer server = new InMemoryVellumServer();
+        InMemoryVellumConnection connection = new InMemoryVellumConnection(server, session.workspace());
+        session.connect(connection);
+        ProjectSpaceView project = VellumShell.seedProject(session.workspace(), metamodel, "lib", "Library");
+        assertTrue(connection.share(project));
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(project);
+        pumpEvents();
+
+        VellumEmfEditingSession editing = app.activeEditing();
+        EObject library = (EObject) ((Tree) app.currentView().viewer().getControl()).getItem(0).getData();
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        editing.commandStack().execute(SetCommand.create(editing.editingDomain(), library, name, "Renamed"));
+        pumpEvents();
+
+        // Another client grabs the project's exclusive lock.
+        String otherHold = server.acquireLock("lib", "another-client");
+        assertNotNull(otherHold, "the other client takes the lock");
+
+        // Sync is refused while the lock is held, and the local edit is left untouched.
+        VellumConnection.SyncOutcome blocked = app.syncActive();
+        assertEquals(VellumConnection.SyncOutcome.Status.LOCKED, blocked.status(), "sync sees the lock held elsewhere");
+        assertTrue(editing.space().hasPendingOperations(), "a blocked sync leaves the edit pending");
+        // The same lock blocks an optimistic commit too — that is the pessimistic guarantee.
+        assertFalse(app.commitActive().ok(), "a competing commit is rejected while the lock is held");
+
+        // Once the other client releases, the sync lands.
+        server.releaseLock("lib", otherHold);
+        VellumConnection.SyncOutcome landed = app.syncActive();
+        assertTrue(landed.ok(), "sync succeeds once the lock is free");
+        assertFalse(editing.space().hasPendingOperations(), "the edit committed under the lock");
+        assertNull(server.lockHolder("lib"), "sync released the lock it took");
+    }
+
+    @Test
+    void syncAbortsOnAHardConflictLeavingTheEditPending() throws Exception {
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        InMemoryVellumServer server = new InMemoryVellumServer();
+
+        // Client A shares "lib" and commits a rename.
+        VellumEditorSession sessionA = new VellumEditorSession(new SwtUiExecutor(display),
+                Files.createTempDirectory("syncA"));
+        InMemoryVellumConnection connectionA = new InMemoryVellumConnection(server, sessionA.workspace());
+        ProjectSpaceView projectA = VellumShell.seedProject(sessionA.workspace(), metamodel, "lib", "Library (A)");
+        connectionA.share(projectA);
+        VellumEmfEditingSession editingA = VellumEmfEditingSession.open(projectA, metamodel);
+        editingA.commandStack().execute(
+                SetCommand.create(editingA.editingDomain(), editingA.resource().getEObject("lib"), name, "Server Rename"));
+        connectionA.commit(projectA, "A");
+        editingA.close();
+
+        // Client B (the shell) checks out v0, edits the same attribute, then Sync — a hard conflict.
+        InMemoryVellumConnection connectionB = new InMemoryVellumConnection(server, session.workspace());
+        session.connect(connectionB);
+        ProjectSpaceView projectB = connectionB.checkout("lib", "Library (B)");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(projectB);
+        pumpEvents();
+
+        VellumEmfEditingSession editingB = app.activeEditing();
+        EObject libraryB = (EObject) ((Tree) app.currentView().viewer().getControl()).getItem(0).getData();
+        editingB.commandStack().execute(SetCommand.create(editingB.editingDomain(), libraryB, name, "My Rename"));
+        pumpEvents();
+
+        VellumConnection.SyncOutcome outcome = app.syncActive();
+        assertEquals(VellumConnection.SyncOutcome.Status.CONFLICT, outcome.status(), "sync aborts, it does not merge");
+        assertTrue(editingB.space().hasPendingOperations(), "an aborted sync leaves the local edit pending");
+        assertNull(server.lockHolder("lib"), "the sync lock is released on abort");
+
+        sessionA.close();
     }
 
     @Test

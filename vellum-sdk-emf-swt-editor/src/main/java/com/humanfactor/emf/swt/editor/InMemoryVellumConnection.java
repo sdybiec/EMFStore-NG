@@ -37,6 +37,7 @@ public final class InMemoryVellumConnection implements VellumConnection {
 
     private final InMemoryVellumServer server;
     private final WorkspaceView workspace;
+    private final String clientId = "client-" + java.util.UUID.randomUUID(); // identifies this client's lock holds
     private final Map<String, Integer> at = new ConcurrentHashMap<>(); // this client's server version, per project
 
     /** A private single-client connection with its own fresh server. */
@@ -93,7 +94,10 @@ public final class InMemoryVellumConnection implements VellumConnection {
         if (ops.isEmpty()) {
             return new CommitOutcome(true, 0, "nothing to commit");
         }
-        int head = server.commit(project.projectId(), ops);
+        int head = server.commit(project.projectId(), ops, clientId);
+        if (head < 0) {
+            return new CommitOutcome(false, 0, "locked by another client"); // a pessimistic sync lock is held
+        }
         space.clearPending();
         space.setBaseVersion(VersionId.of(Integer.toString(head)));
         at.put(project.projectId(), head);
@@ -134,6 +138,41 @@ public final class InMemoryVellumConnection implements VellumConnection {
         }
         // Hard conflicts — hand the merge back for the caller to resolve (a merge dialog), then apply.
         return new UpdateOutcome(false, 0, session.rows().size() + " conflict(s) to resolve", merge);
+    }
+
+    @Override
+    public SyncOutcome sync(ProjectSpaceView project, String message) {
+        if (!server.isShared(project.projectId())) {
+            return new SyncOutcome(SyncOutcome.Status.NOT_SHARED, 0, 0, "not shared");
+        }
+        // Pessimistic sync (spec §7.3): take the project's lock for the whole update-then-commit, so no competing
+        // writer can interleave. A real client's SynchronizationController.sync does exactly this over the server's
+        // acquireLock/releaseLock; here it is the in-memory lock.
+        String token = server.acquireLock(project.projectId(), clientId);
+        if (token == null) {
+            return new SyncOutcome(SyncOutcome.Status.LOCKED, 0, 0, "locked by another client");
+        }
+        try {
+            UpdateOutcome pulled = update(project);
+            if (pulled.conflict() != null) {
+                // Abort-only, like the SDK's sync(log): do not merge under the lock — release it and ask the caller to
+                // update/resolve first, then re-sync. The workspace is untouched (update did not apply on conflict).
+                return new SyncOutcome(SyncOutcome.Status.CONFLICT, 0, 0,
+                        "conflicting changes on the server — Update to resolve, then Sync");
+            }
+            CommitOutcome committed = commit(project, message); // under the held lock: our own commit is allowed
+            SyncOutcome.Status status = pulled.applied() > 0 ? SyncOutcome.Status.MERGED : SyncOutcome.Status.SYNCED;
+            String detail = syncDetail(pulled.applied(), committed);
+            return new SyncOutcome(status, pulled.applied(), committed.operations(), detail);
+        } finally {
+            server.releaseLock(project.projectId(), token);
+        }
+    }
+
+    private static String syncDetail(int pulled, CommitOutcome committed) {
+        String pull = pulled == 0 ? "nothing to pull" : "pulled " + pulled + " change(s)";
+        String push = committed.operations() == 0 ? "nothing to commit" : "committed " + committed.operations();
+        return "locked sync: " + pull + ", " + push;
     }
 
     /** A {@link VellumConnection.Merge} over the kit's {@link MergeSession} + core {@link Merger}. */

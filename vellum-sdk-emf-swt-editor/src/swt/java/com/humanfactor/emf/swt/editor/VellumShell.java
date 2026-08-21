@@ -164,6 +164,15 @@ public final class VellumShell {
             }
         }
     };
+    private final IAction syncAction = new Action("S&ync (locked)") {
+        @Override
+        public void run() {
+            VellumConnection.SyncOutcome outcome = syncActive();
+            if (outcome != null) {
+                info("Sync", outcome.detail());
+            }
+        }
+    };
 
     public VellumShell(VellumEditorSession session, EPackage metamodel) {
         this.session = session;
@@ -293,8 +302,10 @@ public final class VellumShell {
         MenuManager vellum = new MenuManager("&Vellum");
         vellum.add(shareAction);
         vellum.add(new Separator());
-        vellum.add(commitAction);
-        vellum.add(updateAction);
+        vellum.add(commitAction);   // optimistic push
+        vellum.add(updateAction);   // optimistic pull
+        vellum.add(new Separator());
+        vellum.add(syncAction);     // pessimistic: locked update-then-commit
         bar.add(vellum);
 
         shell.setMenuBar(bar.createMenuBar((Decorations) shell));
@@ -397,6 +408,7 @@ public final class VellumShell {
         shareAction.setEnabled(connected && tab != null && !onServer);
         commitAction.setEnabled(connected && onServer && tab.editing().space().hasPendingOperations());
         updateAction.setEnabled(connected && onServer);
+        syncAction.setEnabled(connected && onServer); // locked update-then-commit — available whenever on-server
     }
 
     /** Promote the active LOCAL project to the server. Separated from the menu prompt so it is directly testable. */
@@ -445,6 +457,30 @@ public final class VellumShell {
             rematerializeEditor(tab); // reflect the pulled operations in the open editor
             updateVellumActions();
         }
+        return outcome;
+    }
+
+    /**
+     * Pessimistic sync on the active project (spec §7.3): a server-locked update-then-commit in one step. Unlike the
+     * optimistic {@link #updateActive()} + {@link #commitActive()} pair — where another writer can slip a commit in
+     * between the pull and the push — the connection holds the project's lock across both, so the round is atomic. It
+     * aborts (does not merge) on a hard conflict, asking the user to Update/resolve first. Separated from the menu so it
+     * is directly testable.
+     */
+    VellumConnection.SyncOutcome syncActive() {
+        EditorTab tab = activeTab();
+        if (tab == null) {
+            return null;
+        }
+        VellumConnection.SyncOutcome outcome = session.connection().sync(tab.project(), "Sync from Vellum shell");
+        if (outcome == null) {
+            return null;
+        }
+        if (outcome.pulled() > 0) {
+            rematerializeEditor(tab); // the locked pull integrated newer server versions — reflect them
+        }
+        onDirtyChanged(tab);          // a successful sync committed the pending edits away
+        updateVellumActions();
         return outcome;
     }
 
