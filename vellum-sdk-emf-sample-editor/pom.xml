@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk-emf-sample-editor</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK — EMF sample editor (Extended Library, generate-only)</name>
+  <description>Completes the three-tier EMF code-generation proof: this module runs
+    emf-codegen-maven-plugin (emf-codegen:generate, projectTypes=EDITOR) over the same extlibrary.genmodel that drives
+    the Model and EDIT modules, emitting the EDITOR tier
+    (org.eclipse.emf.examples.extlibrary.presentation — EXTLibraryEditor, EXTLibraryActionBarContributor,
+    EXTLibraryModelWizard, EXTLibraryEditorPlugin) into target/generated-sources/emf-editor. It is deliberately
+    GENERATE-ONLY: the Editor tier extends the Eclipse UI/workbench stack (MultiPageEditorPart, JFace TreeViewer, SWT,
+    org.eclipse.emf.edit.ui, org.eclipse.ui.ide) and can only be COMPILED and RUN inside an Eclipse/OSGi runtime — that
+    is the job of the Tycho bundle repository-rcp/org.eclipse.emf.examples.library.editor, and is the deeper RCP
+    integration this proof unblocks. So the generated sources are NOT added as a compile root (addCompileSourceRoot=false)
+    and nothing here is compiled; an ExtendedLibraryEditorGenerationTest asserts the generator produced the full
+    presentation package. With this, all three EMF tiers — Model, Edit, Editor — generate from one .genmodel in a plain
+    Maven build with no Eclipse/Tycho/p2. See docs/design/emf-goldenpaths-sample.md §Option 1.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Generate the EDITOR tier from extlibrary.genmodel (projectTypes=EDITOR) into
+           target/generated-sources/emf-editor. GENERATE-ONLY: addCompileSourceRoot=false, because the Editor tier
+           depends on the Eclipse UI/workbench stack + native SWT and compiles only inside an Eclipse/OSGi runtime
+           (the repository-rcp .editor bundle, built with Tycho). The point of this module is to prove the *generator*
+           emits the Editor tier off a plain-Maven, JDK-only build — the third and last tier the plugin drives from the
+           one genmodel — not to compile UI code a JDK classpath cannot see. The Extended Library Editor tier carries no
+           @generated NOT, so there is nothing for JMerge to preserve; it regenerates cleanly on every build. -->
+      <plugin>
+        <groupId>com.humanfactor.emf</groupId>
+        <artifactId>emf-codegen-maven-plugin</artifactId>
+        <version>4.2.0-SNAPSHOT</version>
+        <executions>
+          <execution>
+            <id>generate-extlibrary-editor</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>generate</goal>
+            </goals>
+            <configuration>
+              <genmodel>${project.basedir}/../vellum-sdk-emf-sample-model/src/main/resources/model/extlibrary.genmodel</genmodel>
+              <projectTypes>EDITOR</projectTypes>
+              <addCompileSourceRoot>false</addCompileSourceRoot>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

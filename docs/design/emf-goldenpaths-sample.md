@@ -53,6 +53,19 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   framework instantiates it; no `Platform` runs here), not shipped, and not transitive — the single OSGi seam the
   Editor/RCP integration will build on. The Tycho/OSGi bundle `repository-rcp/org.eclipse.emf.examples.library.edit`
   remains the RCP-side copy.
+- **[`vellum-sdk-emf-sample-editor`](../../vellum-sdk-emf-sample-editor/)** — the generated **EDITOR tier**
+  (`org.eclipse.emf.examples.extlibrary.presentation`: `EXTLibraryEditor`, `EXTLibraryActionBarContributor`,
+  `EXTLibraryModelWizard`, `EXTLibraryEditorPlugin`), from the *same* `.genmodel` (`projectTypes=EDITOR`). This closes
+  the three-tier proof — Model, Edit, **and Editor** all generate from one genmodel in a plain-Maven, JDK-only build. It
+  is deliberately **generate-only**: the Editor tier extends the Eclipse UI/workbench stack (`MultiPageEditorPart`, JFace
+  `TreeViewer`, SWT, `org.eclipse.emf.edit.ui`, `org.eclipse.ui.ide`) and can only be **compiled and run inside an
+  Eclipse/OSGi runtime** — the job of the Tycho bundle `repository-rcp/org.eclipse.emf.examples.library.editor`, and the
+  deeper RCP integration this whole proof unblocks. So the generated sources are not added as a compile root
+  (`addCompileSourceRoot=false`) and nothing is compiled here; a 4-test `ExtendedLibraryEditorGenerationTest` reads the
+  generated source text — asserting the full `presentation` package, the `@generated` markers, the editor runtime
+  resources (`plugin.properties` + wizard icons), and that the generated type set **matches the RCP bundle's** editor
+  sources (a generation-fidelity check against its compile+run home). Like the EDIT tier it carries no `@generated NOT`,
+  so it regenerates cleanly on every build.
 - **[`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/)** — the narrated
   `ExtendedLibraryGoldenPathsTour` (**Option B1**), with its README as the literate companion (a lighter B4). Every
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
@@ -256,8 +269,11 @@ the model module registers `EXTLibraryPackage.eINSTANCE` and the mapper does the
 **EDIT tier** (`vellum-sdk-emf-sample-edit`, `projectTypes=EDIT`) from the same `.genmodel`: because that tier has no
 `@generated NOT`, it generates cleanly into `target/` with nothing checked in — the clean counterpart to the Model
 tier's in-place JMerge. The one remaining wrinkle is the generated `*EditPlugin`'s OSGi `Implementation` inner class,
-which needs `org.eclipse.core.runtime` at `provided` scope (dead code standalone). The Editor tier is next, and is where
-that OSGi seam stops being incidental.
+which needs `org.eclipse.core.runtime` at `provided` scope (dead code standalone). The **EDITOR tier**
+(`vellum-sdk-emf-sample-editor`, `projectTypes=EDITOR`) then completes the set — all three tiers generate from one
+`.genmodel` off a plain-Maven build — but generate-only: the Editor's UI/workbench code compiles and runs only in the
+Tycho RCP `.editor` bundle, so this module generates and verifies the sources without compiling them. That is the point
+where the OSGi seam stops being incidental, and it is exactly the deeper RCP integration this proof unblocks.
 
 ## Option 2 — packaging the sample
 

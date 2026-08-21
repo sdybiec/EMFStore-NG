@@ -36,6 +36,7 @@
     <module>repository-clientkit-samples</module>
     <module>vellum-sdk-emf-sample-model</module>
     <module>vellum-sdk-emf-sample-edit</module>
+    <module>vellum-sdk-emf-sample-editor</module>
     <module>vellum-sdk-emf-sample</module>
     <module>vellum-sdk-emf-goldenpaths-sample</module>
     <module>repository-clientkit-testkit</module>
