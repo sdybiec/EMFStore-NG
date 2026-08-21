@@ -354,6 +354,40 @@ presence.<span class="kw">onChange</span>(() -> ui.async(this::<span class="kw">
         element level in the shell; the SDK also carries character-level cursors (<code>cursorsAt</code>) for a
         text-capable editor to render remote carets, which this tree editor does not need.</p>
     </div>
+
+    <h3><span style="font-family:'IBM Plex Mono',monospace;font-size:0.78rem;font-weight:600;color:var(--seam)">4b</span> &nbsp;Two concurrency models: optimistic <em>and</em> pessimistic sync</h3>
+    <p class="lede">Commit and Update are the <em>optimistic</em> verbs — push, pull, and reconcile after the fact
+      (feature&nbsp;4's interactive merge is the reconcile step). The Vellum menu now also carries the <em>pessimistic</em>
+      verb, <b>Sync</b> (spec §7.3): a server-<b>locked</b> update-then-commit in one atomic step, so no other writer can
+      interleave between the pull and the push. It is the SDK's <code>SynchronizationController.sync(log)</code> /
+      <code>SyncGateway.sync</code>, surfaced through the same connection seam.</p>
+    <figure>
+      <div class="code"><span class="cap">VellumConnection.sync — locked update-then-commit</span><pre><span class="cm">// The pessimistic verb sits beside the optimistic commit/update on the same seam.</span>
+<span class="ty">SyncOutcome</span> <span class="kw">sync</span>(<span class="ty">ProjectSpaceView</span> project, <span class="ty">String</span> message);   <span class="cm">// SYNCED | MERGED | CONFLICT | LOCKED | …</span>
+
+<span class="cm">// In-memory stand-in — the shape a real SynchronizationController.sync has over the</span>
+<span class="cm">// server's acquireLock/releaseLock: hold the lock across the whole round.</span>
+<span class="ty">String</span> token = server.<span class="em">acquireLock</span>(projectId, clientId);
+<span class="kw">if</span> (token == <span class="kw">null</span>) <span class="kw">return</span> <span class="kw">new</span> <span class="ty">SyncOutcome</span>(LOCKED, …);       <span class="cm">// another client holds it</span>
+<span class="kw">try</span> {
+    <span class="ty">UpdateOutcome</span> pulled = <span class="kw">update</span>(project);                  <span class="cm">// clean/auto-merge only…</span>
+    <span class="kw">if</span> (pulled.conflict() != <span class="kw">null</span>) <span class="kw">return</span> <span class="ty">SyncOutcome</span>(CONFLICT); <span class="cm">// …abort on a hard conflict (no merge)</span>
+    <span class="ty">CommitOutcome</span> committed = <span class="kw">commit</span>(project, message);        <span class="cm">// our own commit, allowed under the held lock</span>
+    <span class="kw">return</span> <span class="kw">new</span> <span class="ty">SyncOutcome</span>(pulled.applied() &gt; 0 ? MERGED : SYNCED, …);
+} <span class="kw">finally</span> { server.<span class="em">releaseLock</span>(projectId, token); }        <span class="cm">// always release</span></pre></div>
+      <figcaption>The in-memory <code>InMemoryVellumServer</code> gains a per-project exclusive lock and a lock-aware
+        commit that rejects a <em>competing</em> writer while it is held — the minimum needed to show the pessimistic
+        guarantee. Like the SDK's abort-only <code>sync(log)</code>, a hard conflict aborts (releasing the lock) rather
+        than holding a fleet-wide lock across a user prompt: resolve with Update, then re-Sync.</figcaption>
+    </figure>
+    <div class="callout build">
+      <span class="tag">Status — wired, tested, and shown</span>
+      <p>Three SWT smoke tests pin the behaviour: a single client's Sync lands its pending edit under the lock
+        (<code>SYNCED</code>); while another client holds the lock, both Sync <em>and</em> an optimistic Commit are
+        refused (<code>LOCKED</code>) until it is released; and a hard conflict aborts the Sync, leaving the local edit
+        pending and the lock released (<code>CONFLICT</code>). A live xvfb capture shows the Vellum menu with
+        <b>Sync&nbsp;(locked)</b> below the optimistic Commit/Update pair. Full <code>-Pswt</code> suite green.</p>
+    </div>
   </section>
 
   <section>
@@ -386,9 +420,10 @@ presence.<span class="kw">onChange</span>(() -> ui.async(this::<span class="kw">
         <code>suspend()/resume()</code> exactly for this; <code>ProjectSpace.canonizePending()</code> is the safety net
         that annihilates adjacent inverse pairs.</li>
       <li><b>"Save" is not persistence.</b> Edits are durable in the pending log the instant they're recorded. Save = a
-        no-op (or <code>WorkspaceView.persist()</code>); the network verbs are <strong>Commit</strong> (push) and
-        <strong>Update</strong> (pull). Design the File menu around that or users will distrust a Save that "does
-        nothing."</li>
+        no-op (or <code>WorkspaceView.persist()</code>); the network verbs are <strong>Commit</strong> (push),
+        <strong>Update</strong> (pull), and — for callers that want a locked, atomic round — <strong>Sync</strong> (the
+        pessimistic update-then-commit, §4b). Design the File/Vellum menus around that or users will distrust a Save that
+        "does nothing."</li>
       <li><b>SWT + the p2-only EMF UI are the packaging wrinkles</b>, and both are tractable. JFace is portable; SWT
         ships as a platform-specific fragment resolved via OS-activated profiles (<code>gtk.linux.x86_64</code> /
         <code>cocoa.macosx.*</code> / <code>win32.*</code>) — exclude JFace's broken <code>org.eclipse.swt</code>
