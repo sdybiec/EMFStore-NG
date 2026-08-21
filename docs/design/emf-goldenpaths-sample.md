@@ -273,7 +273,14 @@ which needs `org.eclipse.core.runtime` at `provided` scope (dead code standalone
 (`vellum-sdk-emf-sample-editor`, `projectTypes=EDITOR`) then completes the set — all three tiers generate from one
 `.genmodel` off a plain-Maven build — but generate-only: the Editor's UI/workbench code compiles and runs only in the
 Tycho RCP `.editor` bundle, so this module generates and verifies the sources without compiling them. That is the point
-where the OSGi seam stops being incidental, and it is exactly the deeper RCP integration this proof unblocks.
+where the OSGi seam stops being incidental, and it is exactly the deeper RCP integration this proof unblocks. That
+integration then landed on the generator side: the RCP `emf-codegen` harness (a bespoke ~100-line EMF `Generator`
+driver) was replaced by the **same `emf-codegen-maven-plugin`**, regenerating the `org.eclipse.emf.examples.library` /
+`.edit` / `.editor` bundles' Java **in place** (`mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources`)
+so JMerge preserves their `@generated NOT` edits (`Writer.getName`/`setName` and `Library.getStock`/`getBooks`) — one
+code generator now serves the whole repo, samples and RCP alike. The generated `EXTLibraryEditor` was already registered
+and opened live against the Vellum `ProjectSpace` (`ModelEditorOpener`; `GeneratedEditorOpenTest`), so this closed the
+loop from "the plugin can generate the Editor" to "the shipped RCP editor is produced by that plugin."
 
 ## Option 2 — packaging the sample
 

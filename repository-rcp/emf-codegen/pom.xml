@@ -4,15 +4,33 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <!-- Standalone EMF code-generation harness. NOT part of the Tycho reactor (no <parent>, not listed as a module):
-       it is a developer tool run on demand to (re)generate the org.eclipse.emf.examples.library model / .edit /
-       .editor bundles from model/extlibrary.genmodel, headlessly, without an Eclipse IDE. Run it with:
+  <!-- Standalone EMF code-generation harness for the RCP Extended Library bundles. NOT part of the Tycho reactor
+       (no <parent>, not listed as a module): a developer tool run on demand to (re)generate the
+       org.eclipse.emf.examples.library / .edit / .editor bundles from model/extlibrary.genmodel, headlessly, without
+       an Eclipse IDE.
 
-         mvn -f repository-rcp/emf-codegen/pom.xml -q compile exec:java
+       It now drives the SAME generator the plain-Maven sample tiers use — emf-codegen-maven-plugin
+       (com.humanfactor.emf, from the EMF-Model-Evolution project) — instead of a hand-rolled EMF Generator harness, so
+       there is one code generator across the whole repo. Run it with:
 
-       It writes the three generated bundles under repository-rcp/ (the platform-resource map points each generated
-       project name at its sibling directory). codegen.ecore 2.38.x matches the Eclipse 2025-09 target's EMF era, so
-       the emitted code is idiomatic to the EMF the workbench actually runs against. -->
+         mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources
+
+       What it regenerates, and what it leaves alone:
+         * JAVA sources are regenerated IN PLACE into each bundle's src/ (projectTypes=MODEL,EDIT,EDITOR pointed at the
+           three sibling bundles). Generating in place is what lets JMerge preserve the classic example's @generated NOT
+           hand edits — Writer.getName/setName and Library.getStock/getBooks (the stock<->books subset sync) — exactly
+           as the in-place sample-model tier does. A clean/staging output would revert them to plain generated bodies.
+         * The plugin also emits OSGi descriptors (plugin.xml, plugin.properties, build.properties, MANIFEST.MF, icons)
+           flattened into the output dir; those are NOT the bundle-root layout OSGi needs, and the bundles already carry
+           correct, committed descriptors at their roots (MANIFEST.MF and plugin.xml are byte-identical to what the
+           generator emits). So the emf-regen profile's clean step discards the plugin's stray descriptor copies from
+           src/ after generation, leaving the committed bundle-root descriptors authoritative. They change only with
+           bundle identity or metamodel structure — refresh them by hand (or a full IDE "Generate ... Code") if that
+           ever happens; the day-to-day regen is the Java.
+
+       The generator is pinned to codegen.ecore 2.38 (matching the workbench's EMF era and the previous harness), so
+       the regenerated Java matches the committed bundles except for one stable, warning-level unused import JMerge adds
+       to LibraryImpl — see the note on the plugin dependency override below. -->
   <groupId>com.vellum.tools</groupId>
   <artifactId>emf-codegen</artifactId>
   <version>0.1.0-SNAPSHOT</version>
@@ -23,41 +41,97 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <emf.codegen.version>2.38.0</emf.codegen.version>
-    <jdt.core.version>3.38.0</jdt.core.version>
-    <!-- Inputs / outputs, overridable on the command line with -Dextlib.genmodel / -Dextlib.outputRoot. -->
+    <!-- Inputs / outputs, overridable on the command line. -->
     <extlib.genmodel>${project.basedir}/../org.eclipse.emf.examples.library/model/extlibrary.genmodel</extlib.genmodel>
-    <extlib.outputRoot>${project.basedir}/..</extlib.outputRoot>
+    <extlib.model.src>${project.basedir}/../org.eclipse.emf.examples.library/src</extlib.model.src>
+    <extlib.edit.src>${project.basedir}/../org.eclipse.emf.examples.library.edit/src</extlib.edit.src>
+    <extlib.editor.src>${project.basedir}/../org.eclipse.emf.examples.library.editor/src</extlib.editor.src>
   </properties>
 
-  <dependencies>
-    <dependency>
-      <groupId>org.eclipse.emf</groupId>
-      <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
-      <version>${emf.codegen.version}</version>
-    </dependency>
-    <!-- JMerge (used by the generator to format/merge emitted Java) needs the JDT AST facade. -->
-    <dependency>
-      <groupId>org.eclipse.jdt</groupId>
-      <artifactId>org.eclipse.jdt.core</artifactId>
-      <version>${jdt.core.version}</version>
-    </dependency>
-  </dependencies>
+  <profiles>
+    <!-- Opt-in regeneration. Ordinary builds (and this module never being in a reactor) do nothing; only an explicit
+         `-Pemf-regen generate-sources` rewrites the bundles' Java. -->
+    <profile>
+      <id>emf-regen</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.humanfactor.emf</groupId>
+            <artifactId>emf-codegen-maven-plugin</artifactId>
+            <version>4.2.0-SNAPSHOT</version>
+            <!-- Pin the code generator to codegen.ecore 2.38 (what the previous harness used, and the EMF era of the
+                 Eclipse 2025-09 target the workbench runs against), overriding the plugin's default 2.35 so the emitted
+                 code stays idiomatic to the EMF the workbench actually compiles and runs against. codegen.ecore 2.38
+                 accepts org.eclipse.emf.codegen [2.23,3.0), so the plugin's own codegen 2.23 stays.
 
-  <build>
-    <plugins>
-      <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>exec-maven-plugin</artifactId>
-        <version>3.5.0</version>
-        <configuration>
-          <mainClass>com.vellum.tools.emfcodegen.ExtLibraryGenerator</mainClass>
-          <arguments>
-            <argument>${extlib.genmodel}</argument>
-            <argument>${extlib.outputRoot}</argument>
-          </arguments>
-        </configuration>
-      </plugin>
-    </plugins>
-  </build>
+                 With this pin the regenerated Java matches the committed bundles exactly, with ONE stable exception:
+                 LibraryImpl gains an unused `import ...EObjectResolvingEList`. That is the plugin's JMerge doing an
+                 ADDITIVE import merge — the generator computes the import for the default getBooks (which would use
+                 EObjectResolvingEList) and JMerge keeps it even though the @generated NOT getBooks uses EObjectEList
+                 instead; it is not a codegen-version effect (2.35 and 2.38 both do it) and the previous bespoke harness
+                 happened to prune it. It is warning-level only (the bundle's JDT prefs do not raise unused-import to an
+                 error, and the RCP build sets no -Werror/failOnWarning), compiles identically, and the regen is
+                 idempotent once committed. -->
+            <dependencies>
+              <dependency>
+                <groupId>org.eclipse.emf</groupId>
+                <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
+                <version>2.38.0</version>
+              </dependency>
+            </dependencies>
+            <executions>
+              <execution>
+                <id>regenerate-extlibrary-bundles</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate</goal>
+                </goals>
+                <configuration>
+                  <genmodel>${extlib.genmodel}</genmodel>
+                  <projectTypes>MODEL,EDIT,EDITOR</projectTypes>
+                  <!-- In place into each bundle's src/, so JMerge merges into the files that hold the @generated NOT
+                       edits and preserves them. -->
+                  <outputDirectory>${extlib.model.src}</outputDirectory>
+                  <editOutputDirectory>${extlib.edit.src}</editOutputDirectory>
+                  <editorOutputDirectory>${extlib.editor.src}</editorOutputDirectory>
+                  <addCompileSourceRoot>false</addCompileSourceRoot>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <!-- Discard the plugin's flattened OSGi descriptor copies from src/ (the bundles keep their committed
+               bundle-root descriptors; see the header). Core plugin, so this stays offline-friendly. -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-clean-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>strip-stray-descriptors-from-src</id>
+                <!-- Same phase as generation; declared after the codegen plugin so it runs second, pruning the stray
+                     descriptor copies a single `-Pemf-regen generate-sources` invocation just produced. -->
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>clean</goal>
+                </goals>
+                <configuration>
+                  <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                  <filesets>
+                    <fileset><directory>${extlib.model.src}</directory>
+                      <includes><include>plugin.xml</include><include>plugin.properties</include><include>build.properties</include><include>.api_filters</include><include>META-INF/**</include><include>icons/**</include></includes>
+                    </fileset>
+                    <fileset><directory>${extlib.edit.src}</directory>
+                      <includes><include>plugin.xml</include><include>plugin.properties</include><include>build.properties</include><include>.api_filters</include><include>META-INF/**</include><include>icons/**</include></includes>
+                    </fileset>
+                    <fileset><directory>${extlib.editor.src}</directory>
+                      <includes><include>plugin.xml</include><include>plugin.properties</include><include>build.properties</include><include>.api_filters</include><include>META-INF/**</include><include>icons/**</include></includes>
+                    </fileset>
+                  </filesets>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
