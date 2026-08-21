@@ -42,12 +42,19 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
 - **[`vellum-sdk-emf-sample-edit`](../../vellum-sdk-emf-sample-edit/)** — the generated **EDIT tier**
   (`org.eclipse.emf.examples.extlibrary.provider`: the `ItemProviderAdapterFactory` + one `ItemProvider` per class that
   give EMF.Edit its labels, icons, child descriptors and property sources). Generated from the *same* `extlibrary.genmodel`
-  (`projectTypes=EDIT`), it's the **clean half** of the contrast the Model module sets up: the Extended Library EDIT tier
-  carries **no `@generated NOT`** hand edits, so there is nothing for JMerge to preserve — generation runs into a throwaway
-  `target/generated-sources/emf-edit` on every build, that dir is a compile root, and **no generated Java is checked in**.
-  The generated `plugin.properties` + `icons/` ride along as jar-root resources (the standalone `EMFPlugin` resource
-  locator resolves them there), so `getText`/`getImage`/property display-names work outside OSGi — pinned by a 3-test
-  `ExtendedLibraryEditSmokeTest`. One honest edge: the generated `EXTLibraryEditPlugin` nests an
+  (`projectTypes=EDIT`), it follows the **same in-place, checked-in, JMerge-preserving** workflow as the Model tier: the
+  generated Java is source-controlled under `src/main/java` and regenerated in place, opt-in, via
+  `mvn -Pemf-regen generate-sources`, so `@generated NOT` hand edits survive. It carries one —
+  `WriterItemProvider.getText`, which renders a writer as `"<name> (Writer)"` instead of the stock `"Writer <name>"`, the
+  EDIT-tier counterpart to the Model tier's `@generated NOT` `Writer.getName` split — pinned by the smoke test so a regen
+  that dropped it fails the build. The generated `plugin.properties` + `icons/` are committed under `src/main/resources`
+  and ship at the jar root (the standalone `EMFPlugin` resource locator resolves them there), so
+  `getText`/`getImage`/property display-names work outside OSGi — pinned by a 4-test `ExtendedLibraryEditSmokeTest`. Two
+  wrinkles the Model tier doesn't have, both handled in the `emf-regen` profile: the EDIT generator flattens its non-Java
+  output (`plugin.properties`, `icons/`, and the OSGi descriptors `plugin.xml` / `MANIFEST.MF` / `build.properties`) into
+  the source dir, so a `maven-clean` step strips those stray copies back out of `src/main/java` after each regen, leaving
+  it pure Java (the committed `src/main/resources` copies stay authoritative). One honest edge: the generated
+  `EXTLibraryEditPlugin` nests an
   `Implementation extends EclipsePlugin`, whose supertype chain reaches `org.eclipse.core.runtime.Plugin`, so that one
   class needs `org.eclipse.core.runtime` at **`provided`** scope to compile. It is dead code standalone (only the OSGi
   framework instantiates it; no `Platform` runs here), not shipped, and not transitive — the single OSGi seam the
@@ -266,10 +273,13 @@ so the module generates **in place** over the committed `src/main/java` — JMer
 leaves the hand edit alone — rather than into a throwaway `target/` dir, where there would be nothing for JMerge to
 preserve. Regeneration is idempotent and opt-in (`mvn -Pemf-regen generate-sources`). Neither A1 nor A2 touches Vellum:
 the model module registers `EXTLibraryPackage.eINSTANCE` and the mapper does the rest. The A1 proof also enabled the
-**EDIT tier** (`vellum-sdk-emf-sample-edit`, `projectTypes=EDIT`) from the same `.genmodel`: because that tier has no
-`@generated NOT`, it generates cleanly into `target/` with nothing checked in — the clean counterpart to the Model
-tier's in-place JMerge. The one remaining wrinkle is the generated `*EditPlugin`'s OSGi `Implementation` inner class,
-which needs `org.eclipse.core.runtime` at `provided` scope (dead code standalone). The **EDITOR tier**
+**EDIT tier** (`vellum-sdk-emf-sample-edit`, `projectTypes=EDIT`) from the same `.genmodel`, generated **in place** over a
+committed `src/main/java` on the same opt-in `emf-regen` workflow, so its `@generated NOT` hand edit
+(`WriterItemProvider.getText`) survives regeneration just like the Model tier's; its `plugin.properties`/`icons/` are
+committed under `src/main/resources`, and a `maven-clean` step in the profile strips the generator's stray flattened
+copies of those (and the OSGi descriptors) back out of `src/main/java`. The one remaining wrinkle is the generated
+`*EditPlugin`'s OSGi `Implementation` inner class, which needs `org.eclipse.core.runtime` at `provided` scope (dead code
+standalone). The **EDITOR tier**
 (`vellum-sdk-emf-sample-editor`, `projectTypes=EDITOR`) then completes the set — all three tiers generate from one
 `.genmodel` off a plain-Maven build — but generate-only: the Editor's UI/workbench code compiles and runs only in the
 Tycho RCP `.editor` bundle, so this module generates and verifies the sources without compiling them. That is the point

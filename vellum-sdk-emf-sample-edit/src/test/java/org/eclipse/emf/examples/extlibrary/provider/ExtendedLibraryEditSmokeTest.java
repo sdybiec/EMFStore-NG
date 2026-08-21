@@ -29,8 +29,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Pins the generated EMF.Edit tier (org.eclipse.emf.examples.extlibrary.provider) as a plain-Maven, JDK-only,
  * Eclipse-runtime-free artifact. It proves the three things the EDIT tier exists to provide — labels, tree structure,
- * and property sources — resolve correctly outside OSGi, which in turn proves the generated plugin.properties and the
- * EMFPlugin resource locator are wired onto the classpath at the jar root (see the pom's {@code <resources>} block).
+ * and property sources — resolve correctly outside OSGi, which in turn proves the committed plugin.properties (under
+ * src/main/resources) and the EMFPlugin resource locator are wired onto the classpath at the jar root. It also pins the
+ * one {@code @generated NOT} hand edit the tier carries (WriterItemProvider.getText), so a regeneration that failed to
+ * preserve it would fail the build.
  */
 class ExtendedLibraryEditSmokeTest {
 
@@ -50,6 +52,20 @@ class ExtendedLibraryEditSmokeTest {
 
 		// getImage resolves icons/full/obj16/Library.gif through the same resource locator.
 		assertNotNull(labels.getImage(library), "adapter factory should supply an icon for Library");
+	}
+
+	@Test
+	void writerLabelKeepsTheGeneratedNotHandEdit() {
+		Writer writer = EXTLibraryFactory.eINSTANCE.createWriter();
+		writer.setName("Ada Lovelace");
+
+		IItemLabelProvider labels = (IItemLabelProvider) factory.adapt(writer, IItemLabelProvider.class);
+		assertNotNull(labels, "adapter factory should supply an IItemLabelProvider for Writer");
+
+		// WriterItemProvider.getText carries a @generated NOT hand edit: "<name> (<type>)" rather than the stock
+		// "<type> <name>". The _UI_Writer_type string still resolves from plugin.properties on the classpath, so this
+		// pins both the resource wiring and that the hand edit survives `mvn -Pemf-regen generate-sources`.
+		assertEquals("Ada Lovelace (Writer)", labels.getText(writer));
 	}
 
 	@Test
