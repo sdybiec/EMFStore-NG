@@ -6,6 +6,7 @@ import com.vellum.workbench.ui.session.WorkbenchContext;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,9 +29,26 @@ public final class WorkbenchContextTest {
         return new RepositorySession(null, null, null, null, new ClientSession(id), null);
     }
 
+    /**
+     * The context the live workbench (and its open SWTBot-driven views) is bound to. These tests share one product
+     * JVM with the SWTBot UI tests, and the Model Explorer / History views register their session listeners on — and
+     * cache the workspace of — whatever {@link WorkbenchContext} was installed when they were created. Swapping that
+     * process-wide context out from under them (as {@code install}/{@code reset} do) strands those open views on an
+     * abandoned context: they stop seeing the workspace the live tests publish and their trees go empty. So we snapshot
+     * the ambient context here and restore it in {@code @After}, leaving the shared locator exactly as we found it.
+     */
+    private WorkbenchContext ambient;
+
+    @Before
+    public void snapshotAmbientContext() {
+        ambient = WorkbenchSession.current();
+    }
+
     @After
-    public void detachLocator() {
-        WorkbenchSession.reset(); // never leave an installed context behind for the SWTBot tests
+    public void restoreAmbientContext() {
+        // Reinstall the context the live views are bound to, rather than nulling it (reset()) and letting the next
+        // access lazily create a *different* one that those views never observe.
+        WorkbenchSession.install(ambient);
     }
 
     @Test

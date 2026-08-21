@@ -21,15 +21,6 @@
 
   <name>Vellum Workbench (UI tests)</name>
 
-  <properties>
-    <!-- Opt-in for the live-UI SWTBot tests (WorkbenchBotTest reads the same-named system property). Off by default so
-         the ordinary build skips the workspace-backed tests; forwarded into the forked test JVM via argLine below,
-         since tycho-surefire does not propagate Maven -D properties to the launched product on its own. The live tests
-         currently pass one class at a time (see WorkbenchBotTest's "Known limitation"); run one with, e.g.,
-         `mvn -Ptycho verify -Dvellum.uitests.live=true -Dtest=OpenModelScenarioTest -DfailIfNoTests=false`. -->
-    <vellum.uitests.live>false</vellum.uitests.live>
-  </properties>
-
   <build>
     <plugins>
       <!--
@@ -81,7 +72,7 @@
             <include>**/*Test.java</include>
           </includes>
           <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
-          <argLine>-Xmx1024m -Dvellum.uitests.live=${vellum.uitests.live}</argLine>
+          <argLine>-Xmx1024m</argLine>
         </configuration>
       </plugin>
     </plugins>
