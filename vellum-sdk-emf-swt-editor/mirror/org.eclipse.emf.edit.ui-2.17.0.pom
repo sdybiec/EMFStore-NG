@@ -1,0 +1,15 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.eclipse.emf</groupId>
+  <artifactId>org.eclipse.emf.edit.ui</artifactId>
+  <version>2.17.0</version>
+  <description>Mirrored from Eclipse p2 (EMF 2.20 release, 2019). Curated POM. Not on Maven Central. Pairs with emf.edit 2.16.0.</description>
+  <dependencies>
+    <dependency><groupId>org.eclipse.emf</groupId><artifactId>org.eclipse.emf.edit</artifactId><version>2.16.0</version></dependency>
+    <dependency><groupId>org.eclipse.emf</groupId><artifactId>org.eclipse.emf.common.ui</artifactId><version>2.18.0</version></dependency>
+    <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.ui.views</artifactId><version>3.12.100</version></dependency>
+    <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.ui.workbench</artifactId><version>3.133.0</version></dependency>
+    <dependency><groupId>org.eclipse.platform</groupId><artifactId>org.eclipse.core.runtime</artifactId><version>3.31.100</version></dependency>
+  </dependencies>
+</project>

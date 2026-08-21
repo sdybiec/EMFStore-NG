@@ -58,27 +58,29 @@
       platform), so it is opt-in: `mvn -Pswt compile` adds the src/swt/java source root and the SWT/JFace/emf.edit.ui
       dependencies. The default build stays SWT-free and headless-testable (it needs none of this).
 
-      This module's view wraps org.eclipse.emf.edit's AdapterFactoryItemDelegator directly, so it needs only JFace + SWT
-      + emf.edit — NOT emf.edit.ui, which is p2-only (not on Maven Central). JFace and emf.edit resolve from Maven; SWT
-      is a platform-specific fragment, so pick the one for your OS/arch: org.eclipse.swt.gtk.linux.x86_64 (below) /
-      cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64, usually one per OS-activated profile. JFace declares a
-      dependency on the org.eclipse.platform:org.eclipse.swt AGGREGATOR, whose POM is broken for Maven consumers (a
-      transitive dep with an unresolved ${osgi.platform} placeholder); exclude it and supply the real fragment instead.
+      The view uses org.eclipse.emf.edit.ui — AdapterFactoryContentProvider/LabelProvider (ItemProvider icons),
+      ExtendedPropertySheetPage (cell editors), and UndoAction/RedoAction. emf.edit.ui and its sibling emf.common.ui are
+      p2-only (not on Maven Central); mirror them from the Eclipse p2 site into the local repo with the emf-p2-mirror
+      tooling in the EMF-Model-Evolution project (or `mvn install:install-file` the p2 jars with a curated POM). This
+      module pins emf.edit.ui 2.17.0 / emf.common.ui 2.18.0 (EMF 2.20 release), which pair with the emf.edit 2.16.0 the
+      reactor already uses; edit.ui's remaining requirements — org.eclipse.ui.workbench / .ui.views / core.runtime —
+      resolve from Maven Central, as do JFace and the SWT fragment.
+
+      SWT is a platform-specific fragment: pick the one for your OS/arch — org.eclipse.swt.gtk.linux.x86_64 (below) /
+      cocoa.macosx.{x86_64,aarch64} / win32.win32.x86_64. JFace (and the Platform UI bundles) declare a dependency on
+      the org.eclipse.platform:org.eclipse.swt AGGREGATOR, whose POM is broken for Maven (a transitive dep with an
+      unresolved ${osgi.platform} placeholder) — it comes through as a harmless warning since the real fragment below
+      supplies the SWT classes.
     -->
     <profile>
       <id>swt</id>
       <dependencies>
+        <!-- p2-only, mirrored into the local repo (see the note above). Its curated POM pulls emf.common.ui + the
+             Platform UI bundles (ui.workbench, ui.views, core.runtime) it needs. -->
         <dependency>
-          <groupId>org.eclipse.platform</groupId>
-          <artifactId>org.eclipse.jface</artifactId>
-          <version>3.35.0</version>
-          <exclusions>
-            <!-- The broken SWT aggregator POM; we bring the platform fragment in directly below. -->
-            <exclusion>
-              <groupId>org.eclipse.platform</groupId>
-              <artifactId>org.eclipse.swt</artifactId>
-            </exclusion>
-          </exclusions>
+          <groupId>org.eclipse.emf</groupId>
+          <artifactId>org.eclipse.emf.edit.ui</artifactId>
+          <version>2.17.0</version>
         </dependency>
         <dependency>
           <groupId>org.eclipse.platform</groupId>

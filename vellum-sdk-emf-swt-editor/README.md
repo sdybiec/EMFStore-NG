@@ -22,11 +22,31 @@ pending log, that undo canonizes it away, and that `TimeTravel` round-trips.
 **Opt-in `swt` profile (`mvn -Pswt compile`) — the SWT UI binding (`src/swt/java`):**
 
 - `SwtUiExecutor` — the SDK `host.UiExecutor` over an SWT `Display`, the one threading funnel.
-- `VellumModelEditorView` — the JFace `TreeViewer` over a `VellumEmfEditingSession`: `AdapterFactoryContentProvider` /
-  `AdapterFactoryLabelProvider` render the ItemProviders (labels, icons, tree structure); a New Child context menu
-  drives edits through the session's command stack (so they land in the pending log and are undoable); and selection is
-  reported as a `ModelElementId` for per-element presence. Stock EMF.Edit — the same wiring the RCP
-  `ReflectiveModelEditor` does in a workbench part, in a plain `Composite`.
+- `VellumModelEditorView` — the JFace `TreeViewer` + property sheet over a `VellumEmfEditingSession`, built on
+  `org.eclipse.emf.edit.ui`: `AdapterFactoryContentProvider`/`AdapterFactoryLabelProvider` render the ItemProviders with
+  **icons**; `ExtendedPropertySheetPage` gives a property sheet with **cell editors**; `UndoAction`/`RedoAction` bind the
+  command stack; and a context menu runs **Cut/Copy/Paste/New Child/Delete** as EMF commands. Every edit flows through
+  the session's command stack, so it lands in the `ProjectSpace` pending log and is undoable; selection is reported as a
+  `ModelElementId` for per-element presence. The same wiring the RCP `ReflectiveModelEditor`/generated `EXTLibraryEditor`
+  do in a workbench part, in plain `Composite`s.
+
+### One-time setup: mirror the p2-only EMF UI bundles
+
+`org.eclipse.emf.edit.ui` and its sibling `org.eclipse.emf.common.ui` are **p2-only** — not on Maven Central. Before the
+first `-Pswt` build, mirror them into your local repo (version-matched to the reactor's `emf.edit` 2.16.0 — EMF 2.20):
+
+```sh
+./mirror/install-emf-ui.sh      # downloads the two p2 jars, installs them with curated POMs
+mvn -Pswt compile               # JFace + SWT fragment + Platform UI bundles resolve from Central
+```
+
+This is the same p2→Maven mechanism as the `emf-p2-mirror` tool in the EMF-Model-Evolution project (download each
+`plugins/<id>_<osgiVersion>.jar`, install with a curated POM), reduced to the two artifacts this module needs — that
+mirror is pinned to a newer EMF (2.46) whose `edit.ui` 2.27 would not pair with `emf.edit` 2.16.0. The curated POMs live
+in `mirror/`. Everything else — JFace, the OS-specific SWT fragment (`gtk.linux.x86_64` / `cocoa.macosx.*` / `win32.*`,
+one per OS-activated profile), and the Platform UI bundles (`ui.workbench`, `ui.views`, `core.runtime`) — resolves from
+Central; the pom excludes the broken `org.eclipse.swt` aggregator and supplies the fragment directly. Running the view
+(not just compiling) needs a display.
 
 The `swt` profile adds the `src/swt/java` source root and the JFace + SWT-fragment + `emf.edit` dependencies. It
 **compiles from Maven** — verified on Linux/GTK with `mvn -Pswt compile` (JFace `3.35.0`, `org.eclipse.swt.gtk.linux.x86_64`
