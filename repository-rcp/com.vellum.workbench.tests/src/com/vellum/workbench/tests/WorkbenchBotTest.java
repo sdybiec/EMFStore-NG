@@ -43,12 +43,20 @@ import org.junit.runner.RunWith;
  *
  * <p><b>Known limitation — run the live tests one class at a time.</b> With the flag on, each workspace-backed test
  * passes <em>in isolation</em> (e.g. {@code mvn -Ptycho verify -Dvellum.uitests.live=true -Dtest=OpenModelScenarioTest
- * -DfailIfNoTests=false}), but running the whole live set together in one product JVM does not yet go green: after the
- * first classes run, the shared workbench's views (Model Explorer / Model Repositories / History) stop reflecting the
- * workspace and session, and the later tests time out. It is a genuine suite-level view-refresh/isolation defect, not a
- * timeout or a stray-modal-shell (both ruled out), and {@code WorkbenchSession.setWorkspaceView} does not re-notify the
- * bound views, so a per-test workspace reset cannot fix it from the test side. Bringing the full live set green needs a
- * product-side rebind hook (or view disposal/recreation between classes) and is tracked as follow-up work.
+ * -DfailIfNoTests=false}), but running the whole live set together in one product JVM does not yet go green: the later
+ * tests time out because the Model Explorer / Model Repositories / History views stop reflecting the workspace.
+ *
+ * <p>The precise, verified cause (via reflective diagnostics on the failing runs): the Model Explorer's bound {@code
+ * model} field is a <em>different, empty</em> {@link WorkspaceView} instance from the one the session hands out
+ * ({@code viewModelSame=false, viewModelProjects=0} while {@code WorkbenchSession.workspaceView()} has ~N projects), so
+ * its {@code StackLayout} shows the empty-state pane and SWTBot never finds a visible tree. Two {@code WorkspaceView}
+ * instances for the same instance area come to exist and the view latches onto the abandoned one. Ruled out as fixes
+ * (each verified not to change the failure): raising the SWTBot timeout to 20s; force-closing stray/modal shells;
+ * a per-test fresh-workspace + session reset; re-publishing the current workspace to re-fire the session listeners
+ * ({@code setWorkspaceView} <em>does</em> notify — {@code WorkbenchContext.setWorkspaceView} calls its listeners); and
+ * making {@code WorkbenchAdvisor.postStartup} idempotent so it cannot clobber an already-loaded workspace. The visible
+ * view simply does not rebind onto the current workspace, which points at a view-lifecycle interaction across
+ * {@code bot.resetWorkbench()} boundaries that needs interactive RCP debugging to resolve — tracked as follow-up.
  */
 @RunWith(SWTBotJunit4ClassRunner.class)
 public abstract class WorkbenchBotTest {
