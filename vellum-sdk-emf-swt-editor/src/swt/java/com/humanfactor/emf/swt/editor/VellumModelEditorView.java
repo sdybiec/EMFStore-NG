@@ -2,23 +2,12 @@ package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.model.ModelElementId;
 
-import java.util.Collection;
-import java.util.Collections;
 import java.util.function.Consumer;
 
-import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.edit.command.CopyToClipboardCommand;
-import org.eclipse.emf.edit.command.CreateChildCommand;
-import org.eclipse.emf.edit.command.CutToClipboardCommand;
-import org.eclipse.emf.edit.command.PasteFromClipboardCommand;
-import org.eclipse.emf.edit.command.RemoveCommand;
 import org.eclipse.emf.edit.command.SetCommand;
-import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
-import org.eclipse.emf.edit.provider.AdapterFactoryItemDelegator;
 import org.eclipse.emf.edit.provider.IItemPropertyDescriptor;
 import org.eclipse.emf.edit.provider.IItemPropertySource;
 import org.eclipse.emf.edit.ui.action.RedoAction;
@@ -26,10 +15,7 @@ import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 
-import org.eclipse.jface.action.Action;
-import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
-import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.EditingSupport;
@@ -48,9 +34,10 @@ import org.eclipse.swt.widgets.Menu;
 /**
  * The JFace {@link TreeViewer} + property table over a {@link VellumEmfEditingSession} — the SWT half of the editor,
  * compiled only under the {@code swt} profile (see the module pom). It uses {@code org.eclipse.emf.edit.ui} for the
- * tree — ItemProvider labels <em>and icons</em> ({@link AdapterFactoryLabelProvider}) — and ready-made
- * {@link UndoAction}/{@link RedoAction} bound to the command stack, alongside Cut/Copy/Paste/New Child run as EMF
- * commands. Every edit flows through the session's command stack, so it is recorded to the Vellum
+ * tree — ItemProvider labels <em>and icons</em> ({@link AdapterFactoryLabelProvider}) — and its context menu is built by
+ * {@link VellumEditingActions}, a workbench-free adaptation of EMF's generated {@code EditingDomainActionBarContributor}
+ * (New Child/New Sibling from the ItemProviders, plus the standard Cut/Copy/Paste/Delete/Undo/Redo actions). Every edit
+ * flows through the session's command stack, so it is recorded to the Vellum
  * {@link com.humanfactor.emf.repository.client.ProjectSpace} pending log and is undoable.
  *
  * <p><b>Property table (not {@code ExtendedPropertySheetPage}).</b> EMF.Edit's {@code ExtendedPropertySheetPage} is a
@@ -67,18 +54,15 @@ import org.eclipse.swt.widgets.Menu;
 public final class VellumModelEditorView {
 
     private final VellumEmfEditingSession session;
-    private final AdapterFactoryItemDelegator delegator; // renders New Child descriptor labels
 
     private TreeViewer viewer;
     private TableViewer propertyTable;
     private EObject propertyInput;
-    private UndoAction undoAction;
-    private RedoAction redoAction;
+    private VellumEditingActions editingActions;
     private Consumer<ModelElementId> onElementSelected = id -> { };
 
     public VellumModelEditorView(VellumEmfEditingSession session) {
         this.session = session;
-        this.delegator = new AdapterFactoryItemDelegator(session.adapterFactory());
     }
 
     /** Build the model tree in {@code parent}. The tree's root input is the {@code XMIResource}. */
@@ -89,8 +73,10 @@ public final class VellumModelEditorView {
         viewer.setUseHashlookup(true);
         viewer.setInput(session.resource());
 
-        undoAction = new UndoAction(session.editingDomain());
-        redoAction = new RedoAction(session.editingDomain());
+        // The EMF.Edit editing actions (New Child/Sibling, Cut/Copy/Paste/Delete, Undo/Redo) — the
+        // EditingDomainActionBarContributor pattern, de-workbenched. Bound to the tree so their state tracks selection.
+        editingActions = new VellumEditingActions(session.editingDomain());
+        editingActions.bindTo(viewer);
 
         // Repaint (and refresh action/property state) on any model change — local edits and applied remote updates.
         session.space().addChangeListener(this::onModelChangedAsync);
@@ -165,11 +151,16 @@ public final class VellumModelEditorView {
     }
 
     public UndoAction undoAction() {
-        return undoAction;
+        return editingActions.undo();
     }
 
     public RedoAction redoAction() {
-        return redoAction;
+        return editingActions.redo();
+    }
+
+    /** The EMF.Edit editing-action group backing the context menu (New Child/Sibling, Cut/Copy/Paste/Delete, Undo/Redo). */
+    VellumEditingActions editingActions() {
+        return editingActions;
     }
 
     /** Register a per-element presence sink; called with the selected element's id on every selection change. */
@@ -181,11 +172,8 @@ public final class VellumModelEditorView {
     public void refresh() {
         if (viewer != null && !viewer.getControl().isDisposed()) {
             viewer.refresh();
-            if (undoAction != null) {
-                undoAction.update();
-            }
-            if (redoAction != null) {
-                redoAction.update();
+            if (editingActions != null) {
+                editingActions.updateActionBars();
             }
         }
         if (propertyTable != null && !propertyTable.getControl().isDisposed()) {
@@ -210,57 +198,12 @@ public final class VellumModelEditorView {
         return id == null ? null : ModelElementId.fromString(id);
     }
 
-    private IStructuredSelection selection() {
-        return (IStructuredSelection) viewer.getSelection();
-    }
-
     private void installContextMenu() {
         MenuManager menuManager = new MenuManager("#PopupMenu");
-        menuManager.setRemoveAllWhenShown(true);
-        menuManager.addMenuListener(this::fillContextMenu);
+        menuManager.setRemoveAllWhenShown(true); // rebuild per popup, so the dynamic New Child/Sibling menus stay current
+        menuManager.addMenuListener(editingActions::fillContextMenu);
         Menu menu = menuManager.createContextMenu(viewer.getControl());
         viewer.getControl().setMenu(menu);
-    }
-
-    private void fillContextMenu(IMenuManager manager) {
-        AdapterFactoryEditingDomain domain = session.editingDomain();
-        IStructuredSelection selection = selection();
-        Object first = selection.getFirstElement();
-
-        if (first instanceof EObject owner) {
-            for (Object descriptor : domain.getNewChildDescriptors(owner, null)) {
-                manager.add(action("New " + delegator.getText(descriptor),
-                        CreateChildCommand.create(domain, owner, descriptor, Collections.singleton(owner))));
-            }
-            manager.add(new Separator());
-        }
-
-        Collection<?> selected = selection.toList();
-        manager.add(action("Cut", CutToClipboardCommand.create(domain, selected)));
-        manager.add(action("Copy", CopyToClipboardCommand.create(domain, selected)));
-        if (first instanceof EObject owner) {
-            manager.add(action("Paste", PasteFromClipboardCommand.create(domain, owner, null)));
-        }
-        manager.add(action("Delete", RemoveCommand.create(domain, selected)));
-        manager.add(new Separator());
-        manager.add(undoAction);
-        manager.add(redoAction);
-    }
-
-    /** A menu action that runs {@code command} on the session's command stack (recorded + undoable), then refreshes. */
-    private Action action(String label, Command command) {
-        return new Action(label) {
-            @Override
-            public boolean isEnabled() {
-                return command != null && command.canExecute();
-            }
-
-            @Override
-            public void run() {
-                session.commandStack().execute(command); // -> notification -> recorder -> ProjectSpace.record(op)
-                refresh();
-            }
-        };
     }
 
     /**
