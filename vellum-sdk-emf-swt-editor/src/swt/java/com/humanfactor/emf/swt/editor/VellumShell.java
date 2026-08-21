@@ -7,6 +7,8 @@ import com.humanfactor.emf.repository.model.Project;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -26,12 +28,18 @@ import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.TableViewer;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.CTabFolder;
+import org.eclipse.swt.custom.CTabFolder2Adapter;
+import org.eclipse.swt.custom.CTabFolderEvent;
+import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.custom.SashForm;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -44,26 +52,29 @@ import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Shell;
 
 /**
- * A minimal, RCP-like <em>plain SWT</em> application shell that hosts {@link VellumModelEditorView}, to demonstrate
- * integrating Vellum into a non-Eclipse SWT application (design note {@code docs/design/vellum-plain-swt.html},
- * "sample shell"). It reproduces only the four things an RCP {@code WorkbenchWindow} gives the editor and nothing else:
+ * A minimal, RCP-like <em>plain SWT</em> application shell that hosts {@link VellumModelEditorView} — the tabbed
+ * multi-editor variant (design note {@code docs/design/vellum-plain-swt.html}, "sample shell", Option B). It shows how
+ * to integrate Vellum into a non-Eclipse SWT app by reproducing only the four things an RCP {@code WorkbenchWindow}
+ * gives the editor:
  *
  * <ol>
- *   <li><b>a workspace navigator</b> — a {@link TableViewer} over {@link WorkspaceView#projects()} (LOCAL vs on-server,
- *       with a state badge); double-click opens a project;</li>
- *   <li><b>an editor area</b> — one {@link VellumModelEditorView} tree at a time (this is the single-editor variant;
- *       the upgrade to a tabbed multi-editor area only adds active-part tracking, nothing in the editor changes);</li>
- *   <li><b>a viewer area</b> — the active editor's property table (its {@code createPropertyTable}), which the editor
- *       already keeps in sync with its own tree selection, so no separate selection service is needed here;</li>
+ *   <li><b>a workspace navigator</b> — a {@link TableViewer} over {@link WorkspaceView#projects()} (name + a
+ *       LOCAL/on-server state badge); double-click opens a project into a tab (or re-selects its existing tab);</li>
+ *   <li><b>an editor area</b> — a {@link CTabFolder}, one closable tab per open project, each hosting a
+ *       {@link VellumModelEditorView} tree;</li>
+ *   <li><b>a shared viewer area</b> — one {@link VellumPropertySheet}, {@link VellumPropertySheet#setSource retargeted}
+ *       to the active tab's editor and driven by that editor's tree selection (the RCP "Properties view follows the
+ *       active part" behavior, done here with a small selection broker);</li>
  *   <li><b>a retargeted menu bar</b> — a dynamic <em>Model</em> menu filled from the active editor's
  *       {@link VellumEditingActions} (New Child/Sibling, Cut/Copy/Paste/Delete, Undo/Redo), plus a File menu whose
- *       Save/Close act on the Vellum {@code ProjectSpace} / {@link WorkspaceView}.</li>
+ *       Save/Close act on the active editor's {@code ProjectSpace} / the {@link WorkspaceView}.</li>
  * </ol>
  *
- * <p>The genuinely SWT-free parts of the shell — the one {@link com.humanfactor.emf.swt.editor.VellumEditorSession}
- * (workspace + open-editor map + {@code UiExecutor} + admission + auto-update reactions) and {@link SwtUiExecutor} —
- * are reused unchanged; this class is just the presentation frame and the wiring of open/save/close onto them.
- * Compiled only under the {@code swt} Maven profile.
+ * <p>The difference from the single-editor variant is exactly what the design note predicted: the editor and session
+ * classes are unchanged; this shell adds only <b>active-part tracking</b> — on tab switch it retargets the property
+ * sheet, the Model menu, and the window title to the newly active editor, and per-tab dirty state marks the tab title.
+ * The SWT-free {@link VellumEditorSession} and {@link SwtUiExecutor} are reused as-is. Compiled only under the
+ * {@code swt} Maven profile.
  */
 public final class VellumShell {
 
@@ -71,26 +82,27 @@ public final class VellumShell {
 
     private final VellumEditorSession session;
     private final EPackage metamodel;
+    private final VellumPropertySheet propertySheet = new VellumPropertySheet();
+    private final Map<String, EditorTab> tabs = new LinkedHashMap<>();
 
     private Shell shell;
     private TableViewer navigator;
-    private Composite editorArea;
-    private Composite viewerArea;
-
-    private String currentProjectId;
-    private VellumEmfEditingSession currentEditing;
-    private VellumModelEditorView currentView;
+    private CTabFolder tabFolder;
+    private VellumModelEditorView currentView; // the active tab's view, or null
 
     private final IAction saveAction = new Action("&Save") {
         @Override
         public void run() {
-            saveCurrent();
+            saveActive();
         }
     };
     private final IAction closeAction = new Action("&Close Model") {
         @Override
         public void run() {
-            closeCurrent();
+            EditorTab active = activeTab();
+            if (active != null) {
+                closeTab(active);
+            }
         }
     };
     private final IAction exitAction = new Action("E&xit") {
@@ -109,6 +121,10 @@ public final class VellumShell {
         closeAction.setEnabled(false);
     }
 
+    /** One open editor tab. */
+    private record EditorTab(String projectId, String baseName, CTabItem item,
+                             VellumModelEditorView view, VellumEmfEditingSession editing) { }
+
     // --- UI construction (separated from the event loop so a headless-under-xvfb test can drive it) -----------------
 
     /** Build the three panes and the menu bar into {@code parent} (whose Shell receives the menu bar). */
@@ -120,8 +136,23 @@ public final class VellumShell {
         createNavigator(main);
 
         SashForm right = new SashForm(main, SWT.VERTICAL);
-        editorArea = titledPane(right, "Model");
-        viewerArea = titledPane(right, "Properties");
+        Composite editorPane = titledPane(right, "Editors");
+        tabFolder = new CTabFolder(editorPane, SWT.BORDER | SWT.CLOSE);
+        tabFolder.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onActiveTabChanged()));
+        tabFolder.addCTabFolder2Listener(new CTabFolder2Adapter() {
+            @Override
+            public void close(CTabFolderEvent event) {
+                EditorTab tab = tabByItem((CTabItem) event.item);
+                if (tab != null) {
+                    tabs.remove(tab.projectId());
+                }
+                // let the default disposal proceed, then recompute the active editor
+                tabFolder.getDisplay().asyncExec(VellumShell.this::onActiveTabChanged);
+            }
+        });
+
+        Composite viewerPane = titledPane(right, "Properties");
+        propertySheet.createControl(viewerPane);
         right.setWeights(new int[] {68, 32});
 
         main.setWeights(new int[] {24, 76});
@@ -132,17 +163,7 @@ public final class VellumShell {
     }
 
     private void createNavigator(Composite parent) {
-        Composite pane = new Composite(parent, SWT.NONE);
-        GridLayout layout = new GridLayout(1, false);
-        layout.marginWidth = 0;
-        layout.marginHeight = 0;
-        layout.verticalSpacing = 0;
-        pane.setLayout(layout);
-
-        Label header = new Label(pane, SWT.NONE);
-        header.setText("  Workspace");
-        header.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-
+        Composite pane = paneWithHeader(parent, "Workspace");
         navigator = new TableViewer(pane, SWT.BORDER | SWT.FULL_SELECTION);
         navigator.getControl().setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         navigator.setContentProvider(ArrayContentProvider.getInstance());
@@ -163,21 +184,24 @@ public final class VellumShell {
     }
 
     private static Composite titledPane(Composite parent, String title) {
+        Composite pane = paneWithHeader(parent, title);
+        Composite content = new Composite(pane, SWT.NONE);
+        content.setLayout(new FillLayout());
+        content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+        return content;
+    }
+
+    private static Composite paneWithHeader(Composite parent, String title) {
         Composite pane = new Composite(parent, SWT.NONE);
         GridLayout layout = new GridLayout(1, false);
         layout.marginWidth = 0;
         layout.marginHeight = 0;
         layout.verticalSpacing = 0;
         pane.setLayout(layout);
-
         Label header = new Label(pane, SWT.NONE);
         header.setText("  " + title);
         header.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
-
-        Composite content = new Composite(pane, SWT.NONE);
-        content.setLayout(new FillLayout());
-        content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
-        return content;
+        return pane;
     }
 
     private void buildMenuBar() {
@@ -190,17 +214,14 @@ public final class VellumShell {
         file.add(exitAction);
         bar.add(file);
 
-        // The retargeted editing menu: filled on demand from the active editor's VellumEditingActions — the
-        // de-workbenched EditingDomainActionBarContributor. This is the "menus follow the active editor" behavior RCP
-        // gives you for free; here it is one menu listener.
+        // The retargeted editing menu: filled on demand from the active editor's VellumEditingActions.
         MenuManager model = new MenuManager("&Model");
         model.setRemoveAllWhenShown(true);
         model.addMenuListener(this::fillModelMenu);
-        fillModelMenu(model); // seed so the bar item renders before its first show; refilled on every show
+        fillModelMenu(model); // seed so the bar item renders before its first show
         bar.add(model);
 
-        Menu menuBar = bar.createMenuBar((Decorations) shell);
-        shell.setMenuBar(menuBar);
+        shell.setMenuBar(bar.createMenuBar((Decorations) shell));
     }
 
     private void fillModelMenu(IMenuManager manager) {
@@ -213,78 +234,124 @@ public final class VellumShell {
         }
     }
 
-    // --- open / save / close over the Vellum SDK --------------------------------------------------------------------
+    // --- open / active-part tracking / save / close over the Vellum SDK ---------------------------------------------
 
-    /** Open a project's model in the editor area (single-editor: replaces whatever was open). */
+    /** Open a project's model in a new editor tab, or re-select its tab if already open. */
     public void openProject(ProjectSpaceView project) {
-        if (project.projectId().equals(currentProjectId)) {
-            return; // already the active editor
+        EditorTab existing = tabs.get(project.projectId());
+        if (existing != null) {
+            tabFolder.setSelection(existing.item());
+            onActiveTabChanged();
+            return;
         }
-        currentEditing = session.editorFor(project, metamodel); // cached per project in VellumEditorSession
-        currentProjectId = project.projectId();
-        currentView = new VellumModelEditorView(currentEditing);
 
-        disposeChildren(editorArea);
-        disposeChildren(viewerArea);
-        currentView.createTree(editorArea);
-        currentView.createPropertyTable(viewerArea);
-        editorArea.layout();
-        viewerArea.layout();
+        VellumEmfEditingSession editing = session.editorFor(project, metamodel); // cached per project
+        VellumModelEditorView view = new VellumModelEditorView(editing);
 
-        // Title dirty marker follows the ProjectSpace pending log, marshalled onto the UI thread.
-        currentEditing.space().addChangeListener(() -> session.ui().async(this::updateTitle));
+        CTabItem item = new CTabItem(tabFolder, SWT.NONE);
+        item.setText(project.localName());
+        Composite content = new Composite(tabFolder, SWT.NONE);
+        content.setLayout(new FillLayout());
+        view.createTree(content);
+        item.setControl(content);
 
-        saveAction.setEnabled(true);
-        closeAction.setEnabled(true);
+        EditorTab tab = new EditorTab(project.projectId(), project.localName(), item, view, editing);
+        tabs.put(project.projectId(), tab);
+
+        // Selection broker: the active tab's tree selection drives the one shared property sheet.
+        view.viewer().addSelectionChangedListener(event -> {
+            if (isActive(tab)) {
+                propertySheet.setInput(firstEObject(event.getSelection()));
+            }
+        });
+        // Per-tab dirty marker (and the window title when active), marshalled onto the UI thread.
+        editing.space().addChangeListener(() -> session.ui().async(() -> onDirtyChanged(tab)));
+
+        tabFolder.setSelection(item);
+        onActiveTabChanged();
+    }
+
+    /** Retarget the shared property sheet, the Model menu, the enablement, and the title to the active tab. */
+    private void onActiveTabChanged() {
+        EditorTab tab = activeTab();
+        currentView = tab == null ? null : tab.view();
+        if (tab == null) {
+            propertySheet.setSource(null, null);
+            propertySheet.setInput(null);
+        } else {
+            propertySheet.setSource(tab.editing().adapterFactory(), tab.editing().editingDomain());
+            propertySheet.setInput(firstEObject(tab.view().viewer().getSelection()));
+        }
+        saveAction.setEnabled(tab != null);
+        closeAction.setEnabled(tab != null);
         updateTitle();
     }
 
-    private void saveCurrent() {
-        if (currentEditing == null) {
+    private void saveActive() {
+        EditorTab tab = activeTab();
+        if (tab == null) {
             return;
         }
-        currentEditing.space().canonizePending(); // collapse the pending operations into their canonical form
-        session.workspace().persist();             // checkpoint the workspace + project state to disk
-        updateTitle();
+        tab.editing().space().canonizePending(); // collapse pending operations into canonical form
+        session.workspace().persist();            // checkpoint workspace + project state
+        onDirtyChanged(tab);
     }
 
-    private void closeCurrent() {
-        if (currentEditing == null) {
+    private void closeTab(EditorTab tab) {
+        tabs.remove(tab.projectId());
+        if (tab.item() != null && !tab.item().isDisposed()) {
+            tab.item().dispose(); // disposes the tab's control (and the editor tree) too
+        }
+        onActiveTabChanged();
+    }
+
+    private void onDirtyChanged(EditorTab tab) {
+        if (tab.item().isDisposed()) {
             return;
         }
-        disposeChildren(editorArea);
-        disposeChildren(viewerArea);
-        editorArea.layout();
-        viewerArea.layout();
-        currentEditing = null;
-        currentView = null;
-        currentProjectId = null;
-        saveAction.setEnabled(false);
-        closeAction.setEnabled(false);
-        updateTitle();
+        boolean dirty = tab.editing().space().hasPendingOperations();
+        tab.item().setText(tab.baseName() + (dirty ? " *" : ""));
+        if (isActive(tab)) {
+            updateTitle();
+        }
     }
 
     private void updateTitle() {
         if (shell == null || shell.isDisposed()) {
             return;
         }
+        EditorTab tab = activeTab();
         StringBuilder title = new StringBuilder(TITLE);
-        if (currentProjectId != null && currentEditing != null) {
-            String name = session.workspace().projects().stream()
-                    .filter(p -> p.projectId().equals(currentProjectId))
-                    .map(ProjectSpaceView::localName).findFirst().orElse(currentProjectId);
-            title.append("  —  ").append(name);
-            if (currentEditing.space().hasPendingOperations()) {
+        if (tab != null) {
+            title.append("  —  ").append(tab.baseName());
+            if (tab.editing().space().hasPendingOperations()) {
                 title.append(" *");
             }
         }
         shell.setText(title.toString());
     }
 
-    private static void disposeChildren(Composite composite) {
-        for (Control child : composite.getChildren()) {
-            child.dispose();
+    private EditorTab activeTab() {
+        return tabFolder == null ? null : tabByItem(tabFolder.getSelection());
+    }
+
+    private boolean isActive(EditorTab tab) {
+        return tabFolder != null && tabFolder.getSelection() == tab.item();
+    }
+
+    private EditorTab tabByItem(CTabItem item) {
+        if (item == null) {
+            return null;
         }
+        return tabs.values().stream().filter(t -> t.item() == item).findFirst().orElse(null);
+    }
+
+    private static EObject firstEObject(ISelection selection) {
+        if (selection instanceof IStructuredSelection structured
+                && structured.getFirstElement() instanceof EObject element) {
+            return element;
+        }
+        return null;
     }
 
     // --- test hooks -------------------------------------------------------------------------------------------------
@@ -293,12 +360,23 @@ public final class VellumShell {
         return navigator;
     }
 
+    CTabFolder tabFolder() {
+        return tabFolder;
+    }
+
     VellumModelEditorView currentView() {
         return currentView;
     }
 
-    Composite editorArea() {
-        return editorArea;
+    VellumPropertySheet propertySheet() {
+        return propertySheet;
+    }
+
+    void closeActiveEditor() {
+        EditorTab active = activeTab();
+        if (active != null) {
+            closeTab(active);
+        }
     }
 
     // --- runnable demo ----------------------------------------------------------------------------------------------
@@ -311,7 +389,8 @@ public final class VellumShell {
 
         SwtUiExecutor ui = new SwtUiExecutor(display);
         VellumEditorSession session = new VellumEditorSession(ui, root);
-        seedDemoProject(session.workspace(), metamodel); // one LOCAL project so the navigator is not empty
+        seedProject(session.workspace(), metamodel, "british-library", "British Library");
+        seedProject(session.workspace(), metamodel, "bodleian-library", "Bodleian Library");
 
         VellumShell app = new VellumShell(session, metamodel);
         Shell shell = new Shell(display);
@@ -329,28 +408,33 @@ public final class VellumShell {
         display.dispose();
     }
 
-    /** Seed one LOCAL project holding a small Library model, so the demo shows content with no server. */
+    /** Convenience seed used by the demo and the test's first project. */
     static ProjectSpaceView seedDemoProject(WorkspaceView workspace, EPackage metamodel) {
+        return seedProject(workspace, metamodel, "british-library", "British Library");
+    }
+
+    /** Seed one LOCAL project holding a small Library model, so the demo shows content with no server. */
+    static ProjectSpaceView seedProject(WorkspaceView workspace, EPackage metamodel, String projectId, String name) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet rs = mapper.newResourceSet(metamodel);
-        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("library.xmi"));
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI(projectId + ".xmi"));
 
         EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
         EClass bookClass = (EClass) metamodel.getEClassifier("Book");
         EObject library = EcoreUtil.create(libraryClass);
-        library.eSet(libraryClass.getEStructuralFeature("name"), "British Library");
+        library.eSet(libraryClass.getEStructuralFeature("name"), name);
         @SuppressWarnings("unchecked")
         var books = (java.util.List<EObject>) library.eGet(libraryClass.getEStructuralFeature("books"));
         books.add(book(bookClass, "The Time Machine", "H. G. Wells"));
         books.add(book(bookClass, "Frankenstein", "Mary Shelley"));
 
-        resource.setID(library, "library");
-        resource.setID(books.get(0), "book-1");
-        resource.setID(books.get(1), "book-2");
+        resource.setID(library, projectId);
+        resource.setID(books.get(0), projectId + "-book-1");
+        resource.setID(books.get(1), projectId + "-book-2");
         resource.getContents().add(library);
 
         Project base = mapper.toProject(resource);
-        return workspace.createLocal("sample-library", "British Library", base);
+        return workspace.createLocal(projectId, name, base);
     }
 
     private static EObject book(EClass bookClass, String title, String author) {

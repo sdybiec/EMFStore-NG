@@ -1,12 +1,12 @@
 package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
-import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Display;
@@ -21,13 +21,16 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Live SWT smoke test for the sample {@link VellumShell} — compiled and run only under the {@code swt} profile, and
- * only with a display (headless CI wraps it in {@code xvfb-run}). It builds the shell's three panes on a {@link Shell},
- * seeds a demo LOCAL project through the real {@link WorkspaceView}, then opens it and proves the navigator lists it and
- * the editor area materialises the model — i.e. the whole host-a-Vellum-editor path runs, not just compiles.
+ * Live SWT smoke test for the tabbed {@link VellumShell} — compiled and run only under the {@code swt} profile, and only
+ * with a display (headless CI wraps it in {@code xvfb-run}). It seeds two demo LOCAL projects through the real
+ * {@link com.humanfactor.emf.repository.clientkit.WorkspaceView}, then proves the multi-editor behaviour: opening two
+ * projects yields two tabs, the shared property sheet and Model menu retarget to the active tab, re-opening a project
+ * re-selects its tab (not a duplicate), and closing removes a tab.
  */
 class VellumShellSwtSmokeTest {
 
@@ -63,38 +66,54 @@ class VellumShellSwtSmokeTest {
     }
 
     @Test
-    void navigatorListsSeededProjectAndOpeningItMaterialisesTheModel() {
-        ProjectSpaceView seeded = VellumShell.seedDemoProject(session.workspace(), metamodel);
-        assertNotNull(seeded, "seeding returns the created LOCAL project view");
+    void tabsOpenPerProjectAndTheSharedPropertySheetFollowsTheActiveEditor() {
+        ProjectSpaceView first = VellumShell.seedProject(session.workspace(), metamodel, "p1", "British Library");
+        ProjectSpaceView second = VellumShell.seedProject(session.workspace(), metamodel, "p2", "Bodleian Library");
 
         VellumShell app = new VellumShell(session, metamodel);
         app.createContents(shell);
         shell.open();
         pumpEvents();
 
-        // Navigator lists the one seeded project.
+        // Navigator lists both seeded projects; nothing open yet.
         Table navTable = (Table) app.navigator().getControl();
-        assertEquals(1, navTable.getItemCount(), "the navigator should list the seeded LOCAL project");
-        assertTrue(navTable.getItem(0).getText().contains("British Library"),
-                "the navigator row shows the project's local name");
+        assertEquals(2, navTable.getItemCount(), "the navigator lists both seeded LOCAL projects");
+        assertEquals(0, app.tabFolder().getItemCount(), "no editor tabs before a project is opened");
 
-        // Nothing is open yet.
-        assertTrue(app.currentView() == null, "no editor is open before a project is selected");
-
-        // Open it — the editor area materialises the model tree (Library root).
-        app.openProject(seeded);
+        // Open the first: one tab, its model materialises, it is the active editor.
+        app.openProject(first);
         pumpEvents();
+        assertEquals(1, app.tabFolder().getItemCount(), "opening a project adds one tab");
+        VellumModelEditorView firstView = app.currentView();
+        assertNotNull(firstView, "the active editor is the first project's view");
+        Tree firstTree = (Tree) firstView.viewer().getControl();
+        assertEquals(1, firstTree.getItemCount(), "the Library root renders in the first editor");
 
-        assertNotNull(app.currentView(), "opening a project creates the hosted editor view");
-        Tree editorTree = (Tree) app.currentView().viewer().getControl();
-        assertEquals(1, editorTree.getItemCount(), "the Library root should render in the hosted editor");
-        assertEquals(1, app.editorArea().getChildren().length, "the editor area hosts exactly the one editor tree");
-
-        // Re-opening the same project is a no-op (single-editor shell), not a second editor.
-        VellumModelEditorView first = app.currentView();
-        app.openProject(seeded);
+        // Open the second: two tabs, the second becomes active (a distinct editor view).
+        app.openProject(second);
         pumpEvents();
-        assertTrue(app.currentView() == first, "re-opening the active project keeps the same editor");
+        assertEquals(2, app.tabFolder().getItemCount(), "opening a second project adds a second tab");
+        VellumModelEditorView secondView = app.currentView();
+        assertNotSame(firstView, secondView, "each project has its own editor view");
+
+        // The shared property sheet follows the active editor's selection: select the second Library root.
+        Object secondLibrary = ((Tree) secondView.viewer().getControl()).getItem(0).getData();
+        secondView.viewer().setSelection(new StructuredSelection(secondLibrary), true);
+        pumpEvents();
+        assertTrue(app.propertySheet().table().getTable().getItemCount() >= 1,
+                "the shared Properties sheet shows the active editor's selected element");
+
+        // Re-opening the first project re-selects its existing tab (no duplicate) and retargets to its view.
+        app.openProject(first);
+        pumpEvents();
+        assertEquals(2, app.tabFolder().getItemCount(), "re-opening an open project does not add a tab");
+        assertSame(firstView, app.currentView(), "re-opening re-activates the same editor view");
+
+        // Closing the active editor removes its tab.
+        app.closeActiveEditor();
+        pumpEvents();
+        assertEquals(1, app.tabFolder().getItemCount(), "closing the active editor removes one tab");
+        assertSame(secondView, app.currentView(), "the remaining tab becomes active");
     }
 
     private void pumpEvents() {

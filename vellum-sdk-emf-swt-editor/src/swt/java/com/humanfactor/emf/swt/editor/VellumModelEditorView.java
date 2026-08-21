@@ -4,25 +4,15 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 
 import java.util.function.Consumer;
 
-import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.edit.command.SetCommand;
-import org.eclipse.emf.edit.provider.IItemPropertyDescriptor;
-import org.eclipse.emf.edit.provider.IItemPropertySource;
 import org.eclipse.emf.edit.ui.action.RedoAction;
 import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 
 import org.eclipse.jface.action.MenuManager;
-import org.eclipse.jface.viewers.ArrayContentProvider;
-import org.eclipse.jface.viewers.ColumnLabelProvider;
-import org.eclipse.jface.viewers.EditingSupport;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.TableViewer;
-import org.eclipse.jface.viewers.TableViewerColumn;
-import org.eclipse.jface.viewers.TextCellEditor;
 import org.eclipse.jface.viewers.TreeViewer;
 
 import org.eclipse.swt.SWT;
@@ -42,10 +32,10 @@ import org.eclipse.swt.widgets.Menu;
  *
  * <p><b>Property table (not {@code ExtendedPropertySheetPage}).</b> EMF.Edit's {@code ExtendedPropertySheetPage} is a
  * workbench Properties-view page: its constructor calls {@code PlatformUI.getWorkbench()} for the clipboard's display,
- * so it cannot be built in a non-RCP app (the xvfb smoke test confirms this). The standalone equivalent here is a JFace
- * {@link TableViewer} over the ItemProviders' {@link IItemPropertySource}/{@link IItemPropertyDescriptor} — the same
- * descriptors {@code ExtendedPropertySheetPage} renders — with an editable value column ({@link TextCellEditor}) that
- * writes back through a {@link SetCommand} on the command stack, so a property edit is recorded and undoable too.
+ * so it cannot be built in a non-RCP app (the xvfb smoke test confirms this). The standalone equivalent is
+ * {@link VellumPropertySheet}, which this view hosts internally (via {@link #createPropertyTable}) and keeps in sync
+ * with its own tree selection; the tabbed {@link VellumShell} instead hosts one shared sheet and retargets it to the
+ * active editor.
  *
  * <p>{@code emf.edit.ui} (and its sibling {@code emf.common.ui}) are p2-only; the module mirrors them into the local
  * Maven repo — see the {@code swt} profile note. Selection is reported as a {@link ModelElementId} for per-element
@@ -54,10 +44,9 @@ import org.eclipse.swt.widgets.Menu;
 public final class VellumModelEditorView {
 
     private final VellumEmfEditingSession session;
+    private final VellumPropertySheet sheet = new VellumPropertySheet();
 
     private TreeViewer viewer;
-    private TableViewer propertyTable;
-    private EObject propertyInput;
     private VellumEditingActions editingActions;
     private Consumer<ModelElementId> onElementSelected = id -> { };
 
@@ -101,49 +90,17 @@ public final class VellumModelEditorView {
      * the ItemProviders; editing a value runs a {@link SetCommand} on the command stack, so it is recorded and undoable.
      */
     public Control createPropertyTable(Composite parent) {
-        propertyTable = new TableViewer(parent, SWT.FULL_SELECTION | SWT.BORDER);
-        propertyTable.getTable().setHeaderVisible(true);
-        propertyTable.setContentProvider(ArrayContentProvider.getInstance());
-
-        TableViewerColumn nameColumn = new TableViewerColumn(propertyTable, SWT.NONE);
-        nameColumn.getColumn().setText("Property");
-        nameColumn.getColumn().setWidth(160);
-        nameColumn.setLabelProvider(new ColumnLabelProvider() {
-            @Override
-            public String getText(Object element) {
-                return ((IItemPropertyDescriptor) element).getDisplayName(propertyInput);
-            }
-        });
-
-        TableViewerColumn valueColumn = new TableViewerColumn(propertyTable, SWT.NONE);
-        valueColumn.getColumn().setText("Value");
-        valueColumn.getColumn().setWidth(220);
-        valueColumn.setLabelProvider(new ColumnLabelProvider() {
-            @Override
-            public String getText(Object element) {
-                IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
-                Object value = pd.getPropertyValue(propertyInput);
-                return value == null ? "" : pd.getLabelProvider(propertyInput).getText(value);
-            }
-        });
-        valueColumn.setEditingSupport(new ValueEditingSupport(propertyTable));
-
-        return propertyTable.getControl();
+        sheet.setSource(session.adapterFactory(), session.editingDomain());
+        return sheet.createControl(parent);
     }
 
     /** Show {@code object}'s properties in the property table (or clear it for a null/non-element selection). */
     public void setPropertyInput(EObject object) {
-        this.propertyInput = object;
-        if (propertyTable == null || propertyTable.getControl().isDisposed()) {
-            return;
-        }
-        IItemPropertySource source = object == null ? null
-                : (IItemPropertySource) session.adapterFactory().adapt(object, IItemPropertySource.class);
-        propertyTable.setInput(source == null ? java.util.List.of() : source.getPropertyDescriptors(object));
+        sheet.setInput(object);
     }
 
     public TableViewer propertyTable() {
-        return propertyTable;
+        return sheet.table();
     }
 
     public TreeViewer viewer() {
@@ -176,9 +133,7 @@ public final class VellumModelEditorView {
                 editingActions.updateActionBars();
             }
         }
-        if (propertyTable != null && !propertyTable.getControl().isDisposed()) {
-            propertyTable.refresh();
-        }
+        sheet.refresh();
     }
 
     private void onModelChangedAsync() {
@@ -204,52 +159,5 @@ public final class VellumModelEditorView {
         menuManager.addMenuListener(editingActions::fillContextMenu);
         Menu menu = menuManager.createContextMenu(viewer.getControl());
         viewer.getControl().setMenu(menu);
-    }
-
-    /**
-     * Edits an attribute's value in the property table's Value column with a {@link TextCellEditor}, writing back
-     * through a {@link SetCommand} on the command stack (so the change is recorded and undoable). Only single-valued
-     * {@link EAttribute}s are editable here; references and multi-valued features are read-only in this table.
-     */
-    private final class ValueEditingSupport extends EditingSupport {
-
-        private final TextCellEditor cellEditor;
-
-        ValueEditingSupport(TableViewer table) {
-            super(table);
-            this.cellEditor = new TextCellEditor(table.getTable());
-        }
-
-        @Override
-        protected org.eclipse.jface.viewers.CellEditor getCellEditor(Object element) {
-            return cellEditor;
-        }
-
-        @Override
-        protected boolean canEdit(Object element) {
-            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
-            return propertyInput != null
-                    && pd.canSetProperty(propertyInput)
-                    && pd.getFeature(propertyInput) instanceof EAttribute;
-        }
-
-        @Override
-        protected Object getValue(Object element) {
-            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
-            Object value = pd.getPropertyValue(propertyInput);
-            return value == null ? "" : pd.getLabelProvider(propertyInput).getText(value);
-        }
-
-        @Override
-        protected void setValue(Object element, Object value) {
-            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
-            if (!(pd.getFeature(propertyInput) instanceof EAttribute attribute)) {
-                return;
-            }
-            Object coerced = EcoreUtil.createFromString(attribute.getEAttributeType(), String.valueOf(value));
-            session.commandStack().execute(
-                    SetCommand.create(session.editingDomain(), propertyInput, attribute, coerced));
-            refresh();
-        }
     }
 }
