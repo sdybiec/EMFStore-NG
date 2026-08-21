@@ -31,6 +31,11 @@
         <version>3.6.1</version>
         <executions>
           <execution>
+            <!-- Eclipse/m2e cannot run this copy incrementally: it pulls reactor artifacts (repository-server,
+                 repository-core) that m2e has not packaged yet (MDEP-187), so the workspace build fails. The server
+                 dist is a CLI packaging concern, not needed for IDE development, so tell m2e to skip it. The
+                 processing instruction is ignored by the command-line build, which still assembles the dist. -->
+            <?m2e ignore?>
             <id>assemble-server-dist</id>
             <phase>generate-resources</phase>
             <goals>
