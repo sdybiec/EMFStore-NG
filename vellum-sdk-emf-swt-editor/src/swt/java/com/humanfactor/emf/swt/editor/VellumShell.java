@@ -401,7 +401,33 @@ public final class VellumShell {
     /** Pull newer server versions into the active project. Separated from the menu so it is directly testable. */
     VellumConnection.UpdateOutcome updateActive() {
         EditorTab tab = activeTab();
-        return tab == null ? null : session.connection().update(tab.project());
+        if (tab == null) {
+            return null;
+        }
+        VellumConnection.UpdateOutcome outcome = session.connection().update(tab.project());
+        if (outcome != null && outcome.applied() > 0) {
+            rematerializeEditor(tab); // reflect the pulled operations in the open editor
+            updateVellumActions();
+        }
+        return outcome;
+    }
+
+    /**
+     * Re-render the open editor after an update applied incoming operations to the neutral {@code ProjectSpace}. It
+     * repopulates the editor's EMF resource in place (clear + {@code toResource}), which — because it never touches the
+     * command stack — is not re-recorded as a local edit, exactly the {@code applyIncoming} contract. This is the
+     * {@code AutoUpdateReactions.reloadEditors} step, done directly for the sample shell.
+     */
+    private void rematerializeEditor(EditorTab tab) {
+        VellumEmfEditingSession editing = tab.editing();
+        editing.resource().getContents().clear();
+        new EmfModelMapper().toResource(
+                EmfModelMapper.domainOnly(editing.space().project()), metamodel, editing.resource());
+        tab.view().viewer().setInput(editing.resource());
+        tab.view().refresh();
+        if (isActive(tab)) {
+            propertySheet.setInput(null); // the previously-selected element instance was replaced
+        }
     }
 
     private void info(String title, String message) {

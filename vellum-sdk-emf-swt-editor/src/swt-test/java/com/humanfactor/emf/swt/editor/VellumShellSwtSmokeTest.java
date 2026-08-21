@@ -195,6 +195,57 @@ class VellumShellSwtSmokeTest {
         assertTrue(update.upToDate(), "a single-client project is already up to date");
     }
 
+    @Test
+    void updatePullsAnotherClientsCommitIntoTheOpenEditor() throws Exception {
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        InMemoryVellumServer sharedServer = new InMemoryVellumServer();
+
+        // --- Client A: a second workspace/connection over the same server. It shares "lib", edits it, and commits. ---
+        VellumEditorSession sessionA = new VellumEditorSession(new SwtUiExecutor(display),
+                Files.createTempDirectory("vellum-clientA"));
+        InMemoryVellumConnection connectionA = new InMemoryVellumConnection(sharedServer, sessionA.workspace());
+        ProjectSpaceView projectA = VellumShell.seedProject(sessionA.workspace(), metamodel, "lib", "Library (A)");
+        assertTrue(connectionA.share(projectA), "A shares the project to the server");
+
+        VellumEmfEditingSession editingA = VellumEmfEditingSession.open(projectA, metamodel);
+        EObject libraryA = editingA.resource().getEObject("lib");
+        editingA.commandStack().execute(SetCommand.create(editingA.editingDomain(), libraryA, name, "Reading Room"));
+        VellumConnection.CommitOutcome committed = connectionA.commit(projectA, "A renamed the library");
+        assertTrue(committed.ok() && committed.operations() >= 1, "A commits its edit as a new server version");
+
+        // --- Client B: the shell. It connects to the SAME server, checks out "lib", and opens it. ---
+        InMemoryVellumConnection connectionB = new InMemoryVellumConnection(sharedServer, session.workspace());
+        session.connect(connectionB);
+        ProjectSpaceView projectB = connectionB.checkout("lib", "Library (B)");
+        assertNotNull(projectB, "B checks out the shared project at v0");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(projectB);
+        pumpEvents();
+
+        // B's editor starts at the v0 baseline — it has NOT seen A's rename yet.
+        assertEquals("Library (A)", nameOf(app, name), "B opens the checked-out baseline, before A's change");
+
+        // Update pulls A's committed operation and re-materialises B's open editor.
+        VellumConnection.UpdateOutcome update = app.updateActive();
+        pumpEvents();
+        assertNotNull(update);
+        assertFalse(update.upToDate(), "there is a newer version on the server");
+        assertEquals(1, update.applied(), "A's single operation is pulled");
+        assertEquals("Reading Room", nameOf(app, name), "B's open editor now shows A's committed change");
+
+        editingA.close();
+        sessionA.close();
+    }
+
+    private static String nameOf(VellumShell app, EStructuralFeature name) {
+        EObject library = app.activeEditing().resource().getEObject("lib");
+        return (String) library.eGet(name);
+    }
+
     private void pumpEvents() {
         if (display == null || display.isDisposed()) {
             return;
