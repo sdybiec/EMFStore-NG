@@ -305,7 +305,7 @@ autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</spa
         <tbody>
           <tr><td><span class="feat">1 · Live events</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">AutoUpdateManager + SseCommitNotifier over RepositoryHttpClient.subscribeVersionEvents</span></td></tr>
           <tr><td><span class="feat">2 · New/Open/Save/Close</span></td><td><span class="verdict v-build">build UI</span></td><td><span class="seamcall">WorkspaceView.createLocal / checkout / open / persist; ProjectSpaceView.open().project()</span></td></tr>
-          <tr><td><span class="feat">3 · Presence (per-element)</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">PresenceManager.announceHere(projectId, elementId) / announceLocation; peersAt / cursorsAt</span></td></tr>
+          <tr><td><span class="feat">3 · Presence (per-element)</span></td><td><span class="verdict v-free">SDK · free · wired</span></td><td><span class="seamcall">PresenceManager.announceHere / peersAt / cursorsAt — wired in the shell as VellumPresence + PresenceLabelDecorator (§4a)</span></td></tr>
           <tr><td><span class="feat">4 · Interactive conflict resolution</span></td><td><span class="verdict v-build">engine free · UI</span></td><td><span class="seamcall">ConflictSurface.inbox → MergeSession.rows()/resolve → SyncGateway.resolveWith(session.prompt())</span></td></tr>
           <tr><td><span class="feat">5 · Admission control</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">AutoUpdater.withAdmission(new DeferWhileDirtyGuard(), editActivity); retryDeferred()</span></td></tr>
           <tr><td><span class="feat">6 · Offline-first</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">ConnectivityMonitor + SyncEngine.requestPush / drainOutbox / status</span></td></tr>
@@ -317,6 +317,43 @@ autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</spa
     </div>
     <p>Features 1, 3, 5, 6 and 8 are essentially free. Features 2, 4 and 7 need UI over an already-complete SDK model.
       Only feature 9 is missing a component.</p>
+
+    <h3><span style="font-family:'IBM Plex Mono',monospace;font-size:0.78rem;font-weight:600;color:var(--seam)">4a</span> &nbsp;Presence, wired end-to-end into the shell</h3>
+    <p class="lede">The tabbed <code>VellumShell</code> now carries the "also here" decoration for real: two collaborators
+      editing a shared project each see the element the other is on, marked <code>● also here: &lt;user&gt;</code>. It
+      follows the same seam shape as the sync menu — a swappable interface, <code>NONE</code> by default, with an
+      in-memory stand-in for the demo and a real transport in a deployment.</p>
+    <figure>
+      <div class="code"><span class="cap">VellumPresence — the presence seam, and how the shell binds it</span><pre><span class="cm">// The seam is off by default (VellumPresence.NONE). The shell attaches an in-memory</span>
+<span class="cm">// stand-in that reuses the REAL client-side PresenceRegistry — production swaps in</span>
+<span class="cm">// PresenceManager over the presence WebSocket: same registry model, different transport.</span>
+session.<span class="kw">presence</span>(<span class="kw">new</span> <span class="ty">InMemoryVellumPresence</span>(hub, <span class="st">"ana"</span>));   <span class="cm">// one client per user, over a shared hub</span>
+
+<span class="cm">// On open: enter the project, publish this user's cursor as the tree selection moves,</span>
+<span class="cm">// and decorate every element a peer is on. All three are no-ops while presence is NONE.</span>
+presence.<span class="kw">enter</span>(projectId);
+view.<span class="kw">onElementSelected</span>(id -> presence.<span class="em">here</span>(projectId, id));                 <span class="cm">// → PresenceManager.announceHere</span>
+view.<span class="kw">enablePresenceDecoration</span>(el -> presence.<span class="em">peersAt</span>(projectId, idOf(el)));  <span class="cm">// → PresenceManager.peersAt</span>
+
+<span class="cm">// PresenceLabelDecorator wraps the ItemProvider label provider in a DecoratingLabelProvider,</span>
+<span class="cm">// so the element keeps its own icon + label and only gains a suffix:</span>
+<span class="cm">//     Library (shared)   ● also here: ana</span>
+presence.<span class="kw">onChange</span>(() -> ui.async(this::<span class="kw">repaintPresence</span>));  <span class="cm">// repaint editors + navigator off the change event</span></pre></div>
+      <figcaption>The in-memory <code>InMemoryPresenceHub</code> is the presence-side analogue of the sample's
+        <code>InMemoryVellumServer</code>: it pushes an authoritative live-peer snapshot to each client, which feeds it to
+        <code>PresenceRegistry.replace(...)</code> — exactly the way a WebSocket <code>present</code> frame does — so the
+        client-side model exercised is the production one. <code>peersAt</code> is element-matched (a caret-level peer
+        still matches its element) and excludes the local user.</figcaption>
+    </figure>
+    <div class="callout build">
+      <span class="tag">Status — wired, tested, and shown</span>
+      <p>A two-client SWT smoke test proves the decoration appears on the shared element, is <strong>per-element</strong>
+        (it clears when the peer moves to another element), and clears when the peer leaves — and a live two-window xvfb
+        run captured <em>ana</em> selecting the Library node while <em>bob</em>'s editor marks that same element
+        <code>● also here: ana</code>. The full <code>-Pswt</code> suite is green. Presence granularity stops at
+        element level in the shell; the SDK also carries character-level cursors (<code>cursorsAt</code>) for a
+        text-capable editor to render remote carets, which this tree editor does not need.</p>
+    </div>
   </section>
 
   <section>
