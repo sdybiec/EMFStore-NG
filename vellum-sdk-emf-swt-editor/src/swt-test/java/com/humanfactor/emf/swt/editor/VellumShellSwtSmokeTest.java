@@ -1,14 +1,21 @@
 package com.humanfactor.emf.swt.editor;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWTError;
@@ -244,6 +251,78 @@ class VellumShellSwtSmokeTest {
     private static String nameOf(VellumShell app, EStructuralFeature name) {
         EObject library = app.activeEditing().resource().getEObject("lib");
         return (String) library.eGet(name);
+    }
+
+    @Test
+    void conflictingUpdateReturnsAMergeThatKeepsTheirsWhenChosen() throws Exception {
+        Conflict conflict = setUpConflict("Server Rename", "My Rename");
+        assertNotNull(conflict.merge, "a conflicting update returns a merge to resolve");
+        assertFalse(conflict.merge.rows().isEmpty(), "the merge lists the conflict");
+
+        conflict.merge.keepAllTheirs();
+        assertTrue(conflict.merge.isComplete(), "every row is resolved");
+        conflict.merge.apply();
+
+        assertEquals("Server Rename", mergedName(conflict.space, conflict.name),
+                "keeping theirs takes the server's value");
+        assertFalse(conflict.space.hasPendingOperations(), "theirs-wins drops the local edit");
+    }
+
+    @Test
+    void conflictingUpdateReturnsAMergeThatKeepsMineWhenChosen() throws Exception {
+        Conflict conflict = setUpConflict("Server Rename", "My Rename");
+        assertNotNull(conflict.merge);
+
+        conflict.merge.keepAllMine();
+        conflict.merge.apply();
+
+        assertEquals("My Rename", mergedName(conflict.space, conflict.name),
+                "keeping mine preserves the local value on top of the pulled base");
+        assertTrue(conflict.space.hasPendingOperations(), "mine-wins keeps the local edit pending to commit");
+    }
+
+    /** Two clients edit the same Library.name and B updates over its own uncommitted edit — a hard conflict. */
+    private Conflict setUpConflict(String aName, String bName) throws Exception {
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        InMemoryVellumServer server = new InMemoryVellumServer();
+
+        VellumEditorSession sessionA = new VellumEditorSession(new SwtUiExecutor(display),
+                Files.createTempDirectory("conflictA"));
+        InMemoryVellumConnection connectionA = new InMemoryVellumConnection(server, sessionA.workspace());
+        ProjectSpaceView projectA = VellumShell.seedProject(sessionA.workspace(), metamodel, "lib", "Library (A)");
+        connectionA.share(projectA);
+        VellumEmfEditingSession editingA = VellumEmfEditingSession.open(projectA, metamodel);
+        editingA.commandStack().execute(
+                SetCommand.create(editingA.editingDomain(), editingA.resource().getEObject("lib"), name, aName));
+        connectionA.commit(projectA, "A");
+        editingA.close();
+
+        VellumEditorSession sessionB = new VellumEditorSession(new SwtUiExecutor(display),
+                Files.createTempDirectory("conflictB"));
+        InMemoryVellumConnection connectionB = new InMemoryVellumConnection(server, sessionB.workspace());
+        ProjectSpaceView projectB = connectionB.checkout("lib", "Library (B)");
+        VellumEmfEditingSession editingB = VellumEmfEditingSession.open(projectB, metamodel);
+        editingB.commandStack().execute(
+                SetCommand.create(editingB.editingDomain(), editingB.resource().getEObject("lib"), name, bName));
+
+        VellumConnection.UpdateOutcome outcome = connectionB.update(projectB);
+        return new Conflict(projectB.open(), outcome.conflict(), name);
+    }
+
+    private record Conflict(ProjectSpace space, VellumConnection.Merge merge, EStructuralFeature name) { }
+
+    /** Materialise a client's current merged model (base + surviving pending) and read the library name. */
+    private String mergedName(ProjectSpace space, EStructuralFeature name) {
+        Project display = space.project().copy();
+        for (AbstractOperation op : space.pendingOperations()) {
+            op.apply(display);
+        }
+        EmfModelMapper mapper = new EmfModelMapper();
+        ResourceSet rs = mapper.newResourceSet(metamodel);
+        XMIResource resource = (XMIResource) rs.createResource(URI.createURI("merged.xmi"));
+        mapper.toResource(EmfModelMapper.domainOnly(display), metamodel, resource);
+        return (String) resource.getEObject("lib").eGet(name);
     }
 
     private void pumpEvents() {

@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -405,7 +406,20 @@ public final class VellumShell {
             return null;
         }
         VellumConnection.UpdateOutcome outcome = session.connection().update(tab.project());
-        if (outcome != null && outcome.applied() > 0) {
+        if (outcome == null) {
+            return null;
+        }
+        if (outcome.conflict() != null) {
+            // Local edits collided with the incoming ones — resolve them side-by-side in the merge dialog.
+            if (new MergeDialog(shell, outcome.conflict()).open() != Window.OK) {
+                return new VellumConnection.UpdateOutcome(false, 0, "merge cancelled", null);
+            }
+            int merged = outcome.conflict().apply();
+            rematerializeEditor(tab);
+            updateVellumActions();
+            return new VellumConnection.UpdateOutcome(false, merged, "merged " + merged + " change(s)", null);
+        }
+        if (outcome.applied() > 0) {
             rematerializeEditor(tab); // reflect the pulled operations in the open editor
             updateVellumActions();
         }
@@ -414,17 +428,21 @@ public final class VellumShell {
 
     /**
      * Re-render the open editor after an update applied incoming operations to the neutral {@code ProjectSpace}. It
-     * repopulates the editor's EMF resource in place (clear + {@code toResource}), which — because it never touches the
-     * command stack — is not re-recorded as a local edit, exactly the {@code applyIncoming} contract. This is the
-     * {@code AutoUpdateReactions.reloadEditors} step, done directly for the sample shell.
+     * repopulates the editor's EMF resource in place from the merged state (base + surviving pending), which — because
+     * it never touches the command stack — is not re-recorded as a local edit, exactly the {@code applyIncoming}
+     * contract. This is the {@code AutoUpdateReactions.reloadEditors} step, done directly for the sample shell.
      */
     private void rematerializeEditor(EditorTab tab) {
         VellumEmfEditingSession editing = tab.editing();
+        Project display = editing.space().project().copy();
+        for (AbstractOperation op : editing.space().pendingOperations()) {
+            op.apply(display); // the base is server state; the surviving local edits sit on top
+        }
         editing.resource().getContents().clear();
-        new EmfModelMapper().toResource(
-                EmfModelMapper.domainOnly(editing.space().project()), metamodel, editing.resource());
+        new EmfModelMapper().toResource(EmfModelMapper.domainOnly(display), metamodel, editing.resource());
         tab.view().viewer().setInput(editing.resource());
         tab.view().refresh();
+        onDirtyChanged(tab); // a merge that kept local edits leaves the project dirty again
         if (isActive(tab)) {
             propertySheet.setInput(null); // the previously-selected element instance was replaced
         }

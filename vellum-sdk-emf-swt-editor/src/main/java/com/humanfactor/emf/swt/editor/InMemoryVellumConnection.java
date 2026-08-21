@@ -1,9 +1,18 @@
 package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.ProjectState;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.humanfactor.emf.repository.clientkit.merge.MergeDescriptions;
+import com.humanfactor.emf.repository.clientkit.merge.MergeRow;
+import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
+import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -94,20 +103,99 @@ public final class InMemoryVellumConnection implements VellumConnection {
     @Override
     public UpdateOutcome update(ProjectSpaceView project) {
         if (!server.isShared(project.projectId())) {
-            return new UpdateOutcome(true, 0, "not shared");
+            return UpdateOutcome.clean(true, 0, "not shared");
         }
         int base = at.getOrDefault(project.projectId(), 0);
         List<AbstractOperation> incoming = server.changesSince(project.projectId(), base);
         if (incoming.isEmpty()) {
-            return new UpdateOutcome(true, 0, "up to date");
+            return UpdateOutcome.clean(true, 0, "up to date");
         }
         ProjectSpace space = project.open();
-        for (AbstractOperation op : incoming) {
-            op.apply(space.project()); // applied directly, not through the command stack: not re-recorded as local
-        }
         int head = server.head(project.projectId());
-        space.setBaseVersion(VersionId.of(Integer.toString(head)));
-        at.put(project.projectId(), head);
-        return new UpdateOutcome(false, incoming.size(), incoming.size() + " change(s) pulled to v" + head);
+        List<AbstractOperation> local = space.pendingOperations();
+
+        if (local.isEmpty()) {
+            // Fast-forward: no local edits, so the incoming operations apply straight onto the base.
+            for (AbstractOperation op : incoming) {
+                op.apply(space.project()); // applied directly, not through the command stack: not re-recorded as local
+            }
+            space.setBaseVersion(VersionId.of(Integer.toString(head)));
+            at.put(project.projectId(), head);
+            return UpdateOutcome.clean(false, incoming.size(), incoming.size() + " change(s) pulled to v" + head);
+        }
+
+        // Local edits are present — run the real conflict detector over (current base, local, incoming).
+        ConflictInbox inbox = new ConflictSurface().inbox(space.project(), local, incoming);
+        MergeSession session = new MergeSession(inbox, MergeDescriptions.forInbox(space.project(), inbox));
+        InMemoryMerge merge = new InMemoryMerge(project, space, local, incoming, session, head);
+        if (!session.hasConflicts()) {
+            merge.apply(); // independent changes — rebase and land immediately, no dialog
+            return UpdateOutcome.clean(false, incoming.size(), "auto-merged " + incoming.size() + " change(s) to v" + head);
+        }
+        // Hard conflicts — hand the merge back for the caller to resolve (a merge dialog), then apply.
+        return new UpdateOutcome(false, 0, session.rows().size() + " conflict(s) to resolve", merge);
+    }
+
+    /** A {@link VellumConnection.Merge} over the kit's {@link MergeSession} + core {@link Merger}. */
+    private final class InMemoryMerge implements Merge {
+
+        private final ProjectSpaceView project;
+        private final ProjectSpace space;
+        private final List<AbstractOperation> local;
+        private final List<AbstractOperation> incoming;
+        private final MergeSession session;
+        private final int head;
+
+        InMemoryMerge(ProjectSpaceView project, ProjectSpace space, List<AbstractOperation> local,
+                      List<AbstractOperation> incoming, MergeSession session, int head) {
+            this.project = project;
+            this.space = space;
+            this.local = local;
+            this.incoming = incoming;
+            this.session = session;
+            this.head = head;
+        }
+
+        @Override
+        public List<String> rows() {
+            return session.rows().stream().map(MergeRow::description).toList();
+        }
+
+        @Override
+        public void choose(int row, boolean mine) {
+            session.resolve(row, mine ? MergeChoice.ACCEPT_LOCAL : MergeChoice.ACCEPT_INCOMING);
+        }
+
+        @Override
+        public void keepAllMine() {
+            session.keepAllLocal();
+        }
+
+        @Override
+        public void keepAllTheirs() {
+            session.keepAllIncoming();
+        }
+
+        @Override
+        public boolean isComplete() {
+            return session.isComplete();
+        }
+
+        @Override
+        public int apply() {
+            // Merger rebases the local ops over the incoming ones per the chosen sides; mergedPending is what stays.
+            MergeResult result = new Merger().merge(space.project(), local, incoming,
+                    new InteractiveMergePolicy(session.prompt()));
+            for (AbstractOperation op : incoming) {
+                op.apply(space.project()); // incoming lands in the base
+            }
+            space.clearPending();
+            for (AbstractOperation op : result.mergedPending()) {
+                space.record(op); // the surviving local edits become the new pending, to commit later
+            }
+            space.setBaseVersion(VersionId.of(Integer.toString(head)));
+            at.put(project.projectId(), head);
+            return incoming.size();
+        }
     }
 }
