@@ -22,13 +22,25 @@ pending log, that undo canonizes it away, and that `TimeTravel` round-trips.
 **Opt-in `swt` profile (`mvn -Pswt compile`) — the SWT UI binding (`src/swt/java`):**
 
 - `SwtUiExecutor` — the SDK `host.UiExecutor` over an SWT `Display`, the one threading funnel.
-- `VellumModelEditorView` — the JFace `TreeViewer` + property sheet over a `VellumEmfEditingSession`, built on
-  `org.eclipse.emf.edit.ui`: `AdapterFactoryContentProvider`/`AdapterFactoryLabelProvider` render the ItemProviders with
-  **icons**; `ExtendedPropertySheetPage` gives a property sheet with **cell editors**; `UndoAction`/`RedoAction` bind the
-  command stack; and a context menu runs **Cut/Copy/Paste/New Child/Delete** as EMF commands. Every edit flows through
-  the session's command stack, so it lands in the `ProjectSpace` pending log and is undoable; selection is reported as a
-  `ModelElementId` for per-element presence. The same wiring the RCP `ReflectiveModelEditor`/generated `EXTLibraryEditor`
-  do in a workbench part, in plain `Composite`s.
+- `VellumModelEditorView` — the JFace `TreeViewer` + property table over a `VellumEmfEditingSession`, built on
+  `org.eclipse.emf.edit.ui`: `AdapterFactoryContentProvider`/`AdapterFactoryLabelProvider` render the tree with
+  ItemProvider **icons**; `UndoAction`/`RedoAction` bind the command stack; and a context menu runs
+  **Cut/Copy/Paste/New Child/Delete** as EMF commands. Every edit flows through the session's command stack, so it lands
+  in the `ProjectSpace` pending log and is undoable; selection is reported as a `ModelElementId` for per-element presence.
+
+  > **Note — `ExtendedPropertySheetPage` is workbench-coupled.** EMF.Edit's `ExtendedPropertySheetPage` is a workbench
+  > Properties-view page; its constructor calls `PlatformUI.getWorkbench()` (for the clipboard's display), so it cannot
+  > be instantiated in a non-RCP app — the xvfb smoke test confirmed this with `IllegalStateException: Workbench has not
+  > been created yet`. The view therefore uses a **standalone property table**: a JFace `TableViewer` over the same
+  > `IItemPropertySource`/`IItemPropertyDescriptor` the property sheet renders, with an editable value column
+  > (`TextCellEditor`) that writes back through a `SetCommand` on the command stack (so a property edit is recorded and
+  > undoable too). Single-valued `EAttribute`s are editable; type-specific cell editors (combo for enums/booleans) are a
+  > natural extension.
+
+**Tests.** `VellumEmfEditingSessionSmokeTest` (headless, default) covers the integration core. `VellumModelEditorViewSwtSmokeTest`
+(`src/swt-test/java`, `-Pswt` only) is a **live SWT** test: it builds the tree + property table on a real `Shell`,
+selects an element, and edits through the command stack. Run it under a display — `xvfb-run mvn -Pswt test`; without one
+it `Assume`s out (skips) so `-Pswt test` stays green on a headless box.
 
 ### One-time setup: mirror the p2-only EMF UI bundles
 

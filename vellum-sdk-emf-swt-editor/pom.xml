@@ -107,6 +107,20 @@
                   </sources>
                 </configuration>
               </execution>
+              <!-- The live SWT smoke test (needs a display: run under xvfb). Added only with -Pswt so the default,
+                   headless build never compiles or runs it. -->
+              <execution>
+                <id>add-swt-test-source</id>
+                <phase>generate-test-sources</phase>
+                <goals>
+                  <goal>add-test-source</goal>
+                </goals>
+                <configuration>
+                  <sources>
+                    <source>src/swt-test/java</source>
+                  </sources>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

@@ -376,7 +376,9 @@ src/test/java/...
 └─ <span class="ty">VellumEmfEditingSessionSmokeTest</span>.java  <span class="cm">// 3 tests, no display: edit→op, undo, time-travel</span>
 src/swt/java/...                               <span class="cm">// opt-in: mvn -Pswt</span>
 ├─ <span class="ty">SwtUiExecutor</span>.java          <span class="cm">// host.UiExecutor over an SWT Display</span>
-└─ <span class="ty">VellumModelEditorView</span>.java  <span class="cm">// edit.ui: tree+icons, property sheet, undo/redo, cut/copy/paste</span></pre></div>
+└─ <span class="ty">VellumModelEditorView</span>.java  <span class="cm">// edit.ui: tree+icons, property table, undo/redo, cut/copy/paste</span>
+src/swt-test/java/...                          <span class="cm">// opt-in + display: xvfb-run mvn -Pswt test</span>
+└─ <span class="ty">VellumModelEditorViewSwtSmokeTest</span>  <span class="cm">// live SWT: builds tree+property table, selects, edits</span></pre></div>
       <figcaption>Depends only on the neutral kit and EMF.Edit — never on OSGi or <code>repository-rcp</code>. The
         integration core is SWT-free, so it builds and tests everywhere; the SWT view/executor sit behind a profile.</figcaption>
     </figure>
@@ -384,13 +386,17 @@ src/swt/java/...                               <span class="cm">// opt-in: mvn -
       <span class="tag">Status — both halves compile</span>
       <p>The SWT-free core is in the reactor and green: three headless tests prove a command-stack edit is recorded to
         the <code>ProjectSpace</code> pending log, that undo canonizes it away, and that <code>TimeTravel</code>
-        round-trips. The SWT view compiles too — <code>mvn -Pswt compile</code>, verified on Linux/GTK — and uses the
-        full <code>emf.edit.ui</code>: ItemProvider <em>icons</em>, an <code>ExtendedPropertySheetPage</code> with cell
-        editors, <code>UndoAction</code>/<code>RedoAction</code>, and a Cut/Copy/Paste/New&nbsp;Child menu. Because
-        <code>emf.edit.ui</code> + <code>emf.common.ui</code> are p2-only, a one-time <code>mirror/install-emf-ui.sh</code>
-        installs them (version-matched to <code>emf.edit</code> 2.16.0) — the same p2→Maven step the EMF-Model-Evolution
-        <code>emf-p2-mirror</code> automates; JFace, the SWT fragment and the Platform UI bundles come from Central, with
-        JFace's broken <code>org.eclipse.swt</code> aggregator POM excluded for the fragment.</p>
+        round-trips. The SWT view is real too — <code>emf.edit.ui</code> ItemProvider <em>icons</em>,
+        <code>UndoAction</code>/<code>RedoAction</code>, a Cut/Copy/Paste/New&nbsp;Child menu, and an editable property
+        table — and a <b>live xvfb smoke test</b> (<code>xvfb-run mvn -Pswt test</code>) builds it on a real
+        <code>Shell</code>, selects an element, and edits through the command stack. That test earned its keep: it caught
+        that <code>ExtendedPropertySheetPage</code> calls <code>PlatformUI.getWorkbench()</code> in its constructor and so
+        <em>cannot</em> run outside a workbench — the standalone view uses a JFace property table over the same
+        <code>IItemPropertyDescriptor</code>s with a <code>TextCellEditor</code> that writes through a
+        <code>SetCommand</code>. Because <code>emf.edit.ui</code> + <code>emf.common.ui</code> are p2-only, a one-time
+        <code>mirror/install-emf-ui.sh</code> installs them (version-matched to <code>emf.edit</code> 2.16.0) — the same
+        p2→Maven step the <code>emf-p2-mirror</code> tool automates; JFace, the SWT fragment and the Platform UI bundles
+        come from Central.</p>
     </div>
   </section>
 

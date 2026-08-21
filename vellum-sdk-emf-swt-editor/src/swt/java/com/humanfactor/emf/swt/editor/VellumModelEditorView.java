@@ -7,25 +7,36 @@ import java.util.Collections;
 import java.util.function.Consumer;
 
 import org.eclipse.emf.common.command.Command;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.CopyToClipboardCommand;
 import org.eclipse.emf.edit.command.CreateChildCommand;
 import org.eclipse.emf.edit.command.CutToClipboardCommand;
 import org.eclipse.emf.edit.command.PasteFromClipboardCommand;
 import org.eclipse.emf.edit.command.RemoveCommand;
+import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.AdapterFactoryItemDelegator;
+import org.eclipse.emf.edit.provider.IItemPropertyDescriptor;
+import org.eclipse.emf.edit.provider.IItemPropertySource;
 import org.eclipse.emf.edit.ui.action.RedoAction;
 import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
-import org.eclipse.emf.edit.ui.view.ExtendedPropertySheetPage;
 
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.ColumnLabelProvider;
+import org.eclipse.jface.viewers.EditingSupport;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.viewers.TableViewerColumn;
+import org.eclipse.jface.viewers.TextCellEditor;
 import org.eclipse.jface.viewers.TreeViewer;
 
 import org.eclipse.swt.SWT;
@@ -35,18 +46,23 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Menu;
 
 /**
- * The JFace {@link TreeViewer} + property sheet over a {@link VellumEmfEditingSession} — the SWT half of the editor,
- * compiled only under the {@code swt} profile (see the module pom). It uses {@code org.eclipse.emf.edit.ui} so the
- * editor gets the full EMF.Edit UI: ItemProvider labels <em>and icons</em> ({@link AdapterFactoryLabelProvider}), an
- * {@link ExtendedPropertySheetPage} with cell editors driven by the ItemProviders' property descriptors, and ready-made
- * {@link UndoAction}/{@link RedoAction} bound to the command stack — alongside Cut/Copy/Paste/New Child run as EMF
+ * The JFace {@link TreeViewer} + property table over a {@link VellumEmfEditingSession} — the SWT half of the editor,
+ * compiled only under the {@code swt} profile (see the module pom). It uses {@code org.eclipse.emf.edit.ui} for the
+ * tree — ItemProvider labels <em>and icons</em> ({@link AdapterFactoryLabelProvider}) — and ready-made
+ * {@link UndoAction}/{@link RedoAction} bound to the command stack, alongside Cut/Copy/Paste/New Child run as EMF
  * commands. Every edit flows through the session's command stack, so it is recorded to the Vellum
  * {@link com.humanfactor.emf.repository.client.ProjectSpace} pending log and is undoable.
  *
+ * <p><b>Property table (not {@code ExtendedPropertySheetPage}).</b> EMF.Edit's {@code ExtendedPropertySheetPage} is a
+ * workbench Properties-view page: its constructor calls {@code PlatformUI.getWorkbench()} for the clipboard's display,
+ * so it cannot be built in a non-RCP app (the xvfb smoke test confirms this). The standalone equivalent here is a JFace
+ * {@link TableViewer} over the ItemProviders' {@link IItemPropertySource}/{@link IItemPropertyDescriptor} — the same
+ * descriptors {@code ExtendedPropertySheetPage} renders — with an editable value column ({@link TextCellEditor}) that
+ * writes back through a {@link SetCommand} on the command stack, so a property edit is recorded and undoable too.
+ *
  * <p>{@code emf.edit.ui} (and its sibling {@code emf.common.ui}) are p2-only; the module mirrors them into the local
  * Maven repo — see the {@code swt} profile note. Selection is reported as a {@link ModelElementId} for per-element
- * presence (feature 3). This is the same wiring the RCP {@code ReflectiveModelEditor}/generated {@code EXTLibraryEditor}
- * do inside a workbench part, hosted in plain {@code Composite}s instead.
+ * presence (feature 3).
  */
 public final class VellumModelEditorView {
 
@@ -54,7 +70,8 @@ public final class VellumModelEditorView {
     private final AdapterFactoryItemDelegator delegator; // renders New Child descriptor labels
 
     private TreeViewer viewer;
-    private ExtendedPropertySheetPage propertySheetPage;
+    private TableViewer propertyTable;
+    private EObject propertyInput;
     private UndoAction undoAction;
     private RedoAction redoAction;
     private Consumer<ModelElementId> onElementSelected = id -> { };
@@ -78,12 +95,10 @@ public final class VellumModelEditorView {
         // Repaint (and refresh action/property state) on any model change — local edits and applied remote updates.
         session.space().addChangeListener(this::onModelChangedAsync);
 
-        // Per-element presence (feature 3) + keep the property sheet in sync with the tree selection.
+        // Per-element presence (feature 3) + keep the property table in sync with the tree selection.
         viewer.addSelectionChangedListener(event -> {
             IStructuredSelection selection = (IStructuredSelection) event.getSelection();
-            if (propertySheetPage != null) {
-                propertySheetPage.selectionChanged(null, selection); // standalone: no workbench part
-            }
+            setPropertyInput(selection.getFirstElement() instanceof EObject e ? e : null);
             ModelElementId id = selectedElementId(selection);
             if (id != null) {
                 onElementSelected.accept(id);
@@ -95,14 +110,54 @@ public final class VellumModelEditorView {
     }
 
     /**
-     * Build the EMF property sheet (with cell editors) in {@code parent} — place it beside {@link #createTree} in a
-     * {@code SashForm}. Backed by the same ItemProviders, so a property edit runs on the command stack and is recorded.
+     * Build the property table (with an editable value cell editor) in {@code parent} — place it beside
+     * {@link #createTree} in a {@code SashForm}. Rows are the selected element's {@link IItemPropertyDescriptor}s from
+     * the ItemProviders; editing a value runs a {@link SetCommand} on the command stack, so it is recorded and undoable.
      */
-    public Control createPropertySheet(Composite parent) {
-        propertySheetPage = new ExtendedPropertySheetPage(session.editingDomain());
-        propertySheetPage.setPropertySourceProvider(new AdapterFactoryContentProvider(session.adapterFactory()));
-        propertySheetPage.createControl(parent);
-        return propertySheetPage.getControl();
+    public Control createPropertyTable(Composite parent) {
+        propertyTable = new TableViewer(parent, SWT.FULL_SELECTION | SWT.BORDER);
+        propertyTable.getTable().setHeaderVisible(true);
+        propertyTable.setContentProvider(ArrayContentProvider.getInstance());
+
+        TableViewerColumn nameColumn = new TableViewerColumn(propertyTable, SWT.NONE);
+        nameColumn.getColumn().setText("Property");
+        nameColumn.getColumn().setWidth(160);
+        nameColumn.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                return ((IItemPropertyDescriptor) element).getDisplayName(propertyInput);
+            }
+        });
+
+        TableViewerColumn valueColumn = new TableViewerColumn(propertyTable, SWT.NONE);
+        valueColumn.getColumn().setText("Value");
+        valueColumn.getColumn().setWidth(220);
+        valueColumn.setLabelProvider(new ColumnLabelProvider() {
+            @Override
+            public String getText(Object element) {
+                IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
+                Object value = pd.getPropertyValue(propertyInput);
+                return value == null ? "" : pd.getLabelProvider(propertyInput).getText(value);
+            }
+        });
+        valueColumn.setEditingSupport(new ValueEditingSupport(propertyTable));
+
+        return propertyTable.getControl();
+    }
+
+    /** Show {@code object}'s properties in the property table (or clear it for a null/non-element selection). */
+    public void setPropertyInput(EObject object) {
+        this.propertyInput = object;
+        if (propertyTable == null || propertyTable.getControl().isDisposed()) {
+            return;
+        }
+        IItemPropertySource source = object == null ? null
+                : (IItemPropertySource) session.adapterFactory().adapt(object, IItemPropertySource.class);
+        propertyTable.setInput(source == null ? java.util.List.of() : source.getPropertyDescriptors(object));
+    }
+
+    public TableViewer propertyTable() {
+        return propertyTable;
     }
 
     public TreeViewer viewer() {
@@ -122,7 +177,7 @@ public final class VellumModelEditorView {
         this.onElementSelected = sink == null ? id -> { } : sink;
     }
 
-    /** Refresh the tree and re-evaluate undo/redo enablement on the UI thread. */
+    /** Refresh the tree + property table and re-evaluate undo/redo enablement on the UI thread. */
     public void refresh() {
         if (viewer != null && !viewer.getControl().isDisposed()) {
             viewer.refresh();
@@ -132,6 +187,9 @@ public final class VellumModelEditorView {
             if (redoAction != null) {
                 redoAction.update();
             }
+        }
+        if (propertyTable != null && !propertyTable.getControl().isDisposed()) {
+            propertyTable.refresh();
         }
     }
 
@@ -203,5 +261,52 @@ public final class VellumModelEditorView {
                 refresh();
             }
         };
+    }
+
+    /**
+     * Edits an attribute's value in the property table's Value column with a {@link TextCellEditor}, writing back
+     * through a {@link SetCommand} on the command stack (so the change is recorded and undoable). Only single-valued
+     * {@link EAttribute}s are editable here; references and multi-valued features are read-only in this table.
+     */
+    private final class ValueEditingSupport extends EditingSupport {
+
+        private final TextCellEditor cellEditor;
+
+        ValueEditingSupport(TableViewer table) {
+            super(table);
+            this.cellEditor = new TextCellEditor(table.getTable());
+        }
+
+        @Override
+        protected org.eclipse.jface.viewers.CellEditor getCellEditor(Object element) {
+            return cellEditor;
+        }
+
+        @Override
+        protected boolean canEdit(Object element) {
+            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
+            return propertyInput != null
+                    && pd.canSetProperty(propertyInput)
+                    && pd.getFeature(propertyInput) instanceof EAttribute;
+        }
+
+        @Override
+        protected Object getValue(Object element) {
+            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
+            Object value = pd.getPropertyValue(propertyInput);
+            return value == null ? "" : pd.getLabelProvider(propertyInput).getText(value);
+        }
+
+        @Override
+        protected void setValue(Object element, Object value) {
+            IItemPropertyDescriptor pd = (IItemPropertyDescriptor) element;
+            if (!(pd.getFeature(propertyInput) instanceof EAttribute attribute)) {
+                return;
+            }
+            Object coerced = EcoreUtil.createFromString(attribute.getEAttributeType(), String.valueOf(value));
+            session.commandStack().execute(
+                    SetCommand.create(session.editingDomain(), propertyInput, attribute, coerced));
+            refresh();
+        }
     }
 }
