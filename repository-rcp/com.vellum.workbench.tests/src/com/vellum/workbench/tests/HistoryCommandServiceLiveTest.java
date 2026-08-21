@@ -121,7 +121,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         String rootLabel = "localhost:" + server.port();
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
-        SWTBotTree tree = repositories.bot().tree();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> serverRootHas(tree, projectId), "the shared project did not appear"));
 
         // 1. Select the remote project row and wait for its ADMIN role (export's enabledWhen is admin-gated).

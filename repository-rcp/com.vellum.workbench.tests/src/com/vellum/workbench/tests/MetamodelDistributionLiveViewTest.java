@@ -120,14 +120,14 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
         // The checked-out project appears in the Model Explorer; expand it to reveal its (dynamic-metamodel) model node.
         SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
         explorer.show();
-        SWTBotTree explorerTree = explorer.bot().tree();
+        SWTBotTree explorerTree = showViewTree("com.vellum.workbench.ui.modelExplorer");
         assertNotNull("the checked-out project's '" + MODEL_NAME + "' model appears in the Model Explorer",
                 findModelNode(explorerTree, projectId));
 
         // ...and under the server root in Model Repositories. Show that view, then screenshot the workbench.
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
-        SWTBotTree repositoriesTree = repositories.bot().tree();
+        SWTBotTree repositoriesTree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> serverRootHas(repositoriesTree, projectId),
                 "the project did not appear under the server root"));
         SWTUtils.captureScreenshot("target/screenshots/model-metamodel-distribution-checkout.png");

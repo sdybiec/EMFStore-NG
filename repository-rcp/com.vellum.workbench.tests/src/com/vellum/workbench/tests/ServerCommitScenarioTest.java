@@ -116,8 +116,7 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
 
         // 3. Open the shared model in the generated editor and edit it (a pending change to commit).
         SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
-        explorer.show();
-        SWTBotTree tree = explorer.bot().tree();
+        SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
         findModelNode(tree, projectId).select();
         findModelNode(tree, projectId).contextMenu("Open Model").click();
         bot.waitUntil(condition(() -> activeEditor() != null, "no editor opened"));

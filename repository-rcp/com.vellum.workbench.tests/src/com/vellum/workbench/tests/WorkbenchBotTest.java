@@ -9,9 +9,13 @@ import java.nio.file.Paths;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
+import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
+import org.eclipse.swtbot.swt.finder.exceptions.WidgetNotFoundException;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
+import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
+import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
@@ -35,9 +39,16 @@ import org.junit.runner.RunWith;
  * harness reproduce that one step of {@code postStartup()} (restore a {@link WorkspaceView} rooted at the instance area,
  * install it) and open the product's Modeling perspective + views, so the workspace-backed tests run instead of
  * skipping. It is OFF by default, so the ordinary CI build behaves exactly as before (those tests skip and the build is
- * green); the fuller end-to-end SWTBot scenarios need additional per-test setup (a connected server, a populated Model
- * Explorer) and are still being brought up, so the flag is for running the ones that are ready (e.g. the generated-editor
- * live test) locally. The bootstrap is best-effort and never turns a skip into a spurious failure on its own.
+ * green).
+ *
+ * <p><b>Known limitation — run the live tests one class at a time.</b> With the flag on, each workspace-backed test
+ * passes <em>in isolation</em> (e.g. {@code mvn -Ptycho verify -Dvellum.uitests.live=true -Dtest=OpenModelScenarioTest
+ * -DfailIfNoTests=false}), but running the whole live set together in one product JVM does not yet go green: after the
+ * first classes run, the shared workbench's views (Model Explorer / Model Repositories / History) stop reflecting the
+ * workspace and session, and the later tests time out. It is a genuine suite-level view-refresh/isolation defect, not a
+ * timeout or a stray-modal-shell (both ruled out), and {@code WorkbenchSession.setWorkspaceView} does not re-notify the
+ * bound views, so a per-test workspace reset cannot fix it from the test side. Bringing the full live set green needs a
+ * product-side rebind hook (or view disposal/recreation between classes) and is tracked as follow-up work.
  */
 @RunWith(SWTBotJunit4ClassRunner.class)
 public abstract class WorkbenchBotTest {
@@ -68,6 +79,36 @@ public abstract class WorkbenchBotTest {
             ensureWorkspaceLoaded();
             ensureModelingPerspective();
         }
+    }
+
+    /**
+     * Show {@code viewId} and return its tree once the tree is actually findable. The Model Explorer / History views
+     * wrap their {@link org.eclipse.jface.viewers.TreeViewer} in a {@code StackLayout} whose non-top control is
+     * {@code setVisible(false)} — so while the workspace is empty (the empty-state pane is on top) or a
+     * project-driven refresh is still pending on the UI thread, SWTBot cannot find the (invisible) Tree. Callers create
+     * their project/connect first, then use this to wait out that race instead of calling {@code view.bot().tree()}
+     * directly and losing to it.
+     */
+    protected static SWTBotTree showViewTree(String viewId) {
+        SWTBotView view = bot.viewById(viewId);
+        view.show();
+        bot.waitUntil(new DefaultCondition() {
+            @Override
+            public boolean test() {
+                try {
+                    view.bot().tree();
+                    return true;
+                } catch (WidgetNotFoundException notYet) {
+                    return false;
+                }
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return "no Tree became visible in view '" + viewId + "' (empty-state pane still on top?)";
+            }
+        });
+        return view.bot().tree();
     }
 
     @AfterClass

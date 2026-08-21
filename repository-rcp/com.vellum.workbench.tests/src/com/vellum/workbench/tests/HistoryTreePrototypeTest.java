@@ -121,12 +121,12 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
         historyView.show();
         SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
         explorer.show();
-        SWTBotTree explorerTree = explorer.bot().tree();
+        SWTBotTree explorerTree = showViewTree("com.vellum.workbench.ui.modelExplorer");
         projectRow(explorerTree, projectId).select();
 
         // 3. The browser shows the Local revision row (Phase 3) atop the version graph (Phase 2). Screenshot collapsed…
         historyView.show();
-        SWTBotTree historyTree = historyView.bot().tree();
+        SWTBotTree historyTree = showViewTree("com.vellum.workbench.ui.historyBrowser");
         bot.waitUntil(condition(() -> historyTree.getAllItems().length >= names.length + 1,
                 "the Local revision row + committed versions did not all appear"));
         assertEquals("Local revision", historyTree.getAllItems()[0].getText());

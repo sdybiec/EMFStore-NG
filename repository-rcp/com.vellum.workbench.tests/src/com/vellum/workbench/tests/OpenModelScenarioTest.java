@@ -55,10 +55,9 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
         String projectId = uniqueProjectId(workspace, "open-model-scenario");
         provisionLocalModel(workspace, projectId);
 
-        // Open the Model Explorer; the workspace listener refreshes it to show the new project.
-        SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
-        explorer.show();
-        SWTBotTree tree = explorer.bot().tree();
+        // Open the Model Explorer; the workspace listener refreshes it to show the new project. Wait out the
+        // StackLayout empty→tree flip (see WorkbenchBotTest.showViewTree) rather than racing it.
+        SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
 
         // Find and select the "Extended Library" model node under its project row (expanding materializes children).
         SWTBotTreeItem modelNode = findModelNode(tree);

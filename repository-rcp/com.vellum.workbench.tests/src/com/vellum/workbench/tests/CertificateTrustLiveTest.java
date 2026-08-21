@@ -104,7 +104,7 @@ public class CertificateTrustLiveTest extends WorkbenchBotTest {
         // 5. The secured server root appears in the live Model Repositories view.
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
-        SWTBotTree tree = repositories.bot().tree();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> serverRootHas(tree, "localhost:" + port, projectId),
                 "the HTTPS server root with its project did not appear in the Model Repositories view"));
         SWTUtils.captureScreenshot("target/screenshots/model-repositories-tls-trusted.png");

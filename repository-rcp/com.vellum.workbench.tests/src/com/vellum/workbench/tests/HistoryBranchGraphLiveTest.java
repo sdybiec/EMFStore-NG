@@ -139,10 +139,10 @@ public class HistoryBranchGraphLiveTest extends WorkbenchBotTest {
         historyView.show();
         SWTBotView explorer = bot.viewById(MODEL_EXPLORER_ID);
         explorer.show();
-        projectRow(explorer.bot().tree(), projectId).select();
+        projectRow(showViewTree("com.vellum.workbench.ui.modelExplorer"), projectId).select();
 
         historyView.show();
-        SWTBotTree historyTree = historyView.bot().tree();
+        SWTBotTree historyTree = showViewTree("com.vellum.workbench.ui.historyBrowser");
         bot.waitUntil(condition(() -> historyTree.getAllItems().length >= 6,
                 "the Local revision row + branch/merge versions did not all appear in the History Browser"));
         assertEquals("the Local revision row sits atop the graph", "Local revision",

@@ -115,7 +115,7 @@ public class HistoryExportImportLiveTest extends WorkbenchBotTest {
         UIThreadRunnable.syncExec((VoidResult) () -> ModelRepositoriesView.refreshAllAsync());
         SWTBotView repositories = bot.viewById("com.vellum.workbench.ui.modelRepositories");
         repositories.show();
-        SWTBotTree tree = repositories.bot().tree();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> serverRootHas(tree, projectId) && serverRootHas(tree, importedId),
                 "the original and imported projects did not both appear under the server root"));
         SWTUtils.captureScreenshot("target/screenshots/model-repositories-history-export-import.png");

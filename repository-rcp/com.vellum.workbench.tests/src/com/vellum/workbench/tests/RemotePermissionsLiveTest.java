@@ -101,7 +101,7 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
         //    (the Permissions command is admin-gated).
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
-        SWTBotTree tree = repositories.bot().tree();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> tree.getAllItems().length >= 1,
                 "the server root did not appear"));
         selectChild(tree, "localhost:" + server.port(), projectId);

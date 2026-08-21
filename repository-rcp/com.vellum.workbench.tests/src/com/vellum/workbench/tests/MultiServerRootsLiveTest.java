@@ -111,7 +111,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         // 4. The Model Repositories tree shows two server roots, one per connection, each carrying its project.
         SWTBotView repositories = bot.viewById(REPOSITORIES_VIEW_ID);
         repositories.show();
-        SWTBotTree tree = repositories.bot().tree();
+        SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");
         bot.waitUntil(condition(() -> tree.getAllItems().length >= 2,
                 "the two server roots did not both appear in the Model Repositories view"));
 
