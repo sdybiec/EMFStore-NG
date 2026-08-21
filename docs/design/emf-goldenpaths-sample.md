@@ -39,6 +39,20 @@ Vellum changed to edit type-safely.** Registering the generated package was the 
   `repository-rcp/org.eclipse.emf.examples.library` remains the RCP-side copy; this is its EMF-only sibling. A1 supersedes
   the earlier A2 (vendoring) now that the codegen mojo runs without an Eclipse runtime — this validates the generator path
   that Edit/Editor generation will build on.
+- **[`vellum-sdk-emf-sample-edit`](../../vellum-sdk-emf-sample-edit/)** — the generated **EDIT tier**
+  (`org.eclipse.emf.examples.extlibrary.provider`: the `ItemProviderAdapterFactory` + one `ItemProvider` per class that
+  give EMF.Edit its labels, icons, child descriptors and property sources). Generated from the *same* `extlibrary.genmodel`
+  (`projectTypes=EDIT`), it's the **clean half** of the contrast the Model module sets up: the Extended Library EDIT tier
+  carries **no `@generated NOT`** hand edits, so there is nothing for JMerge to preserve — generation runs into a throwaway
+  `target/generated-sources/emf-edit` on every build, that dir is a compile root, and **no generated Java is checked in**.
+  The generated `plugin.properties` + `icons/` ride along as jar-root resources (the standalone `EMFPlugin` resource
+  locator resolves them there), so `getText`/`getImage`/property display-names work outside OSGi — pinned by a 3-test
+  `ExtendedLibraryEditSmokeTest`. One honest edge: the generated `EXTLibraryEditPlugin` nests an
+  `Implementation extends EclipsePlugin`, whose supertype chain reaches `org.eclipse.core.runtime.Plugin`, so that one
+  class needs `org.eclipse.core.runtime` at **`provided`** scope to compile. It is dead code standalone (only the OSGi
+  framework instantiates it; no `Platform` runs here), not shipped, and not transitive — the single OSGi seam the
+  Editor/RCP integration will build on. The Tycho/OSGi bundle `repository-rcp/org.eclipse.emf.examples.library.edit`
+  remains the RCP-side copy.
 - **[`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/)** — the narrated
   `ExtendedLibraryGoldenPathsTour` (**Option B1**), with its README as the literate companion (a lighter B4). Every
   scene asserts inline via `require(...)`, so `ExtendedLibraryGoldenPathsTourTest` is a regression test over the whole
@@ -238,8 +252,12 @@ wrinkle the proof surfaced: the classic metamodel ships a single `@generated NOT
 so the module generates **in place** over the committed `src/main/java` — JMerge refreshes the `@generated` methods and
 leaves the hand edit alone — rather than into a throwaway `target/` dir, where there would be nothing for JMerge to
 preserve. Regeneration is idempotent and opt-in (`mvn -Pemf-regen generate-sources`). Neither A1 nor A2 touches Vellum:
-the model module registers `EXTLibraryPackage.eINSTANCE` and the mapper does the rest. This A1 proof is the enabling step
-for generating the Edit and Editor tiers next.
+the model module registers `EXTLibraryPackage.eINSTANCE` and the mapper does the rest. The A1 proof also enabled the
+**EDIT tier** (`vellum-sdk-emf-sample-edit`, `projectTypes=EDIT`) from the same `.genmodel`: because that tier has no
+`@generated NOT`, it generates cleanly into `target/` with nothing checked in — the clean counterpart to the Model
+tier's in-place JMerge. The one remaining wrinkle is the generated `*EditPlugin`'s OSGi `Implementation` inner class,
+which needs `org.eclipse.core.runtime` at `provided` scope (dead code standalone). The Editor tier is next, and is where
+that OSGi seam stops being incidental.
 
 ## Option 2 — packaging the sample
 
