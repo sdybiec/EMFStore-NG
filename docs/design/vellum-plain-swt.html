@@ -1,0 +1,397 @@
+<title>Vellum in Plain SWT</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+
+<style>
+  :root {
+    --ground: #f4f6f5;
+    --surface: #ffffff;
+    --sunk: #eaeeec;
+    --ink: #16201c;
+    --ink-soft: #46534d;
+    --ink-faint: #79867f;
+    --hair: #dbe3df;
+    --hair-strong: #c3cec8;
+    --seam: #0e7c6b;        /* the accent: "wiring / seam" */
+    --seam-soft: #d9efea;
+    --free: #2f8a58;        /* SDK-side, reusable */
+    --free-soft: #e0f1e7;
+    --build: #b06d0d;       /* build thin UI / a decision */
+    --build-soft: #f6ecd8;
+    --replace: #b4463a;     /* RCP — replace / a gap */
+    --replace-soft: #f6e2df;
+    --code-bg: #10201c;
+    --code-ink: #d6e4de;
+    --code-dim: #7c8f88;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0d1512;
+      --surface: #14201c;
+      --sunk: #1a2622;
+      --ink: #e7efea;
+      --ink-soft: #a7b5ae;
+      --ink-faint: #75847d;
+      --hair: #263631;
+      --hair-strong: #354842;
+      --seam: #4cc5b0;
+      --seam-soft: #103029;
+      --free: #63c68d;
+      --free-soft: #12301f;
+      --build: #d99a3f;
+      --build-soft: #33280f;
+      --replace: #e07f72;
+      --replace-soft: #34201c;
+      --code-bg: #091512;
+      --code-ink: #cfe0da;
+      --code-dim: #6a7d76;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0d1512;
+    --surface: #14201c;
+    --sunk: #1a2622;
+    --ink: #e7efea;
+    --ink-soft: #a7b5ae;
+    --ink-faint: #75847d;
+    --hair: #263631;
+    --hair-strong: #354842;
+    --seam: #4cc5b0;
+    --seam-soft: #103029;
+    --free: #63c68d;
+    --free-soft: #12301f;
+    --build: #d99a3f;
+    --build-soft: #33280f;
+    --replace: #e07f72;
+    --replace-soft: #34201c;
+    --code-bg: #091512;
+    --code-ink: #cfe0da;
+    --code-dim: #6a7d76;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 800px; margin: 0 auto; padding: clamp(28px,5vw,72px) clamp(20px,5vw,40px) 96px; }
+
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--seam); margin: 0 0 18px; display: flex; align-items: center; gap: 10px;
+  }
+  .eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
+  h1 {
+    font-family: "Archivo", system-ui, sans-serif; font-weight: 700;
+    font-size: clamp(2.2rem, 6vw, 3.3rem); line-height: 1.02; letter-spacing: -0.02em;
+    text-wrap: balance; margin: 0 0 20px;
+  }
+  .dek { font-size: 1.17rem; line-height: 1.5; color: var(--ink-soft); max-width: 62ch; margin: 0 0 30px; text-wrap: pretty; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 10px; padding-top: 24px; border-top: 1px solid var(--hair); }
+  .chip {
+    font-family: "IBM Plex Mono", monospace; font-size: 12.5px; color: var(--ink-soft);
+    background: var(--surface); border: 1px solid var(--hair); border-radius: 999px; padding: 5px 12px;
+    display: inline-flex; gap: 7px; align-items: baseline;
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+
+  section { margin-top: 58px; }
+  h2 {
+    font-family: "Archivo", system-ui, sans-serif; font-weight: 700; font-size: 1.55rem;
+    letter-spacing: -0.01em; line-height: 1.16; margin: 0 0 8px; display: flex; align-items: baseline; gap: 13px;
+  }
+  h2 .num { font-family: "IBM Plex Mono", monospace; font-size: 0.78rem; font-weight: 600; color: var(--seam); flex: none; transform: translateY(-2px); }
+  h3 { font-family: "Archivo", system-ui, sans-serif; font-weight: 600; font-size: 1.05rem; margin: 26px 0 8px; letter-spacing: -0.005em; }
+  .lede { color: var(--ink-soft); margin: 0 0 22px; }
+  p { margin: 0 0 18px; } p:last-child { margin-bottom: 0; }
+  a { color: var(--seam); text-underline-offset: 2px; }
+  strong { font-weight: 600; }
+  code {
+    font-family: "IBM Plex Mono", monospace; font-size: 0.85em; background: var(--sunk);
+    border: 1px solid var(--hair); border-radius: 5px; padding: 1px 5px; color: var(--ink); word-break: break-word;
+  }
+
+  /* code block */
+  figure { margin: 0 0 22px; }
+  .code {
+    background: var(--code-bg); border-radius: 11px; padding: 16px 18px; overflow-x: auto;
+    font-family: "IBM Plex Mono", monospace; font-size: 12.8px; line-height: 1.72; color: var(--code-ink);
+    box-shadow: 0 14px 38px -24px rgba(6,20,16,0.5);
+  }
+  .code.slim { box-shadow: none; }
+  .code pre { margin: 0; white-space: pre; }
+  .code .cap { display: block; color: var(--code-dim); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 12px; }
+  .kw { color: #4cc5b0; } .ty { color: #8fc7f0; } .st { color: #e0b070; } .cm { color: var(--code-dim); } .em { color: #f0b0a0; font-weight: 600; }
+  figcaption { font-size: 13.5px; color: var(--ink-faint); margin-top: 12px; padding-left: 2px; line-height: 1.5; }
+
+  /* seam map diagram */
+  .seammap { display: grid; gap: 12px; margin: 0 0 22px; }
+  .layer { border: 1px solid var(--hair); border-radius: 12px; background: var(--surface); padding: 15px 17px; }
+  .layer .lh { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 10px; display: flex; align-items: center; gap: 9px; }
+  .layer .lh .tag { font-size: 10px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .layer.free { border-color: color-mix(in srgb, var(--free) 40%, var(--hair)); }
+  .layer.free .lh { color: var(--free); } .layer.free .tag { background: var(--free-soft); color: var(--free); }
+  .layer.seam { border-color: color-mix(in srgb, var(--seam) 50%, var(--hair)); border-width: 2px; }
+  .layer.seam .lh { color: var(--seam); } .layer.seam .tag { background: var(--seam-soft); color: var(--seam); }
+  .layer.replace { border-color: color-mix(in srgb, var(--replace) 35%, var(--hair)); opacity: 0.92; }
+  .layer.replace .lh { color: var(--replace); } .layer.replace .tag { background: var(--replace-soft); color: var(--replace); }
+  .mods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mod { font-family: "IBM Plex Mono", monospace; font-size: 12px; background: var(--sunk); border: 1px solid var(--hair); border-radius: 6px; padding: 3px 9px; color: var(--ink); }
+  .layer.replace .mod { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--replace) 55%, transparent); color: var(--ink-soft); }
+  .seamconn { text-align: center; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 0.05em; margin: -4px 0; }
+
+  /* feature table */
+  .tablewrap { overflow-x: auto; margin: 0 0 12px; border: 1px solid var(--hair); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; min-width: 560px; }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  th { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; background: var(--sunk); }
+  tr:last-child td { border-bottom: 0; }
+  td .feat { font-weight: 600; }
+  td .seamcall { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--ink-soft); }
+  .verdict { font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; display: inline-block; }
+  .v-free { background: var(--free-soft); color: var(--free); }
+  .v-build { background: var(--build-soft); color: var(--build); }
+  .v-gap { background: var(--replace-soft); color: var(--replace); }
+
+  .callout { border-radius: 11px; padding: 15px 18px; margin: 0 0 22px; font-size: 15.5px; line-height: 1.55; border: 1px solid; }
+  .callout.seam { background: var(--seam-soft); border-color: color-mix(in srgb, var(--seam) 32%, var(--hair)); }
+  .callout.build { background: var(--build-soft); border-color: color-mix(in srgb, var(--build) 30%, var(--hair)); }
+  .callout .tag { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; display: block; margin-bottom: 6px; }
+  .callout.seam .tag { color: var(--seam); } .callout.build .tag { color: var(--build); }
+  .callout p { margin: 0; color: var(--ink); }
+
+  ul.clean { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 10px; }
+  ul.clean li { padding-left: 26px; position: relative; color: var(--ink-soft); }
+  ul.clean li::before { content: ""; position: absolute; left: 4px; top: 9px; width: 8px; height: 8px; border-radius: 2px; background: var(--seam); }
+  ul.clean li b { color: var(--ink); font-weight: 600; }
+
+  hr.rule { border: 0; height: 1px; background: var(--hair); margin: 44px 0 0; }
+  .footer { margin-top: 26px; font-size: 13.5px; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; line-height: 1.7; }
+  :focus-visible { outline: 2px solid var(--seam); outline-offset: 2px; border-radius: 3px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Vellum SDK · Integration Blueprint</p>
+    <h1>Vellum in Plain SWT</h1>
+    <p class="dek">A standalone SWT model editor — EMF.Edit ItemProviders, JFace tree, its own <code>Shell</code> — that
+      picks up live events, presence, conflict resolution, offline sync, history and undo from Vellum's Workspace SDK,
+      with <strong>zero</strong> Eclipse-workbench coupling. It turns out the hard part is already done.</p>
+    <div class="meta">
+      <span class="chip"><span>target</span><b>SWT + EMF.Edit, no RCP</b></span>
+      <span class="chip"><span>new code</span><b>one plain-Maven module</b></span>
+      <span class="chip"><span>features free</span><b>5 of 9</b></span>
+      <span class="chip"><span>real gaps</span><b>1</b></span>
+    </div>
+  </header>
+
+  <section>
+    <h2><span class="num">01</span>Why this is mostly a wiring job</h2>
+    <p class="lede">The workbench was built as thin RCP shells over headless SDK managers. Everything a live editor
+      needs already lives in three plain-Maven, SWT-free modules — you reuse them verbatim and replace only the shells.</p>
+    <div class="seammap">
+      <div class="layer free">
+        <p class="lh"><span class="tag">reuse verbatim</span> Neutral Workspace SDK — headless, no SWT</p>
+        <div class="mods">
+          <span class="mod">repository-core</span><span class="mod">repository-client</span>
+          <span class="mod">repository-clientkit</span><span class="mod">repository-clientkit-emf</span>
+        </div>
+      </div>
+      <p class="seamconn">▲ instantiate managers · install one recorder ▲</p>
+      <div class="layer seam">
+        <p class="lh"><span class="tag">you build</span> vellum-sdk-emf-swt-editor — the SWT app</p>
+        <div class="mods">
+          <span class="mod">SwtUiExecutor</span><span class="mod">VellumEditorSession</span>
+          <span class="mod">VellumModelEditor</span><span class="mod">TimeTravel</span>
+        </div>
+      </div>
+      <p class="seamconn">✕ do not depend on ✕</p>
+      <div class="layer replace">
+        <p class="lh"><span class="tag">skip / replace</span> RCP workbench shell</p>
+        <div class="mods">
+          <span class="mod">WorkbenchSession</span><span class="mod">*Service singletons</span>
+          <span class="mod">VellumLiveResource</span><span class="mod">handlers / views / perspectives</span>
+        </div>
+      </div>
+    </div>
+    <p>The RCP <code>com.vellum.workbench.*</code> bundles add only SWT/JFace views, <code>PlatformUI</code> plumbing,
+      and a <code>DisplayUiExecutor</code> that marshals SDK callbacks onto the display. You already proved the
+      ItemProvider foundation is RCP-free — <code>vellum-sdk-emf-sample-edit</code> now runs the generated
+      <code>.edit</code> tier as a plain jar. This module is its editor.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>The integration is one line</h2>
+    <p class="lede">A Vellum-aware editor is a stock EMF editor plus a change recorder installed on the project. That
+      recorder turns every EMF notification into an invertible operation appended to the commit log — no other editor
+      code touches Vellum.</p>
+    <figure>
+      <div class="code"><span class="cap">VellumModelEditor.createPartControl — the spine</span><pre><span class="cm">// 1. a configured ResourceSet + the opened ProjectSpace (from WorkspaceView — feature 2)</span>
+<span class="ty">ResourceSet</span> rs   = mapper.<span class="kw">newResourceSet</span>(metamodel);
+<span class="ty">ProjectSpace</span> space = projectView.<span class="kw">open</span>();               <span class="cm">// lazy, idempotent</span>
+<span class="ty">XMIResource</span> res  = mapper.<span class="kw">toResource</span>(<span class="ty">EmfModelMapper</span>.domainOnly(space.project()),
+                             metamodel, rs, <span class="ty">URI</span>.createURI(<span class="st">"vellum:"</span> + projectView.projectId()));
+
+<span class="cm">// 2. stock EMF.Edit: ItemProviders + editing domain + command stack (your do/undo — feature 8, no RCP)</span>
+<span class="ty">ComposedAdapterFactory</span> af = <span class="kw">new</span> <span class="ty">ComposedAdapterFactory</span>(<span class="ty">ComposedAdapterFactory</span>.Descriptor.Registry.INSTANCE);
+af.addAdapterFactory(<span class="kw">new</span> <span class="ty">ResourceItemProviderAdapterFactory</span>());
+af.addAdapterFactory(<span class="kw">new</span> <span class="ty">ReflectiveItemProviderAdapterFactory</span>());   <span class="cm">// generated .edit jar wins via the registry</span>
+<span class="ty">BasicCommandStack</span> stack = <span class="kw">new</span> <span class="ty">BasicCommandStack</span>();
+<span class="ty">AdapterFactoryEditingDomain</span> domain = <span class="kw">new</span> <span class="ty">AdapterFactoryEditingDomain</span>(af, stack, rs);
+
+<span class="cm">// 3. THE Vellum integration — one line. Now every command == one composite operation == one log entry.</span>
+recorder = <span class="kw">new</span> <span class="ty">CommandStackChangeRecorder</span>(res, stack);
+recorder.<span class="em">install</span>(space);
+
+<span class="cm">// 4. an ordinary JFace tree over the ItemProviders</span>
+viewer.setContentProvider(<span class="kw">new</span> <span class="ty">AdapterFactoryContentProvider</span>(af));
+viewer.setLabelProvider(<span class="kw">new</span> <span class="ty">AdapterFactoryLabelProvider</span>(af));
+viewer.setInput(res);</pre></div>
+      <figcaption>This is the headless <code>EmfWorkspaceProject.build()</code> spine with a command stack and a viewer
+        bolted on. Populate the resource <em>before</em> <code>install</code> so the initial load isn't recorded as edits.</figcaption>
+    </figure>
+    <div class="callout seam">
+      <span class="tag">The seam</span>
+      <p><code>recorder.install(space)</code> is the entire integration. After it, <code>domain.getCommandStack().execute(setCommand)</code>
+        flows through EMF notifications → <code>NotificationTranslator</code> → <code>ProjectSpace.record(op)</code> → the
+        pending change package that Commit sends. You write none of that.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span>The pattern you repeat for every live feature</h2>
+    <p class="lede">Each RCP service is an SDK <code>Manager</code> driven by a <code>WorldSource</code> callback and a
+      <code>UiExecutor</code>. Supply those two yourself and skip the service — do it once and the live features come up
+      for free.</p>
+    <figure>
+      <div class="code slim"><span class="cap">SwtUiExecutor — the one threading funnel (~15 lines)</span><pre><span class="kw">public final class</span> <span class="ty">SwtUiExecutor</span> <span class="kw">implements</span> <span class="ty">UiExecutor</span> {
+    <span class="kw">private final</span> <span class="ty">Display</span> display;
+    <span class="kw">public void</span> <span class="kw">async</span>(<span class="ty">Runnable</span> t)      { <span class="kw">if</span> (live()) display.asyncExec(t); }
+    <span class="kw">public</span> &lt;T&gt; T <span class="kw">sync</span>(<span class="ty">Supplier</span>&lt;T&gt; t)  { <span class="cm">/* run inline on the UI thread, else syncExec */</span> }
+}</pre></div>
+    </figure>
+    <figure>
+      <div class="code slim"><span class="cap">VellumEditorSession — supply the World, skip the *Service</span><pre><span class="cm">// one object replaces WorkbenchSession + AutoUpdateService + PresenceService + SyncEngineService …</span>
+presence  = <span class="kw">new</span> <span class="ty">PresenceManager</span>(() -> <span class="kw">new</span> <span class="ty">PresenceManager</span>.World(client, workspace.isLoaded(), serverProjects()));
+autoUpdate = <span class="kw">new</span> <span class="ty">AutoUpdateManager</span>(() -> <span class="kw">new</span> <span class="ty">AutoUpdateManager</span>.World(client, serverProjects(), admission),
+                                   ui, editorReactions());
+
+<span class="ty">List</span>&lt;<span class="ty">ProjectSpaceView</span>&gt; serverProjects() {          <span class="cm">// the WorldSource body</span>
+    <span class="kw">return</span> workspace.projects().stream().filter(p -> p.state().isOnServer()).toList();
+}</pre></div>
+      <figcaption><code>editorReactions()</code> implements the SDK <code>AutoUpdateReactions</code> — its
+        <code>reloadEditors(projectId)</code> marshals a tree refresh through <code>ui.async(...)</code> onto the SWT thread.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>The nine features, graded</h2>
+    <p class="lede">Green = instantiate a manager and go. Amber = the SDK model is complete, you draw the UI you'd write
+      anyway. Red = genuine new SDK work.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Feature</th><th>Verdict</th><th>Seam you call</th></tr></thead>
+        <tbody>
+          <tr><td><span class="feat">1 · Live events</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">AutoUpdateManager + SseCommitNotifier over RepositoryHttpClient.subscribeVersionEvents</span></td></tr>
+          <tr><td><span class="feat">2 · New/Open/Save/Close</span></td><td><span class="verdict v-build">build UI</span></td><td><span class="seamcall">WorkspaceView.createLocal / checkout / open / persist; ProjectSpaceView.open().project()</span></td></tr>
+          <tr><td><span class="feat">3 · Presence (per-element)</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">PresenceManager.announceHere(projectId, elementId) / announceLocation; peersAt / cursorsAt</span></td></tr>
+          <tr><td><span class="feat">4 · Interactive conflict resolution</span></td><td><span class="verdict v-build">engine free · UI</span></td><td><span class="seamcall">ConflictSurface.inbox → MergeSession.rows()/resolve → SyncGateway.resolveWith(session.prompt())</span></td></tr>
+          <tr><td><span class="feat">5 · Admission control</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">AutoUpdater.withAdmission(new DeferWhileDirtyGuard(), editActivity); retryDeferred()</span></td></tr>
+          <tr><td><span class="feat">6 · Offline-first</span></td><td><span class="verdict v-free">SDK · free</span></td><td><span class="seamcall">ConnectivityMonitor + SyncEngine.requestPush / drainOutbox / status</span></td></tr>
+          <tr><td><span class="feat">7 · History browser</span></td><td><span class="verdict v-build">model free · draw graph</span></td><td><span class="seamcall">new HistoryModel(new HttpHistoryGateway(client), …) → rows() / compare() / rowsInvolving(id)</span></td></tr>
+          <tr><td><span class="feat">8 · Do / Undo</span></td><td><span class="verdict v-free">EMF · free</span></td><td><span class="seamcall">BasicCommandStack.undo/redo (plain EMF); ProjectSpace.revert() to discard to base</span></td></tr>
+          <tr><td><span class="feat">9 · Time-travel</span></td><td><span class="verdict v-gap">real gap</span></td><td><span class="seamcall">compose HistoryGateway.changesBetween + AbstractOperation.reverse on Project.copy()</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Features 1, 3, 5, 6 and 8 are essentially free. Features 2, 4 and 7 need UI over an already-complete SDK model.
+      Only feature 9 is missing a component.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>The one real gap: as-of-version time-travel</h2>
+    <p class="lede">The kit ships invertible operations and change-set access but no packaged "materialize the model as of
+      version N." It's ~20 lines of neutral primitives — so it belongs in the SDK, not the editor.</p>
+    <figure>
+      <div class="code"><span class="cap">TimeTravel.stateAt — close the gap once, reuse everywhere</span><pre><span class="ty">Project</span> <span class="kw">stateAt</span>(<span class="ty">Project</span> known, <span class="ty">VersionId</span> knownVersion, <span class="ty">VersionId</span> target) {
+    <span class="ty">Project</span> out = known.copy();                                <span class="cm">// never mutate the live model</span>
+    <span class="ty">VersionDiff</span> diff = history.changesBetween(projectId, target, knownVersion);
+    <span class="ty">List</span>&lt;<span class="ty">AbstractOperation</span>&gt; ops = diff.operations();          <span class="cm">// ops that took target -> known</span>
+    <span class="kw">for</span> (<span class="kw">int</span> i = ops.size() - 1; i >= 0; i--)               <span class="cm">// undo newest-first to walk back</span>
+        ops.get(i).<span class="em">reverse</span>().apply(out);
+    <span class="kw">return</span> out;                                                <span class="cm">// wrap read-only with EmfModelMapper.toResource(...)</span>
+}</pre></div>
+      <figcaption>The same unwind <code>WorkspaceLocator.baseStateOf</code> already does for pending edits — because
+        every <code>AbstractOperation</code> guarantees <code>reverse().reverse() == original</code>. Undo (feature 8) is
+        <em>not</em> a gap: <code>BasicCommandStack</code> is framework-neutral EMF, not RCP.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>Four considerations that will bite if ignored</h2>
+    <ul class="clean">
+      <li><b>Threading is one funnel.</b> SSE, presence and connectivity all call back off-thread. Get
+        <code>SwtUiExecutor</code> right once and every feature is thread-correct; skip it and you'll chase
+        <code>SWTException: Invalid thread access</code> forever.</li>
+      <li><b>Recorder discipline.</b> Suspend the recorder while applying <em>incoming</em> changes (remote update, merge
+        apply) and during undo replay, or you echo them back as fresh local edits. The recorders expose
+        <code>suspend()/resume()</code> exactly for this; <code>ProjectSpace.canonizePending()</code> is the safety net
+        that annihilates adjacent inverse pairs.</li>
+      <li><b>"Save" is not persistence.</b> Edits are durable in the pending log the instant they're recorded. Save = a
+        no-op (or <code>WorkspaceView.persist()</code>); the network verbs are <strong>Commit</strong> (push) and
+        <strong>Update</strong> (pull). Design the File menu around that or users will distrust a Save that "does
+        nothing."</li>
+      <li><b>SWT is the only packaging wrinkle.</b> JFace is portable; SWT ships as a platform-specific fragment. A
+        plain-Maven module resolves <code>org.eclipse.swt.gtk.linux.x86_64</code> / <code>cocoa.macosx.*</code> /
+        <code>win32.*</code> via OS-activated profiles — the one dependency the RCP side got for free from p2.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">07</span>The module</h2>
+    <p class="lede">A new neutral module — the plain-SWT counterpart of the RCP bundles, and the kit's second reference
+      consumer alongside <code>repository-clientkit-cli</code>. Sketched on disk, not yet reactor-wired.</p>
+    <figure>
+      <div class="code slim"><span class="cap">vellum-sdk-emf-swt-editor/</span><pre>pom.xml                     <span class="cm">// clientkit + clientkit-emf + emf.edit(.ui) + SWT/JFace fragment</span>
+README.md                   <span class="cm">// status + the two things to resolve to build</span>
+src/main/java/com/humanfactor/emf/swt/editor/
+├─ <span class="ty">SwtUiExecutor</span>.java       <span class="cm">// host.UiExecutor over an SWT Display</span>
+├─ <span class="ty">VellumEditorSession</span>.java <span class="cm">// replaces WorkbenchSession + every *Service</span>
+├─ <span class="ty">VellumModelEditor</span>.java   <span class="cm">// the spine: ResourceSet + ItemProviders + command stack + recorder</span>
+└─ <span class="ty">TimeTravel</span>.java          <span class="cm">// the feature-9 helper the SDK is missing</span></pre></div>
+      <figcaption>Depends only on the neutral kit, EMF.Edit, and SWT/JFace as plain jars — never on OSGi or
+        <code>repository-rcp</code>. It's the honest proof the whole feature set runs outside the workbench.</figcaption>
+    </figure>
+    <div class="callout build">
+      <span class="tag">Status — design sketch</span>
+      <p>The skeleton names the real SDK seams but is <strong>not compiled</strong>, and is deliberately kept out of the
+        root reactor so the build stays green. Two things turn it into a building module: add the OS-specific SWT/JFace
+        dependencies, and complete a couple of <code>World</code> record constructors. Then wire it into
+        <code>&lt;modules&gt;</code>.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">08</span>Bottom line</h2>
+    <p>Roughly ninety percent of the ask is <code>new SomeManager(worldSource, uiExecutor)</code> away. The editor spine
+      is a copy of <code>EmfWorkspaceProject</code> with a command stack and a tree. The only from-scratch code is UI you
+      would write for any editor — a conflict dialog and a history graph — plus one genuinely new, reusable SDK helper
+      for as-of-version reconstruction. The clean SDK/RCP seam the workbench was built on is exactly what makes a
+      second, un-Eclipsed front end cheap.</p>
+    <hr class="rule">
+    <p class="footer">vellum-sdk-emf-swt-editor · reuses repository-clientkit / -client / -clientkit-emf · replaces com.vellum.workbench.*<br>
+      seams verified against the kit · skeleton is an uncompiled design sketch</p>
+  </section>
+
+</div>

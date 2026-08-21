@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-sdk-emf-swt-editor</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum SDK — EMF SWT editor (design sketch)</name>
+  <description>SKETCH / not yet built. A standalone SWT model editor that integrates the Vellum Workspace SDK
+    (repository-clientkit + repository-clientkit-emf) and EMF.Edit ItemProviders with no RCP/Eclipse-workbench coupling —
+    the plain-SWT counterpart of the com.vellum.workbench.* bundles and the second reference consumer of the kit
+    alongside repository-clientkit-cli. Deliberately NOT listed in the root reactor pom, so it does not affect the build
+    until the SWT/JFace dependencies below are resolved. See the design note "Vellum in Plain SWT".</description>
+
+  <dependencies>
+    <!-- The neutral Workspace SDK: everything the nine features need is here (headless, SWT-free). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <!-- The neutral EMF bridge: EmfModelMapper + the ChangeRecorder implementations (the integration seam). -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- EMF.Edit runtime (ItemProviders, AdapterFactoryEditingDomain, BasicCommandStack) + its JFace UI helpers
+         (AdapterFactoryContentProvider / LabelProvider). Framework-neutral EMF, no RCP. -->
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.edit</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.edit.ui</artifactId>
+      <!-- version managed alongside emf.edit; this artifact pulls in JFace -->
+    </dependency>
+
+    <!--
+      SWT + JFace — the one real packaging wrinkle for a plain-Maven SWT app. The RCP side gets these from the Tycho
+      target platform (p2); here you use the Maven-published coordinates. JFace is portable; SWT is a
+      platform-specific fragment, so pick the fragment per OS/arch (or select it with profiles). Example (Linux/GTK):
+
+      <dependency>
+        <groupId>org.eclipse.platform</groupId>
+        <artifactId>org.eclipse.jface</artifactId>
+        <version>3.35.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.platform</groupId>
+        <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
+        <version>3.129.0</version>
+      </dependency>
+
+      For macOS use org.eclipse.swt.cocoa.macosx.{x86_64,aarch64}; for Windows org.eclipse.swt.win32.win32.x86_64.
+      Wrap each in an OS-activated <profile> so one build resolves the right fragment. Until these are added this
+      module will not compile — it is a design sketch.
+    -->
+  </dependencies>
+
+</project>
