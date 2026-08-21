@@ -42,6 +42,7 @@ public final class VellumEditorSession {
     private final UpdateAdmission admission = new DeferWhileDirtyGuard(); // feature 5 policy
     private final Map<String, VellumEmfEditingSession> openEditors = new ConcurrentHashMap<>();
     private VellumConnection connection = VellumConnection.OFFLINE; // features 1/6: no server until connected
+    private VellumPresence presence = VellumPresence.NONE; // feature 3: no "also here" awareness until attached
 
     public VellumEditorSession(UiExecutor ui, Path workspaceRoot) {
         this.ui = ui;
@@ -71,6 +72,16 @@ public final class VellumEditorSession {
     /** Attach a server connection (or an {@link InMemoryVellumConnection} stand-in); enables the Vellum sync actions. */
     public void connect(VellumConnection connection) {
         this.connection = connection == null ? VellumConnection.OFFLINE : connection;
+    }
+
+    /** The presence source behind the "also here" decoration (feature 3); {@link VellumPresence#NONE} until set. */
+    public VellumPresence presence() {
+        return presence;
+    }
+
+    /** Attach a presence source (or an {@link InMemoryVellumPresence} stand-in); enables the "also here" decoration. */
+    public void presence(VellumPresence presence) {
+        this.presence = presence == null ? VellumPresence.NONE : presence;
     }
 
     /** The WorldSource body: the checked-out/shared projects the live managers watch (not purely LOCAL ones). */

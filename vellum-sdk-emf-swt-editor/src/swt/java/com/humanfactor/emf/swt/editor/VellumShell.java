@@ -3,12 +3,14 @@ package com.humanfactor.emf.swt.editor;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
@@ -93,6 +95,7 @@ public final class VellumShell {
     private TableViewer navigator;
     private CTabFolder tabFolder;
     private VellumModelEditorView currentView; // the active tab's view, or null
+    private AutoCloseable presenceSubscription; // repaints the "also here" decoration on peer changes
 
     private final IAction newModelAction = new Action("&New Model…") {
         @Override
@@ -212,6 +215,12 @@ public final class VellumShell {
 
         buildMenuBar();
         updateTitle();
+
+        // Presence (feature 3): repaint the "also here" decoration whenever a peer enters, moves, or leaves. The
+        // callback is marshalled onto the UI thread — a real transport fires it off a WebSocket reader thread.
+        presenceSubscription = session.presence().onChange(() -> session.ui().async(this::repaintPresence));
+        shell.addDisposeListener(event -> closePresence());
+
         return main;
     }
 
@@ -224,7 +233,9 @@ public final class VellumShell {
             @Override
             public String getText(Object element) {
                 ProjectSpaceView p = (ProjectSpaceView) element;
-                return p.localName() + "   [" + p.state() + "]";
+                String text = p.localName() + "   [" + p.state() + "]";
+                List<String> peers = session.presence().peersIn(p.projectId()); // feature 3: also-here at project level
+                return peers.isEmpty() ? text : text + "   ● " + String.join(", ", peers);
             }
         });
         navigator.setInput(session.workspace().projects());
@@ -323,6 +334,17 @@ public final class VellumShell {
 
         EditorTab tab = new EditorTab(project, project.localName(), item, view, editing);
         tabs.put(project.projectId(), tab);
+
+        // Presence (feature 3): enter the project, decorate elements peers are on, and publish this user's location as
+        // the tree selection moves. No-op while presence is off (VellumPresence.NONE), so a plain editor is unchanged.
+        VellumPresence presence = session.presence();
+        if (presence.isEnabled()) {
+            String projectId = project.projectId();
+            view.enablePresenceDecoration(element -> peersOf(projectId, editing, element));
+            view.onElementSelected(id -> presence.here(projectId, id));
+            presence.enter(projectId);
+            refreshNavigator(); // show this project's own "also here" once entered
+        }
 
         // Selection broker: the active tab's tree selection drives the one shared property sheet.
         view.viewer().addSelectionChangedListener(event -> {
@@ -424,6 +446,39 @@ public final class VellumShell {
             updateVellumActions();
         }
         return outcome;
+    }
+
+    // --- presence ("also here" decoration, feature 3) ---------------------------------------------------------------
+
+    /** The other users present on {@code element} in {@code projectId}, resolving the element's Vellum id from its id-map. */
+    private List<String> peersOf(String projectId, VellumEmfEditingSession editing, Object element) {
+        if (!(element instanceof EObject object)) {
+            return List.of();
+        }
+        String id = editing.resource().getID(object);
+        if (id == null) {
+            return List.of();
+        }
+        return session.presence().peersAt(projectId, ModelElementId.fromString(id));
+    }
+
+    /** Repaint the "also here" decoration across every open editor and the navigator (a peer entered, moved, or left). */
+    private void repaintPresence() {
+        for (EditorTab tab : tabs.values()) {
+            tab.view().refreshPresenceDecoration();
+        }
+        refreshNavigator();
+    }
+
+    private void closePresence() {
+        if (presenceSubscription != null) {
+            try {
+                presenceSubscription.close();
+            } catch (Exception ignored) {
+                // best-effort unsubscribe on shell dispose
+            }
+            presenceSubscription = null;
+        }
     }
 
     /**
@@ -534,10 +589,14 @@ public final class VellumShell {
 
     private void closeTab(EditorTab tab) {
         tabs.remove(tab.projectId());
+        if (session.presence().isEnabled()) {
+            session.presence().leave(tab.projectId()); // stop announcing this user in the closed project
+        }
         if (tab.item() != null && !tab.item().isDisposed()) {
             tab.item().dispose(); // disposes the tab's control (and the editor tree) too
         }
         onActiveTabChanged();
+        refreshNavigator();
     }
 
     private void onDirtyChanged(EditorTab tab) {
@@ -632,6 +691,9 @@ public final class VellumShell {
         VellumEditorSession session = new VellumEditorSession(ui, root);
         // A self-contained in-process stand-in for a server, so the Vellum menu (Share/Commit/Update) is live offline.
         session.connect(new InMemoryVellumConnection(session.workspace()));
+        // Presence over an in-process hub — a single client sees no peers; TwoClientPresenceDemo wires a second one.
+        session.presence(new InMemoryVellumPresence(new InMemoryPresenceHub(),
+                System.getProperty("user.name", "you")));
         seedProject(session.workspace(), metamodel, "british-library", "British Library");
         seedProject(session.workspace(), metamodel, "bodleian-library", "Bodleian Library");
 

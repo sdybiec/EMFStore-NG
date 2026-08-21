@@ -2,7 +2,9 @@ package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.model.ModelElementId;
 
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.edit.ui.action.RedoAction;
@@ -11,6 +13,7 @@ import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 
 import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.viewers.DecoratingLabelProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.TreeViewer;
@@ -49,6 +52,7 @@ public final class VellumModelEditorView {
     private TreeViewer viewer;
     private VellumEditingActions editingActions;
     private Consumer<ModelElementId> onElementSelected = id -> { };
+    private PresenceLabelDecorator presenceDecorator; // null until enablePresenceDecoration is called
 
     public VellumModelEditorView(VellumEmfEditingSession session) {
         this.session = session;
@@ -123,6 +127,29 @@ public final class VellumModelEditorView {
     /** Register a per-element presence sink; called with the selected element's id on every selection change. */
     public void onElementSelected(Consumer<ModelElementId> sink) {
         this.onElementSelected = sink == null ? id -> { } : sink;
+    }
+
+    /**
+     * Overlay an "also here" presence decoration on the tree (feature 3): {@code peersOf} maps a tree element to the
+     * other users present on it, and each element carrying peers gets a suffix. Wraps the ItemProvider label provider
+     * in a {@link DecoratingLabelProvider} (a fresh {@link AdapterFactoryLabelProvider} so the previously-set bare one
+     * is disposed cleanly), keeping the element's own label and icon. Call {@link #refreshPresenceDecoration()} to
+     * repaint when presence moves.
+     */
+    public void enablePresenceDecoration(Function<Object, List<String>> peersOf) {
+        if (viewer == null || viewer.getControl().isDisposed()) {
+            return;
+        }
+        presenceDecorator = new PresenceLabelDecorator(peersOf);
+        viewer.setLabelProvider(new DecoratingLabelProvider(
+                new AdapterFactoryLabelProvider(session.adapterFactory()), presenceDecorator));
+    }
+
+    /** Repaint the "also here" decoration (a peer entered, moved, or left); no-op if presence is not enabled. */
+    public void refreshPresenceDecoration() {
+        if (presenceDecorator != null && viewer != null && !viewer.getControl().isDisposed()) {
+            presenceDecorator.changed();
+        }
     }
 
     /** Refresh the tree + property table and re-evaluate undo/redo enablement on the UI thread. */

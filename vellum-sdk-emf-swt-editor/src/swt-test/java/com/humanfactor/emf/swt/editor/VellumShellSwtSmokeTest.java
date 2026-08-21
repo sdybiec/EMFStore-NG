@@ -3,6 +3,7 @@ package com.humanfactor.emf.swt.editor;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 
@@ -245,6 +246,58 @@ class VellumShellSwtSmokeTest {
         assertEquals("Reading Room", nameOf(app, name), "B's open editor now shows A's committed change");
 
         editingA.close();
+        sessionA.close();
+    }
+
+    @Test
+    void aPeersSelectionDecoratesTheSharedElementAsAlsoHere() throws Exception {
+        InMemoryVellumServer server = new InMemoryVellumServer();
+        InMemoryPresenceHub hub = new InMemoryPresenceHub(); // one in-process presence bus shared by both clients
+
+        // --- Client A: shares "lib" and is represented only by its presence (announcing needs no shell). ---
+        VellumEditorSession sessionA = new VellumEditorSession(new SwtUiExecutor(display),
+                Files.createTempDirectory("presenceA"));
+        InMemoryVellumConnection connectionA = new InMemoryVellumConnection(server, sessionA.workspace());
+        ProjectSpaceView projectA = VellumShell.seedProject(sessionA.workspace(), metamodel, "lib", "Library (A)");
+        assertTrue(connectionA.share(projectA), "A shares the project so B can check it out");
+        InMemoryVellumPresence presenceA = new InMemoryVellumPresence(hub, "ana");
+
+        // --- Client B: the shell. It checks out "lib", enables presence as "bob", and opens the editor. ---
+        InMemoryVellumConnection connectionB = new InMemoryVellumConnection(server, session.workspace());
+        session.connect(connectionB);
+        session.presence(new InMemoryVellumPresence(hub, "bob"));
+        ProjectSpaceView projectB = connectionB.checkout("lib", "Library (B)");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(projectB);
+        pumpEvents();
+
+        Tree tree = (Tree) app.currentView().viewer().getControl();
+        assertFalse(tree.getItem(0).getText().contains("also here"), "no peers on the element yet");
+
+        // A announces presence on the shared Library element ("lib") — B's editor should decorate it.
+        presenceA.enter("lib");
+        presenceA.here("lib", ModelElementId.fromString("lib"));
+        pumpEvents();
+        assertTrue(tree.getItem(0).getText().contains("also here: ana"),
+                "B's editor marks the element A is on: " + tree.getItem(0).getText());
+
+        // A moves off to a different element — the Library decoration clears (per-element granularity).
+        presenceA.here("lib", ModelElementId.fromString("lib-book-1"));
+        pumpEvents();
+        assertFalse(tree.getItem(0).getText().contains("also here"),
+                "the decoration is per-element: it clears when A moves to another element");
+
+        // A leaves the project entirely — no presence remains.
+        presenceA.here("lib", ModelElementId.fromString("lib"));
+        pumpEvents();
+        assertTrue(tree.getItem(0).getText().contains("also here: ana"), "A back on the Library element");
+        presenceA.leave("lib");
+        pumpEvents();
+        assertFalse(tree.getItem(0).getText().contains("also here"), "the decoration clears when A leaves");
+
         sessionA.close();
     }
 
