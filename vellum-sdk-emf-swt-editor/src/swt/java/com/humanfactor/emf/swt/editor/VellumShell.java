@@ -28,6 +28,7 @@ import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.dialogs.InputDialog;
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
@@ -133,6 +134,32 @@ public final class VellumShell {
             }
         }
     };
+    private final IAction shareAction = new Action("&Share…") {
+        @Override
+        public void run() {
+            if (shareActive()) {
+                info("Share", activeBaseName() + " is now shared to the server.");
+            }
+        }
+    };
+    private final IAction commitAction = new Action("&Commit") {
+        @Override
+        public void run() {
+            VellumConnection.CommitOutcome outcome = commitActive();
+            if (outcome != null) {
+                info("Commit", outcome.detail());
+            }
+        }
+    };
+    private final IAction updateAction = new Action("&Update") {
+        @Override
+        public void run() {
+            VellumConnection.UpdateOutcome outcome = updateActive();
+            if (outcome != null) {
+                info("Update", outcome.detail());
+            }
+        }
+    };
 
     public VellumShell(VellumEditorSession session, EPackage metamodel) {
         this.session = session;
@@ -143,8 +170,12 @@ public final class VellumShell {
     }
 
     /** One open editor tab. */
-    private record EditorTab(String projectId, String baseName, CTabItem item,
-                             VellumModelEditorView view, VellumEmfEditingSession editing) { }
+    private record EditorTab(ProjectSpaceView project, String baseName, CTabItem item,
+                             VellumModelEditorView view, VellumEmfEditingSession editing) {
+        String projectId() {
+            return project.projectId();
+        }
+    }
 
     // --- UI construction (separated from the event loop so a headless-under-xvfb test can drive it) -----------------
 
@@ -245,7 +276,17 @@ public final class VellumShell {
         fillModelMenu(model); // seed so the bar item renders before its first show
         bar.add(model);
 
+        // The sync menu: Share (promote a LOCAL project), Commit (push pending edits), Update (pull) — all through the
+        // session's VellumConnection, disabled while offline. Enablement is recomputed on tab switch and on every edit.
+        MenuManager vellum = new MenuManager("&Vellum");
+        vellum.add(shareAction);
+        vellum.add(new Separator());
+        vellum.add(commitAction);
+        vellum.add(updateAction);
+        bar.add(vellum);
+
         shell.setMenuBar(bar.createMenuBar((Decorations) shell));
+        updateVellumActions();
     }
 
     private void fillModelMenu(IMenuManager manager) {
@@ -279,7 +320,7 @@ public final class VellumShell {
         view.createTree(content);
         item.setControl(content);
 
-        EditorTab tab = new EditorTab(project.projectId(), project.localName(), item, view, editing);
+        EditorTab tab = new EditorTab(project, project.localName(), item, view, editing);
         tabs.put(project.projectId(), tab);
 
         // Selection broker: the active tab's tree selection drives the one shared property sheet.
@@ -309,6 +350,7 @@ public final class VellumShell {
         saveAction.setEnabled(tab != null);
         saveAsAction.setEnabled(tab != null);
         closeAction.setEnabled(tab != null);
+        updateVellumActions();
         updateTitle();
     }
 
@@ -320,6 +362,52 @@ public final class VellumShell {
         tab.editing().space().canonizePending(); // collapse pending operations into canonical form
         session.workspace().persist();            // checkpoint workspace + project state
         onDirtyChanged(tab);
+    }
+
+    // --- Vellum sync (Share / Commit / Update) over the session's VellumConnection --------------------------------
+
+    /** Recompute the Vellum menu enablement from the connection and the active project's state. */
+    private void updateVellumActions() {
+        boolean connected = session.connection().isConnected();
+        EditorTab tab = activeTab();
+        boolean onServer = tab != null && tab.project().state().isOnServer();
+        shareAction.setEnabled(connected && tab != null && !onServer);
+        commitAction.setEnabled(connected && onServer && tab.editing().space().hasPendingOperations());
+        updateAction.setEnabled(connected && onServer);
+    }
+
+    /** Promote the active LOCAL project to the server. Separated from the menu prompt so it is directly testable. */
+    boolean shareActive() {
+        EditorTab tab = activeTab();
+        if (tab == null || !session.connection().share(tab.project())) {
+            return false;
+        }
+        refreshNavigator();       // the node's state badge is now SHARED
+        updateVellumActions();
+        return true;
+    }
+
+    /** Commit the active editor's pending edits to the server. Separated from the menu so it is directly testable. */
+    VellumConnection.CommitOutcome commitActive() {
+        EditorTab tab = activeTab();
+        if (tab == null) {
+            return null;
+        }
+        VellumConnection.CommitOutcome outcome = session.connection().commit(tab.project(), "Commit from Vellum shell");
+        onDirtyChanged(tab);      // pending was cleared on a successful commit
+        return outcome;
+    }
+
+    /** Pull newer server versions into the active project. Separated from the menu so it is directly testable. */
+    VellumConnection.UpdateOutcome updateActive() {
+        EditorTab tab = activeTab();
+        return tab == null ? null : session.connection().update(tab.project());
+    }
+
+    private void info(String title, String message) {
+        if (shell != null && !shell.isDisposed()) {
+            MessageDialog.openInformation(shell, title, message);
+        }
     }
 
     /**
@@ -415,6 +503,7 @@ public final class VellumShell {
         boolean dirty = tab.editing().space().hasPendingOperations();
         tab.item().setText(tab.baseName() + (dirty ? " *" : ""));
         if (isActive(tab)) {
+            updateVellumActions(); // Commit enablement depends on there being pending edits
             updateTitle();
         }
     }
@@ -482,6 +571,11 @@ public final class VellumShell {
         }
     }
 
+    VellumEmfEditingSession activeEditing() {
+        EditorTab active = activeTab();
+        return active == null ? null : active.editing();
+    }
+
     // --- runnable demo ----------------------------------------------------------------------------------------------
 
     /** Create the window, seed a demo workspace, and run the SWT event loop until the shell closes. */
@@ -492,6 +586,8 @@ public final class VellumShell {
 
         SwtUiExecutor ui = new SwtUiExecutor(display);
         VellumEditorSession session = new VellumEditorSession(ui, root);
+        // A self-contained in-process stand-in for a server, so the Vellum menu (Share/Commit/Update) is live offline.
+        session.connect(new InMemoryVellumConnection(session.workspace()));
         seedProject(session.workspace(), metamodel, "british-library", "British Library");
         seedProject(session.workspace(), metamodel, "bodleian-library", "Bodleian Library");
 

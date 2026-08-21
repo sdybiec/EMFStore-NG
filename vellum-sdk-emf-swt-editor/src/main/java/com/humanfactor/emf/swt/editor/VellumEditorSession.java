@@ -41,6 +41,7 @@ public final class VellumEditorSession {
     private final UiExecutor ui;
     private final UpdateAdmission admission = new DeferWhileDirtyGuard(); // feature 5 policy
     private final Map<String, VellumEmfEditingSession> openEditors = new ConcurrentHashMap<>();
+    private VellumConnection connection = VellumConnection.OFFLINE; // features 1/6: no server until connected
 
     public VellumEditorSession(UiExecutor ui, Path workspaceRoot) {
         this.ui = ui;
@@ -60,6 +61,16 @@ public final class VellumEditorSession {
 
     public UpdateAdmission admission() {
         return admission;
+    }
+
+    /** The sync connection behind the Vellum menu (Share/Commit/Update); {@link VellumConnection#OFFLINE} until set. */
+    public VellumConnection connection() {
+        return connection;
+    }
+
+    /** Attach a server connection (or an {@link InMemoryVellumConnection} stand-in); enables the Vellum sync actions. */
+    public void connect(VellumConnection connection) {
+        this.connection = connection == null ? VellumConnection.OFFLINE : connection;
     }
 
     /** The WorldSource body: the checked-out/shared projects the live managers watch (not purely LOCAL ones). */

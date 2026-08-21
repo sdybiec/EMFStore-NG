@@ -5,7 +5,11 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.layout.FillLayout;
@@ -20,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -150,6 +155,44 @@ class VellumShellSwtSmokeTest {
         assertEquals(3, session.workspace().projects().size(), "Save As added a third project");
         assertEquals(3, navTable.getItemCount(), "the navigator shows the copy");
         assertEquals(2, app.tabFolder().getItemCount(), "the copy opens in its own tab");
+    }
+
+    @Test
+    void vellumMenuSharesCommitsAndUpdatesTheActiveProject() {
+        session.connect(new InMemoryVellumConnection(session.workspace()));
+        ProjectSpaceView project = VellumShell.seedProject(session.workspace(), metamodel, "p1", "British Library");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        app.openProject(project);
+        pumpEvents();
+
+        // Share promotes the LOCAL project to the server.
+        assertFalse(project.state().isOnServer(), "the project starts LOCAL");
+        assertTrue(app.shareActive(), "sharing a LOCAL project succeeds against the in-memory server");
+        assertTrue(project.state().isOnServer(), "after Share the project is on the server");
+
+        // Edit through the editor's command stack, then Commit pushes the pending operation(s).
+        VellumEmfEditingSession editing = app.activeEditing();
+        assertNotNull(editing);
+        EObject library = (EObject) ((Tree) app.currentView().viewer().getControl()).getItem(0).getData();
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        EStructuralFeature name = libraryClass.getEStructuralFeature("name");
+        editing.commandStack().execute(SetCommand.create(editing.editingDomain(), library, name, "The British Library"));
+        pumpEvents();
+        assertTrue(editing.space().hasPendingOperations(), "the edit is pending before commit");
+
+        VellumConnection.CommitOutcome commit = app.commitActive();
+        assertNotNull(commit);
+        assertTrue(commit.ok(), "the commit succeeds");
+        assertTrue(commit.operations() >= 1, "at least the one edit is committed");
+        assertFalse(editing.space().hasPendingOperations(), "commit clears the pending log");
+
+        // Update: single client, so the server has nothing newer.
+        VellumConnection.UpdateOutcome update = app.updateActive();
+        assertNotNull(update);
+        assertTrue(update.upToDate(), "a single-client project is already up to date");
     }
 
     private void pumpEvents() {
