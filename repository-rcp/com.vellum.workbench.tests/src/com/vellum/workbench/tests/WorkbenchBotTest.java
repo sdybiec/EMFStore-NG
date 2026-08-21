@@ -1,7 +1,20 @@
 package com.vellum.workbench.tests;
 
+import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.io.File;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
+import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
+import org.eclipse.swtbot.swt.finder.results.VoidResult;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.runner.RunWith;
@@ -14,6 +27,17 @@ import org.junit.runner.RunWith;
  * session until a test connects).
  *
  * <p>Requires a display; on headless CI run the Tycho build under {@code xvfb-run}.
+ *
+ * <p><b>Live-UI bootstrap (opt-in).</b> The PDE JUnit UI-test application opens the workbench with its own advisor, so
+ * the Vellum {@code WorkbenchAdvisor.postStartup()} — which restores the SDK-backed {@link WorkspaceView} from the
+ * instance area and publishes it to {@link WorkbenchSession} — never runs. Many tests gate on
+ * {@code workspaceView().isLoaded()} and skip in the bare harness. Passing {@code -Dvellum.uitests.live=true} makes this
+ * harness reproduce that one step of {@code postStartup()} (restore a {@link WorkspaceView} rooted at the instance area,
+ * install it) and open the product's Modeling perspective + views, so the workspace-backed tests run instead of
+ * skipping. It is OFF by default, so the ordinary CI build behaves exactly as before (those tests skip and the build is
+ * green); the fuller end-to-end SWTBot scenarios need additional per-test setup (a connected server, a populated Model
+ * Explorer) and are still being brought up, so the flag is for running the ones that are ready (e.g. the generated-editor
+ * live test) locally. The bootstrap is best-effort and never turns a skip into a spurious failure on its own.
  */
 @RunWith(SWTBotJunit4ClassRunner.class)
 public abstract class WorkbenchBotTest {
@@ -23,9 +47,27 @@ public abstract class WorkbenchBotTest {
 
     protected static SWTWorkbenchBot bot;
 
+    /** The product's default perspective; the one the failing model/scenario tests expect their views to live in. */
+    private static final String MODELING_PERSPECTIVE_ID = "com.vellum.workbench.app.perspective.modeling";
+
+    /** The product views the SWTBot tests look up by id; the harness opens them so those lookups resolve. */
+    private static final String[] PRODUCT_VIEWS = {
+        "com.vellum.workbench.ui.modelExplorer",
+        "com.vellum.workbench.ui.modelRepositories",
+        "com.vellum.workbench.ui.historyBrowser",
+        "com.vellum.workbench.ui.permissions",
+    };
+
+    /** System property that opts into the live-UI bootstrap (load a workspace + open product views). Off by default. */
+    private static final boolean LIVE_UI = Boolean.getBoolean("vellum.uitests.live");
+
     @BeforeClass
     public static void openBot() {
         bot = new SWTWorkbenchBot();
+        if (LIVE_UI) {
+            ensureWorkspaceLoaded();
+            ensureModelingPerspective();
+        }
     }
 
     @AfterClass
@@ -34,5 +76,78 @@ public abstract class WorkbenchBotTest {
             bot.resetWorkbench(); // close stray shells/editors and return to a clean state for the next class
             bot = null;
         }
+    }
+
+    /**
+     * Restore and install a {@link WorkspaceView} if the harness has none loaded — the one piece of the product's
+     * {@code WorkbenchAdvisor.postStartup()} the PDE UI-test application does not perform. Mirrors it exactly:
+     * {@code WorkspaceView.atRoot(instanceArea).restore()} then {@link WorkbenchSession#setWorkspaceView}. Best-effort:
+     * any failure leaves the workspace unloaded, so gated tests fall back to skipping rather than failing.
+     */
+    private static void ensureWorkspaceLoaded() {
+        try {
+            WorkspaceView existing = WorkbenchSession.workspaceView();
+            if (existing != null && existing.isLoaded()) {
+                return;
+            }
+            WorkspaceView model = WorkspaceView.atRoot(instanceAreaRoot());
+            model.restore();
+            WorkbenchSession.setWorkspaceView(model);
+        } catch (RuntimeException bootstrapFailed) {
+            // Leave the workspace unloaded; isLoaded()-gated tests skip, exactly as before this bootstrap existed.
+        }
+    }
+
+    /**
+     * Bring up the Modeling perspective so the product's views (notably the Model Explorer) exist for SWTBot to find.
+     * The PDE UI-test application opens a bare workbench whose default perspective is not the product's, so tests that
+     * look up {@code bot.viewById(MODEL_EXPLORER_ID)} would otherwise fail with WidgetNotFound. Best-effort and
+     * idempotent; tests that need another perspective still switch to it in their own {@code @BeforeClass}.
+     */
+    private static void ensureModelingPerspective() {
+        try {
+            UIThreadRunnable.syncExec((VoidResult) () -> {
+                IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+                if (window == null) {
+                    return;
+                }
+                try {
+                    PlatformUI.getWorkbench().showPerspective(MODELING_PERSPECTIVE_ID, window);
+                } catch (org.eclipse.ui.WorkbenchException perspectiveUnavailable) {
+                    return; // no product perspective in this runtime; leave the default and let tests surface it
+                }
+                IWorkbenchPage page = window.getActivePage();
+                if (page == null) {
+                    return;
+                }
+                // Materialize the product views by id so SWTBot's viewById(...) lookups resolve deterministically —
+                // showView is more reliable than relying on the perspective factory's initial layout under the bot.
+                for (String viewId : PRODUCT_VIEWS) {
+                    try {
+                        page.showView(viewId);
+                    } catch (org.eclipse.ui.PartInitException viewUnavailable) {
+                        // skip a view this runtime can't open; the test that needs it will report a precise failure
+                    }
+                }
+            });
+        } catch (RuntimeException perspectiveSetupFailed) {
+            // Best-effort: leave whatever perspective is active; gated tests then surface their own failures.
+        }
+    }
+
+    /** The Eclipse instance area (the workbench's workspace root), same resolution as {@code WorkbenchAdvisor}. */
+    private static Path instanceAreaRoot() {
+        var location = Platform.getInstanceLocation();
+        if (location != null && location.getURL() != null) {
+            try {
+                File file = URIUtil.toFile(URIUtil.toURI(location.getURL()));
+                if (file != null) {
+                    return file.toPath();
+                }
+            } catch (URISyntaxException malformed) {
+                // fall through to the user-home default
+            }
+        }
+        return Paths.get(System.getProperty("user.home"), ".vellum-workbench", "workspace");
     }
 }
