@@ -2,10 +2,8 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Aggregate root of the offline workspace (spec §4.1): the set of checked-out project
@@ -19,9 +17,6 @@ public final class Workspace {
     private final List<ServerInfo> servers = new ArrayList<>();
     private final List<UserSession> sessions = new ArrayList<>();
     private final List<ProjectSpaceHandle> handles = new ArrayList<>();
-    // Registered workspace-directory paths (the folders the Model Explorer groups projects under). Held explicitly so
-    // an EMPTY directory persists across a restart; a directory that holds projects is implied by their handles too.
-    private final Set<String> directories = new LinkedHashSet<>();
 
     public Workspace(String workspaceId) { this(workspaceId, null); }
 
@@ -47,18 +42,6 @@ public final class Workspace {
         handles.removeIf(h -> h.localName().equals(localName));
     }
 
-    /** Register a workspace-directory path (idempotent); {@code ""} (root) is implicit and not stored. */
-    public void addDirectory(String path) {
-        if (path != null && !path.isEmpty()) {
-            directories.add(path);
-        }
-    }
-
-    /** Drop a registered workspace-directory path, if present. */
-    public void removeDirectory(String path) {
-        directories.remove(path);
-    }
-
     /** Drop a registered server by id (spec §13.8 server removal); sessions are cleared separately. */
     public void removeServer(String id) {
         servers.removeIf(s -> s.id().equals(id));
@@ -73,9 +56,6 @@ public final class Workspace {
     public List<ProjectSpaceHandle> projectSpaces() { return List.copyOf(handles); }
     public List<ServerInfo> servers() { return List.copyOf(servers); }
     public List<UserSession> sessions() { return List.copyOf(sessions); }
-
-    /** The registered workspace-directory paths (immutable view), in registration order; excludes the root. */
-    public Set<String> directories() { return new LinkedHashSet<>(directories); }
 
     public Optional<ProjectSpaceHandle> handle(String localName) {
         return handles.stream().filter(h -> h.localName().equals(localName)).findFirst();

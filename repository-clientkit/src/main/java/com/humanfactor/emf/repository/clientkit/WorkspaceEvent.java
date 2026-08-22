@@ -19,10 +19,7 @@ public record WorkspaceEvent(Kind kind, ProjectSpaceView project) {
         /** A project was removed from the local workspace (its server copy, if any, is untouched). */
         PROJECT_REMOVED,
         /** A project's local (workspace) name changed; its server identity is unchanged. */
-        PROJECT_RENAMED,
-        /** The workspace directory tree changed (a directory created/renamed/moved/deleted, or a project moved between
-         *  directories); the whole tree should refresh. Project-specific move events also carry the moved project. */
-        DIRECTORIES_CHANGED
+        PROJECT_RENAMED
     }
 
     public static WorkspaceEvent loaded() {
@@ -47,10 +44,5 @@ public record WorkspaceEvent(Kind kind, ProjectSpaceView project) {
 
     public static WorkspaceEvent renamed(ProjectSpaceView project) {
         return new WorkspaceEvent(Kind.PROJECT_RENAMED, project);
-    }
-
-    /** A directory-tree change; {@code project} is the moved project for a move, or {@code null} for a folder edit. */
-    public static WorkspaceEvent directoriesChanged(ProjectSpaceView project) {
-        return new WorkspaceEvent(Kind.DIRECTORIES_CHANGED, project);
     }
 }
