@@ -76,16 +76,36 @@
       <id>swt</id>
       <dependencies>
         <!-- p2-only, mirrored into the local repo (see the note above). Its curated POM pulls emf.common.ui + the
-             Platform UI bundles (ui.workbench, ui.views, core.runtime) it needs. -->
+             Platform UI bundles (ui.workbench, ui.views, core.runtime) it needs — and, through JFace, the broken SWT
+             aggregator excluded below. -->
         <dependency>
           <groupId>org.eclipse.emf</groupId>
           <artifactId>org.eclipse.emf.edit.ui</artifactId>
           <version>2.17.0</version>
+          <exclusions>
+            <!-- The org.eclipse.swt AGGREGATOR POM declares a dependency on org.eclipse.swt.${osgi.platform} — an
+                 unresolved property. Maven CLI tolerates that broken node with a warning, but m2e treats it as a hard
+                 resolution failure and drops the branch behind it, taking JFace off Eclipse's build path (the "Cannot
+                 find org.eclipse.jface.action.Action" import error). We supply the real platform fragment below, so the
+                 aggregator is redundant — exclude it here (this prunes it from JFace and every ui/e4 bundle beneath
+                 edit.ui) and from the fragment itself. -->
+            <exclusion>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>org.eclipse.swt</artifactId>
+            </exclusion>
+          </exclusions>
         </dependency>
         <dependency>
           <groupId>org.eclipse.platform</groupId>
           <artifactId>org.eclipse.swt.gtk.linux.x86_64</artifactId>
           <version>3.128.0</version>
+          <exclusions>
+            <!-- The platform fragment provides the SWT classes directly; drop its dependency on the broken aggregator. -->
+            <exclusion>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>org.eclipse.swt</artifactId>
+            </exclusion>
+          </exclusions>
         </dependency>
       </dependencies>
       <build>
