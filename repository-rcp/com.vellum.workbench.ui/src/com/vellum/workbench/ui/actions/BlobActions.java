@@ -12,10 +12,14 @@ import com.vellum.workbench.ui.ModelExplorerView;
 import com.vellum.workbench.ui.providers.StructuredEntry;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
+import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.handlers.HandlerUtil;
@@ -32,16 +36,49 @@ final public class BlobActions {
     private BlobActions() {
     }
 
-    /** The per-project blob service for {@code project}, or {@code null} (after a message) if not connected. */
-    public static BlobService blobsFor(Shell shell, ProjectSpaceView project) {
+    /**
+     * The terminal "hand a downloaded attachment to the OS" step, as a swappable seam. Production launches the OS
+     * default application ({@link Program#launch}); a UI test replaces it to capture the opened temp file instead of
+     * spawning an external program — which is meaningless, and unassertable, on a headless CI display. Lives here (a
+     * public, exported class) rather than on the handler so the test bundle can install a capturing opener; restore
+     * the default after. Not for production reassignment.
+     */
+    public static Consumer<Path> opener = file -> Program.launch(file.toString());
+
+    /** Hands {@code file} to the OS default application through the current {@link #opener}. */
+    public static void openInDefaultApp(Path file) {
+        opener.accept(file);
+    }
+
+    /**
+     * The per-project blob service for {@code project}, or {@code null} (after a message) if not connected.
+     *
+     * <p><b>Cached per open project space, within a session.</b> {@link BlobService} owns the local blob cache that
+     * makes an attach openable <em>before</em> it is uploaded (the bytes are cached at attach; upload happens at
+     * commit). Building a fresh service on every Attach/Open/Replace/Remove threw that cache away, so opening a
+     * just-attached file fell through to a server fetch of a blob not yet on the server — and failed. Reusing one
+     * service per space keeps the cache alive across those actions, so Open works immediately (and offline) after
+     * Attach. The cache is dropped when the session changes (a new connection ⇒ a new client), and a re-opened
+     * project yields a new {@link ProjectSpace} and thus a new service.
+     */
+    public static synchronized BlobService blobsFor(Shell shell, ProjectSpaceView project) {
         RepositorySession session = WorkbenchSession.repositorySession();
         if (session == null) {
             MessageDialog.openInformation(shell, "Attachments", "Connect to a server first.");
             return null;
         }
+        if (session != boundSession) {
+            services.clear();
+            boundSession = session;
+        }
         ProjectSpace space = project.open();
-        return new BlobService(new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
+        return services.computeIfAbsent(space,
+                s -> new BlobService(new ProjectSpaceFileNodeStore(s), new HttpBlobTransport(session.client())));
     }
+
+    /** Per-space {@link BlobService} cache (see {@link #blobsFor}); cleared when {@link #boundSession} changes. */
+    private static final Map<ProjectSpace, BlobService> services = new java.util.concurrent.ConcurrentHashMap<>();
+    private static RepositorySession boundSession;
 
     /** The {@link Attachment} for a File node, matched by element id within its folder, or {@code null}. */
     public static Attachment attachmentFor(BlobService blobs, DirNode file) {

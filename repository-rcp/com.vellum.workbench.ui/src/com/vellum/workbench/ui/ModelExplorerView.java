@@ -63,6 +63,7 @@ public final class ModelExplorerView extends ViewPart {
     private static final String LOAD_SAMPLE_COMMAND = "com.vellum.workbench.emf.loadSampleLibrary";
     private static final String CONNECT_COMMAND = "com.vellum.workbench.ui.connect";
     private static final String OPEN_MODEL_COMMAND = "com.vellum.workbench.emf.openModel";
+    private static final String OPEN_ATTACHMENT_COMMAND = "com.vellum.workbench.ui.openAttachment";
 
     private Composite stack;
     private StackLayout stackLayout;
@@ -103,10 +104,11 @@ public final class ModelExplorerView extends ViewPart {
         // here" on the exact element (or at the project root when a project row — or nothing — is selected).
         viewer.addSelectionChangedListener(event -> announcePresenceLocation(event.getSelection()));
 
-        // Activating a model row (double-click, or Enter) opens it in an editor — the same path as the context-menu
-        // "Open Model". An OpenListener (not a raw double-click listener) so keyboard activation works too, and so it
-        // coexists with the tree's native expand/collapse on container rows.
-        viewer.addOpenListener(event -> openActivatedModel(event.getSelection()));
+        // Activating a leaf row (double-click, or Enter) opens it: a model in an editor, a file through its OS default
+        // application — the same paths as the context-menu "Open Model" / "Open Attachment". An OpenListener (not a raw
+        // double-click listener) so keyboard activation works too, and so it coexists with the tree's native
+        // expand/collapse on container rows.
+        viewer.addOpenListener(event -> openActivatedNode(event.getSelection()));
 
         // Expanding a project materializes its space; refresh so the just-opened project's dirty badge subscribes for
         // live repaints (reconcileDirtyListeners) and shows its current state.
@@ -238,19 +240,25 @@ public final class ModelExplorerView extends ViewPart {
     }
 
     /**
-     * Opens the activated tree element when it is a model. Only a {@link NodeKind#MODEL} node opens — activating a
-     * project, folder, or file row does nothing here and leaves the tree's native double-click behaviour (expand /
-     * collapse the container) untouched. The open runs the {@code openModel} command <em>by id</em> against the
-     * current selection (JFace has already made the activated element the selection): the command lives in the EMF
-     * integration bundle, which this bundle does not depend on, and running it by id reuses its off-thread prepare,
-     * metamodel resolution, and prompt fallback — the exact behaviour of the context-menu "Open Model".
+     * Opens the activated tree element by its kind: a {@link NodeKind#MODEL} node opens in an editor (the
+     * {@code openModel} command), a {@link NodeKind#FILE} node opens through the OS default application (the
+     * {@code openAttachment} command). A project or folder row does nothing here and leaves the tree's native
+     * double-click behaviour (expand / collapse the container) untouched. The command runs <em>by id</em> against the
+     * current selection — JFace has already made the activated element the selection — so each reuses its own handler
+     * unchanged: {@code openModel}'s off-thread prepare, metamodel resolution, and prompt fallback; {@code
+     * openAttachment}'s lazy blob fetch to a temp file. Both handlers themselves re-check the selection kind, so a
+     * mismatched run is a harmless no-op.
      */
-    private void openActivatedModel(ISelection selection) {
-        if (selection instanceof IStructuredSelection structured
-                && structured.size() == 1
-                && structured.getFirstElement() instanceof StructuredEntry entry
-                && entry.node().kind() == NodeKind.MODEL) {
-            runCommand(OPEN_MODEL_COMMAND);
+    private void openActivatedNode(ISelection selection) {
+        if (!(selection instanceof IStructuredSelection structured)
+                || structured.size() != 1
+                || !(structured.getFirstElement() instanceof StructuredEntry entry)) {
+            return;
+        }
+        switch (entry.node().kind()) {
+            case MODEL -> runCommand(OPEN_MODEL_COMMAND);
+            case FILE -> runCommand(OPEN_ATTACHMENT_COMMAND);
+            default -> { /* project / folder rows: leave native expand/collapse to the tree */ }
         }
     }
 

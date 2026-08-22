@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
-import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 
@@ -42,7 +41,7 @@ public final class OpenAttachmentHandler extends AbstractHandler {
             byte[] bytes = blobs.open(attachment); // throws if the blob is not available (not uploaded / offline)
             Path temp = Files.createTempFile("vellum-", "-" + attachment.name());
             Files.write(temp, bytes);
-            Program.launch(temp.toString());
+            BlobActions.openInDefaultApp(temp);
         } catch (IOException | RuntimeException failed) {
             MessageDialog.openError(shell, "Open Attachment",
                     "Could not open the attachment.\n\n" + failed.getMessage());
