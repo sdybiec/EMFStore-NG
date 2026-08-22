@@ -1,6 +1,7 @@
 # ADR 0014 — A metamodel-neutral model content-type and the `ContentTypeHandler` seam
 
-- **Status:** Accepted — phases 1–4 implemented (checkout path live); phase 5 pending
+- **Status:** Accepted — implemented (share + checkout fully content-type-driven, family-neutral); follow-on
+  features (Cambium upgrade-on-checkout, `OpenModelHandler` editor selection, JSON-family consolidation) pending
 - **Date:** 2026-08-22
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (persist a metamodel id per project — the
@@ -228,12 +229,25 @@ fallback rename — the seam is unaffected.
    a project/server with no content-type or when no handler is bound. EMF checkout is byte-for-byte unchanged;
    verified end to end headless (`EnsureMetamodelContentTypeOverHttpTest`) and against the RCP live tests. **Done**
    (`f474f20`).
-   - *Deferred to phase 5* (share/open still on the metamodel-id path, which is unchanged and correct for EMF):
-     routing `publishMetamodel` through a `ContentTypes.publish` helper, and having `OpenModelHandler` select the
-     editor/mapper via the handler. These are pure generalizations that matter once a non-EMF backing family exists.
-5. **Cambium + JSON families.** A version-aware `CambiumContentTypeHandler` (`distributionKey = nsURI@v`, upgrade
-   metadata) and a no-backing handler for Rubric/emfjson; the publish/open cut-overs from phase 4; extend the
-   conformance TCK with a non-EMF handler. **Pending.**
+5. **Publish cut-over + family-neutral proof.** `WorkspaceActions.publishMetamodel` is content-type-first (symmetric
+   to phase 4's checkout): the family handler produces the backing artifact, published under its own
+   `distributionKey` (EMF: the nsURI, so the catalog still dedups by identity); a handler with no backing artifact
+   publishes nothing. Metamodel-id fallback preserved. Proven family-neutral end to end by a non-EMF, no-backing
+   handler routed through checkout (`NonEmfContentTypeCheckoutOverHttpTest`) — the EMF-free "skip becomes a modelled
+   no-op". **Done** (`6f57dce`). With this, the share and checkout flows are fully content-type-driven and no longer
+   EMF-shaped.
+6. **Follow-on features the seam now enables** (named initiatives, not mechanical cut-overs). **Pending.**
+   - **Cambium upgrade-on-checkout.** Cambium already speaks version-stamped content-types — its `ModelUpgrader`
+     takes `(source, sourceContentType, targetContentType)` and documents the `(nsURI, content-type, migrator)`
+     identity triangle. A `CambiumContentTypeHandler` (`scheme = "cambium"`, `distributionKey = nsURI@v`) that not
+     only resolves but drives `ModelUpgrader` when the checked-out version trails the workbench's is a real feature,
+     not a rename.
+   - **`OpenModelHandler` editor selection via the handler.** Today it selects on the Eclipse `IContentType` axis
+     (`ModelEditorSelector`); routing that through the model content-type is a redesign that only pays off with a
+     non-EMF editor family in play.
+   - **A production non-EMF handler for the JSON families** (Rubric / emfjson, ADR 0009/0012), which currently ride
+     the separate richer `MetamodelBinding` path; unifying them onto `ContentTypeHandler` is a deliberate
+     consolidation, not a drop-in.
 
 ## References
 
