@@ -107,6 +107,32 @@
             </exclusion>
           </exclusions>
         </dependency>
+        <!--
+          JFace, rooted as a DIRECT dependency solely so Eclipse's m2e puts it on the build path. The editor and its
+          edit.ui actions compile against JFace (org.eclipse.jface.action/.viewers/.dialogs/.window), but JFace otherwise
+          only reaches the classpath transitively through the mirrored, curated org.eclipse.emf.edit.ui POM. Maven's CLI
+          resolves that path; m2e drops it, so Eclipse cannot find org.eclipse.jface.* ("… ISelection cannot be resolved
+          … from org.eclipse.emf.edit.ui.action.CreateChildAction"). Declaring JFace directly makes it a first-class
+          entry m2e must resolve.
+
+          CRUCIAL: exclude ALL of JFace's own transitive dependencies here. Rooting JFace pulls its (older) equinox/osgi
+          versions onto the direct path, where they would win mediation over the newer ones the rest of the tree selects
+          — splitting the org.eclipse.core.runtime package across two differently-signed jars (a runtime
+          SecurityException: "signer information does not match"). Excluding them leaves only the JFace jar added here;
+          core.commands / equinox.common / osgi continue to arrive at the mediated versions via edit.ui → core.runtime.
+          Version pinned to the 3.31.0 the tree already selects. From Maven Central.
+        -->
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.jface</artifactId>
+          <version>3.31.0</version>
+          <exclusions>
+            <exclusion>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>*</artifactId>
+            </exclusion>
+          </exclusions>
+        </dependency>
       </dependencies>
       <build>
         <plugins>
