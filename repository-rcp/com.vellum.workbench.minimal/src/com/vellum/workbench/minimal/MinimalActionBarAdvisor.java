@@ -60,9 +60,32 @@ public final class MinimalActionBarAdvisor extends ActionBarAdvisor {
     @Override
     protected void fillMenuBar(IMenuManager menuBar) {
         menuBar.add(createEditMenu());
+        menuBar.add(createVellumMenu());
         // The editor action-bar contributor inserts its own top-level menu here — the reflective editor's
         // "Model" submenu (New Child / New Sibling) via insertAfter("additions", …). Required for that submenu to show.
         menuBar.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
+    }
+
+    /**
+     * The Vellum menu — the Connect host for the hosted server views. It is a bare {@link MenuManager} with the id
+     * {@code com.vellum.workbench.menu} so the {@code ui} bundle's {@code menu:com.vellum.workbench.menu} contributions
+     * land here with their existing enablement gates ({@code isConnected} etc.): Connect/Disconnect/Reconnect/Change
+     * Password/Checkout/Share under {@code share}, and Commit/Update/Sync/Real-time under {@code sync}.
+     *
+     * <p>The {@code local} group marker is deliberately omitted. The shared feature carries {@code
+     * com.vellum.workbench.app}, so its {@code ?after=local} contribution (Start/Stop Local Vellum) is registered — but
+     * this shell runs {@link MinimalWorkbenchAdvisor}, not the app advisor, so it neither reaps a leaked Local Vellum
+     * nor stops one on shutdown. Without the {@code local} anchor those items simply do not appear, keeping the shell a
+     * remote-connect-only client with no local-server child JVM to leak. {@code history}/{@code admin} are reserved
+     * anchors (their actions surface on the views' context menus, not this menu).
+     */
+    public static MenuManager createVellumMenu() {
+        MenuManager vellum = new MenuManager("&Vellum", "com.vellum.workbench.menu");
+        vellum.add(new GroupMarker("share"));   // Connect/Disconnect/Reconnect/Change Password/Checkout/Share
+        vellum.add(new GroupMarker("sync"));    // Commit/Update/Sync, Real-time toggle
+        vellum.add(new GroupMarker("history")); // reserved
+        vellum.add(new GroupMarker("admin"));   // reserved
+        return vellum;
     }
 
     private MenuManager createEditMenu() {

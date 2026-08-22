@@ -7,6 +7,7 @@ Automatic-Module-Name: com.vellum.workbench.minimal
 Bundle-Vendor: Human Factor
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
+Export-Package: com.vellum.workbench.minimal
 Require-Bundle: org.eclipse.ui,
  com.vellum.workbench.ui,
  com.humanfactor.emf.repository-clientkit

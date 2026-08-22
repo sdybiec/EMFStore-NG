@@ -30,4 +30,5 @@ Require-Bundle: org.eclipse.core.runtime,
  com.vellum.workbench.app,
  com.vellum.workbench.emf,
  com.vellum.workbench.samples.extlibrary,
- com.vellum.workbench.dev
+ com.vellum.workbench.dev,
+ com.vellum.workbench.minimal
