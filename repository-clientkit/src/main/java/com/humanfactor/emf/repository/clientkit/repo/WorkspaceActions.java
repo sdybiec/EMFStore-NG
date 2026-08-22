@@ -53,7 +53,7 @@ public final class WorkspaceActions {
         // or unrecorded) mirrors the metamodel-id behaviour; an older server simply ignores the extra field.
         String contentType = ProjectMetamodel.contentTypeOf(project);
         VersionId root = client.share(projectId, project, log, metamodelId, contentType);
-        publishMetamodel(client, projectId, metamodelId);
+        publishMetamodel(client, projectId, metamodelId, contentType);
         ServerRef origin = connection.server().ref();
         workspace.share(projectId, projectId, project, root, origin);
         return root;
@@ -130,25 +130,49 @@ public final class WorkspaceActions {
      * stored once across projects — and falls back to a <b>per-project attachment</b> (Option B(i)) when the server has
      * no catalog. Best-effort throughout: the project is shared regardless (older server, no EMF layer, or refusal).
      */
-    private static void publishMetamodel(RepositoryHttpClient client, String projectId, String metamodelId) {
+    private static void publishMetamodel(RepositoryHttpClient client, String projectId, String metamodelId,
+                                         String contentType) {
+        // Content-type-first (ADR 0014): let the family handler produce the backing artifact, published under its own
+        // distribution key (EMF: the nsURI, so the catalog dedups by metamodel identity). A family with no downloadable
+        // schema (handler.backingArtifact empty) publishes nothing — the modelled EMF-free case.
+        try {
+            if (contentType != null && !contentType.isBlank()) {
+                ContentType ct = ContentType.parse(contentType);
+                java.util.Optional<ContentTypeHandler> handler = ContentTypes.handlerFor(ct);
+                if (handler.isPresent()) {
+                    handler.get().backingArtifact(ct)
+                            .ifPresent(artifact -> putBackingArtifact(client, projectId, handler.get().distributionKey(ct), artifact));
+                    return; // handled through the neutral content-type seam
+                }
+            }
+        } catch (RuntimeException neutralUnavailable) {
+            // best-effort — fall through to the legacy metamodel-id path
+        }
+
+        // Legacy fallback (ADR 0008): publish the .ecore by nsURI through the MetamodelDistribution seam.
         if (metamodelId == null || metamodelId.isBlank()) {
             return;
         }
         MetamodelDistribution.access().ifPresent(access -> {
             byte[] ecore = access.metamodelFor(metamodelId);
-            if (ecore == null) {
-                return;
-            }
-            try {
-                client.putCatalogMetamodel(metamodelId, ecore); // B(ii): de-duplicated across projects
-            } catch (RuntimeException noCatalog) {
-                try {
-                    client.uploadMetamodel(projectId, ecore); // B(i): per-project fallback
-                } catch (RuntimeException attachFailed) {
-                    // best-effort — the project is shared regardless
-                }
+            if (ecore != null) {
+                putBackingArtifact(client, projectId, metamodelId, ecore);
             }
         });
+    }
+
+    /** Publishes {@code artifact} under {@code distributionKey}: server-wide catalog (B(ii)) first, per-project (B(i)) fallback. */
+    private static void putBackingArtifact(RepositoryHttpClient client, String projectId, String distributionKey,
+                                           byte[] artifact) {
+        try {
+            client.putCatalogMetamodel(distributionKey, artifact); // B(ii): de-duplicated across projects
+        } catch (RuntimeException noCatalog) {
+            try {
+                client.uploadMetamodel(projectId, artifact); // B(i): per-project fallback
+            } catch (RuntimeException attachFailed) {
+                // best-effort — the project is shared regardless
+            }
+        }
     }
 
     /**
