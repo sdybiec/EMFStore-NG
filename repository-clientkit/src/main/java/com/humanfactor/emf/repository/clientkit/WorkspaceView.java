@@ -169,7 +169,7 @@ public final class WorkspaceView {
         space.setBaseVersion(root);              // writes the durable header through
         ProjectSpaceHandle old = local.handle();
         ProjectSpaceHandle shared = new ProjectSpaceHandle(
-                old.projectId(), old.localName(), origin, root, old.stateDir());
+                old.projectId(), old.localName(), origin, root, old.stateDir(), old.directoryPath());
         locator.snapshot(shared, space);         // rewrite state.snap = current content (pending now empty)
         workspace.removeHandle(old.localName());
         workspace.addHandle(shared);
@@ -188,14 +188,25 @@ public final class WorkspaceView {
      * Model Explorer shows it. This is the source a {@link #share} then acts on.
      */
     public ProjectSpaceView createLocal(String projectId, String localName, Project base) {
+        return createLocal(projectId, localName, base, "");
+    }
+
+    /**
+     * As {@link #createLocal(String, String, Project)} but placing the new project in a workspace {@code directoryPath}
+     * (see {@link #createDirectory}); {@code ""} is the workspace root. The target directory (and any missing ancestors)
+     * is created if it does not exist, so a "New Model in this folder" action is one call.
+     */
+    public ProjectSpaceView createLocal(String projectId, String localName, Project base, String directoryPath) {
         requireLoaded();
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(localName, "localName");
         Objects.requireNonNull(base, "base");
+        String dir = normalizePath(directoryPath);
+        registerDirectory(dir); // ensure the target folder (and ancestors) exist before placing a project in it
         Path stateDir = locator.projectDir(projectId);
         VersionId localBase = VersionId.of("0");     // never shared → no server version yet
         ProjectSpace space = new ProjectSpace(projectId, base, localBase);
-        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir, dir);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
         space.close();                               // release the pending-log handle: the node reopens its own lazily
         ProjectSpaceView node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
@@ -228,7 +239,7 @@ public final class WorkspaceView {
         // LOCAL base version while the snapshot and any uncommitted pending operations are preserved on disk.
         node.open().setBaseVersion(localBase);
         ProjectSpaceHandle demoted = new ProjectSpaceHandle(
-                old.projectId(), old.localName(), null, localBase, old.stateDir()); // origin == null ⇒ LOCAL
+                old.projectId(), old.localName(), null, localBase, old.stateDir(), old.directoryPath()); // ⇒ LOCAL
         workspace.removeHandle(old.localName());
         workspace.addHandle(demoted);
         // Adopt the live space (node.open() above materialized it) so an editor open across the demotion keeps
@@ -303,7 +314,7 @@ public final class WorkspaceView {
         }
         ProjectSpaceHandle old = node.handle();
         ProjectSpaceHandle renamed = new ProjectSpaceHandle(
-                old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateDir());
+                old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateDir(), old.directoryPath());
         workspace.removeHandle(old.localName());
         workspace.addHandle(renamed);
         ProjectSpaceView renamedNode = new ProjectSpaceView(renamed, node.state(), locator);
@@ -328,6 +339,223 @@ public final class WorkspaceView {
         if (!wasOpen) {
             fire(WorkspaceEvent.opened(node));
         }
+    }
+
+    // --- workspace directories (the folder tree the Model Explorer groups projects under) --------------------------
+
+    /** The registered workspace-directory paths (normalized, "/"-separated), sorted; the root {@code ""} is implicit. */
+    public List<String> directories() {
+        requireLoaded();
+        return workspace.directories().stream().sorted().toList();
+    }
+
+    /** The immediate child directories of {@code path} (its subfolders), sorted. {@code ""} lists the top-level folders. */
+    public List<String> childDirectories(String path) {
+        requireLoaded();
+        String parent = normalizePath(path);
+        return workspace.directories().stream().filter(d -> parent.equals(parentOf(d))).sorted().toList();
+    }
+
+    /** The projects whose workspace directory is exactly {@code path} (not its subfolders), in registry order. */
+    public List<ProjectSpaceView> projectsIn(String path) {
+        String dir = normalizePath(path);
+        return projects.stream().filter(p -> p.directoryPath().equals(dir)).toList();
+    }
+
+    /** Whether {@code path} is a registered workspace directory. */
+    public boolean directoryExists(String path) {
+        return workspace != null && workspace.directories().contains(normalizePath(path));
+    }
+
+    /** Create a workspace directory (and any missing ancestors); idempotent. Fires directories-changed. */
+    public void createDirectory(String path) {
+        requireLoaded();
+        String dir = normalizePath(path);
+        if (dir.isEmpty()) {
+            throw new IllegalArgumentException("cannot create the workspace root");
+        }
+        if (workspace.directories().contains(dir)) {
+            return; // already exists — idempotent
+        }
+        registerDirectory(dir);
+        persist();
+        fire(WorkspaceEvent.directoriesChanged(null));
+    }
+
+    /**
+     * Move a project into a workspace {@code destDirectory} ({@code ""} = root); the destination (and any missing
+     * ancestors) is created if absent. Keeps the project's live space, so an open editor is undisturbed. Returns the
+     * moved node and fires directories-changed.
+     */
+    public ProjectSpaceView moveProject(ProjectSpaceView node, String destDirectory) {
+        requireLoaded();
+        Objects.requireNonNull(node, "node");
+        String dest = normalizePath(destDirectory);
+        registerDirectory(dest);
+        ProjectSpaceView moved = replaceHandleDirectory(node, dest);
+        persist();
+        fire(WorkspaceEvent.directoriesChanged(moved));
+        return moved;
+    }
+
+    /** Rename a directory's last segment in place; re-parents every descendant folder and project. Fires the event. */
+    public void renameDirectory(String path, String newName) {
+        requireLoaded();
+        String dir = requireExistingDirectory(path);
+        String target = join(parentOf(dir), requireSegment(newName));
+        if (target.equals(dir)) {
+            return;
+        }
+        requireFreeDirectory(target);
+        rekeyPrefix(dir, target);
+        persist();
+        fire(WorkspaceEvent.directoriesChanged(null));
+    }
+
+    /** Move a directory (and its whole subtree) under {@code newParent} ({@code ""} = root). Rejects self/descendant. */
+    public void moveDirectory(String path, String newParent) {
+        requireLoaded();
+        String dir = requireExistingDirectory(path);
+        String parent = normalizePath(newParent);
+        if (parent.equals(dir) || isUnder(dir, parent)) {
+            throw new IllegalArgumentException("cannot move a directory into itself or one of its subfolders");
+        }
+        String target = join(parent, lastSegment(dir));
+        if (target.equals(dir)) {
+            return; // already there
+        }
+        requireFreeDirectory(target);
+        registerDirectory(parent); // the destination parent must exist
+        rekeyPrefix(dir, target);
+        persist();
+        fire(WorkspaceEvent.directoriesChanged(null));
+    }
+
+    /**
+     * Delete a workspace directory. {@code recursive == false} requires it to be empty (no subfolders and no projects
+     * anywhere beneath) or throws {@link IllegalStateException}. {@code recursive == true} removes the whole folder
+     * subtree and moves every project beneath it up to the deleted directory's parent — the models are kept, only the
+     * grouping is dropped. Fires directories-changed.
+     */
+    public void deleteDirectory(String path, boolean recursive) {
+        requireLoaded();
+        String dir = requireExistingDirectory(path);
+        List<ProjectSpaceView> contained = projects.stream()
+                .filter(p -> isUnderOrEqual(dir, p.directoryPath())).toList();
+        boolean hasSubdirs = workspace.directories().stream().anyMatch(d -> isUnder(dir, d));
+        if (!recursive && (hasSubdirs || !contained.isEmpty())) {
+            throw new IllegalStateException("directory '" + dir + "' is not empty");
+        }
+        String parent = parentOf(dir);
+        for (ProjectSpaceView node : contained) {
+            replaceHandleDirectory(node, parent); // preserve the model — re-root it under the deleted dir's parent
+        }
+        for (String d : new ArrayList<>(workspace.directories())) {
+            if (isUnderOrEqual(dir, d)) {
+                workspace.removeDirectory(d);
+            }
+        }
+        persist();
+        fire(WorkspaceEvent.directoriesChanged(null));
+    }
+
+    // --- directory helpers (path model: "/"-separated, root == "") ---
+
+    /** Swap a node's handle onto {@code newDir}, replacing it in the registry and node list; returns the new node. */
+    private ProjectSpaceView replaceHandleDirectory(ProjectSpaceView node, String newDir) {
+        ProjectSpaceHandle moved = node.handle().withDirectory(newDir);
+        workspace.removeHandle(moved.localName());
+        workspace.addHandle(moved);
+        ProjectSpaceView movedNode = node.rehandle(moved, node.state()); // keep the live space (open editors survive)
+        projects.replaceAll(p -> p == node ? movedNode : p);
+        return movedNode;
+    }
+
+    /** Re-key every registered directory and project under {@code oldPrefix} to sit under {@code newPrefix}. */
+    private void rekeyPrefix(String oldPrefix, String newPrefix) {
+        for (String d : new ArrayList<>(workspace.directories())) {
+            if (isUnderOrEqual(oldPrefix, d)) {
+                workspace.removeDirectory(d);
+                workspace.addDirectory(newPrefix + d.substring(oldPrefix.length()));
+            }
+        }
+        for (ProjectSpaceView node : projects.stream().filter(p -> isUnderOrEqual(oldPrefix, p.directoryPath())).toList()) {
+            replaceHandleDirectory(node, newPrefix + node.directoryPath().substring(oldPrefix.length()));
+        }
+    }
+
+    /** Register {@code dir} and every ancestor as a workspace directory (no persist/fire; callers do that). */
+    private void registerDirectory(String dir) {
+        for (String d = dir; !d.isEmpty(); d = parentOf(d)) {
+            workspace.addDirectory(d);
+        }
+    }
+
+    private String requireExistingDirectory(String path) {
+        String dir = normalizePath(path);
+        if (dir.isEmpty()) {
+            throw new IllegalArgumentException("the workspace root is not a directory");
+        }
+        if (!workspace.directories().contains(dir)) {
+            throw new IllegalArgumentException("no such workspace directory: '" + dir + "'");
+        }
+        return dir;
+    }
+
+    private void requireFreeDirectory(String target) {
+        if (workspace.directories().contains(target)) {
+            throw new IllegalArgumentException("a directory named '" + target + "' already exists");
+        }
+    }
+
+    private static String requireSegment(String name) {
+        String segment = name == null ? "" : name.trim();
+        if (segment.isEmpty() || segment.contains("/")) {
+            throw new IllegalArgumentException("a folder name is required and may not contain '/'");
+        }
+        return segment;
+    }
+
+    /** Normalize a "/"-separated path: trim segments, drop blanks and {@code .}/{@code ..}; the root is {@code ""}. */
+    private static String normalizePath(String path) {
+        if (path == null || path.isBlank()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        for (String raw : path.split("/")) {
+            String segment = raw.trim();
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                continue; // no relative navigation in a workspace path
+            }
+            if (out.length() > 0) {
+                out.append('/');
+            }
+            out.append(segment);
+        }
+        return out.toString();
+    }
+
+    private static String parentOf(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
+    }
+
+    private static String lastSegment(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? path : path.substring(slash + 1);
+    }
+
+    private static String join(String parent, String name) {
+        return parent.isEmpty() ? name : parent + "/" + name;
+    }
+
+    /** {@code path} is strictly below {@code ancestor} (a descendant folder). */
+    private static boolean isUnder(String ancestor, String path) {
+        return ancestor.isEmpty() ? !path.isEmpty() : path.startsWith(ancestor + "/");
+    }
+
+    private static boolean isUnderOrEqual(String ancestor, String path) {
+        return path.equals(ancestor) || isUnder(ancestor, path);
     }
 
     // --- events ---

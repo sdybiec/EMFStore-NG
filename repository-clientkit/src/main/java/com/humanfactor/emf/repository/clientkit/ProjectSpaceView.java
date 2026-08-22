@@ -47,6 +47,11 @@ public final class ProjectSpaceView {
         return handle.projectId();
     }
 
+    /** This project's place in the workspace directory tree ({@code ""} = the workspace root). */
+    public String directoryPath() {
+        return handle.directoryPath();
+    }
+
     public ProjectState state() {
         return state;
     }
