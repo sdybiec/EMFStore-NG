@@ -1,34 +1,24 @@
 package com.vellum.workbench.app;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.vellum.workbench.ui.services.AutoUpdateService;
-import com.vellum.workbench.ui.services.JoinDiagnosticsAutoReveal;
-import com.vellum.workbench.ui.services.PresenceService;
-import com.vellum.workbench.ui.services.SyncEngineService;
+import com.vellum.workbench.ui.WorkbenchBootstrap;
 import com.vellum.workbench.ui.preferences.VellumPreferences;
 import com.vellum.workbench.ui.session.WorkbenchSession;
-import org.eclipse.core.commands.Command;
-import org.eclipse.core.commands.State;
-import org.eclipse.ui.PlatformUI;
-import org.eclipse.ui.commands.ICommandService;
-import java.io.File;
-import java.net.URISyntaxException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.ui.application.IWorkbenchConfigurer;
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
 import org.eclipse.ui.application.WorkbenchWindowAdvisor;
 
 /**
  * Configures the workbench lifecycle (drill-down {@code vellum-rcp-scaffolding-and-shell.md} §5, §8): the initial
- * perspective, save-and-restore, and — at {@link #postStartup()} — restoring the SDK-backed
- * {@link WorkspaceView} from the Eclipse instance area and publishing it to the UI layer.
+ * perspective, save-and-restore, and — at {@link #postStartup()} — bringing up the SDK-backed workbench state and
+ * services through the shared {@link WorkbenchBootstrap} (the full profile), then the app-only steps the shell does
+ * not share: reclaiming a leaked Local Vellum and the start-up connect/local-server logic.
  */
 public final class WorkbenchAdvisor extends org.eclipse.ui.application.WorkbenchAdvisor {
 
     public static final String MODELING_PERSPECTIVE_ID = "com.vellum.workbench.app.perspective.modeling";
+
+    /** Every capability — the full Vellum Workbench profile; shared with the minimal shell's lighter subset. */
+    private final WorkbenchBootstrap bootstrap = WorkbenchBootstrap.full();
 
     @Override
     public String getInitialWindowPerspectiveId() {
@@ -48,31 +38,13 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
 
     @Override
     public void postStartup() {
-        WorkspaceView model = WorkspaceView.atRoot(instanceAreaRoot());
-        model.restore();
-        WorkbenchSession.setWorkspaceView(model);
-
-        // Realtime auto-update: apply the persisted toggle before watchers start, then reconcile the menu/toolbar
-        // toggle's visible state to it.
-        boolean realtime = VellumPreferences.store().getBoolean(VellumPreferences.REALTIME_ENABLED);
-        AutoUpdateService.get().setEnabled(realtime);
-        AutoUpdateService.get().start();
-        syncRealtimeToggleState(realtime);
-
-        // Offline-first sync engine (ADR 0006, Phase 3): the connectivity heartbeat + the reconnect outbox drain +
-        // the per-project sync-status the Model Explorer badges read. Follows the session like the auto-updater.
-        SyncEngineService.get().start();
-
-        // Ephemeral presence (ADR 0006 §10.5 / presence-websocket-channel.md, Phase 5): the "also here" awareness the
-        // Model Explorer paints. Feature-probes the server (WebSocket, opt-in) and shows nothing unless it is offered.
-        PresenceService.get().start();
-
-        // Surface the Join Diagnostics view the first time a declared feature-join misfires (ADR 0009 Tier A), so a
-        // mis-declared convergence is noticed. Reveals once per episode, without stealing focus.
-        JoinDiagnosticsAutoReveal.get().start();
+        // Shared with the minimal shell: restore/publish the workspace and start the background services (auto-update,
+        // sync engine, presence, join-diagnostics). The full app enables every capability.
+        bootstrap.start();
 
         // Reclaim a bundled Local Vellum that a previous session left running (crash / SIGKILL) — §A.10. Silent:
         // reap an ephemeral orphan (or adopt a persistent one), else clear a stale record; outcome goes to the .log.
+        // App-only: the Local Vellum lifecycle lives in this bundle, not in the shared bootstrap.
         new LocalServerReaper().reconcile();
 
         // Start-up connection preferences (Vellum ▸ Local Vellum / Connection). Best-effort — a failure here must never
@@ -120,49 +92,11 @@ public final class WorkbenchAdvisor extends org.eclipse.ui.application.Workbench
         job.schedule();
     }
 
-    /** Reflect the persisted realtime preference on the toggle command so its checkbox/button matches at launch. */
-    private static void syncRealtimeToggleState(boolean enabled) {
-        ICommandService commands = PlatformUI.getWorkbench().getService(ICommandService.class);
-        if (commands == null) {
-            return;
-        }
-        Command command = commands.getCommand("com.vellum.workbench.ui.toggleRealtime");
-        State state = command.getState("org.eclipse.ui.commands.toggleState");
-        if (state != null) {
-            state.setValue(enabled);
-        }
-    }
-
     @Override
     public boolean preShutdown() {
-        AutoUpdateService.get().shutdown(); // stop the SSE watchers before the workbench and its display go away
-        SyncEngineService.get().stop();     // stop the connectivity heartbeat + outbox drain thread
-        PresenceService.get().shutdown();   // close the presence WebSockets (withdraws the local user everywhere)
-        JoinDiagnosticsAutoReveal.get().shutdown(); // unsubscribe the misfire auto-reveal listener
-        WorkspaceView model = WorkbenchSession.workspaceView();
-        if (model != null && model.isLoaded()) {
-            model.persist();
-        }
-        LocalServer.stopIfRunning(); // don't leak the bundled Local Vellum child JVM past the workbench
+        // Shared with the minimal shell: stop the started services, then persist the workspace.
+        bootstrap.stop();
+        LocalServer.stopIfRunning(); // app-only: don't leak the bundled Local Vellum child JVM past the workbench
         return true;
-    }
-
-    /** The Eclipse instance area is the workbench's workspace root (drill-down §8). */
-    private static Path instanceAreaRoot() {
-        var location = Platform.getInstanceLocation();
-        if (location != null && location.getURL() != null) {
-            try {
-                // The instance-area URL is a file: URL; convert URL → URI → File so a Windows path
-                // ("/C:/…", a leading slash before the drive that Paths.get rejects) and encoded spaces
-                // both resolve to a real filesystem path.
-                File file = URIUtil.toFile(URIUtil.toURI(location.getURL()));
-                if (file != null) {
-                    return file.toPath();
-                }
-            } catch (URISyntaxException malformed) {
-                // fall through to the user-home default
-            }
-        }
-        return Paths.get(System.getProperty("user.home"), ".vellum-workbench", "workspace");
     }
 }

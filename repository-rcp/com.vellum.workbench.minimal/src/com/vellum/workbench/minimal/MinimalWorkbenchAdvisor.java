@@ -1,29 +1,28 @@
 package com.vellum.workbench.minimal;
 
-import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.vellum.workbench.ui.session.WorkbenchSession;
+import com.vellum.workbench.ui.WorkbenchBootstrap;
+import com.vellum.workbench.ui.WorkbenchBootstrap.Capability;
 
-import java.io.File;
-import java.net.URISyntaxException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.ui.application.IWorkbenchConfigurer;
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
 import org.eclipse.ui.application.WorkbenchAdvisor;
 import org.eclipse.ui.application.WorkbenchWindowAdvisor;
 
 /**
- * The workbench lifecycle for the minimal shell: one perspective, no save/restore, and — at {@link #postStartup()} —
- * the single Vellum step {@code com.vellum.workbench.app.WorkbenchAdvisor} also does, restoring the local
- * {@link WorkspaceView} and publishing it to the UI layer. Everything else the full app advisor does (services, menus,
- * local-server lifecycle, auto-update, presence) is deliberately omitted — that is what makes this the <em>minimal</em>
- * shell. A model is opened through the Model Explorer's <em>Open Model</em> (contributed by the ui/emf bundles present
- * in the runtime configuration); the reflective editor it opens then fills the Properties and Outline views.
+ * The workbench lifecycle for the minimal shell: one perspective, no save/restore, and — through the shared
+ * {@link WorkbenchBootstrap} — the same SDK-backed workspace step {@code com.vellum.workbench.app.WorkbenchAdvisor}
+ * runs, restoring the local {@code WorkspaceView} and publishing it to the UI layer (and persisting it on shutdown).
+ * The shell opts into only {@link Capability#WORKSPACE}; the background services (auto-update, sync engine, presence,
+ * join-diagnostics) and the Local Vellum lifecycle the full app also enables are deliberately left off — that is what
+ * makes this the <em>minimal</em> shell. A model is opened through the Model Explorer's <em>Open Model</em>
+ * (contributed by the ui/emf bundles present in the runtime configuration); the reflective editor it opens then fills
+ * the Properties and Outline views. Adding a capability here (e.g. to host the server views live) is a one-line change
+ * to the {@code of(...)} set.
  */
 public final class MinimalWorkbenchAdvisor extends WorkbenchAdvisor {
+
+    /** The minimal profile: restore/publish/persist the workspace, nothing else. Shares the full app's code path. */
+    private final WorkbenchBootstrap bootstrap = WorkbenchBootstrap.of(Capability.WORKSPACE);
 
     @Override
     public String getInitialWindowPerspectiveId() {
@@ -43,26 +42,15 @@ public final class MinimalWorkbenchAdvisor extends WorkbenchAdvisor {
 
     @Override
     public void postStartup() {
-        // Make the shell Vellum-aware: restore the SDK-backed workspace from the instance area and publish it, so the
-        // reflective EMF editor materializes checkouts from it (the recorder/command-stack wiring is unchanged).
-        WorkspaceView workspace = WorkspaceView.atRoot(instanceAreaRoot());
-        workspace.restore();
-        WorkbenchSession.setWorkspaceView(workspace);
+        // Make the shell Vellum-aware through the shared bootstrap: restore the SDK-backed workspace from the instance
+        // area and publish it, so the reflective EMF editor materializes checkouts from it (recorder/command-stack
+        // wiring unchanged).
+        bootstrap.start();
     }
 
-    /** The Eclipse instance area (the workbench's workspace root), same resolution as the full app advisor. */
-    private static Path instanceAreaRoot() {
-        var location = Platform.getInstanceLocation();
-        if (location != null && location.getURL() != null) {
-            try {
-                File file = URIUtil.toFile(URIUtil.toURI(location.getURL()));
-                if (file != null) {
-                    return file.toPath();
-                }
-            } catch (URISyntaxException malformed) {
-                // fall through to the user-home default
-            }
-        }
-        return Paths.get(System.getProperty("user.home"), ".vellum-workbench", "workspace");
+    @Override
+    public boolean preShutdown() {
+        bootstrap.stop(); // persist the workspace so edits made in the shell survive a restart
+        return true;
     }
 }
