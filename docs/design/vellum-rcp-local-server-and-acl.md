@@ -223,9 +223,8 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
   **plain Maven** during `repository-server`'s `package` phase (a `maven-dependency-plugin:copy-dependencies` for the
   runtime deps — `repository-core` + `slf4j-api`, since jetty is `provided` and h2/ldap are test-scoped — plus a
   `maven-resources-plugin` copy of the server's own jar), so an ordinary `mvn install` already produces it — no Tycho
-  build, no separate step. The property is left out of the `.product` on purpose: a non-directory dist path is used
-  verbatim as a classpath, so a stale dev path baked into the shipped product would break its `<install>/server`
-  fallback.
+  build, no separate step. The property is left out of the `.product` on purpose so the shipped product resolves its
+  bundled `<install>/server` dist rather than a dev path baked into the product.
 - **Bundled dist (packaging).** The **product build assembles the dist automatically** so the shipped product needs
   no property: `com.vellum.workbench.feature` copies the minimal runtime — `repository-server` + `repository-core` +
   `slf4j-api` (jetty is `provided`; the child pins `VELLUM_HTTP_PROVIDER=jdk`, so no embedded Jetty is needed) — into
