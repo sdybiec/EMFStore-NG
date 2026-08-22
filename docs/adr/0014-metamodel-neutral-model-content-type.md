@@ -1,6 +1,6 @@
 # ADR 0014 — A metamodel-neutral model content-type and the `ContentTypeHandler` seam
 
-- **Status:** Proposed (options sketch)
+- **Status:** Accepted — phases 1–4 implemented (checkout path live); phase 5 pending
 - **Date:** 2026-08-22
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (persist a metamodel id per project — the
@@ -208,17 +208,32 @@ fallback rename — the seam is unaffected.
 
 ## Implementation phases
 
-1. **Seam (this ADR):** `clientkit.mapping.ContentType`, `ContentTypeHandler`, `ContentTypes` registry, with a
-   round-trip/format conformance test. No behaviour change yet.
-2. **EMF handler:** adapt `WorkbenchMetamodelDistribution` + `MetamodelResolver` behind an `EmfContentTypeHandler`
-   (`scheme = "emf"`, `distributionKey = nsURI`); legacy bare-nsURI parsing. Prove the existing
-   `MetamodelDistributionLive*` / `MetamodelAttachmentOverHttpTest` behaviour is unchanged through the seam.
-3. **Persist the content-type:** `Structure.CONTENT_TYPE` on the model node (dual-write with `METAMODEL_NS_URI`);
-   `contentTypesOf(project)`; wire field `contentType` beside `metamodel`, read back as `RemoteProjectDetails.contentType`.
-4. **Flows:** `ShareActions`/`WorkspaceActions.publishMetamodel` → `ContentTypes.publish`; `Checkouts.ensureMetamodel`
-   → `ContentTypes.ensureResolvable`; `OpenModelHandler` selects mapper/editor via the handler. EMF path identical.
-5. **Cambium + JSON families:** a version-aware `CambiumContentTypeHandler` (`distributionKey = nsURI@v`, upgrade
-   metadata) and a no-backing handler for Rubric/emfjson; extend the conformance TCK with a non-EMF handler.
+1. **Seam.** `clientkit.mapping.ContentType`, `ContentTypeHandler`, `ContentTypes` registry, with a round-trip/format
+   conformance test. No behaviour change. **Done** (`ae967f4`).
+2. **EMF handler.** `EmfContentTypeHandler` (`scheme = "emf"`, `distributionKey = nsURI`, legacy bare-nsURI parsing)
+   over a `MetamodelRegistry` + `EmfMetamodels`; the single register loop extracted to `EmfMetamodels.registerBundle`
+   and shared with `WorkbenchMetamodelDistribution`, whose behaviour is proven unchanged through the seam
+   (`MetamodelDistributionLive*`). **Done** (`8bbf800`).
+3. **Persist the content-type.** (3a) `Structure.CONTENT_TYPE` on the model node, dual-written with
+   `METAMODEL_NS_URI` by `EmfModelMapper`; `ProjectMetamodel.contentTypesOf` / `contentTypeOf` — the authoritative,
+   versioned record A, which already travels in the structure resource. **Done** (`1a584ce`). (3b) the per-project
+   `contentType` wire/server cache (record B) beside `metamodel` — `PersistenceProvider` (+ InMemory/Jdbc/Caching/
+   FaultInjecting), `RepositoryService`/`Secured` share overloads + READ-gated getter, the `share` body +
+   `GET /projects/{id}/contentType`, `RepositoryHttpClient`, `RemoteProjectDetails.contentType`,
+   `HttpRepositoryGateway.details`, `WorkspaceActions.shareLocal`; pinned across both bindings in the
+   `RepositoryGatewayContract` TCK. **Done** (`62980f4`).
+4. **Checkout flow cut-over.** `MetamodelStartup` binds the EMF handler into `ContentTypes`;
+   `WorkspaceActions.ensureMetamodel` is content-type-first (dispatch via `ContentTypes.handlerFor`, fetch by the
+   handler's `distributionKey`, register through the handler), with the ADR 0008 metamodel-id path as the fallback for
+   a project/server with no content-type or when no handler is bound. EMF checkout is byte-for-byte unchanged;
+   verified end to end headless (`EnsureMetamodelContentTypeOverHttpTest`) and against the RCP live tests. **Done**
+   (`f474f20`).
+   - *Deferred to phase 5* (share/open still on the metamodel-id path, which is unchanged and correct for EMF):
+     routing `publishMetamodel` through a `ContentTypes.publish` helper, and having `OpenModelHandler` select the
+     editor/mapper via the handler. These are pure generalizations that matter once a non-EMF backing family exists.
+5. **Cambium + JSON families.** A version-aware `CambiumContentTypeHandler` (`distributionKey = nsURI@v`, upgrade
+   metadata) and a no-backing handler for Rubric/emfjson; the publish/open cut-overs from phase 4; extend the
+   conformance TCK with a non-EMF handler. **Pending.**
 
 ## References
 

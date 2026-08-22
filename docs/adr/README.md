@@ -20,4 +20,4 @@ one road was taken, and is **immutable once accepted** (supersede it with a new 
 | [0011](0011-headless-vellum-sdk.md) | A headless, offline, metamodel-agnostic Vellum SDK (package the existing client tiers behind one façade) | Accepted |
 | [0012](0012-emfjson-shape-and-rubric-json-metamodel.md) | An EMF-free JSON metamodel family — the emfjson instance shape (value-inspection) and Rubric, Vellum's JSON metamodel grammar (declarative) | Accepted |
 | [0013](0013-enforcing-the-rubric-grammar.md) | Enforcing the Rubric grammar — a reusable validator invoked per seam, with a repair-at-merge / reject-pre-share posture | Accepted (implemented) |
-| [0014](0014-metamodel-neutral-model-content-type.md) | A metamodel-neutral model content-type and the `ContentTypeHandler` seam (generalize the per-project nsURI id; carry Cambium package/version) | Proposed (options sketch) |
+| [0014](0014-metamodel-neutral-model-content-type.md) | A metamodel-neutral model content-type and the `ContentTypeHandler` seam (generalize the per-project nsURI id; carry Cambium package/version) | Accepted — phases 1–4 implemented; phase 5 pending |
