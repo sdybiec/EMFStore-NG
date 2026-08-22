@@ -63,6 +63,7 @@
         <module>com.vellum.workbench.product</module>
         <module>com.vellum.workbench.minimal.product</module>
         <module>com.vellum.workbench.tests</module>
+        <module>com.vellum.workbench.minimal.tests</module>
       </modules>
 
       <build>

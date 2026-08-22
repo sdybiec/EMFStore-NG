@@ -1,0 +1,17 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Vellum Model Editor UI Tests
+Bundle-SymbolicName: com.vellum.workbench.minimal.tests;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-Vendor: Human Factor
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Require-Bundle: org.eclipse.core.runtime,
+ org.eclipse.ui,
+ org.eclipse.swt,
+ org.eclipse.jface,
+ org.junit,
+ org.hamcrest.core,
+ org.eclipse.swtbot.swt.finder,
+ org.eclipse.swtbot.eclipse.finder,
+ org.eclipse.swtbot.junit4_x,
+ com.vellum.workbench.minimal

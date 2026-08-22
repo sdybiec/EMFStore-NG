@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.workbench.minimal.tests</artifactId>
+  <!--
+    SWTBot UI test bundle for the minimal model-editor shell (VellumShell). Identical mechanics to
+    com.vellum.workbench.tests, but tycho-surefire launches the MINIMAL product/application
+    (com.vellum.workbench.minimal.product / .application) instead of the full app, so these tests exercise the shell
+    end to end: the editor perspective hosts the three server views and the Vellum ▸ Connect menu. Needs a display
+    (use Xvfb on headless CI: `xvfb-run mvn -Ptycho verify`). Built only under the `tycho` profile.
+  -->
+  <packaging>eclipse-test-plugin</packaging>
+
+  <name>Vellum Model Editor (UI tests)</name>
+
+  <build>
+    <plugins>
+      <!-- Pin the test runtime to a real JDK 21 (same rationale as com.vellum.workbench.tests): tycho-surefire forks
+           a JVM to launch the product, and every workbench bundle declares Bundle-RequiredExecutionEnvironment
+           JavaSE-21, so the fork must be Java 21 or the bundles fail to resolve. Requires a JDK 21 toolchain. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-toolchains-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>toolchain</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <toolchains>
+            <jdk>
+              <version>21</version>
+            </jdk>
+          </toolchains>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-surefire-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!-- Launch the MINIMAL shell (its product + application) and let SWTBot drive it off the UI thread. -->
+          <useUIHarness>true</useUIHarness>
+          <useUIThread>false</useUIThread>
+          <product>com.vellum.workbench.minimal.product</product>
+          <application>com.vellum.workbench.minimal.application</application>
+          <includes>
+            <include>**/*Test.java</include>
+          </includes>
+          <!-- SWT/GTK needs a windowing system; on headless CI wrap the build in xvfb-run. -->
+          <argLine>-Xmx1024m</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
