@@ -152,6 +152,9 @@
             id="com.vellum.workbench.ui.deleteModel"
             name="Delete Model"/>
       <command
+            id="com.vellum.workbench.ui.deleteFolder"
+            name="Delete Folder"/>
+      <command
             id="com.vellum.workbench.ui.removeFromWorkspace"
             name="Remove from Workspace"/>
       <command
@@ -373,6 +376,13 @@
       <handler
             commandId="com.vellum.workbench.ui.deleteModel"
             class="com.vellum.workbench.ui.handlers.DeleteModelHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+         </enabledWhen>
+      </handler>
+      <handler
+            commandId="com.vellum.workbench.ui.deleteFolder"
+            class="com.vellum.workbench.ui.handlers.DeleteFolderHandler">
          <enabledWhen>
             <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
          </enabledWhen>
@@ -740,6 +750,10 @@
                label="Delete Model"
                style="push"/>
          <command
+               commandId="com.vellum.workbench.ui.deleteFolder"
+               label="Delete Folder"
+               style="push"/>
+         <command
                commandId="com.vellum.workbench.ui.removeFromWorkspace"
                label="Remove from Workspace"
                style="push"/>
@@ -782,6 +796,7 @@
       <image commandId="com.vellum.workbench.ui.newProject" icon="icons/new_project.svg"/>
       <image commandId="com.vellum.workbench.ui.newLocalProject" icon="icons/new_local_project.svg"/>
       <image commandId="com.vellum.workbench.ui.deleteModel" icon="icons/delete.svg"/>
+      <image commandId="com.vellum.workbench.ui.deleteFolder" icon="icons/delete.svg"/>
       <image commandId="com.vellum.workbench.ui.removeFromWorkspace" icon="icons/delete.svg"/>
       <image commandId="com.vellum.workbench.ui.toggleRealtime" icon="icons/realtime.svg"/>
    </extension>
