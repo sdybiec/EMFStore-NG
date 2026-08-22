@@ -218,7 +218,10 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     /**
      * The classpath to launch the server with: the value of {@code vellum.server.dist} (a directory → its
      * {@code /*} jar glob, or a literal classpath used verbatim), else a {@code server/} directory beside the
-     * install. Throws {@link LocalServerException} with guidance when neither resolves.
+     * install. Throws {@link LocalServerException} with guidance when neither resolves, or when a resolved directory
+     * exists but does not actually hold the server jar (an empty {@code target/server-dist} after a {@code mvn clean},
+     * for instance) — otherwise the child JVM would boot with an empty classpath and die with a cryptic
+     * {@code ClassNotFoundException: } {@value #SERVER_MAIN} that reads like a code bug rather than a missing build.
      */
     private static String resolveServerClasspath() {
         String configured = System.getProperty("vellum.server.dist");
@@ -227,11 +230,15 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
         }
         if (configured != null && !configured.isBlank()) {
             Path candidate = Path.of(configured);
-            return Files.isDirectory(candidate) ? candidate.toAbsolutePath() + File.separator + "*" : configured;
+            // A directory is validated as a dist (must contain the server jar); a non-directory is a literal
+            // classpath the caller supplied, trusted verbatim.
+            return Files.isDirectory(candidate)
+                    ? directoryClasspath(candidate, "from vellum.server.dist / VELLUM_SERVER_DIST")
+                    : configured;
         }
         Path bundled = installServerDir();
         if (bundled != null && Files.isDirectory(bundled)) {
-            return bundled.toAbsolutePath() + File.separator + "*";
+            return directoryClasspath(bundled, "the bundled <install>/server directory");
         }
         String checked = bundled == null
                 ? "the product install location could not be resolved (are you running a dev/PDE launch?)"
@@ -241,6 +248,33 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
                 + "a literal classpath), or place the server dist under <install>/server. A packaged product ships "
                 + "the dist automatically; a development launch needs this pointed at repository-server's build "
                 + "output.");
+    }
+
+    /**
+     * The {@code dir/*} launch classpath for a server-dist directory, first checking it actually carries the server
+     * jar (the artifact holding {@value #SERVER_MAIN}). An existing-but-empty or incomplete directory throws an
+     * actionable {@link LocalServerException} here — before a child JVM is spawned against a classpath that cannot
+     * load the main class.
+     */
+    private static String directoryClasspath(Path dir, String origin) {
+        if (!containsServerJar(dir)) {
+            throw new LocalServerException("The Vellum server dist at " + dir.toAbsolutePath() + " (" + origin
+                    + ") is empty or missing the server jar, so " + SERVER_MAIN + " is not on the launch classpath. "
+                    + "Build it with `mvn -pl repository-server package` (which populates "
+                    + "repository-server/target/server-dist — the directory a development launch points at), or set "
+                    + "vellum.server.dist / VELLUM_SERVER_DIST to a populated server-dist directory.");
+        }
+        return dir.toAbsolutePath() + File.separator + "*";
+    }
+
+    /** Whether {@code dir} holds the {@code repository-server-*.jar} that carries {@value #SERVER_MAIN}. */
+    private static boolean containsServerJar(Path dir) {
+        try (Stream<Path> entries = Files.list(dir)) {
+            return entries.map(path -> path.getFileName().toString())
+                    .anyMatch(name -> name.startsWith("repository-server") && name.endsWith(".jar"));
+        } catch (IOException unreadable) {
+            return false;
+        }
     }
 
     /** The {@code server/} directory next to the running product install, or {@code null} if it can't be resolved. */
