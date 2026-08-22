@@ -167,6 +167,15 @@
           <version>3.204.0</version>
           <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
+        <dependency>
+          <!-- org.eclipse.ui.views.properties.IPropertySourceProvider — a superinterface of edit.ui's
+               AdapterFactoryContentProvider. JDT requires the full supertype closure of every referenced type (stricter
+               than javac), so this bundle must be on the build path even though the editor never names it directly. -->
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.ui.views</artifactId>
+          <version>3.12.100</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
       </dependencies>
       <build>
         <plugins>
