@@ -42,6 +42,12 @@
      org.apache.felix.scr (the old org.eclipse.equinox.ds is gone from the platform), and the e4 IEventBroker
      is backed by org.eclipse.equinox.event's EventAdmin — both must be started early or the workbench aborts at
      init with a null IEventBroker. simpleconfigurator computes the start levels for everything else.
+
+     org.eclipse.ui is deliberately NOT auto-started: it is a lazy-activation bundle, so the RCP application
+     activates it the instant PlatformUI touches it. Force-starting a lazy bundle races its own on-first-classload
+     activation, and Equinox rejects the re-entrant transition with "Unable to load UI activator … Cannot
+     transition to the state STARTED while already in the process of transition to [STARTED]" (harmless — the outer
+     start wins — but logged as an error). Leaving it lazy avoids the race entirely.
    -->
    <configurations>
       <plugin id="org.apache.felix.scr" autoStart="true" startLevel="2" />
@@ -49,7 +55,6 @@
       <plugin id="org.eclipse.equinox.common" autoStart="true" startLevel="2" />
       <plugin id="org.eclipse.equinox.event" autoStart="true" startLevel="4" />
       <plugin id="org.eclipse.equinox.simpleconfigurator" autoStart="true" startLevel="1" />
-      <plugin id="org.eclipse.ui" autoStart="true" startLevel="4" />
       <property name="org.eclipse.update.reconcile" value="false" />
    </configurations>
 
