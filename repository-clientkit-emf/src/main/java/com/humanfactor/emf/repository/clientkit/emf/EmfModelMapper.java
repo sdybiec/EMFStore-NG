@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
@@ -406,7 +407,10 @@ public final class EmfModelMapper {
         DirectoryFacade directory = new DirectoryFacade(space);
         ModelElementId modelNode = directory.createModel("", modelName, domainRoot);
         if (nsUri != null && !nsUri.isBlank()) {
-            space.project().element(modelNode).setAttribute(Structure.METAMODEL_NS_URI, nsUri);
+            ModelElement node = space.project().element(modelNode);
+            node.setAttribute(Structure.METAMODEL_NS_URI, nsUri);
+            // Dual-write the metamodel-neutral content-type (ADR 0014); readers prefer it, legacy readers use the nsURI.
+            node.setAttribute(Structure.CONTENT_TYPE, ContentType.of(ContentType.SCHEME_EMF, nsUri).format());
         }
         return space.project();
     }
@@ -433,6 +437,11 @@ public final class EmfModelMapper {
                 new AttributeOperation(modelNode, Structure.METAMODEL_NS_URI, null, metamodel.getNsURI());
         setNsUri.apply(space.project());
         space.record(setNsUri);
+        // Dual-write the metamodel-neutral content-type (ADR 0014), also as a committable operation.
+        AttributeOperation setContentType = new AttributeOperation(modelNode, Structure.CONTENT_TYPE, null,
+                ContentType.of(ContentType.SCHEME_EMF, metamodel.getNsURI()).format());
+        setContentType.apply(space.project());
+        space.record(setContentType);
         return modelNode;
     }
 

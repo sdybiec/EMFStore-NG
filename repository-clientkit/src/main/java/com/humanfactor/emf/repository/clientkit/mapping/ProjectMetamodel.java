@@ -4,6 +4,8 @@ import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Derives a project's single metamodel id (ADR 0008) from its reserved structure — the distinct non-blank
@@ -34,6 +36,33 @@ public final class ProjectMetamodel {
                 } else if (!found.equals(uri)) {
                     return null; // models disagree — the project has no single metamodel id
                 }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The distinct metamodel-neutral {@link ContentType content-types} the project's models declare (ADR 0014) — the
+     * generalization of {@link #idOf} to any metamodel family and to a <b>heterogeneous</b> project (models of
+     * different schemas, hence a set rather than one id). Each model contributes its {@link Structure#CONTENT_TYPE}
+     * when present, else its legacy {@link Structure#METAMODEL_NS_URI} (a bare nsURI, which {@link ContentType#parse}
+     * carries forward as {@code emf:}). Empty when no model records either. Iteration order is first-seen.
+     */
+    public static Set<ContentType> contentTypesOf(Project project) {
+        Set<ContentType> found = new LinkedHashSet<>();
+        for (ModelElementId id : project.elementIds()) {
+            ModelElement element = project.element(id);
+            if (element == null) {
+                continue;
+            }
+            String raw = null;
+            if (element.getAttribute(Structure.CONTENT_TYPE) instanceof String contentType && !contentType.isBlank()) {
+                raw = contentType;
+            } else if (element.getAttribute(Structure.METAMODEL_NS_URI) instanceof String nsUri && !nsUri.isBlank()) {
+                raw = nsUri; // legacy model, shared before CONTENT_TYPE existed — parse() reads it as emf:<nsUri>
+            }
+            if (raw != null) {
+                found.add(ContentType.parse(raw));
             }
         }
         return found;
