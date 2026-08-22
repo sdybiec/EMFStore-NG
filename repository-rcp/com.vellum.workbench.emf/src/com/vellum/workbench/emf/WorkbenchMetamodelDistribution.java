@@ -4,9 +4,7 @@ import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodels;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.Set;
-import org.eclipse.emf.ecore.EPackage;
 
 /**
  * The EMF-layer implementation of the {@link MetamodelDistribution} seam (Option B(i); drill-down
@@ -28,14 +26,8 @@ public final class WorkbenchMetamodelDistribution implements MetamodelDistributi
 
     @Override
     public Set<String> register(byte[] ecore) {
-        Set<String> registered = new LinkedHashSet<>();
-        for (EPackage metamodel : EmfMetamodels.fromEcore(ecore)) {
-            String nsUri = metamodel.getNsURI();
-            if (nsUri != null && !WorkbenchMetamodels.registry().isRegistered(nsUri)) {
-                WorkbenchMetamodels.registry().register(metamodel);
-                registered.add(nsUri);
-            }
-        }
+        // Shared with the metamodel-neutral EmfContentTypeHandler (ADR 0014) so the two never drift.
+        Set<String> registered = EmfMetamodels.registerBundle(WorkbenchMetamodels.registry(), ecore);
         if (!registered.isEmpty()) {
             persist(ecore); // survive a restart (best-effort)
         }

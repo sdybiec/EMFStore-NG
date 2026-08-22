@@ -111,6 +111,26 @@ public final class EmfMetamodels {
         return registered;
     }
 
+    /**
+     * Registers every {@link EPackage} in a <b>single</b> {@code .ecore} bundle blob (as produced by
+     * {@link #toEcoreBundle}) into {@code registry}, skipping any nsURI it can already resolve (a client keeps its own,
+     * richer generated metamodel). Returns the nsURIs newly registered. This is the single-blob counterpart to
+     * {@link #registerInto(MetamodelRegistry, Map)} — the shared core of the Option&nbsp;B(i) register step, called by
+     * both the EMF {@link com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler} and the RCP
+     * {@code MetamodelDistribution.Access} so the two never drift.
+     */
+    public static Set<String> registerBundle(MetamodelRegistry registry, byte[] ecore) {
+        Set<String> registered = new LinkedHashSet<>();
+        for (EPackage metamodel : fromEcore(ecore)) {
+            String nsUri = metamodel.getNsURI();
+            if (nsUri != null && !registry.isRegistered(nsUri)) {
+                registry.register(metamodel);
+                registered.add(nsUri);
+            }
+        }
+        return registered;
+    }
+
     private static byte[] serialize(EPackage metamodel) {
         ResourceSet resourceSet = MAPPER.newResourceSet();
         Resource resource = resourceSet.createResource(URI.createURI(metamodel.getName() + ".ecore"));
