@@ -453,6 +453,41 @@ to a per-project attachment, and it holds the **metamodel-agnostic invariant** (
 stores the `.ecore` as **opaque bytes and never parses them** — the wrapping and the dynamic registration stay on the
 client, around the server's opaque store.
 
+The **checkout sequence** below shows where this fires. The transport checkout pulls the project; then
+`Checkouts.ensureMetamodel` reads the project's metamodel id (**record B**, set at share) and — only when the client
+can't already resolve it — downloads and registers the `.ecore`. A **generated** metamodel (on EMF's global
+`EPackage.Registry`) resolves with no download; a **dynamic** `.ecore` this workbench never had is fetched (catalog
+B(ii), then per-project B(i)) and registered. The materialized node itself carries `Structure.METAMODEL_NS_URI`
+(**record A**), which is what *opening* a model later resolves against.
+
+```mermaid
+sequenceDiagram
+  participant CH as Checkouts (RCP)
+  participant K as Kit (WorkspaceActions)
+  participant CL as Vellum client
+  participant S as Vellum server
+  participant R as Metamodel registry (local)
+  CH->>CL: checkout(proj, branch)
+  CL->>S: GET snapshot + change history
+  S-->>CH: CheckoutResult
+  Note over CH,K: ensureMetamodel — best-effort (checkout still lands if it fails)
+  CH->>K: ensureMetamodel(proj)
+  K->>CL: metamodelOf(proj)
+  CL->>S: GET /projects/{id}/metamodel
+  S-->>K: nsURI  (record B, set at share)
+  K->>R: isRegistered(nsURI)?
+  alt generated, or already loaded
+    R-->>K: yes — nothing to fetch
+  else dynamic .ecore, unknown to this client
+    K->>CL: catalogMetamodel / downloadMetamodel
+    CL->>S: GET .ecore  (catalog B(ii), then per-project B(i))
+    S-->>K: .ecore bytes  (stored opaquely at share)
+    K->>R: register(ecore) — fromEcore + persist to disk
+  end
+  CH->>K: workspace.checkout(...)
+  Note over K: materialize node — carries METAMODEL_NS_URI (record A)
+```
+
 - **Server.** `PersistenceProvider.setMetamodelContent`/`metamodelContent` (default no-op; `InMemoryPersistenceProvider`
   keeps a defensive-copied `byte[]` per project, cleared on delete). `RepositoryService.uploadMetamodel`/
   `downloadMetamodel` pass the bytes through; `SecuredRepositoryService` gates **upload on ADMINISTER** (the metamodel
