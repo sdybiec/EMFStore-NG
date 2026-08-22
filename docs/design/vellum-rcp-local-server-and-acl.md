@@ -204,7 +204,12 @@ The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group
 - **Server dist resolution:** `-Dvellum.server.dist=<dir of server jars | literal classpath>` (or
   `VELLUM_SERVER_DIST`), falling back to a `server/` directory beside the product install; a clear, actionable
   error otherwise — the "not found" message names the path it checked and notes that a **dev/PDE launch** (no
-  packaged `<install>/server`) must point `-Dvellum.server.dist` at `repository-server`'s build output.
+  packaged `<install>/server`) must point `-Dvellum.server.dist` at `repository-server`'s build output. A directory
+  that resolves but lacks the server jar is the classic dev misconfiguration — the property pointed **one directory
+  off**, at `repository-server/target` or `.../target/classes` (compiled classes, no jars) instead of the assembled
+  `.../target/server-dist`. The launcher **self-heals** that case, recovering to a `server-dist` found as a child of
+  or sibling to the configured directory; only when no nearby `server-dist` exists does it fail, and then the message
+  says the directory holds compiled classes rather than the launchable dist and names `target/server-dist` explicitly.
 - **Diagnosability.** The launch wraps the actionable cause (e.g. "No Vellum server dist found …") inside a generic
   "failed to launch" exception, so the handler **unrolls the whole cause chain** into the error dialog instead of
   showing only the top message, and also records the failure in the workbench **`.log`**. The child JVM's combined

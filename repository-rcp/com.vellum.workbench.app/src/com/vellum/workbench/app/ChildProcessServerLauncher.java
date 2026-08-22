@@ -229,12 +229,7 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
             configured = System.getenv("VELLUM_SERVER_DIST");
         }
         if (configured != null && !configured.isBlank()) {
-            Path candidate = Path.of(configured);
-            // A directory is validated as a dist (must contain the server jar); a non-directory is a literal
-            // classpath the caller supplied, trusted verbatim.
-            return Files.isDirectory(candidate)
-                    ? directoryClasspath(candidate, "from vellum.server.dist / VELLUM_SERVER_DIST")
-                    : configured;
+            return classpathForConfiguredDist(configured);
         }
         Path bundled = installServerDir();
         if (bundled != null && Files.isDirectory(bundled)) {
@@ -251,20 +246,69 @@ public final class ChildProcessServerLauncher implements LocalServerLauncher {
     }
 
     /**
-     * The {@code dir/*} launch classpath for a server-dist directory, first checking it actually carries the server
-     * jar (the artifact holding {@value #SERVER_MAIN}). An existing-but-empty or incomplete directory throws an
-     * actionable {@link LocalServerException} here — before a child JVM is spawned against a classpath that cannot
-     * load the main class.
+     * Resolve a launch classpath from an explicit {@code vellum.server.dist} / {@code VELLUM_SERVER_DIST} value
+     * (public for tests). A non-directory is a literal classpath, trusted verbatim. A directory that carries the
+     * server jar is used as a {@code dir/*} glob. A directory that does not — the classic dev mistake of pointing one
+     * directory off, at {@code target} or {@code target/classes} instead of the assembled {@code target/server-dist} —
+     * is recovered to a nearby {@code server-dist} when one exists, and otherwise fails with an actionable message.
+     */
+    public static String classpathForConfiguredDist(String configured) {
+        Path candidate = Path.of(configured);
+        if (!Files.isDirectory(candidate)) {
+            return configured;
+        }
+        if (containsServerJar(candidate)) {
+            return candidate.toAbsolutePath() + File.separator + "*";
+        }
+        Path recovered = nearbyServerDist(candidate);
+        if (recovered != null) {
+            return recovered.toAbsolutePath() + File.separator + "*";
+        }
+        throw distMissing(candidate, "from vellum.server.dist / VELLUM_SERVER_DIST");
+    }
+
+    /**
+     * The {@code dir/*} launch classpath for a server-dist directory (the bundled {@code <install>/server}), first
+     * checking it actually carries the server jar. An existing-but-empty or incomplete directory throws an actionable
+     * {@link LocalServerException} here — before a child JVM is spawned against a classpath that cannot load the main
+     * class.
      */
     private static String directoryClasspath(Path dir, String origin) {
         if (!containsServerJar(dir)) {
-            throw new LocalServerException("The Vellum server dist at " + dir.toAbsolutePath() + " (" + origin
-                    + ") is empty or missing the server jar, so " + SERVER_MAIN + " is not on the launch classpath. "
-                    + "Build it with `mvn -pl repository-server package` (which populates "
-                    + "repository-server/target/server-dist — the directory a development launch points at), or set "
-                    + "vellum.server.dist / VELLUM_SERVER_DIST to a populated server-dist directory.");
+            throw distMissing(dir, origin);
         }
         return dir.toAbsolutePath() + File.separator + "*";
+    }
+
+    /**
+     * The actionable failure for a directory that does not carry the server jar. Names the common dev mistake
+     * (pointing at {@code target} / {@code target/classes} instead of the assembled {@code target/server-dist}) so a
+     * misconfiguration reads as one, rather than surfacing later as a cryptic {@code ClassNotFoundException}.
+     */
+    private static LocalServerException distMissing(Path dir, String origin) {
+        return new LocalServerException("The Vellum server dist at " + dir.toAbsolutePath() + " (" + origin
+                + ") is empty or missing the server jar, so " + SERVER_MAIN + " is not on the launch classpath. "
+                + "That directory holds compiled classes, not the launchable dist: point vellum.server.dist / "
+                + "VELLUM_SERVER_DIST at repository-server/target/server-dist (not target or target/classes), and "
+                + "build it with `mvn -pl repository-server package`, which assembles that directory (the server jar "
+                + "plus its runtime dependencies — the classpath a development launch needs).");
+    }
+
+    /**
+     * Best-effort recovery for the common dev misconfiguration where {@code vellum.server.dist} points one directory
+     * off — at {@code repository-server/target} or {@code .../target/classes} rather than the assembled
+     * {@code .../target/server-dist}. Looks for a {@code server-dist} directory as a child of, or a sibling of, the
+     * configured directory (covering both {@code target} → {@code target/server-dist} and {@code target/classes} →
+     * {@code target/server-dist}) and returns it when it actually carries the server jar; {@code null} otherwise.
+     */
+    private static Path nearbyServerDist(Path configured) {
+        for (Path candidate : java.util.List.of(configured.resolve("server-dist"),
+                configured.resolveSibling("server-dist"))) {
+            if (Files.isDirectory(candidate) && containsServerJar(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /** Whether {@code dir} holds the {@code repository-server-*.jar} that carries {@value #SERVER_MAIN}. */
