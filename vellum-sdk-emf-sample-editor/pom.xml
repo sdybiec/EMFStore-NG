@@ -48,46 +48,49 @@
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>emf-codegen-maven-plugin</artifactId>
         <version>4.2.0-SNAPSHOT</version>
-        <!-- Pin the generator's EMF closure to a fixed, internally-consistent set, so the plugin resolves the SAME EMF
-             on every machine. The external emf-codegen-maven-plugin pins org.eclipse.emf.common (2.29) but its EMF
-             codegen artifacts declare their transitive dependencies with OPEN version ranges (e.g. org.eclipse.emf.ecore
-             [2.36,3.0), org.eclipse.emf.ecore.xmi [2.37,3.0)). On a developer machine whose local repository holds the
-             whole EMF history (every 2.x is cached), Maven resolves those ranges to the MAXIMUM available — a recent
-             org.eclipse.emf.codegen.ecore whose JMerge getMergeRulesURI path calls CommonUtil.newURL(String) — while
-             common stays pinned at 2.29, which predates that method. The result is NoSuchMethodError:
-             CommonUtil.newURL(String) during `mvn clean install`. (A sparse cache like CI's happens to resolve the
-             ranges to a consistent set, which is why it does not always reproduce.) Pinning these as direct plugin
-             dependencies makes them depth-1, so nearest-wins overrides the transitive ranges. Of the three sample tiers
-             only this EDITOR module runs codegen in an ordinary build (Model/Edit bind the generator inside the opt-in
-             emf-regen profile), so only it hit the skew. codegen.ecore 2.35 / ecore 2.35 / ecore.xmi 2.36 / common 2.29
-             is the consistent set proven to build here, and none of them call newURL. Being generate-only
-             (addCompileSourceRoot=false), the emitted sources are never compiled or committed — the pin affects only
-             that the generator runs, not any shipped artifact. -->
+        <!-- HARD-pin the generator's EMF closure with exact-version syntax ([x]), so the plugin resolves the SAME EMF on
+             every machine. org.eclipse.emf.codegen.ecore declares its EMF siblings with OPEN version ranges — critically
+             org.eclipse.emf.codegen [2.23.0,3.0.0). On a developer machine whose local repository holds the whole EMF
+             history, Maven resolves that range to the MAXIMUM cached codegen (e.g. 2.28.0), whose JETCompiler.openStream
+             (reached via GenModelGeneratorAdapterFactory.getMergeRulesURI) calls CommonUtil.newURL(String) — a method
+             org.eclipse.emf.common gained only much later — so it fails with NoSuchMethodError: CommonUtil.newURL(String)
+             during `mvn clean install`. codegen 2.23.0 does NOT call newURL, so the fixed set below is internally
+             consistent.
+
+             The versions MUST be hard [x] pins, not plain (soft) ones: a soft <version> is only a preference and loses
+             to a transitive version range, so a soft codegen 2.23.0 still floats to the range maximum. A hard [2.23.0]
+             is a requirement that intersects the range ([2.23.0] ∩ [2.23.0,3.0.0) = 2.23.0), forcing the exact version.
+             Each pinned version lies inside codegen.ecore 2.35's ranges (ecore/ecore.xmi [2.35.0,3.0.0), codegen
+             [2.23.0,3.0.0)), so the intersections are non-empty. (A sparse cache like CI's happens to resolve the ranges
+             low, which is why it did not always reproduce.) Of the three sample tiers only this EDITOR module runs
+             codegen in an ordinary build (Model/Edit bind the generator inside the opt-in emf-regen profile), so only it
+             hit the skew. Being generate-only (addCompileSourceRoot=false), the emitted sources are never compiled or
+             committed — the pin affects only that the generator runs, not any shipped artifact. -->
         <dependencies>
           <dependency>
             <groupId>org.eclipse.emf</groupId>
             <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
-            <version>2.35.0</version>
+            <version>[2.35.0]</version>
           </dependency>
           <dependency>
             <groupId>org.eclipse.emf</groupId>
             <artifactId>org.eclipse.emf.codegen</artifactId>
-            <version>2.23.0</version>
+            <version>[2.23.0]</version>
           </dependency>
           <dependency>
             <groupId>org.eclipse.emf</groupId>
             <artifactId>org.eclipse.emf.ecore</artifactId>
-            <version>2.35.0</version>
+            <version>[2.35.0]</version>
           </dependency>
           <dependency>
             <groupId>org.eclipse.emf</groupId>
             <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
-            <version>2.36.0</version>
+            <version>[2.36.0]</version>
           </dependency>
           <dependency>
             <groupId>org.eclipse.emf</groupId>
             <artifactId>org.eclipse.emf.common</artifactId>
-            <version>2.29.0</version>
+            <version>[2.29.0]</version>
           </dependency>
         </dependencies>
         <executions>
