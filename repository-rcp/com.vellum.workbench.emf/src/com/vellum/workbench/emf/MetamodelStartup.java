@@ -68,5 +68,16 @@ public final class MetamodelStartup implements IStartup {
         } catch (RuntimeException failed) {
             LOG.warn("Could not install metamodel distribution: " + failed.getMessage());
         }
+
+        try {
+            // ADR 0014 phase 4: bind the EMF handler for the metamodel-neutral content-type seam, so checkout resolves
+            // a project by its recorded content-type (dispatching through ContentTypes) — the generalization of the
+            // metamodel-id path above. Registers/persists through the same workbench registry + store.
+            com.humanfactor.emf.repository.clientkit.mapping.ContentTypes.bind(
+                    new com.humanfactor.emf.repository.clientkit.emf.EmfContentTypeHandler(
+                            registry, WorkbenchMetamodelDistribution::persist));
+        } catch (RuntimeException failed) {
+            LOG.warn("Could not install the EMF content-type handler: " + failed.getMessage());
+        }
     }
 }

@@ -5,6 +5,9 @@ import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentTypes;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.model.Project;
@@ -57,12 +60,36 @@ public final class WorkspaceActions {
     }
 
     /**
-     * Ensures the caller has the checked-out project's metamodel (Option B(i)): when the recorded metamodel id cannot
-     * be resolved, downloads the {@code .ecore} the server holds for it and registers it through the
-     * {@link MetamodelDistribution} seam — so the project opens in the reflective editor even where the metamodel was
-     * never present. Best-effort — checkout succeeds regardless. Free of any UI so it is callable off the UI thread.
+     * Ensures the caller can interpret the checked-out project's schema. <b>Content-type-first</b> (ADR 0014): dispatch
+     * to the {@link ContentTypeHandler} for the project's recorded content-type — if it is already resolvable, nothing
+     * is fetched; otherwise the backing artifact (the {@code .ecore} the server holds, keyed by the handler's
+     * distribution key) is downloaded and registered through the handler. Falls back to the metamodel-id path (ADR
+     * 0008, Option B(i)) when the project records no content-type (a legacy project or an older server) or no handler is
+     * bound (headless / no EMF layer). Best-effort throughout — checkout lands regardless. UI-free, so it is callable
+     * off the UI thread.
      */
     public static void ensureMetamodel(RepositoryHttpClient client, String projectId) {
+        try {
+            String recorded = client.contentTypeOf(projectId);
+            if (recorded != null && !recorded.isBlank()) {
+                ContentType contentType = ContentType.parse(recorded);
+                java.util.Optional<ContentTypeHandler> handler = ContentTypes.handlerFor(contentType);
+                if (handler.isPresent()) {
+                    ContentTypeHandler h = handler.get();
+                    if (!h.isResolvable(contentType)) {
+                        byte[] artifact = fetchMetamodel(client, projectId, h.distributionKey(contentType));
+                        if (artifact != null) {
+                            h.register(contentType, artifact);
+                        }
+                    }
+                    return; // handled through the neutral content-type seam
+                }
+            }
+        } catch (RuntimeException neutralUnavailable) {
+            // best-effort — fall through to the legacy metamodel-id path (older server, or a malformed content-type)
+        }
+
+        // Legacy fallback (ADR 0008): resolve by the recorded metamodel id through the MetamodelDistribution seam.
         MetamodelDistribution.access().ifPresent(access -> {
             try {
                 String nsUri = client.metamodelOf(projectId);

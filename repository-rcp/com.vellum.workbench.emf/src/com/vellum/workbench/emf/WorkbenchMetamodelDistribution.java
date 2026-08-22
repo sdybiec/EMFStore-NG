@@ -34,7 +34,8 @@ public final class WorkbenchMetamodelDistribution implements MetamodelDistributi
         return registered;
     }
 
-    private static void persist(byte[] ecore) {
+    /** Persist a downloaded {@code .ecore} so it survives a restart (best-effort); shared with the ADR 0014 handler. */
+    static void persist(byte[] ecore) {
         try {
             Path file = Files.createTempFile("vellum-metamodel", ".ecore");
             Files.write(file, ecore);
