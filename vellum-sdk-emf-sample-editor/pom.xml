@@ -50,6 +50,14 @@
         <version>4.2.0-SNAPSHOT</version>
         <executions>
           <execution>
+            <!-- Eclipse/m2e cannot run this generator: its isolated generation delegates class loading to the m2e
+                 plugin realm, which supplies an OLDER org.eclipse.emf.common than the org.eclipse.emf.codegen the JET
+                 compiler uses, so GenModelGeneratorAdapterFactory.getMergeRulesURI dies with
+                 NoSuchMethodError: CommonUtil.newURL(String) (m2e-only — the CLI generation resolves a consistent EMF
+                 and succeeds). This module is GENERATE-ONLY (addCompileSourceRoot=false): the Editor tier it emits is
+                 never compiled here, and nothing in the IDE references it. The generator is proven by the CLI/CI build,
+                 so tell m2e to skip it. -->
+            <?m2e ignore?>
             <id>generate-extlibrary-editor</id>
             <phase>generate-sources</phase>
             <goals>
