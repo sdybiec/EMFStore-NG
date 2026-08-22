@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceListener;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
@@ -61,6 +62,7 @@ public final class ModelExplorerView extends ViewPart {
 
     private static final String LOAD_SAMPLE_COMMAND = "com.vellum.workbench.emf.loadSampleLibrary";
     private static final String CONNECT_COMMAND = "com.vellum.workbench.ui.connect";
+    private static final String OPEN_MODEL_COMMAND = "com.vellum.workbench.emf.openModel";
 
     private Composite stack;
     private StackLayout stackLayout;
@@ -100,6 +102,11 @@ public final class ModelExplorerView extends ViewPart {
         // Per-element presence: announce where the local user is as they navigate the tree, so peers see them "also
         // here" on the exact element (or at the project root when a project row — or nothing — is selected).
         viewer.addSelectionChangedListener(event -> announcePresenceLocation(event.getSelection()));
+
+        // Activating a model row (double-click, or Enter) opens it in an editor — the same path as the context-menu
+        // "Open Model". An OpenListener (not a raw double-click listener) so keyboard activation works too, and so it
+        // coexists with the tree's native expand/collapse on container rows.
+        viewer.addOpenListener(event -> openActivatedModel(event.getSelection()));
 
         // Expanding a project materializes its space; refresh so the just-opened project's dirty badge subscribes for
         // live repaints (reconcileDirtyListeners) and shows its current state.
@@ -227,6 +234,23 @@ public final class ModelExplorerView extends ViewPart {
             PresenceService.get().announceHere(entry.project().projectId(), entry.node().id());
         } else if (first instanceof ProjectSpaceView project && project.state().isOnServer()) {
             PresenceService.get().announceHere(project.projectId(), null); // present at the project, no element
+        }
+    }
+
+    /**
+     * Opens the activated tree element when it is a model. Only a {@link NodeKind#MODEL} node opens — activating a
+     * project, folder, or file row does nothing here and leaves the tree's native double-click behaviour (expand /
+     * collapse the container) untouched. The open runs the {@code openModel} command <em>by id</em> against the
+     * current selection (JFace has already made the activated element the selection): the command lives in the EMF
+     * integration bundle, which this bundle does not depend on, and running it by id reuses its off-thread prepare,
+     * metamodel resolution, and prompt fallback — the exact behaviour of the context-menu "Open Model".
+     */
+    private void openActivatedModel(ISelection selection) {
+        if (selection instanceof IStructuredSelection structured
+                && structured.size() == 1
+                && structured.getFirstElement() instanceof StructuredEntry entry
+                && entry.node().kind() == NodeKind.MODEL) {
+            runCommand(OPEN_MODEL_COMMAND);
         }
     }
 

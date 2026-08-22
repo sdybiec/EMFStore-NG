@@ -147,6 +147,53 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
         SWTUtils.captureScreenshot("target/screenshots/open-model-edit-recorded.png");
     }
 
+    /**
+     * The same open, but driven by <b>double-clicking</b> the model node instead of the context menu — the affordance
+     * a user reaches for first. Double-click activates the Model Explorer's open listener, which runs the same
+     * {@code openModel} command; this proves the wiring end-to-end (a plain double-click, no menu) lands the generated
+     * editor with the model materialized. Kept lean — the edit-recording assertions live in the context-menu test above.
+     */
+    @Test
+    public void doubleClickOnModelOpensTheGeneratedEditor() {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
+
+        String projectId = uniqueProjectId(workspace, "open-model-doubleclick");
+        provisionLocalModel(workspace, projectId);
+
+        SWTBotTree tree = showViewTree(MODEL_EXPLORER_ID);
+        SWTBotTreeItem modelNode = findModelNode(tree);
+        assertNotNull("the Extended Library model node appears in the Model Explorer", modelNode);
+
+        // Double-click the model row: activates the view's open listener, which runs Open Model.
+        modelNode.select();
+        modelNode.doubleClick();
+
+        bot.waitUntil(new DefaultCondition() {
+            @Override
+            public boolean test() {
+                return activeEditor() != null;
+            }
+
+            @Override
+            public String getFailureMessage() {
+                return "no editor became active after double-clicking the model";
+            }
+        });
+
+        IEditorPart editor = activeEditor();
+        assertEquals("double-click opened the generated EMF editor (not a text editor)",
+                EXTLIBRARY_EDITOR_ID, editor.getSite().getId());
+        boolean realEditor = UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.BoolResult) () -> {
+            if (!(editor instanceof IEditingDomainProvider provider)) {
+                return false;
+            }
+            return provider.getEditingDomain().getResourceSet().getResources().stream()
+                    .anyMatch(r -> "vellum".equals(r.getURI().scheme()) && !r.getContents().isEmpty());
+        });
+        assertTrue("the generated editor created cleanly and materialized the model on double-click", realEditor);
+    }
+
     private static IEditorPart activeEditor() {
         return UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.Result<IEditorPart>) () ->
                 PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().getActiveEditor());
