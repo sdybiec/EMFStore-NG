@@ -108,30 +108,64 @@
           </exclusions>
         </dependency>
         <!--
-          JFace, rooted as a DIRECT dependency solely so Eclipse's m2e puts it on the build path. The editor and its
-          edit.ui actions compile against JFace (org.eclipse.jface.action/.viewers/.dialogs/.window), but JFace otherwise
-          only reaches the classpath transitively through the mirrored, curated org.eclipse.emf.edit.ui POM. Maven's CLI
-          resolves that path; m2e drops it, so Eclipse cannot find org.eclipse.jface.* ("… ISelection cannot be resolved
-          … from org.eclipse.emf.edit.ui.action.CreateChildAction"). Declaring JFace directly makes it a first-class
-          entry m2e must resolve.
+          The Platform UI COMPILE set, rooted as direct dependencies solely so Eclipse's m2e puts them on the build
+          path. The editor and its edit.ui actions compile against these seven bundles (jface + the swt fragment above,
+          plus core.commands, equinox.common, core.runtime, ui.workbench, ui), but apart from the two above they reach
+          the classpath only transitively through the mirrored, curated org.eclipse.emf.edit.ui POM. Maven's CLI resolves
+          that path; m2e drops it, so Eclipse cannot find org.eclipse.jface.* / org.eclipse.core.commands.* etc. ("… the
+          type … cannot be resolved. It is indirectly referenced from org.eclipse.emf.edit.ui.action.CreateChildAction").
+          Declaring them directly makes them first-class entries m2e must resolve.
 
-          CRUCIAL: exclude ALL of JFace's own transitive dependencies here. Rooting JFace pulls its (older) equinox/osgi
-          versions onto the direct path, where they would win mediation over the newer ones the rest of the tree selects
-          — splitting the org.eclipse.core.runtime package across two differently-signed jars (a runtime
-          SecurityException: "signer information does not match"). Excluding them leaves only the JFace jar added here;
-          core.commands / equinox.common / osgi continue to arrive at the mediated versions via edit.ui → core.runtime.
-          Version pinned to the 3.31.0 the tree already selects. From Maven Central.
+          Two rules keep this safe:
+            • jar-only — each excludes its OWN org.eclipse.platform.* transitives. Rooting a bundle pulls its declared
+              (often older) transitive versions onto the direct path, where they win mediation over the newer ones the
+              rest of the tree selects; that split the org.eclipse.core.runtime package across two differently-signed
+              jars and threw a runtime SecurityException ("signer information does not match"). With the exclusion only
+              the bundle's own jar is added here; every transitive keeps arriving at the mediated version via edit.ui.
+            • versions pinned to exactly what the mediated tree already selects, so no bundle introduces a second version
+              of anything.
+
+          Side effect (a good one): rooting ui.workbench/ui jar-only also prunes the large e4 / databinding / batik /
+          equinox.osgi RUNTIME tail those bundles otherwise drag in. This plain-SWT app never starts an Eclipse
+          Workbench, so it does not need that tail — the live SWT smoke suite exercises the whole shell (tree + edit.ui
+          actions + property sheet + menus + sync/merge/presence) and passes without it. The result is a leaner, more
+          reliable classpath for m2e to resolve. All bundles from Maven Central.
         -->
         <dependency>
           <groupId>org.eclipse.platform</groupId>
           <artifactId>org.eclipse.jface</artifactId>
           <version>3.31.0</version>
-          <exclusions>
-            <exclusion>
-              <groupId>org.eclipse.platform</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.core.commands</artifactId>
+          <version>3.12.100</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.equinox.common</artifactId>
+          <version>3.19.100</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.core.runtime</artifactId>
+          <version>3.31.100</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.ui.workbench</artifactId>
+          <version>3.133.0</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+          <groupId>org.eclipse.platform</groupId>
+          <artifactId>org.eclipse.ui</artifactId>
+          <version>3.204.0</version>
+          <exclusions><exclusion><groupId>org.eclipse.platform</groupId><artifactId>*</artifactId></exclusion></exclusions>
         </dependency>
       </dependencies>
       <build>
