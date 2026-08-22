@@ -677,6 +677,12 @@ public final class RepositoryHttpServer {
                         return Json.obj("metamodel", server.metamodel(sid, projectId).orElse(null));
                     }
                     break;
+                case "contentType":
+                    if (method.equals("GET")) {
+                        // The project's recorded content-type (ADR 0014), or null when none was recorded.
+                        return Json.obj("contentType", server.contentType(sid, projectId).orElse(null));
+                    }
+                    break;
                 case "metamodelContent":
                     // Option B(i): the project's metamodel .ecore bytes, stored/served opaquely (the server never
                     // parses them). base64-in-JSON keeps it on the existing request/response path, as exportHistory does.
@@ -929,7 +935,8 @@ public final class RepositoryHttpServer {
     private Object share(SessionId sid, String projectId, Map<String, Object> body) {
         Version v = server.share(sid, projectId,
                 WireCodec.decodeProject(body.get("initial")), WireCodec.decodeLog(body.get("log")),
-                (String) body.get("metamodel")); // optional metamodel id (ADR 0008); null for a plain share
+                (String) body.get("metamodel"), // optional metamodel id (ADR 0008); null for a plain share
+                (String) body.get("contentType")); // optional content-type (ADR 0014); null when not recorded
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 

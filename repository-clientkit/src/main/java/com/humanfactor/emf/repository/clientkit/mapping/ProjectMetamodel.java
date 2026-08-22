@@ -67,4 +67,14 @@ public final class ProjectMetamodel {
         }
         return found;
     }
+
+    /**
+     * The one content-type (in canonical {@link ContentType#format() string} form) the project's models agree on, or
+     * {@code null} when none is recorded or they disagree — the single-value counterpart to {@link #idOf}, for the
+     * per-project content-type the share flow records server-side (ADR 0014). A heterogeneous project records none.
+     */
+    public static String contentTypeOf(Project project) {
+        Set<ContentType> types = contentTypesOf(project);
+        return types.size() == 1 ? types.iterator().next().format() : null;
+    }
 }

@@ -18,7 +18,8 @@ import java.util.Map;
  *
  * <p>{@code metamodelId} is the canonical id of the metamodel the project conforms to (ADR 0008), recorded at share
  * time — {@code null} for a project shared before it was recorded (a legacy project), where the workbench falls back
- * to prompting.
+ * to prompting. {@code contentType} is its metamodel-neutral generalization (ADR 0014), also recorded at share and
+ * {@code null} when none was.
  */
 public record RemoteProjectDetails(
         String projectId,
@@ -27,12 +28,19 @@ public record RemoteProjectDetails(
         String headMessage,
         List<String> branches,
         Map<String, Role> grants,
-        String metamodelId) {
+        String metamodelId,
+        String contentType) {
 
-    /** Backward-compatible construction for a project whose metamodel id is unknown (legacy, or not fetched). */
+    /** Backward-compatible construction for a project whose metamodel id and content-type are unknown. */
     public RemoteProjectDetails(String projectId, VersionId head, String headAuthor, String headMessage,
                                 List<String> branches, Map<String, Role> grants) {
-        this(projectId, head, headAuthor, headMessage, branches, grants, null);
+        this(projectId, head, headAuthor, headMessage, branches, grants, null, null);
+    }
+
+    /** Backward-compatible construction for a project whose content-type is unknown (metamodel id only, ADR 0008). */
+    public RemoteProjectDetails(String projectId, VersionId head, String headAuthor, String headMessage,
+                                List<String> branches, Map<String, Role> grants, String metamodelId) {
+        this(projectId, head, headAuthor, headMessage, branches, grants, metamodelId, null);
     }
 
     /** The number of branches the project has on the server. */

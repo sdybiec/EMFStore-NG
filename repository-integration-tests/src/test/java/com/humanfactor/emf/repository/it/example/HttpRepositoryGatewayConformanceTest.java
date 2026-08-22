@@ -44,7 +44,7 @@ class HttpRepositoryGatewayConformanceTest extends RepositoryGatewayContract {
                 URI.create("http://localhost:" + server.port()), HttpClient.newHttpClient());
         String sid = client.login("alice", "pw");
         LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_000), "share");
-        client.share(PROJECT_A, seed(), log);
+        client.share(PROJECT_A, seed(), log, null, CONTENT_TYPE_A); // ADR 0014 — pinned by the contract
         client.share(PROJECT_B, seed(), log);
         gateway = new HttpRepositoryGateway(client);
         session = new SessionId(sid);

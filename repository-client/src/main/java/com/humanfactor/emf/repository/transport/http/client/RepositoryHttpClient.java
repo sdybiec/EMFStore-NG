@@ -232,15 +232,28 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Shares a project, recording its metamodel id (ADR 0008); {@code null} shares without one. */
     public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId) {
+        return share(projectId, initial, log, metamodelId, null);
+    }
+
+    /**
+     * Shares a project, recording its metamodel id (ADR 0008) and its metamodel-neutral content-type (ADR 0014);
+     * either {@code null} shares without that value.
+     */
+    public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType) {
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
                 Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log),
-                        "metamodel", metamodelId));
+                        "metamodel", metamodelId, "contentType", contentType));
         return VersionId.of((String) resp.get("version"));
     }
 
     /** The project's recorded metamodel id (ADR 0008), or {@code null} for a legacy project shared without one. */
     public String metamodelOf(String projectId) {
         return (String) get("/projects/" + seg(projectId) + "/metamodel").get("metamodel");
+    }
+
+    /** The project's recorded content-type (ADR 0014), or {@code null} when none was recorded. */
+    public String contentTypeOf(String projectId) {
+        return (String) get("/projects/" + seg(projectId) + "/contentType").get("contentType");
     }
 
     /** Uploads the project's metamodel content (Option B(i)) — opaque {@code .ecore} bytes; requires ADMINISTER. */

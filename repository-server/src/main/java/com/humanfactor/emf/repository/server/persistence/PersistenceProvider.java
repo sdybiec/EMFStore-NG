@@ -77,6 +77,20 @@ public interface PersistenceProvider {
     }
 
     /**
+     * Records the project's metamodel-neutral <b>content-type</b> (ADR 0014) — the schema identity in
+     * {@code scheme:identifier;params} form (EMF: {@code emf:<nsURI>}), the generalization of the metamodel id. Set at
+     * share time so a checkout can decide, before materializing the snapshot, whether it can already interpret the
+     * project; stored <b>opaquely</b> (never parsed server-side). {@code null} clears it. Default: a no-op.
+     */
+    default void setContentType(String projectId, String contentType) {
+    }
+
+    /** The project's recorded content-type (ADR 0014), or empty when none was recorded (legacy / EMF-only projects). */
+    default java.util.Optional<String> contentType(String projectId) {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * Records the project's metamodel <b>content</b> (Option B(i); metamodel distribution) — the {@code .ecore} bytes
      * of the schema the model conforms to — stored <b>opaquely</b>: the server never parses or executes it, preserving
      * the metamodel-agnostic invariant (ADR 0004/0008). A client that lacks the metamodel can fetch it (see

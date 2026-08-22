@@ -24,6 +24,8 @@ public abstract class RepositoryGatewayContract {
 
     protected static final String PROJECT_A = "Alpha";
     protected static final String PROJECT_B = "Beta";
+    /** The content-type {@link #PROJECT_A} is seeded with (ADR 0014) — pinned identically across bindings. */
+    protected static final String CONTENT_TYPE_A = "emf:http://example.org/alpha/1.0";
 
     /** A gateway whose catalog contains exactly {@link #PROJECT_A} and {@link #PROJECT_B}. Same instance per test. */
     protected abstract RepositoryGateway gateway();
@@ -52,6 +54,12 @@ public abstract class RepositoryGatewayContract {
         assertEquals(PROJECT_A, details.projectId());
         assertNotNull(details.head(), "a shared project has a head version");
         assertTrue(details.branches().contains(Branch.DEFAULT), "branches: " + details.branches());
+    }
+
+    @Test
+    void detailsReportsTheContentType() {
+        // ADR 0014: the content-type recorded at share is read back identically by every binding.
+        assertEquals(CONTENT_TYPE_A, gateway().details(session(), PROJECT_A).contentType());
     }
 
     @Test

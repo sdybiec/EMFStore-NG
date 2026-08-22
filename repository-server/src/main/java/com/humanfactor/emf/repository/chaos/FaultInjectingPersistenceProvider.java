@@ -65,6 +65,16 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
     }
 
     @Override
+    public void setContentType(String projectId, String contentType) {
+        delegate.setContentType(projectId, contentType);
+    }
+
+    @Override
+    public java.util.Optional<String> contentType(String projectId) {
+        return delegate.contentType(projectId);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         maybeFail(failWrites, "append");
         delegate.append(projectId, version);

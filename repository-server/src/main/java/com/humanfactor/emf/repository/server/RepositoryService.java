@@ -184,9 +184,20 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     /** Shares a project and records its metamodel id (ADR 0008); {@code null} leaves it unrecorded. */
     public Version share(String projectId, Project initial, LogMessage log, String metamodelId) {
+        return share(projectId, initial, log, metamodelId, null);
+    }
+
+    /**
+     * Shares a project, recording both its metamodel id (ADR 0008) and its metamodel-neutral content-type (ADR 0014);
+     * either {@code null} is left unrecorded. Both are stored opaquely — the server never parses them.
+     */
+    public Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType) {
         Version root = engine.share(projectId, initial, log);
         if (metamodelId != null) {
             engine.provider().setMetamodel(projectId, metamodelId);
+        }
+        if (contentType != null) {
+            engine.provider().setContentType(projectId, contentType);
         }
         return root;
     }
@@ -194,6 +205,11 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     /** The project's recorded metamodel id (ADR 0008), or empty for a legacy project shared without one. */
     public java.util.Optional<String> metamodel(String projectId) {
         return engine.provider().metamodel(projectId);
+    }
+
+    /** The project's recorded content-type (ADR 0014), or empty for a project shared without one. */
+    public java.util.Optional<String> contentType(String projectId) {
+        return engine.provider().contentType(projectId);
     }
 
     /**

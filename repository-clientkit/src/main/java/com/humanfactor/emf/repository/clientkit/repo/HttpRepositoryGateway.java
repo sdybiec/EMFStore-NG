@@ -70,8 +70,14 @@ public final class HttpRepositoryGateway implements RepositoryGateway {
         } catch (RuntimeException unavailable) {
             // best-effort — leave the metamodel id unknown, exactly as for a legacy project
         }
+        String contentType = null;
+        try {
+            contentType = client.contentTypeOf(projectId); // ADR 0014; null when not recorded or an older server
+        } catch (RuntimeException unavailable) {
+            // best-effort — leave the content-type unknown
+        }
         return new RemoteProjectDetails(projectId, head, author, message, client.branches(projectId), grants,
-                metamodelId);
+                metamodelId, contentType);
     }
 
     /** Reads the ACL directly (lighter than {@link #details}); a caller who cannot read it gets {@code null}. */

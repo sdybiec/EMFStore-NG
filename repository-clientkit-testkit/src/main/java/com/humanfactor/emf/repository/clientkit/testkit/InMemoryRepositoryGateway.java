@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.testkit;
 
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProject;
+import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectDetails;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.Branch;
@@ -19,12 +20,27 @@ public final class InMemoryRepositoryGateway implements RepositoryGateway {
 
     private final Map<String, RemoteProject> catalog = new LinkedHashMap<>();
     private final Map<String, List<String>> branches = new LinkedHashMap<>();
+    private final Map<String, String> contentTypes = new LinkedHashMap<>(); // projectId → content-type (ADR 0014)
 
     /** Seed a project into the catalog (defaults to the trunk branch when none are given). Fluent. */
     public InMemoryRepositoryGateway add(String projectId, VersionId head, String... branchNames) {
         catalog.put(projectId, new RemoteProject(projectId, head));
         branches.put(projectId, branchNames.length == 0 ? List.of(Branch.DEFAULT) : List.of(branchNames));
         return this;
+    }
+
+    /** Record a project's content-type (ADR 0014), surfaced by {@link #details}. Fluent. */
+    public InMemoryRepositoryGateway contentType(String projectId, String contentType) {
+        contentTypes.put(projectId, contentType);
+        return this;
+    }
+
+    @Override
+    public RemoteProjectDetails details(SessionId session, String projectId) {
+        RemoteProject project = catalog.get(projectId);
+        VersionId head = project == null ? null : project.head();
+        return new RemoteProjectDetails(projectId, head, "", "", branches(session, projectId), Map.of(),
+                null, contentTypes.get(projectId));
     }
 
     @Override
@@ -44,5 +60,6 @@ public final class InMemoryRepositoryGateway implements RepositoryGateway {
         }
         catalog.remove(projectId);
         branches.remove(projectId);
+        contentTypes.remove(projectId);
     }
 }

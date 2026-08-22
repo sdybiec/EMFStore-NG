@@ -45,7 +45,11 @@ public final class WorkspaceActions {
         // ADR 0008: persist the project's metamodel id at share time, so Open Version / Open Model resolve it later
         // with no prompt. Derived from the models' recorded metamodel; null (no id recorded) when it can't be determined.
         String metamodelId = ProjectMetamodel.idOf(project);
-        VersionId root = client.share(projectId, project, log, metamodelId);
+        // ADR 0014: also record the metamodel-neutral content-type (the generalization of the metamodel id) so a
+        // checkout can decide, before materializing, whether it can already interpret the project. Null (heterogeneous
+        // or unrecorded) mirrors the metamodel-id behaviour; an older server simply ignores the extra field.
+        String contentType = ProjectMetamodel.contentTypeOf(project);
+        VersionId root = client.share(projectId, project, log, metamodelId, contentType);
         publishMetamodel(client, projectId, metamodelId);
         ServerRef origin = connection.server().ref();
         workspace.share(projectId, projectId, project, root, origin);

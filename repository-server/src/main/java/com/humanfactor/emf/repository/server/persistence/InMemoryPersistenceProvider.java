@@ -33,6 +33,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     // per-project write lock) and projectIds()'s iteration (which synchronizes on the map explicitly).
     private final Map<String, Store> projects = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
+    private final Map<String, String> contentTypes = new LinkedHashMap<>(); // projectId → content-type (ADR 0014)
     private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
     private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
     private final Map<String, String> catalogByNsUri = new LinkedHashMap<>(); // nsURI → content hash (B(ii))
@@ -84,6 +85,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     public void deleteProject(String projectId) {
         projects.remove(projectId);
         metamodels.remove(projectId);
+        contentTypes.remove(projectId);
         metamodelContents.remove(projectId);
     }
 
@@ -99,6 +101,20 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public java.util.Optional<String> metamodel(String projectId) {
         return java.util.Optional.ofNullable(metamodels.get(projectId));
+    }
+
+    @Override
+    public void setContentType(String projectId, String contentType) {
+        if (contentType == null) {
+            contentTypes.remove(projectId);
+        } else {
+            contentTypes.put(projectId, contentType);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> contentType(String projectId) {
+        return java.util.Optional.ofNullable(contentTypes.get(projectId));
     }
 
     @Override

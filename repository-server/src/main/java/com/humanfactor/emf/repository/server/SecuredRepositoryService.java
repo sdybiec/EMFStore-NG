@@ -343,8 +343,17 @@ public final class SecuredRepositoryService {
 
     /** As {@link #share(SessionId, String, Project, LogMessage)}, also recording the project's metamodel id (ADR 0008). */
     public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId) {
+        return share(sid, projectId, initial, log, metamodelId, null);
+    }
+
+    /**
+     * As {@link #share(SessionId, String, Project, LogMessage, String)}, also recording the project's metamodel-neutral
+     * content-type (ADR 0014).
+     */
+    public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId,
+                         String contentType) {
         Session session = sessions.resolve(sid); // must be authenticated
-        Version root = delegate.share(projectId, initial, log, metamodelId);
+        Version root = delegate.share(projectId, initial, log, metamodelId, contentType);
         authorization.grantOwner(projectId, session.username());
         return root;
     }
@@ -353,6 +362,12 @@ public final class SecuredRepositoryService {
     public java.util.Optional<String> metamodel(SessionId sid, String projectId) {
         guard(sid, projectId, Action.READ);
         return delegate.metamodel(projectId);
+    }
+
+    /** The project's recorded content-type (ADR 0014), or empty when none; requires READ (the checkout-time read). */
+    public java.util.Optional<String> contentType(SessionId sid, String projectId) {
+        guard(sid, projectId, Action.READ);
+        return delegate.contentType(projectId);
     }
 
     /**

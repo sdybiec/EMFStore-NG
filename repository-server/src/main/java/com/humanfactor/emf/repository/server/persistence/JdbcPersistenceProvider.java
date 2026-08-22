@@ -61,6 +61,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     private void init() {
         exec("CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY, metamodel VARCHAR)");
         exec("ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"); // ADR 0008; for a pre-existing db
+        exec("ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR"); // ADR 0014; additive column
 
         exec("CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BLOB, "
                 + "PRIMARY KEY (project, id))");
@@ -128,6 +129,31 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             }
         } catch (SQLException e) {
             throw fail("metamodel", e);
+        }
+    }
+
+    @Override
+    public void setContentType(String projectId, String contentType) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE projects SET content_type = ? WHERE id = ?")) {
+            ps.setString(1, contentType);
+            ps.setString(2, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setContentType", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> contentType(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT content_type FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getString(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("contentType", e);
         }
     }
 
