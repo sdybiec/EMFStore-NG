@@ -1,6 +1,7 @@
 package com.humanfactor.emf.swt.editor;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -23,7 +24,6 @@ import org.eclipse.swt.SWTError;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.Tree;
 
 import org.junit.jupiter.api.AfterEach;
@@ -89,9 +89,9 @@ class VellumShellSwtSmokeTest {
         shell.open();
         pumpEvents();
 
-        // Navigator lists both seeded projects; nothing open yet.
-        Table navTable = (Table) app.navigator().getControl();
-        assertEquals(2, navTable.getItemCount(), "the navigator lists both seeded LOCAL projects");
+        // Navigator lists both seeded projects (top-level tree rows); nothing open yet.
+        Tree navTree = (Tree) app.navigator().getControl();
+        assertEquals(2, navTree.getItemCount(), "the navigator lists both seeded LOCAL projects");
         assertEquals(0, app.tabFolder().getItemCount(), "no editor tabs before a project is opened");
 
         // Open the first: one tab, its model materialises, it is the active editor.
@@ -139,15 +139,15 @@ class VellumShellSwtSmokeTest {
         shell.open();
         pumpEvents();
 
-        Table navTable = (Table) app.navigator().getControl();
-        assertEquals(1, navTable.getItemCount(), "one seeded project to start");
+        Tree navTree = (Tree) app.navigator().getControl();
+        assertEquals(1, navTree.getItemCount(), "one seeded project to start");
 
         // New Model: a new LOCAL project with a bare Library root, opened in a tab.
         ProjectSpaceView fresh = app.newModel("Fresh Catalogue");
         pumpEvents();
         assertNotNull(fresh, "New Model creates a LOCAL project");
         assertEquals(2, session.workspace().projects().size(), "the workspace now has two projects");
-        assertEquals(2, navTable.getItemCount(), "the navigator refreshes to show the new project");
+        assertEquals(2, navTree.getItemCount(), "the navigator refreshes to show the new project");
         assertEquals(1, app.tabFolder().getItemCount(), "the new model opens in a tab");
         Tree freshTree = (Tree) app.currentView().viewer().getControl();
         assertEquals(1, freshTree.getItemCount(), "the new model has its Library root");
@@ -162,8 +162,59 @@ class VellumShellSwtSmokeTest {
         assertNotNull(copy, "Save As creates a copy project");
         assertNotSame(fresh.projectId(), copy.projectId(), "the copy is a distinct project id");
         assertEquals(3, session.workspace().projects().size(), "Save As added a third project");
-        assertEquals(3, navTable.getItemCount(), "the navigator shows the copy");
+        assertEquals(3, navTree.getItemCount(), "the navigator shows the copy");
         assertEquals(2, app.tabFolder().getItemCount(), "the copy opens in its own tab");
+    }
+
+    @Test
+    void folderAndModelManagementRunsOverTheProjectStructure() {
+        ProjectSpaceView project = VellumShell.seedProject(session.workspace(), metamodel, "p1", "British Library");
+
+        VellumShell app = new VellumShell(session, metamodel);
+        app.createContents(shell);
+        shell.open();
+        pumpEvents();
+
+        // The seeded project holds one Model node at its root (the seeded library), no folders.
+        assertEquals(1, project.list("").size(), "the seeded project has one model at the root");
+
+        // New Folder at the root, then a New Model inside it (a bare Library domain root + a Model node).
+        ModelElementId folder = app.createFolder(project, "", "Catalogues");
+        assertNotNull(folder, "New Folder returns the folder node id");
+        assertEquals(2, project.list("").size(), "the root now holds the seeded model plus the new folder");
+        ModelElementId model = app.createModelIn(project, "Catalogues", "Rare Books");
+        assertNotNull(model, "New Model returns the model node id");
+        assertEquals(1, project.list("Catalogues").size(), "the new model sits inside the folder");
+
+        // The navigator shows the project with its folder + model children (top-level rows are projects).
+        Tree navTree = (Tree) app.navigator().getControl();
+        assertEquals(1, navTree.getItemCount(), "one project at the navigator root");
+
+        // Open the folder's model in its own tab — the tree is rooted at that model's Library, not the whole project.
+        DirNode modelNode = project.list("Catalogues").get(0);
+        app.openModel(project, modelNode);
+        pumpEvents();
+        assertEquals(1, app.tabFolder().getItemCount(), "the folder's model opens in a tab");
+        Tree modelTree = (Tree) app.currentView().viewer().getControl();
+        assertEquals(1, modelTree.getItemCount(), "the tab is rooted at the model's own Library root");
+
+        // Rename the model node; the open tab's title follows.
+        app.renameNode(project, model, "Manuscripts");
+        pumpEvents();
+        assertEquals("Manuscripts", project.list("Catalogues").get(0).name(), "the model node is renamed");
+        assertEquals("Manuscripts", app.tabFolder().getItem(0).getText().replace(" *", ""),
+                "the tab title tracks the renamed model");
+
+        // Move the model out of the folder to the root; the folder is left empty.
+        app.moveNode(project, model, "");
+        assertTrue(project.list("Catalogues").isEmpty(), "the model left the folder");
+        assertEquals(3, project.list("").size(), "the seeded model, the folder, and the moved model are at the root");
+
+        // Delete the now-empty folder (REQUIRE_EMPTY), then delete the moved model.
+        app.deleteFolderNode(project, folder);
+        assertEquals(2, project.list("").size(), "the empty folder is gone");
+        app.deleteModelNode(project, model);
+        assertEquals(1, project.list("").size(), "only the seeded model remains at the root");
     }
 
     @Test

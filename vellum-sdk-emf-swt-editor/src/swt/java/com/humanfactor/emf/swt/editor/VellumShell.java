@@ -1,14 +1,22 @@
 package com.humanfactor.emf.swt.editor;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.workspace.directory.DirNode;
+import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade;
+import com.humanfactor.emf.repository.client.workspace.directory.FolderDeletePolicy;
+import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
+import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,14 +40,17 @@ import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.dialogs.InputDialog;
 import org.eclipse.jface.dialogs.MessageDialog;
-import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.LabelProvider;
-import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.window.Window;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolderEvent;
@@ -64,10 +75,13 @@ import org.eclipse.swt.widgets.Shell;
  * gives the editor:
  *
  * <ol>
- *   <li><b>a workspace navigator</b> — a {@link TableViewer} over {@link WorkspaceView#projects()} (name + a
- *       LOCAL/on-server state badge); double-click opens a project into a tab (or re-selects its existing tab);</li>
- *   <li><b>an editor area</b> — a {@link CTabFolder}, one closable tab per open project, each hosting a
- *       {@link VellumModelEditorView} tree;</li>
+ *   <li><b>a workspace navigator</b> — a {@link TreeViewer} over {@link WorkspaceView#projects()} showing each
+ *       project (name + a LOCAL/on-server state badge) and, beneath it, that project's reserved-structure
+ *       <em>folders and models</em> (spec §6), with a context menu to create/rename/move/delete them; double-click
+ *       opens a model into its own tab (or re-selects its existing tab), while a project or folder expands;</li>
+ *   <li><b>an editor area</b> — a {@link CTabFolder}, one closable tab per open <em>model</em>, each hosting a
+ *       {@link VellumModelEditorView} tree rooted at that model; several models of one project share a single
+ *       editing session (its {@code ProjectSpace}, command stack and recorder are project-wide);</li>
  *   <li><b>a shared viewer area</b> — one {@link VellumPropertySheet}, {@link VellumPropertySheet#setSource retargeted}
  *       to the active tab's editor and driven by that editor's tree selection (the RCP "Properties view follows the
  *       active part" behavior, done here with a small selection broker);</li>
@@ -92,10 +106,12 @@ public final class VellumShell {
     private final Map<String, EditorTab> tabs = new LinkedHashMap<>();
 
     private Shell shell;
-    private TableViewer navigator;
+    private TreeViewer navigator;
     private CTabFolder tabFolder;
     private VellumModelEditorView currentView; // the active tab's view, or null
     private AutoCloseable presenceSubscription; // repaints the "also here" decoration on peer changes
+    private Image folderIcon;                   // navigator folder-node icon (disposed with the shell)
+    private Image modelIcon;                    // navigator model-node icon
 
     private final IAction newModelAction = new Action("&New Model…") {
         @Override
@@ -182,12 +198,26 @@ public final class VellumShell {
         closeAction.setEnabled(false);
     }
 
-    /** One open editor tab. */
-    private record EditorTab(ProjectSpaceView project, String baseName, CTabItem item,
-                             VellumModelEditorView view, VellumEmfEditingSession editing) {
+    /**
+     * One open editor tab, for one model of a project. {@code editing} is the project's shared editing session (one
+     * per project — several model tabs of the same project share it, since the {@code ProjectSpace}, command stack and
+     * recorder are project-wide); {@code rootId} is the model's domain-root {@link ModelElementId} value, resolved to
+     * the root {@link org.eclipse.emf.ecore.EObject} the tab's tree is rooted at.
+     */
+    private record EditorTab(ProjectSpaceView project, String modelId, String rootId, String modelName,
+                             CTabItem item, VellumModelEditorView view, VellumEmfEditingSession editing) {
         String projectId() {
             return project.projectId();
         }
+
+        /** Unique key: a project may hold several models, each its own tab. */
+        String key() {
+            return project.projectId() + "/" + modelId;
+        }
+    }
+
+    private static String tabKey(ProjectSpaceView project, String modelId) {
+        return project.projectId() + "/" + modelId;
     }
 
     // --- UI construction (separated from the event loop so a headless-under-xvfb test can drive it) -----------------
@@ -196,6 +226,8 @@ public final class VellumShell {
     public Control createContents(Composite parent) {
         this.shell = parent.getShell();
         parent.setLayout(new FillLayout());
+        folderIcon = folderImage(shell.getDisplay());
+        modelIcon = modelImage(shell.getDisplay());
 
         SashForm main = new SashForm(parent, SWT.HORIZONTAL);
         createNavigator(main);
@@ -209,7 +241,8 @@ public final class VellumShell {
             public void close(CTabFolderEvent event) {
                 EditorTab tab = tabByItem((CTabItem) event.item);
                 if (tab != null) {
-                    tabs.remove(tab.projectId());
+                    tabs.remove(tab.key());
+                    leavePresenceIfLast(tab);
                 }
                 // let the default disposal proceed, then recompute the active editor
                 tabFolder.getDisplay().asyncExec(VellumShell.this::onActiveTabChanged);
@@ -235,25 +268,47 @@ public final class VellumShell {
 
     private void createNavigator(Composite parent) {
         Composite pane = paneWithHeader(parent, "Workspace");
-        navigator = new TableViewer(pane, SWT.BORDER | SWT.FULL_SELECTION);
+        navigator = new TreeViewer(pane, SWT.BORDER | SWT.FULL_SELECTION | SWT.H_SCROLL | SWT.V_SCROLL);
         navigator.getControl().setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
-        navigator.setContentProvider(ArrayContentProvider.getInstance());
-        navigator.setLabelProvider(new LabelProvider() {
-            @Override
-            public String getText(Object element) {
-                ProjectSpaceView p = (ProjectSpaceView) element;
+        navigator.setContentProvider(new VellumWorkspaceTreeContentProvider());
+        navigator.setLabelProvider(new NavigatorLabelProvider());
+        navigator.setUseHashlookup(true);
+        navigator.setInput(session.workspace());
+
+        // Double-click: a model opens (its own tab); a project or folder expands/collapses.
+        navigator.addDoubleClickListener(event -> {
+            Object first = ((IStructuredSelection) event.getSelection()).getFirstElement();
+            if (first instanceof StructEntry entry && entry.isModel()) {
+                openModel(entry.project(), entry.node());
+            } else if (first != null) {
+                navigator.setExpandedState(first, !navigator.getExpandedState(first));
+            }
+        });
+        installNavigatorMenu();
+    }
+
+    /** Labels/icons for the workspace tree: projects (name + state + presence), folders and models (with icons). */
+    private final class NavigatorLabelProvider extends LabelProvider implements ILabelProvider {
+        @Override
+        public String getText(Object element) {
+            if (element instanceof ProjectSpaceView p) {
                 String text = p.localName() + "   [" + p.state() + "]";
                 List<String> peers = session.presence().peersIn(p.projectId()); // feature 3: also-here at project level
                 return peers.isEmpty() ? text : text + "   ● " + String.join(", ", peers);
             }
-        });
-        navigator.setInput(session.workspace().projects());
-        navigator.addDoubleClickListener(event -> {
-            Object first = ((IStructuredSelection) event.getSelection()).getFirstElement();
-            if (first instanceof ProjectSpaceView project) {
-                openProject(project);
+            if (element instanceof StructEntry entry) {
+                return entry.node().name();
             }
-        });
+            return String.valueOf(element);
+        }
+
+        @Override
+        public Image getImage(Object element) {
+            if (element instanceof StructEntry entry) {
+                return entry.isFolder() ? folderIcon : modelIcon;
+            }
+            return null; // projects: no icon (kept minimal, like the original flat navigator)
+        }
     }
 
     private static Composite titledPane(Composite parent, String title) {
@@ -324,27 +379,37 @@ public final class VellumShell {
 
     // --- open / active-part tracking / save / close over the Vellum SDK ---------------------------------------------
 
-    /** Open a project's model in a new editor tab, or re-select its tab if already open. */
+    /** Open a project's first model in an editor tab (a convenience the demo/tests use); no-op if it has no model. */
     public void openProject(ProjectSpaceView project) {
-        EditorTab existing = tabs.get(project.projectId());
+        DirNode model = firstModel(project, "");
+        if (model != null) {
+            openModel(project, model);
+        }
+    }
+
+    /** Open one {@code Model} node of a project in its own editor tab (rooted at that model), or re-select its tab. */
+    public void openModel(ProjectSpaceView project, DirNode modelNode) {
+        String key = tabKey(project, modelNode.id().value());
+        EditorTab existing = tabs.get(key);
         if (existing != null) {
             tabFolder.setSelection(existing.item());
             onActiveTabChanged();
             return;
         }
 
-        VellumEmfEditingSession editing = session.editorFor(project, metamodel); // cached per project
+        VellumEmfEditingSession editing = session.editorFor(project, metamodel); // one session per project, shared
+        String rootId = modelRootId(editing, modelNode);
         VellumModelEditorView view = new VellumModelEditorView(editing);
 
         CTabItem item = new CTabItem(tabFolder, SWT.NONE);
-        item.setText(project.localName());
+        item.setText(modelNode.name());
         Composite content = new Composite(tabFolder, SWT.NONE);
         content.setLayout(new FillLayout());
-        view.createTree(content);
+        view.createTree(content, modelInput(editing, rootId)); // root the tree at this model, not the whole project
         item.setControl(content);
 
-        EditorTab tab = new EditorTab(project, project.localName(), item, view, editing);
-        tabs.put(project.projectId(), tab);
+        EditorTab tab = new EditorTab(project, modelNode.id().value(), rootId, modelNode.name(), item, view, editing);
+        tabs.put(key, tab);
 
         // Presence (feature 3): enter the project, decorate elements peers are on, and publish this user's location as
         // the tree selection moves. No-op while presence is off (VellumPresence.NONE), so a plain editor is unchanged.
@@ -368,6 +433,307 @@ public final class VellumShell {
 
         tabFolder.setSelection(item);
         onActiveTabChanged();
+    }
+
+    /** The editor input for a model tab: the model's root {@link EObject} (by id) wrapped as a
+     * {@link VellumModelEditorView.ModelInput}, or the whole resource as a fallback. */
+    private static Object modelInput(VellumEmfEditingSession editing, String rootId) {
+        if (rootId != null) {
+            EObject root = (EObject) editing.resource().getEObject(rootId);
+            if (root != null) {
+                return new VellumModelEditorView.ModelInput(root);
+            }
+        }
+        return editing.resource(); // a model that records no domain root (or not yet mapped) falls back to the resource
+    }
+
+    /** The domain-root id a {@code Model} node references (spec §6 {@code Structure.ROOT}); {@code null} if none. */
+    private static String modelRootId(VellumEmfEditingSession editing, DirNode modelNode) {
+        var element = editing.space().project().element(modelNode.id());
+        if (element == null) {
+            return null;
+        }
+        List<ModelElementId> roots = element.references(Structure.ROOT);
+        return roots.isEmpty() ? null : roots.get(0).value();
+    }
+
+    /** The first {@code Model} node under {@code path} (depth-first), or {@code null} if the project holds no model. */
+    private DirNode firstModel(ProjectSpaceView project, String path) {
+        List<DirNode> nodes;
+        try {
+            nodes = project.list(path);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        for (DirNode node : nodes) {
+            if (node.kind() == NodeKind.MODEL) {
+                return node;
+            }
+        }
+        for (DirNode node : nodes) {
+            if (node.kind() == NodeKind.FOLDER) {
+                DirNode found = firstModel(project, node.path());
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    // --- folder / model management (project-internal reserved structure, spec §6) ----------------------------------
+
+    private void installNavigatorMenu() {
+        MenuManager manager = new MenuManager("#WorkspacePopup");
+        manager.setRemoveAllWhenShown(true);
+        manager.addMenuListener(this::fillNavigatorMenu);
+        Menu menu = manager.createContextMenu(navigator.getControl());
+        navigator.getControl().setMenu(menu);
+    }
+
+    private void fillNavigatorMenu(IMenuManager manager) {
+        Object selection = navigatorSelection();
+        ProjectSpaceView project = projectOf(selection);
+        if (project == null) {
+            Action hint = new Action("(select a project or folder)") { };
+            hint.setEnabled(false);
+            manager.add(hint);
+            return;
+        }
+        String folder = targetFolderPath(selection);
+        manager.add(action("New Folder…", () -> promptNewFolder(project, folder)));
+        manager.add(action("New Model…", () -> promptNewModel(project, folder)));
+        if (selection instanceof StructEntry entry) {
+            manager.add(new Separator());
+            manager.add(action("Rename…", () -> promptRename(entry)));
+            manager.add(action("Move…", () -> promptMove(entry)));
+            manager.add(new Separator());
+            if (entry.isFolder()) {
+                manager.add(action("Delete Folder", () -> promptDeleteFolder(entry)));
+            } else if (entry.isModel()) {
+                manager.add(action("Delete Model", () -> promptDeleteModel(entry)));
+            }
+        }
+    }
+
+    private static IAction action(String label, Runnable body) {
+        return new Action(label) {
+            @Override
+            public void run() {
+                body.run();
+            }
+        };
+    }
+
+    // --- menu wrappers (prompt, then the testable core below) ---
+
+    private void promptNewFolder(ProjectSpaceView project, String parentPath) {
+        String name = prompt("New Folder", "Folder name:", "New Folder");
+        if (name != null) {
+            runStructure("New Folder", project, () -> createFolder(project, parentPath, name));
+        }
+    }
+
+    private void promptNewModel(ProjectSpaceView project, String folderPath) {
+        String name = prompt("New Model", "Model name:", "New Library");
+        if (name != null) {
+            runStructure("New Model", project, () -> createModelIn(project, folderPath, name));
+        }
+    }
+
+    private void promptRename(StructEntry entry) {
+        String name = prompt("Rename", "New name:", entry.node().name());
+        if (name != null) {
+            runStructure("Rename", entry.project(), () -> renameNode(entry.project(), entry.node().id(), name));
+        }
+    }
+
+    private void promptMove(StructEntry entry) {
+        InputDialog dialog = new InputDialog(shell, "Move",
+                "Destination folder path (blank = root):", parentPath(entry.node().path()), null);
+        if (dialog.open() != Window.OK) {
+            return; // an empty value here means "the root", so only Cancel aborts
+        }
+        String dest = dialog.getValue().trim();
+        runStructure("Move", entry.project(), () -> moveNode(entry.project(), entry.node().id(), dest));
+    }
+
+    private void promptDeleteFolder(StructEntry entry) {
+        boolean empty = childCount(entry.project(), entry.node().path()) == 0;
+        String message = empty
+                ? "Delete the folder '" + entry.node().name() + "'?"
+                : "The folder '" + entry.node().name() + "' is not empty. Delete it and everything inside it?";
+        if (confirm("Delete Folder", message)) {
+            closeTabsUnder(entry);
+            runStructure("Delete Folder", entry.project(), () -> deleteFolderNode(entry.project(), entry.node().id()));
+        }
+    }
+
+    private void promptDeleteModel(StructEntry entry) {
+        if (confirm("Delete Model", "Delete the model '" + entry.node().name() + "'?")) {
+            closeModelTab(entry.project(), entry.node().id().value());
+            runStructure("Delete Model", entry.project(), () -> deleteModelNode(entry.project(), entry.node().id()));
+        }
+    }
+
+    private void runStructure(String title, ProjectSpaceView project, Runnable body) {
+        try {
+            body.run();
+            refreshAfterStructureChange(project);
+        } catch (RuntimeException failed) {
+            info(title, "Could not complete the action.\n\n" + failed.getMessage());
+        }
+    }
+
+    // --- testable core (no dialogs) ---
+
+    /** Create a folder under {@code parentPath} in the project's reserved structure. */
+    ModelElementId createFolder(ProjectSpaceView project, String parentPath, String name) {
+        return project.directory().createFolder(parentPath, name);
+    }
+
+    /** Create an empty {@code Library} model (a domain root + a Model node) under {@code folderPath}; re-render editors. */
+    ModelElementId createModelIn(ProjectSpaceView project, String folderPath, String name) {
+        EClass libraryClass = (EClass) metamodel.getEClassifier("Library");
+        ModelElementId node = EmfModelMapper.addEmptyModel(project.open(), metamodel, libraryClass, folderPath, name);
+        rematerializeProject(project); // the new domain root must appear in the shared editor resource
+        return node;
+    }
+
+    void renameNode(ProjectSpaceView project, ModelElementId id, String newName) {
+        project.directory().rename(id, newName);
+        // An open tab for this model tracks the directory name (resolved live in onDirtyChanged) — refresh its title.
+        EditorTab tab = tabs.get(tabKey(project, id.value()));
+        if (tab != null) {
+            onDirtyChanged(tab);
+        }
+    }
+
+    void moveNode(ProjectSpaceView project, ModelElementId id, String destFolderPath) {
+        project.directory().move(id, destFolderPath);
+    }
+
+    void deleteFolderNode(ProjectSpaceView project, ModelElementId id) {
+        boolean empty = childCountById(project, id) == 0;
+        project.directory().delete(id, empty ? FolderDeletePolicy.REQUIRE_EMPTY : FolderDeletePolicy.CASCADE);
+    }
+
+    void deleteModelNode(ProjectSpaceView project, ModelElementId id) {
+        project.directory().delete(id, FolderDeletePolicy.REQUIRE_EMPTY);
+    }
+
+    private void refreshAfterStructureChange(ProjectSpaceView project) {
+        refreshNavigator();
+        for (EditorTab tab : tabs.values()) {
+            if (tab.projectId().equals(project.projectId())) {
+                onDirtyChanged(tab);
+            }
+        }
+        updateVellumActions();
+    }
+
+    /** Re-map the project's shared editor resource so a just-created/removed model shows up (only if a tab is open). */
+    private void rematerializeProject(ProjectSpaceView project) {
+        for (EditorTab tab : tabs.values()) {
+            if (tab.projectId().equals(project.projectId())) {
+                rematerializeEditor(tab); // re-roots every tab of this project's session
+                return;
+            }
+        }
+    }
+
+    private void closeModelTab(ProjectSpaceView project, String modelId) {
+        EditorTab tab = tabs.get(tabKey(project, modelId));
+        if (tab != null) {
+            closeTab(tab);
+        }
+    }
+
+    /** Close any open model tabs whose model sits inside the folder being deleted. */
+    private void closeTabsUnder(StructEntry folder) {
+        String prefix = folder.node().path();
+        for (EditorTab tab : new ArrayList<>(tabs.values())) {
+            if (!tab.projectId().equals(folder.project().projectId())) {
+                continue;
+            }
+            DirNode node = nodeById(folder.project(), tab.modelId());
+            if (node != null && isUnder(prefix, node.path())) {
+                closeTab(tab);
+            }
+        }
+    }
+
+    private static boolean isUnder(String folderPath, String nodePath) {
+        return nodePath.equals(folderPath) || nodePath.startsWith(folderPath + "/");
+    }
+
+    private int childCount(ProjectSpaceView project, String path) {
+        try {
+            return project.list(path).size();
+        } catch (RuntimeException unavailable) {
+            return 0;
+        }
+    }
+
+    private int childCountById(ProjectSpaceView project, ModelElementId folderId) {
+        DirNode node = nodeById(project, folderId.value());
+        return node == null ? 0 : childCount(project, node.path());
+    }
+
+    private DirNode nodeById(ProjectSpaceView project, String nodeId) {
+        return findNode(project, "", nodeId);
+    }
+
+    private DirNode findNode(ProjectSpaceView project, String path, String nodeId) {
+        List<DirNode> nodes;
+        try {
+            nodes = project.list(path);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+        for (DirNode node : nodes) {
+            if (node.id().value().equals(nodeId)) {
+                return node;
+            }
+            if (node.kind() == NodeKind.FOLDER) {
+                DirNode found = findNode(project, node.path(), nodeId);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Object navigatorSelection() {
+        return ((IStructuredSelection) navigator.getSelection()).getFirstElement();
+    }
+
+    private static ProjectSpaceView projectOf(Object selection) {
+        if (selection instanceof ProjectSpaceView project) {
+            return project;
+        }
+        if (selection instanceof StructEntry entry) {
+            return entry.project();
+        }
+        return null;
+    }
+
+    /** The folder to create children under, from a selection: a folder itself, a model/file's parent, or the root. */
+    private static String targetFolderPath(Object selection) {
+        if (selection instanceof StructEntry entry) {
+            return entry.isFolder() ? entry.node().path() : parentPath(entry.node().path());
+        }
+        return ""; // a project row (or nothing) → the project root
+    }
+
+    private static String parentPath(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
+    }
+
+    private boolean confirm(String title, String message) {
+        return shell != null && !shell.isDisposed() && MessageDialog.openConfirm(shell, title, message);
     }
 
     /** Retarget the shared property sheet, the Model menu, the enablement, and the title to the active tab. */
@@ -515,6 +881,55 @@ public final class VellumShell {
             }
             presenceSubscription = null;
         }
+        disposeIcon(folderIcon);
+        disposeIcon(modelIcon);
+        folderIcon = null;
+        modelIcon = null;
+    }
+
+    private static void disposeIcon(Image icon) {
+        if (icon != null && !icon.isDisposed()) {
+            icon.dispose();
+        }
+    }
+
+    // --- navigator icons (drawn in code so the module ships no image files) -----------------------------------------
+
+    /** A 16×16 amber folder glyph for folder nodes in the workspace tree. */
+    private static Image folderImage(Display display) {
+        Image image = new Image(display, 16, 16);
+        GC gc = new GC(image);
+        Color body = new Color(display, 0xE8, 0xB6, 0x4B);
+        Color edge = new Color(display, 0xB2, 0x86, 0x2E);
+        gc.setBackground(body);
+        gc.fillRoundRectangle(1, 5, 14, 9, 2, 2); // folder body
+        gc.fillRoundRectangle(1, 3, 7, 4, 2, 2);  // folder tab
+        gc.setForeground(edge);
+        gc.drawRoundRectangle(1, 5, 14, 9, 2, 2);
+        gc.dispose();
+        body.dispose();
+        edge.dispose();
+        return image;
+    }
+
+    /** A 16×16 pale-blue "document with a folded corner" glyph for model nodes in the workspace tree. */
+    private static Image modelImage(Display display) {
+        Image image = new Image(display, 16, 16);
+        GC gc = new GC(image);
+        Color body = new Color(display, 0xDC, 0xE7, 0xF6);
+        Color edge = new Color(display, 0x4A, 0x76, 0xB8);
+        gc.setBackground(body);
+        gc.fillRectangle(3, 1, 9, 14);   // page
+        gc.setForeground(edge);
+        gc.drawRectangle(3, 1, 9, 14);
+        gc.drawLine(9, 1, 12, 4);        // folded corner
+        gc.drawLine(12, 4, 12, 15);
+        gc.drawLine(5, 6, 10, 6);        // a couple of text lines
+        gc.drawLine(5, 9, 10, 9);
+        gc.dispose();
+        body.dispose();
+        edge.dispose();
+        return image;
     }
 
     /**
@@ -531,9 +946,14 @@ public final class VellumShell {
         }
         editing.resource().getContents().clear();
         new EmfModelMapper().toResource(EmfModelMapper.domainOnly(display), metamodel, editing.resource());
-        tab.view().viewer().setInput(editing.resource());
-        tab.view().refresh();
-        onDirtyChanged(tab); // a merge that kept local edits leaves the project dirty again
+        // Re-root every open tab that shares this project's session (each at its own model, by id).
+        for (EditorTab open : tabs.values()) {
+            if (open.editing() == editing) {
+                open.view().viewer().setInput(modelInput(editing, open.rootId()));
+                open.view().refresh();
+                onDirtyChanged(open); // a merge that kept local edits leaves the project dirty again
+            }
+        }
         if (isActive(tab)) {
             propertySheet.setInput(null); // the previously-selected element instance was replaced
         }
@@ -562,7 +982,8 @@ public final class VellumShell {
         resource.setID(library, projectId);
         resource.getContents().add(library);
 
-        ProjectSpaceView node = session.workspace().createLocal(projectId, name, mapper.toProject(resource));
+        Project base = withModelNode(mapper.toProject(resource), projectId, ModelElementId.fromString(projectId), name);
+        ProjectSpaceView node = session.workspace().createLocal(projectId, name, base);
         refreshNavigator();
         openProject(node);
         return node;
@@ -579,8 +1000,11 @@ public final class VellumShell {
             return null;
         }
         EmfModelMapper mapper = new EmfModelMapper();
-        Project copy = mapper.toProject(active.editing().resource());
-        ProjectSpaceView node = session.workspace().createLocal(uniqueProjectId(name), name, copy);
+        String projectId = uniqueProjectId(name);
+        Project copy = mapper.toProject(active.editing().resource()); // the whole project's current domain content
+        String rootId = active.rootId() != null ? active.rootId() : projectId;
+        Project base = withModelNode(copy, projectId, ModelElementId.fromString(rootId), name);
+        ProjectSpaceView node = session.workspace().createLocal(projectId, name, base);
         refreshNavigator();
         openProject(node);
         return node;
@@ -605,13 +1029,13 @@ public final class VellumShell {
 
     private void refreshNavigator() {
         if (navigator != null && !navigator.getControl().isDisposed()) {
-            navigator.setInput(session.workspace().projects());
+            navigator.refresh(); // input is the WorkspaceView; re-reads projects and their folder/model structure
         }
     }
 
     private String activeBaseName() {
         EditorTab tab = activeTab();
-        return tab == null ? "model" : tab.baseName();
+        return tab == null ? "model" : displayName(tab);
     }
 
     private String prompt(String title, String message, String initial) {
@@ -624,10 +1048,8 @@ public final class VellumShell {
     }
 
     private void closeTab(EditorTab tab) {
-        tabs.remove(tab.projectId());
-        if (session.presence().isEnabled()) {
-            session.presence().leave(tab.projectId()); // stop announcing this user in the closed project
-        }
+        tabs.remove(tab.key());
+        leavePresenceIfLast(tab);
         if (tab.item() != null && !tab.item().isDisposed()) {
             tab.item().dispose(); // disposes the tab's control (and the editor tree) too
         }
@@ -635,16 +1057,33 @@ public final class VellumShell {
         refreshNavigator();
     }
 
+    /** Stop announcing presence in a project once its <em>last</em> open model tab closes. */
+    private void leavePresenceIfLast(EditorTab tab) {
+        if (!session.presence().isEnabled()) {
+            return;
+        }
+        boolean anotherOpen = tabs.values().stream().anyMatch(t -> t.projectId().equals(tab.projectId()));
+        if (!anotherOpen) {
+            session.presence().leave(tab.projectId());
+        }
+    }
+
     private void onDirtyChanged(EditorTab tab) {
         if (tab.item().isDisposed()) {
             return;
         }
         boolean dirty = tab.editing().space().hasPendingOperations();
-        tab.item().setText(tab.baseName() + (dirty ? " *" : ""));
+        tab.item().setText(displayName(tab) + (dirty ? " *" : ""));
         if (isActive(tab)) {
             updateVellumActions(); // Commit enablement depends on there being pending edits
             updateTitle();
         }
+    }
+
+    /** The tab's current display name: the model node's live directory name (so a Rename shows), else its open name. */
+    private String displayName(EditorTab tab) {
+        DirNode node = nodeById(tab.project(), tab.modelId());
+        return node != null ? node.name() : tab.modelName();
     }
 
     private void updateTitle() {
@@ -654,7 +1093,7 @@ public final class VellumShell {
         EditorTab tab = activeTab();
         StringBuilder title = new StringBuilder(TITLE);
         if (tab != null) {
-            title.append("  —  ").append(tab.baseName());
+            title.append("  —  ").append(displayName(tab));
             if (tab.editing().space().hasPendingOperations()) {
                 title.append(" *");
             }
@@ -687,7 +1126,7 @@ public final class VellumShell {
 
     // --- test hooks -------------------------------------------------------------------------------------------------
 
-    TableViewer navigator() {
+    TreeViewer navigator() {
         return navigator;
     }
 
@@ -774,8 +1213,21 @@ public final class VellumShell {
         resource.setID(books.get(1), projectId + "-book-2");
         resource.getContents().add(library);
 
-        Project base = mapper.toProject(resource);
+        // Bake a Model node (pointing at the library root) into the BASE, so the project shows a model in the navigator
+        // with no pending edit — and so a checked-out copy carries it too.
+        Project base = withModelNode(mapper.toProject(resource), projectId, ModelElementId.fromString(projectId), name);
         return workspace.createLocal(projectId, name, base);
+    }
+
+    /**
+     * Return {@code base} with a reserved-structure {@code Model} node at the root, referencing {@code rootId}. The node
+     * is applied directly to the base project (via a throwaway {@link ProjectSpace} + {@link DirectoryFacade}), not
+     * recorded as a pending edit — so a freshly seeded project is clean, and Share/Checkout carry the model.
+     */
+    private static Project withModelNode(Project base, String projectId, ModelElementId rootId, String modelName) {
+        ProjectSpace scratch = new ProjectSpace(projectId, base, VersionId.of("0"));
+        new DirectoryFacade(scratch).createModel("", modelName, rootId); // applyRecord applies it to project() = base
+        return scratch.project();
     }
 
     private static EObject book(EClass bookClass, String title, String author) {

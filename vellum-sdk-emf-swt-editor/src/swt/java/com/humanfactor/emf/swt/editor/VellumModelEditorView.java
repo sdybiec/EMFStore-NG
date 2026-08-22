@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.ui.action.RedoAction;
 import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
@@ -58,13 +59,23 @@ public final class VellumModelEditorView {
         this.session = session;
     }
 
-    /** Build the model tree in {@code parent}. The tree's root input is the {@code XMIResource}. */
+    /** Build the model tree in {@code parent}, rooted at the whole {@code XMIResource} (all of the project's models). */
     public Control createTree(Composite parent) {
+        return createTree(parent, session.resource());
+    }
+
+    /**
+     * Build the model tree in {@code parent} rooted at {@code input}: the {@code XMIResource} (all models in the
+     * project) or a {@link ModelInput} wrapping a single model's root {@link EObject} — a per-model editor tab passes
+     * the latter so it shows only that model. A {@link RootInputContentProvider} makes the wrapped root appear as the
+     * single top-level node (its own children below), while a resource input still yields its contents.
+     */
+    public Control createTree(Composite parent, Object input) {
         viewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
-        viewer.setContentProvider(new AdapterFactoryContentProvider(session.adapterFactory()));
+        viewer.setContentProvider(new RootInputContentProvider(session.adapterFactory()));
         viewer.setLabelProvider(new AdapterFactoryLabelProvider(session.adapterFactory())); // labels + icons
         viewer.setUseHashlookup(true);
-        viewer.setInput(session.resource());
+        viewer.setInput(input);
 
         // The EMF.Edit editing actions (New Child/Sibling, Cut/Copy/Paste/Delete, Undo/Redo) — the
         // EditingDomainActionBarContributor pattern, de-workbenched. Bound to the tree so their state tracks selection.
@@ -186,5 +197,53 @@ public final class VellumModelEditorView {
         menuManager.addMenuListener(editingActions::fillContextMenu);
         Menu menu = menuManager.createContextMenu(viewer.getControl());
         viewer.getControl().setMenu(menu);
+    }
+
+    /**
+     * An {@link AdapterFactoryContentProvider} whose top level is the input itself when the input is a single model's
+     * root {@link EObject} — so a per-model editor tab shows that model as the tree root (its children below). A
+     * {@code Resource} input keeps the default behavior (its contents are the top level), so the whole-project variant
+     * is unchanged.
+     */
+    /**
+     * A per-model tab's tree input: a thin wrapper around the model's root {@link EObject}. It is deliberately
+     * <em>distinct</em> from the root object itself — if the bare EObject were both the viewer input <em>and</em> its
+     * single top-level element, JFace would treat that element as the invisible tree root and refuse to select it,
+     * leaving the shared property sheet empty when a tab first selects its model. Passing a wrapper as the input makes
+     * the root EObject an ordinary, selectable top-level node.
+     */
+    public record ModelInput(EObject root) { }
+
+    /**
+     * An {@link AdapterFactoryContentProvider} whose top level is a single model's root {@link EObject} when the input
+     * is a {@link ModelInput} (a per-model editor tab), and the resource's contents otherwise (the whole-project
+     * variant, unchanged). The root element reports no parent, so {@code TreeViewer.setSelection(root)} locates it
+     * rather than chasing the ItemProvider's {@code Resource} parent, which is not a node in this tree.
+     */
+    private static final class RootInputContentProvider extends AdapterFactoryContentProvider {
+        private EObject rootElement;
+
+        RootInputContentProvider(org.eclipse.emf.edit.provider.ComposedAdapterFactory adapterFactory) {
+            super(adapterFactory);
+        }
+
+        @Override
+        public void inputChanged(org.eclipse.jface.viewers.Viewer viewer, Object oldInput, Object newInput) {
+            this.rootElement = newInput instanceof ModelInput model ? model.root() : null;
+            super.inputChanged(viewer, oldInput, newInput);
+        }
+
+        @Override
+        public Object[] getElements(Object object) {
+            if (object instanceof ModelInput model) {
+                return new Object[] {model.root()};
+            }
+            return super.getElements(object); // a Resource input keeps its contents as the top level
+        }
+
+        @Override
+        public Object getParent(Object object) {
+            return object == rootElement ? null : super.getParent(object);
+        }
     }
 }
