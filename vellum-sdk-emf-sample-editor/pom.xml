@@ -48,59 +48,17 @@
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>emf-codegen-maven-plugin</artifactId>
         <version>4.2.0-SNAPSHOT</version>
-        <!-- HARD-pin the generator's EMF closure with exact-version syntax ([x]), so the plugin resolves the SAME EMF on
-             every machine. org.eclipse.emf.codegen.ecore declares its EMF siblings with OPEN version ranges — critically
-             org.eclipse.emf.codegen [2.23.0,3.0.0). On a developer machine whose local repository holds the whole EMF
-             history, Maven resolves that range to the MAXIMUM cached codegen (e.g. 2.28.0), whose JETCompiler.openStream
-             (reached via GenModelGeneratorAdapterFactory.getMergeRulesURI) calls CommonUtil.newURL(String) — a method
-             org.eclipse.emf.common gained only much later — so it fails with NoSuchMethodError: CommonUtil.newURL(String)
-             during `mvn clean install`. codegen 2.23.0 does NOT call newURL, so the fixed set below is internally
-             consistent.
-
-             The versions MUST be hard [x] pins, not plain (soft) ones: a soft <version> is only a preference and loses
-             to a transitive version range, so a soft codegen 2.23.0 still floats to the range maximum. A hard [2.23.0]
-             is a requirement that intersects the range ([2.23.0] ∩ [2.23.0,3.0.0) = 2.23.0), forcing the exact version.
-             Each pinned version lies inside codegen.ecore 2.35's ranges (ecore/ecore.xmi [2.35.0,3.0.0), codegen
-             [2.23.0,3.0.0)), so the intersections are non-empty. (A sparse cache like CI's happens to resolve the ranges
-             low, which is why it did not always reproduce.) Of the three sample tiers only this EDITOR module runs
-             codegen in an ordinary build (Model/Edit bind the generator inside the opt-in emf-regen profile), so only it
-             hit the skew. Being generate-only (addCompileSourceRoot=false), the emitted sources are never compiled or
-             committed — the pin affects only that the generator runs, not any shipped artifact. -->
-        <dependencies>
-          <dependency>
-            <groupId>org.eclipse.emf</groupId>
-            <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
-            <version>[2.35.0]</version>
-          </dependency>
-          <dependency>
-            <groupId>org.eclipse.emf</groupId>
-            <artifactId>org.eclipse.emf.codegen</artifactId>
-            <version>[2.23.0]</version>
-          </dependency>
-          <dependency>
-            <groupId>org.eclipse.emf</groupId>
-            <artifactId>org.eclipse.emf.ecore</artifactId>
-            <version>[2.35.0]</version>
-          </dependency>
-          <dependency>
-            <groupId>org.eclipse.emf</groupId>
-            <artifactId>org.eclipse.emf.ecore.xmi</artifactId>
-            <version>[2.36.0]</version>
-          </dependency>
-          <dependency>
-            <groupId>org.eclipse.emf</groupId>
-            <artifactId>org.eclipse.emf.common</artifactId>
-            <version>[2.29.0]</version>
-          </dependency>
-        </dependencies>
+        <!-- No consumer-side EMF version pins are needed: the plugin resolves an internally-consistent EMF closure on
+             its own (see emf-codegen-maven-plugin's own pom, which aligns codegen/codegen.ecore/ecore/ecore.xmi/common
+             to one coherent release whose common has CommonUtil.newURL). Earlier attempts to pin the closure from here
+             fought the plugin's transitive version ranges and only moved the breakage around; the real fix lives in the
+             plugin. -->
         <executions>
           <execution>
-            <!-- Skip in Eclipse/m2e. The pins above make the CLI generation resolve a consistent EMF, but m2e runs the
-                 mojo in its own plugin realm, which can shadow the pom-declared EMF with the IDE's bundled bundles — an
-                 unpredictable closure this build can't control. This module is generate-only (addCompileSourceRoot=
-                 false): the emitted Editor tier is never compiled here and nothing in the IDE references it, so skipping
-                 it in m2e is harmless and avoids an IDE-side regression. The CLI/CI build is what exercises the
-                 generator. -->
+            <!-- Skip in Eclipse/m2e: it runs the mojo in its own plugin realm, which can shadow the plugin's EMF with
+                 the IDE's bundled bundles. This module is generate-only (addCompileSourceRoot=false) — the emitted
+                 Editor tier is never compiled here and nothing in the IDE references it — so skipping it in m2e is
+                 harmless. The CLI/CI build exercises the generator. -->
             <?m2e ignore?>
             <id>generate-extlibrary-editor</id>
             <phase>generate-sources</phase>
