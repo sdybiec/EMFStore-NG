@@ -377,14 +377,14 @@
             commandId="com.vellum.workbench.ui.deleteModel"
             class="com.vellum.workbench.ui.handlers.DeleteModelHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+            <reference definitionId="com.vellum.workbench.modelNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
             commandId="com.vellum.workbench.ui.deleteFolder"
             class="com.vellum.workbench.ui.handlers.DeleteFolderHandler">
          <enabledWhen>
-            <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+            <reference definitionId="com.vellum.workbench.folderNodeSelected"/>
          </enabledWhen>
       </handler>
       <handler
@@ -878,6 +878,14 @@
             namespace="com.vellum.workbench.ui"
             properties="serverConnected"
             class="com.vellum.workbench.ui.testers.ServerNodeTester"/>
+      <!-- Registered on java.lang.Object for the same reason: 'nodeKind' is evaluated against arbitrary selections
+           and returns false for any receiver that is not a StructuredEntry (gates Delete Model vs. Delete Folder). -->
+      <propertyTester
+            id="com.vellum.workbench.ui.nodeKindTester"
+            type="java.lang.Object"
+            namespace="com.vellum.workbench.ui"
+            properties="nodeKind"
+            class="com.vellum.workbench.ui.testers.NodeKindTester"/>
    </extension>
 
    <extension
@@ -992,11 +1000,33 @@
             </iterate>
          </with>
       </definition>
-      <!-- A structure node inside a project (model/folder/file) — for Delete Model (the handler gates to models). -->
+      <!-- A structure node inside a project (model/folder/file). -->
       <definition id="com.vellum.workbench.structureNodeSelected">
          <with variable="selection">
             <iterate ifEmpty="false">
                <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A model node — gates Delete Model, so it is disabled on a folder/file selection. -->
+      <definition id="com.vellum.workbench.modelNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+                  <test property="com.vellum.workbench.ui.nodeKind" value="MODEL"/>
+               </and>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A folder node — gates Delete Folder, so it is disabled on a model/file selection. -->
+      <definition id="com.vellum.workbench.folderNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+                  <test property="com.vellum.workbench.ui.nodeKind" value="FOLDER"/>
+               </and>
             </iterate>
          </with>
       </definition>
