@@ -112,10 +112,7 @@ mvn -pl repository-dist -am package                    # the standalone server d
 npm --prefix vellum-desktop install                    # electron + electron-builder are devDependencies
 npm --prefix vellum-desktop run build
 
-# a small, self-contained runtime instead of a full JDK: jlink the modules the server actually needs
-jlink --add-modules java.se,java.compiler,jdk.httpserver,jdk.net,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.unsupported,jdk.zipfs,jdk.management,jdk.naming.dns \
-  --strip-debug --no-header-files --no-man-pages --compress=zip-6 --output /tmp/vellum-jre
-
+node vellum-desktop/scripts/jlink-runtime.mjs /tmp/vellum-jre   # a small OS-native JRE (java.se + the jdk.* the server needs)
 node vellum-desktop/scripts/stage-resources.mjs /tmp/vellum-jre \
   repository-dist/target/vellum-server vellum-example-spa/dist
 npm --prefix vellum-desktop run package -- --linux    # electron-builder → vellum-desktop/installers/
@@ -128,7 +125,29 @@ staged layout resolves through the runtime seam, and the bundled JRE launches th
 (`resources/jre/bin/java -cp resources/server/lib/* ServerLauncher` → *Vellum node up*, HTTP `401` before login). The
 `installers/` and `resources/` build outputs are git-ignored.
 
-What remains is the **per-OS, signed** step: running the same `electron-builder` invocation on macOS (dmg/zip, with a
-Developer-ID identity + notarization) and Windows (nsis, with an Authenticode cert). Those need the respective native
-toolchains, runners, and signing certs — the Linux artifacts here are unsigned. The code and config are what all three
-consume; only the signing identities and per-OS runners differ.
+### Signed macOS / Windows installers
+
+A jlink JRE is native to the JDK that produces it (no cross-linking), and code-signing + notarization need each
+platform's own toolchain — so the macOS and Windows installers are built **on their own OS**. The
+[`desktop-installers`](../.github/workflows/desktop-installers.yml) workflow is that per-OS runner: on
+`macos-latest` / `windows-latest` / `ubuntu-latest` it runs the exact pipeline above (server dist → JS packages →
+jlink → stage → `electron-builder`) and uploads each installer as a build artifact. Trigger it with a `v*` tag or a
+manual dispatch.
+
+**Signing is driven by repository secrets and is optional** — with them set the job signs (and, on macOS, notarizes);
+without them the same job builds an unsigned installer, so the pipeline is runnable before any certificate exists:
+
+| Secret | Platform | Purpose |
+| --- | --- | --- |
+| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD` | macOS | base64 of a Developer-ID `.p12` + its password (the signing identity) |
+| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | macOS | notarization credentials (consumed by `build/notarize.cjs`) |
+| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows | base64 of an Authenticode `.pfx` + its password |
+
+The macOS app runs under the **hardened runtime** (required for notarization) with `build/entitlements.mac.plist` —
+the entitlements that let it host the bundled JVM (JIT, unsigned executable memory, library validation disabled for
+the separately-signed JRE). `build/notarize.cjs` is an `afterSign` hook that submits the signed `.app` to Apple only
+when the `APPLE_*` credentials are present, and skips otherwise.
+
+The one step this repo cannot perform for you is providing the certificates themselves — a Developer-ID identity and an
+Authenticode cert are yours to obtain and store as the secrets above. Once they are set, a tagged release or a manual
+run of the workflow produces the signed, notarized installers.

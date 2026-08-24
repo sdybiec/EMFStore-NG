@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Vellum desktop app (ADR 0015 phase 5).
+
+  The app spawns a *bundled JRE* as a loopback sidecar — a second runtime with its own executables and dylibs. Under
+  the macOS hardened runtime (required for notarization) that needs:
+    - allow-jit + allow-unsigned-executable-memory   → the JVM's JIT writes+executes generated code
+    - disable-library-validation                     → the app process loads the JRE's libraries (a different signer)
+    - allow-dyld-environment-variables               → the launcher may set JAVA_* / DYLD_* when spawning the JVM
+  These are the standard entitlements for an Electron app that hosts a JVM; nothing here grants network or file access
+  beyond the sandbox the app already runs in.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+</dict>
+</plist>

@@ -6,8 +6,9 @@
   layer** (12/12), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
   IndexedDB, committing to a live Vellum server and recovering across a worker restart (7/7); phase 5's native-packaging
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
-  JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout, with
-  only the per-OS **signed** macOS/Windows builds remaining — see Phase progress)
+  JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout — and
+  the **signed macOS/Windows builds are wired** as a per-OS CI workflow with signing/notarization driven by secrets, so
+  the only thing left is supplying the code-signing certificates — see Phase progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
@@ -121,9 +122,9 @@ key; `realtime/*` threading is excluded and reimplemented over native `EventSour
 A Tauri/Electron shell whose web UI calls a bundled JVM (or GraalVM native-image) running `WorkspaceSdk` over localhost.
 **Pro:** full fidelity, near-zero client-logic port. **Con:** not a *browser* SPA — ships a binary. The right answer only
 if "SPA" means a web-tech desktop app. Realized as phase 5 in [`vellum-desktop`](../vellum-desktop) (`@vellum/desktop`):
-the sidecar supervisor + client bootstrap are built and tested, and the installer build has been run on Linux
-(`electron-builder` → an AppImage + `.deb` bundling a trimmed `jlink` JRE + the server dist + the SPA); only the
-per-OS **signed** macOS/Windows builds remain toolchain-gated.
+the sidecar supervisor + client bootstrap are built and tested, the installer build has been run on Linux
+(`electron-builder` → an AppImage + `.deb` bundling a trimmed `jlink` JRE + the server dist + the SPA), and the signed
+macOS/Windows builds are wired as a per-OS CI workflow whose only unmet input is the code-signing certificates.
 
 ## Consequences
 
@@ -191,9 +192,10 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
 phase 3 (realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
-AppImage + `.deb`). Phase 2 is exercised in a real browser against a live server (below), and phase 5's installer step
-has been run on Linux, so the **only real-toolchain step left across the whole ADR is the per-OS *signed* macOS/Windows
-installer build**.
+AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
+real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
+mechanized, so the **only thing left across the whole ADR is supplying the code-signing certificates** (a Developer-ID
+identity + an Authenticode cert) — the one input this repo cannot self-provide.
 **Phase 2's offline-first client loop is complete and verified end to end:** the earlier `-source 8` language wall
 is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and the real merge core *and* offline-sync
 engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes, including `Merger`,
@@ -213,9 +215,12 @@ server accepts), and recovers its uncommitted work across a worker restart — 7
 worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). For phase 5, **the
 native-packaging toolchain has now been run on Linux**: `electron-builder` produces an AppImage + `.deb` that bundle a
 trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resources/{jre,server,ui}`, and the bundled
-JRE launches the real server from the packaged layout (verified end to end). The only step left across the whole ADR is
-the per-OS **signed** macOS (dmg/zip + notarization) and Windows (nsis) builds — the same `electron-builder` invocation
-with each platform's signing identity. The per-phase detail follows.
+JRE launches the real server from the packaged layout (verified end to end). The **signed macOS/Windows builds are
+wired** as the `desktop-installers` CI workflow — a `macos`/`windows`/`ubuntu` matrix that runs the same pipeline
+(server dist → JS packages → `jlink` → stage → `electron-builder`) with code-signing + macOS notarization driven by
+repository secrets (unsigned when absent, so it is runnable before any cert exists). The only step left across the whole
+ADR is **supplying the signing certificates** — a Developer-ID identity + an Authenticode cert — after which a tagged
+release produces the signed installers. The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -392,7 +397,7 @@ with each platform's signing identity. The per-phase detail follows.
   engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
   app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
   the transpiled engine).
-- **Phase 5 — the sidecar host and native-packaging recipe are built and verified, and the Linux installer build has been run; only the signed per-OS macOS/Windows builds remain.** The web-tech desktop
+- **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the
   TypeScript counterpart of the RCP `LocalServerController`) allocates a free `127.0.0.1` port, launches the standalone
@@ -417,10 +422,16 @@ with each platform's signing identity. The per-phase detail follows.
   SPA, then emits `Vellum-<version>.AppImage` (~150 MB) and `Vellum-<version>.deb` (~113 MB), each carrying
   `resources/{jre,server,ui}` exactly where `resolveBundledResources()` looks. Verified: the packaged layout resolves
   through the runtime seam, and the bundled JRE launches the *real* server from the unpacked app
-  (`resources/jre/bin/java -cp resources/server/lib/* ServerLauncher` → *Vellum node up*, HTTP `401` pre-login). What
-  remains is the per-OS **signed** step — the same `electron-builder` invocation on macOS (dmg/zip + Developer-ID +
-  notarization) and Windows (nsis + Authenticode) — which needs those platforms' runners and signing certs; the Linux
-  artifacts here are unsigned. The code and config are what all three consume; only the signing identities differ.
+  (`resources/jre/bin/java -cp resources/server/lib/* ServerLauncher` → *Vellum node up*, HTTP `401` pre-login). **The
+  signed macOS/Windows builds are wired** as the `desktop-installers` GitHub Actions workflow
+  (`.github/workflows/desktop-installers.yml`): a `macos`/`windows`/`ubuntu` matrix that runs the identical pipeline on
+  each OS (each `jlink`s its own native JRE — a jlink runtime can't be cross-linked, which is *why* the mac/win builds
+  must run on their own OS) and signs from repository secrets — `MAC_CSC_LINK`/`WIN_CSC_LINK` for the code-signing
+  identities, `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` for notarization (the `build/notarize.cjs`
+  `afterSign` hook), with `build/entitlements.mac.plist` granting the hardened-runtime app the entitlements to host the
+  bundled JVM. Signing is optional (unsigned when the secrets are absent), so the workflow is runnable before any
+  certificate exists. The one input this repo cannot self-provide is the certificates themselves — a Developer-ID
+  identity and an Authenticode cert — after which a tagged release produces the signed, notarized installers.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 

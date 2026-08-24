@@ -1,0 +1,114 @@
+# Vellum desktop installers — the phase-5 native-packaging toolchain step (ADR 0015, Option D).
+#
+# Produces the per-OS installers that bundle a JRE + the vellum-server dist + the production SPA alongside the Electron
+# shell (see vellum-desktop/). The Linux build runs on Linux and can also be produced by hand; the **macOS and Windows
+# installers must be built on their own OS** — a jlink JRE is native to the JDK that produces it (no cross-linking), and
+# code-signing/notarization need each platform's native toolchain. This workflow is that per-OS runner.
+#
+# Signing is driven entirely by repository secrets and is optional: with them set, the job produces a **signed**
+# (and, on macOS, **notarized**) installer; without them, the same job produces an unsigned installer, so the pipeline
+# is runnable end to end before any certificate exists. Secrets consumed (all optional):
+#   macOS   MAC_CSC_LINK (base64 of a Developer-ID .p12) + MAC_CSC_KEY_PASSWORD;
+#           APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID  (notarization — see build/notarize.cjs)
+#   Windows WIN_CSC_LINK (base64 of an Authenticode .pfx) + WIN_CSC_KEY_PASSWORD
+#
+# Expensive (three OS runners, a full Maven reactor build, an Electron download each), so it is not wired to push:
+# release tags and manual dispatch only, matching the repo's cost-aware CI policy.
+name: desktop-installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            ebflag: "--linux"
+            artifact: linux-installers
+          - os: macos-latest
+            ebflag: "--mac"
+            artifact: mac-installers
+          - os: windows-latest
+            ebflag: "--win"
+            artifact: windows-installers
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # JDK 21: the server dist is compiled and (below) jlink'd on this runner, so the bundled JRE is native to this OS.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # 1. The standalone vellum-server dist (the desktop bundles the *real* server — no J2CL here).
+      - name: Build the vellum-server dist
+        run: mvn -B -ntp -DskipTests -pl repository-dist -am package
+
+      # 2. The JS packages, in dependency order — each `file:` dependent packs the previous one's built `dist/`.
+      - name: Build @vellum/client
+        run: npm ci --prefix vellum-client-web && npm run build --prefix vellum-client-web
+      - name: Build @vellum/react
+        run: npm ci --prefix vellum-react-web && npm run build --prefix vellum-react-web
+      - name: Build the example SPA (the bundled UI)
+        run: npm ci --prefix vellum-example-spa && npm run build --prefix vellum-example-spa
+      - name: Build @vellum/desktop (the shell + electron-builder)
+        run: npm ci --prefix vellum-desktop && npm run build --prefix vellum-desktop
+
+      # 3. A trimmed, OS-native JRE for the bundle (jlink of this runner's own JDK).
+      - name: jlink the bundled JRE
+        run: node vellum-desktop/scripts/jlink-runtime.mjs "${{ runner.temp }}/vellum-jre"
+
+      # 4. Stage jre/server/ui into vellum-desktop/resources (where electron-builder's extraResources reads them).
+      - name: Stage bundled resources
+        working-directory: vellum-desktop
+        run: node scripts/stage-resources.mjs "${{ runner.temp }}/vellum-jre" ../repository-dist/target/vellum-server ../vellum-example-spa/dist
+
+      # 5. Build (and sign/notarize, if the secrets are set) the installer for this OS.
+      - name: Build installer
+        working-directory: vellum-desktop
+        env:
+          # The signing certificate for THIS OS (base64 .p12/.pfx) → electron-builder's generic CSC_LINK. Empty ⇒ unsigned.
+          CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || matrix.os == 'windows-latest' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || matrix.os == 'windows-latest' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          # Only let electron-builder search the keychain for an identity when a macOS cert was actually provided;
+          # otherwise force a clean unsigned build instead of a "no identity found" failure.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          # Notarization creds (macOS) — consumed by build/notarize.cjs, which skips when any is absent.
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx electron-builder --config electron-builder.yml ${{ matrix.ebflag }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            vellum-desktop/installers/*.AppImage
+            vellum-desktop/installers/*.deb
+            vellum-desktop/installers/*.dmg
+            vellum-desktop/installers/*.zip
+            vellum-desktop/installers/*.exe
+          if-no-files-found: ignore

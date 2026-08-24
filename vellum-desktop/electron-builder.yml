@@ -22,6 +22,10 @@ directories:
   output: installers
   buildResources: build
 
+# After electron-builder signs the macOS app, submit it to Apple for notarization — but only when the APPLE_* creds are
+# in the environment; otherwise the hook skips and the build is an unsigned dry-run (see build/notarize.cjs).
+afterSign: build/notarize.cjs
+
 # The Electron main is dist/electron-main.js — overridden here (not in package.json, which keeps its library `main` at
 # dist/index.js so `@vellum/desktop` stays importable as a library).
 extraMetadata:
@@ -44,11 +48,18 @@ extraResources:
 mac:
   target: [dmg, zip]
   category: public.app-category.developer-tools
+  # Notarization requires the hardened runtime; the entitlements let the app host the bundled JVM under it.
   hardenedRuntime: true
   gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Signing identity comes from the environment (CSC_LINK/CSC_KEY_PASSWORD as an Apple Developer-ID .p12); with none set,
+  # electron-builder produces an unsigned app. Notarization is the afterSign hook above.
 
 win:
   target: [nsis]
+  # Authenticode signing comes from the environment (CSC_LINK/CSC_KEY_PASSWORD as a code-signing .pfx); with none set,
+  # electron-builder produces an unsigned installer.
 
 nsis:
   oneClick: false
