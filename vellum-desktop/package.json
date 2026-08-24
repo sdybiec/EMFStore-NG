@@ -22,7 +22,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "stage-resources": "node scripts/stage-resources.mjs",
+    "package": "electron-builder --config electron-builder.yml"
   },
   "dependencies": {
     "@vellum/client": "file:../vellum-client-web"

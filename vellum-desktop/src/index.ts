@@ -14,3 +14,20 @@ export { runDesktopApp } from "./app.js";
 export type { DesktopAppConfig, DesktopSession } from "./app.js";
 export { electronHost } from "./electron.js";
 export type { ElectronApi } from "./electron.js";
+export {
+  resolveBundledResources,
+  desktopConfigFromResources,
+  devCredentials,
+  planResourceStaging,
+  PackagingError,
+  SERVER_MAIN_CLASS,
+  DEFAULT_LAYOUT,
+} from "./packaging.js";
+export type {
+  ResourceLayout,
+  BundledResources,
+  ResolveResourcesOptions,
+  DesktopConfigOptions,
+  StagedCopy,
+  StagingSources,
+} from "./packaging.js";

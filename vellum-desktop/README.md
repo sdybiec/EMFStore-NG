@@ -78,13 +78,40 @@ and stops the sidecar on quit.
 ```bash
 npm install     # symlinks ../vellum-client-web (build it first)
 npm run typecheck
-npm test        # vitest (node) — 20 tests, all fakes; no real server or Electron needed
+npm test        # vitest (node) — 29 tests, all fakes; no real server or Electron needed
 npm run build
 ```
 
-## Packaging (toolchain-gated)
+## Native packaging
 
-Producing the actual desktop binary — bundling the JRE + `vellum-server` dist + the built SPA into a Tauri or
-Electron app via `electron-builder`/`tauri build`, code-signing, and per-OS installers — needs those toolchains and a
-platform runner, and is **not** built in this repo's default CI. The lifecycle supervisor and the shell wiring above
-are the parts that are verified here; the packaging step slots the built `dist/` into that shell.
+The packaging recipe is in place: an Electron main entry, a resource resolver, an `electron-builder` config, and a
+resource-staging script. The desktop bundles three payloads alongside the shell — a **JRE**, the **`vellum-server`
+dist**, and the **production SPA** — laid out under the app's resources dir as `resources/{jre,server,ui}`.
+
+- **`src/packaging.ts`** — the runtime seam (pure, unit-tested). `resolveBundledResources()` finds the bundled
+  `jre/bin/java`, `server/lib`, and `ui/index.html` under `process.resourcesPath` (failing loudly if any is missing);
+  `desktopConfigFromResources()` assembles the `runDesktopApp` config — launching the bundled JRE against the dist's
+  `lib/*` classpath wildcard (`com.humanfactor.emf.repository.launch.ServerLauncher`, no shell needed) and opening the
+  SPA from a `file://` URL (so a packaged shell needs no `VELLUM_ALLOWED_ORIGINS`). `devCredentials()` mints a
+  per-launch, loopback-only credential.
+- **`src/electron-main.ts`** — the Electron main the installer launches: resolves the resources, builds the config, and
+  drives the shell through `electronHost`. `electron` is loaded via `createRequire` so `@vellum/desktop` stays
+  dependency-free and typechecks without it installed.
+- **`scripts/stage-resources.mjs`** — stages a JRE + the server dist + the built SPA into `./resources/` before the
+  build (mirrors the unit-tested `planResourceStaging()`).
+- **`electron-builder.yml`** — per-OS targets (dmg/zip, nsis, AppImage/deb), with `extraResources` placing the staged
+  payloads at `process.resourcesPath` and `extraMetadata.main` pointing Electron at `dist/electron-main.js` (the
+  library `main` stays `dist/index.js`).
+
+```bash
+# from repo root, after building the server dist and the SPA:
+npm --prefix vellum-desktop run build
+node vellum-desktop/scripts/stage-resources.mjs "$JAVA_HOME" \
+  repository-dist/target/vellum-server vellum-example-spa/dist
+npm --prefix vellum-desktop run package        # npx electron-builder → installers/
+```
+
+What remains is the **toolchain step itself**: running `electron-builder` on each target OS with its signing identity
+(and notarization on macOS), and supplying a JRE — ideally a `jlink` runtime trimmed to the server's modules. That
+needs the Electron/native toolchains, per-OS runners, and signing certs, so it is **not** part of this repo's headless
+CI; the code and config here are what that step consumes.

@@ -1,0 +1,52 @@
+# electron-builder config for the Vellum web-tech desktop (ADR 0015 phase 5, Option D).
+#
+# Produces per-OS installers that bundle a JRE + the vellum-server dist + the production SPA alongside the Electron
+# shell. The three payloads are staged into ./resources first (scripts/stage-resources.mjs), then placed at the app's
+# process.resourcesPath by extraResources — exactly where packaging.ts's resolveBundledResources() looks for them.
+#
+# This config is the packaging recipe; producing signed installers is the `npx electron-builder` toolchain step, run on
+# each target OS with its signing identity (not part of the headless test build).
+
+appId: com.humanfactor.vellum.desktop
+productName: Vellum
+copyright: © Human Factor
+
+directories:
+  output: installers
+  buildResources: build
+
+# The Electron main is dist/electron-main.js — overridden here (not in package.json, which keeps its library `main` at
+# dist/index.js so `@vellum/desktop` stays importable as a library).
+extraMetadata:
+  main: dist/electron-main.js
+
+# The compiled shell + its runtime deps (electron-builder bundles node_modules).
+files:
+  - dist/**/*
+  - package.json
+
+# Bundled payloads → the app's resources dir (process.resourcesPath/{jre,server,ui}); staged by stage-resources.mjs.
+extraResources:
+  - from: resources/jre
+    to: jre
+  - from: resources/server
+    to: server
+  - from: resources/ui
+    to: ui
+
+mac:
+  target: [dmg, zip]
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  gatekeeperAssess: false
+
+win:
+  target: [nsis]
+
+nsis:
+  oneClick: false
+  perMachine: false
+
+linux:
+  target: [AppImage, deb]
+  category: Development

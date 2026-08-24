@@ -4,7 +4,9 @@
   desktop sidecar host; **phase 2's offline-first client loop is complete end to end** — the merge/sync core transpiles
   and links, its **merge-algebra parity gate runs green through every runtime layer** (12/12), and the real browser
   worker entry drives it over OPFS/IndexedDB persistence and a `fetch` transport, leaving only real-browser/live-server
-  exercise; phase 5's native packaging remains gated on the Tauri/Electron toolchain — see Phase
+  exercise; phase 5's native-packaging recipe is in place (Electron entry, resource resolver, `electron-builder` config,
+  staging script) with only the toolchain step — running `electron-builder` per OS with a JRE and signing certs —
+  remaining — see Phase
   progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
@@ -199,8 +201,10 @@ with the Java `Merger` byte-for-byte** — via the one-shot `mergeJson`, via the
 each behind the main↔worker RPC under the per-workspace write lock, with crash-recovery reopen and a byte-identical
 `WireCodec` commit envelope. The **real browser worker entry** (`mergecore.worker.ts`) drives that loop over the real
 `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. What remains is **exercising this loop
-in a real browser against a live server** (the Node harnesses cover everything a headless run can) and **native desktop
-packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
+in a real browser against a live server** (the Node harnesses cover everything a headless run can) and, for phase 5,
+**running the native-packaging toolchain** — the Electron entry, resource resolver, `electron-builder` config, and
+staging script are in place (and unit-tested); producing signed per-OS installers is the `electron-builder` step with a
+JRE and signing certs. The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -365,7 +369,7 @@ packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail foll
   engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
   app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
   the transpiled engine).
-- **Phase 5 — started: the sidecar host is built and verified; only native packaging remains.** The web-tech desktop
+- **Phase 5 — the sidecar host and native-packaging recipe are built and verified; only the packaging toolchain step remains.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the
   TypeScript counterpart of the RCP `LocalServerController`) allocates a free `127.0.0.1` port, launches the standalone
@@ -376,9 +380,18 @@ packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail foll
   `DesktopHost` seam (with an `electronHost` adapter) starts the sidecar, hands its base URL to the UI as a
   `?vellumBase=…` query parameter, and stops it on quit — the bundled SPA being the phase-4
   [`vellum-example-spa`](../vellum-example-spa) built for production. Every seam (port scan, process spawn, readiness
-  probe, shell host) is injectable, so 20 vitest cases (all fakes; no real server or Electron) are green — typecheck
-  clean, `tsc` build produces `dist/`. What remains is **native packaging** (bundling the JRE + server dist + built SPA
-  into a Tauri/Electron binary, code-signing, per-OS installers) — a platform-toolchain step, not a code gap.
+  probe, shell host) is injectable, so 29 vitest cases (all fakes; no real server or Electron) are green — typecheck
+  clean, `tsc` build produces `dist/`. The **native-packaging recipe is now in place**: `packaging.ts` resolves the
+  bundled JRE / server dist / SPA under `process.resourcesPath` (`resources/{jre,server,ui}`) and assembles the runner
+  config — launching the bundled JRE against the dist's `lib/*` classpath (`ServerLauncher`, no shell) and opening the
+  SPA from `file://`; `electron-main.ts` is the Electron entry (electron loaded via `createRequire` so the package stays
+  dependency-free); `scripts/stage-resources.mjs` stages the three payloads; and `electron-builder.yml` declares the
+  per-OS targets (dmg/zip, nsis, AppImage/deb), placing the staged payloads at `process.resourcesPath` via
+  `extraResources` and pointing Electron at `dist/electron-main.js` via `extraMetadata.main`. The resolution/staging
+  logic is unit-tested (9 new cases). What remains is the **toolchain step itself** — running `electron-builder` on each
+  target OS with a JRE (ideally a trimmed `jlink` runtime) and its signing identity + macOS notarization — which needs
+  the native toolchains, per-OS runners, and certs, so it is not part of this repo's headless CI; the code and config
+  here are what that step consumes.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
