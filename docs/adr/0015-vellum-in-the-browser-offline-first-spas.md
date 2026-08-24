@@ -1,9 +1,10 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
 - **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
-  desktop sidecar host; phase 2's offline engine now transpiles, its **merge-algebra parity gate runs green against the
-  transpiled engine** (12/12), and that engine is **wired into the Web Worker runtime** (merge served over the main↔worker
-  RPC under the write lock); phase 5's native packaging remains gated on the Tauri/Electron toolchain — see Phase
+  desktop sidecar host; **phase 2's offline-first client loop is complete end to end** — the merge/sync core transpiles
+  and links, its **merge-algebra parity gate runs green through every runtime layer** (12/12), and the real browser
+  worker entry drives it over OPFS/IndexedDB persistence and a `fetch` transport, leaving only real-browser/live-server
+  exercise; phase 5's native packaging remains gated on the Tauri/Electron toolchain — see Phase
   progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
@@ -183,22 +184,23 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 ## Phase progress
 
 **At a glance.** Every piece that can be built and verified without a new toolchain is done and green: phases 0–1
-(server browser-readiness + the online `@vellum/client`), phase 3 (realtime consumption), phase 4 (the `@vellum/react`
-adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, and — within phase 2 — the portable
-seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
-merge-algebra parity corpus + harness — **and the parity gate now runs green against the transpiled engine**. Two
-toolchain gates remain, both now *scoped* rather than open questions: the **J2CL transpile** (phase 2's offline engine —
-the `-source 8` language wall is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and **the merge
-core *and* the offline-sync engine now transpile** (`vellum-engine-mergecore`: 167 real `repository-core` +
-`repository-client` classes → per-class `.js` under `BUNDLE_JAR`, including `Merger`, `ProjectSpace`,
-`SynchronizationController`; core + client tests still green). The `ADVANCED` whole-closure **link now succeeds** — the
-JRE-emulation gap the link surfaced (the KIE JRE does not emulate `java.time.Instant` / `java.util.UUID` /
-`java.util.concurrent.CopyOnWriteArrayList` / `java.io` streams) is **closed** with `…web.emu` browser emulations
-swapped in by a build-time token replace plus `@GwtIncompatible` on the host-only members. **The merge-algebra parity
-gate (2.8) runs the 12 golden fixtures through the transpiled `MergeCoreBundle.mergeJson` and all 12 agree with the Java
-`Merger` byte-for-byte; the engine is now wired into the Web Worker runtime (2.7 — `merge` served over the main↔worker
-RPC under the per-workspace write lock).** See 2.6/2.7) and **native desktop packaging** (to ship phase 5's
-Tauri/Electron binary). The per-phase detail follows.
+(server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below), phase 3
+(realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5's desktop
+sidecar host. **Phase 2's offline-first client loop is now complete end to end:** the earlier `-source 8` language wall
+is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and the real merge core *and* offline-sync
+engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes, including `Merger`,
+`ProjectSpace`, `SynchronizationController`) **transpile to a JS bundle and link under Closure `ADVANCED`** — the
+JRE-emulation gap the link surfaced (the KIE JRE emulates neither `java.time.Instant` / `java.util.UUID` /
+`java.util.concurrent.CopyOnWriteArrayList` nor `java.io` streams) is **closed** with `…web.emu` browser emulations
+swapped in by a build-time token replace plus `@GwtIncompatible` on the host-only members (core + client tests still
+green). The **merge-algebra parity gate (2.8) runs the 12 golden fixtures through the transpiled engine and all 12 agree
+with the Java `Merger` byte-for-byte** — via the one-shot `mergeJson`, via the stateful `WorkspaceSession` sync loop
+(`recordAll` → `applyIncoming`), and through the async-store `WorkspaceHost` (`open` → `record` → `update` → `commit`),
+each behind the main↔worker RPC under the per-workspace write lock, with crash-recovery reopen and a byte-identical
+`WireCodec` commit envelope. The **real browser worker entry** (`mergecore.worker.ts`) drives that loop over the real
+`IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. What remains is **exercising this loop
+in a real browser against a live server** (the Node harnesses cover everything a headless run can) and **native desktop
+packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -208,15 +210,19 @@ Tauri/Electron binary). The per-phase detail follows.
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
-- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile's language wall is cleared.** The two
-  `java.nio.file.Path` seams are now portable, all three browser stores exist and are green in Node, and the transpile
-  module is scaffolded and the Web Worker + Web Locks runtime is sketched. The transpile has now been run against the real
-  core (2.6): the earlier `-source 8` language wall is **resolved** by adopting the KIE `org.kie.j2cl.tools` plugin
-  (`0.23.8`), which transpiles the Java-17 core with no source change. The bounded JRE-emulation port is **done** (host/
-  crypto/logging classes excluded; `java.time.Instant`/`java.util.UUID`/`CopyOnWriteArrayList`/`java.io`-stream gaps
-  closed via `…web.emu` emulations + `@GwtIncompatible`), and **the merge-algebra parity gate now runs green against the
-  transpiled engine** (12/12 fixtures). What is left is wiring the running app's `VellumEngine` seam bridges onto the
-  bundle inside the Web Worker.
+- **Phase 2 — the offline-first client loop is complete end to end (headless-verified).** The two `java.nio.file.Path`
+  seams are portable, all three browser stores are green in Node, and the transpile is **done**: adopting the KIE
+  `org.kie.j2cl.tools` plugin (`0.23.8`) resolved the `-source 8` language wall (the Java-17 core transpiles with no
+  source change), and the bounded JRE-emulation port is complete (host/crypto/logging excluded;
+  `java.time.Instant`/`java.util.UUID`/`CopyOnWriteArrayList`/`java.io`-stream gaps closed via `…web.emu` emulations +
+  `@GwtIncompatible`) — the bundle links under `ADVANCED`. The transpiled engine is **wired into the Web Worker runtime**
+  across three verb layers — the one-shot `mergeJson`, the stateful `WorkspaceSession` sync loop, and the async-store
+  `WorkspaceHost` (`open`/`record`/`update`/`commit`) — served over the main↔worker RPC under the per-workspace write
+  lock, with a **real browser worker entry** (`mergecore.worker.ts`) over the real `IndexedDbWorkspaceStore` /
+  `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. The **merge-algebra parity gate (2.8) is green through every
+  layer** (12/12 fixtures), including crash-recovery reopen and a byte-identical `WireCodec` commit envelope. What
+  remains is exercising the loop in a real browser against a live server — everything a headless Node run can verify is
+  done and green.
   - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
     not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
     registry format is unchanged.
