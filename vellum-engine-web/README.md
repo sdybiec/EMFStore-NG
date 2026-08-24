@@ -5,12 +5,14 @@
 the reason Option C was chosen over a hand-written TypeScript port. The transpiled engine is hosted in a Web Worker and
 wired to the browser seam implementations shipped in [`vellum-client-web`](../vellum-client-web).
 
-> **Status: scaffold.** This module is **not** in the default reactor and does **not** build in a plain `mvn` run. It is
-> opt-in via the root `web-engine` profile and requires the J2CL toolchain, which this environment does not have
-> (J2CL is Bazel-native; the Maven route below downloads the Closure compiler + JRE emulation on first use). The pom's
-> plugin version and the JsInterop annotations are first-build placeholders. What *is* real and verified today is
-> everything the transpile depends on: the `Path`-free seams (phases 2.1/2.2) and the browser seam implementations
-> (2.3/2.4/2.5) in `vellum-client-web`.
+> **Status: first transpile attempted — blocked on the toolchain's Java source level, not on availability.** This
+> module is **not** in the default reactor and does **not** build in a plain `mvn` run; it is opt-in via the root
+> `web-engine` profile. The first real `mvn -Pweb-engine` run (see [First transpile — findings](#first-transpile--findings))
+> proved the Maven J2CL route **is** reachable and runnable in a proxied build — it downloaded the Closure compiler + JRE
+> emulation, built the four reactor deps, and entered the transpile — then failed at one well-defined wall: the
+> `j2cl-maven-plugin` **0.22.0** frontend parses Java at `-source 8` and cannot consume the Java 17 language level
+> `repository-core` is written in. What *is* real and verified today is everything the transpile depends on: the
+> `Path`-free seams (phases 2.1/2.2) and the browser seam implementations (2.3/2.4/2.5) in `vellum-client-web`.
 
 ## What gets transpiled
 
@@ -26,14 +28,51 @@ types from the transpiled surface.
 
 ## Build
 
-In a network-capable environment with the J2CL toolchain available:
+In a network-capable environment (the toolchain artifacts come from Maven Central on first use):
 
 ```bash
 mvn -Pweb-engine -pl vellum-engine-web -am package
 ```
 
-The first run downloads the Closure compiler and the J2CL JRE emulation. Output is a Closure-optimized JS bundle for the
-`com.humanfactor.emf.repository.web.VellumEngine` entrypoint, imported by the Worker.
+The first run downloads the Closure compiler and the J2CL JRE emulation. Output is a `BUNDLE_JAR` (switch to `ADVANCED`
+for the smallest production bundle) JS bundle for the `com.humanfactor.emf.repository.web.VellumEngine` entrypoint,
+imported by the Worker.
+
+## First transpile — findings
+
+Running the command above in this proxied build got past every environmental question and reached a single, precise
+toolchain limit:
+
+- **The Maven J2CL route works here.** `com.vertispan.j2cl:j2cl-maven-plugin:0.22.0` and the J2CL JRE-emulation
+  (`jre-v20230718`) + Closure bundles resolve and download through the agent proxy from Maven Central. J2CL is *not*
+  Bazel-only — the Vertispan Maven plugin is a real, self-contained route, and it ran.
+- **The reactor deps build.** `repository-core`, `-client`, `-clientkit`, and `-clientkit-jsonld` compiled and packaged
+  as the transpile's inputs; the plugin then entered its `bytecode`/transpile step.
+- **The wall: the frontend is fixed at `-source 8`.** The transpile aborts with **32 errors**, all one class of problem —
+  J2CL 0.22.0 parses the Java sources at `-source 8` and rejects the Java 17 language features `repository-core` uses:
+  **records** (24), **pattern-matching `instanceof`** (5), **switch expressions / rules** (2), and **private interface
+  methods** (1). The plugin's `build` goal exposes `compilationLevel`, `languageOut` (the Closure *output* JS level), and
+  `enableSourcemaps` — but **no input Java source-level knob**, so this cannot be raised by configuration.
+
+  ```
+  [ERROR] .../api/BlobRef.java:4  records are not supported in -source 8
+  [ERROR] .../config/Config.java:202  switch expressions are not supported in -source 8
+  [ERROR] .../conflict/FineGrainedConflictStrategy.java:89  pattern matching in instanceof is not supported in -source 8
+  [ERROR] Failed to execute goal com.vertispan.j2cl:j2cl-maven-plugin:0.22.0:build (build-js) on project vellum-engine-web
+  ```
+
+**Two ways forward, both real work (neither a config tweak):**
+
+1. **A J2CL toolchain whose Java frontend accepts source 17.** `0.22.0` is the newest `com.vertispan.j2cl:j2cl-maven-plugin`
+   on Central, so this means moving off the Maven-plugin route to a newer J2CL (its Bazel distribution, or a locally-built
+   plugin) that has caught up to Java 17 — a toolchain-provisioning task, not a code change here.
+2. **Down-level the transpiled subset to Java 8.** Rewrite `repository-core` (+ the transpiled client subset) to avoid
+   records, pattern matching, switch expressions, and private interface methods. This is a large, undesirable regression
+   of the *shared* core the desktop/server/CLI also compile, so it is only viable if the transpiled classes are split
+   into a J2CL-friendly source set — itself a significant refactor.
+
+The parity gate (2.8) and the Worker runtime (2.7) are ready to receive the engine the moment one of these produces a
+JS bundle; nothing downstream is blocked by anything other than this frontend limit.
 
 ## The seam bridges (`com.humanfactor.emf.repository.web`)
 

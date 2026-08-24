@@ -184,9 +184,11 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 (server browser-readiness + the online `@vellum/client`), phase 3 (realtime consumption), phase 4 (the `@vellum/react`
 adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, and — within phase 2 — the portable
 seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
-merge-algebra parity corpus + harness. Exactly **two toolchain gates** remain, each a build/packaging step rather than
-a design gap: the **J2CL transpile** (to produce and wire in phase 2's offline engine) and **native desktop packaging**
-(to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
+merge-algebra parity corpus + harness. Exactly **two toolchain gates** remain, each now a *diagnosed* build/packaging
+limit rather than a design gap: the **J2CL transpile** (phase 2's offline engine — its first run here proved the Maven
+J2CL route works but hit a hard wall: the `j2cl-maven-plugin:0.22.0` frontend parses at `-source 8` and cannot consume
+the codebase's Java 17 language level, needing either a newer J2CL frontend or a Java-8 source set — see 2.6) and
+**native desktop packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -196,10 +198,11 @@ a design gap: the **J2CL transpile** (to produce and wire in phase 2's offline e
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
-- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile + engine wiring remain.** The two
+- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile is diagnosed but blocked.** The two
   `java.nio.file.Path` seams are now portable, all three browser stores exist and are green in Node, and the transpile
-  module is scaffolded and the Web Worker + Web Locks runtime is sketched. What is left needs the J2CL toolchain (absent
-  in the build environment used so far): running the first transpile, completing the engine wiring against it, and the
+  module is scaffolded and the Web Worker + Web Locks runtime is sketched. The **first transpile has now been run** (2.6):
+  the Maven J2CL route is reachable and executes here, but its `-source 8` frontend cannot parse the codebase's Java 17
+  language level. What is left is clearing that toolchain limit, then completing the engine wiring against it, and the
   parity gate.
   - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
     not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
@@ -217,10 +220,19 @@ a design gap: the **J2CL transpile** (to produce and wire in phase 2's offline e
   - **2.5 — done (`vellum-client-web`).** `RepositoryEndpoint` — the sync transport (commit / headOf / getChanges /
     acquireLock / releaseLock) over `fetch`, same JSON/HTTP contract as `RepositoryHttpClient`, sync error statuses
     (409/422/423/413) mapped to typed errors. Exposed as `client.endpoint`.
-  - **2.6 — scaffolded (`vellum-engine-web`, opt-in `web-engine` profile).** The J2CL transpile module: pom
-    (`j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop entry (`VellumEngine`), the
-    three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge). Not in the default reactor
-    and not yet transpiled here (no J2CL toolchain).
+  - **2.6 — scaffolded + first transpile attempted (`vellum-engine-web`, opt-in `web-engine` profile).** The J2CL
+    transpile module: pom (`j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop entry
+    (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge). The
+    **first real `mvn -Pweb-engine` run overturned the "no toolchain here" assumption**: the Vertispan
+    `j2cl-maven-plugin:0.22.0` + the J2CL JRE-emulation/Closure bundles resolve and download through the agent proxy from
+    Maven Central (J2CL is *not* Bazel-only), the four reactor deps build as the transpile inputs, and the plugin enters
+    its transpile step — then aborts at **one well-defined wall**: its Java frontend parses at `-source 8` and rejects
+    the Java 17 language level `repository-core` is written in (32 errors — 24 records, 5 pattern-matching `instanceof`,
+    2 switch-expressions/rules, 1 private-interface-method), with **no plugin knob to raise the input source level**
+    (`build` exposes only `compilationLevel` / `languageOut` / `enableSourcemaps`). So the transpile gate is now a
+    *precisely-diagnosed* toolchain limit, not an unknown: it needs either a J2CL frontend that accepts source 17
+    (newer than the Maven-plugin route's newest, `0.22.0`) **or** a Java-8-level source set for the transpiled subset —
+    see the module [README](../../vellum-engine-web/README.md#first-transpile--findings) and the transpile plan below.
   - **2.7 — sketched (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks runtime: `WorkspaceClient` (the
     main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the workspace write lock on
     mutating methods), and `withWorkspaceWriteLock` over `navigator.locks` — real and tested through an in-memory
@@ -288,8 +300,9 @@ a design gap: the **J2CL transpile** (to produce and wire in phase 2's offline e
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
-rather than one leap. Slices 1–3 are done, 4 is scaffolded, 5 is sketched, and 6's corpus + harness are done (above);
-what still needs the J2CL toolchain is running the transpile and wiring the transpiled engine into slices 4/5/6:
+rather than one leap. Slices 1–3 are done, 4 is scaffolded and its first transpile has been attempted (finding below),
+5 is sketched, and 6's corpus + harness are done (above); what still blocks the engine is the slice-4 toolchain limit,
+after which the transpiled engine wires into slices 4/5/6:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
@@ -314,16 +327,25 @@ what still needs the J2CL toolchain is running the transpile and wiring the tran
    statuses (409/422/423/413) mapped to typed errors. Operation-bearing payloads are opaque `WireCodec` wire values the
    transpiled engine produces/consumes. The buffered commit path is done; NDJSON streaming of very large packages is a
    later optimization.
-4. **Toolchain. (scaffolded, 2.6)** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven
-   route is the community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. The
-   `vellum-engine-web` module is **scaffolded**: its pom configures the transpile of `repository-core` + the
-   browser-relevant subset of `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding
-   `server/*`/`net/*`/`realtime/*`), and the `com.humanfactor.emf.repository.web` package holds the JsInterop entry
-   (`VellumEngine`) and the three seam bridges to the `vellum-client-web` stores — with `BridgedPendingLog` the concrete
-   sync-to-sync example. It is opt-in via the root `web-engine` profile (kept out of the default reactor, which cannot
-   run J2CL), and its plugin version + interop annotations are first-build placeholders. Bundle size is budgeted and
-   measured on the first real transpile; Option B (native TS port) stays the documented fallback if it proves
-   unacceptable.
+4. **Toolchain. (scaffolded + first transpile attempted, 2.6)** The `vellum-engine-web` module is **scaffolded**: its
+   pom configures the transpile of `repository-core` + the browser-relevant subset of
+   `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding `server/*`/`net/*`/`realtime/*`),
+   and the `com.humanfactor.emf.repository.web` package holds the JsInterop entry (`VellumEngine`) and the three seam
+   bridges to the `vellum-client-web` stores — with `BridgedPendingLog` the concrete sync-to-sync example. It is opt-in
+   via the root `web-engine` profile (kept out of the default reactor).
+   **First transpile — result:** running `mvn -Pweb-engine -pl vellum-engine-web -am package` established that the
+   Maven J2CL route (the Vertispan `j2cl-maven-plugin`, which was previously assumed Bazel-gated) **is reachable and
+   runs** here: `0.22.0` and the Closure compiler + JRE-emulation bundles download through the agent proxy from Maven
+   Central, the four reactor deps build as the transpile inputs, and the plugin enters its transpile step. It then aborts
+   at **one wall**: the frontend parses at **`-source 8`** and rejects the Java 17 language level `repository-core` uses —
+   32 errors (records, pattern-matching `instanceof`, switch expressions/rules, private interface methods) — and the
+   `build` goal has **no input source-level parameter** (only `compilationLevel` / `languageOut` / `enableSourcemaps`),
+   so configuration cannot raise it. The gate is therefore a *diagnosed* toolchain limit with two real exits: **(a)** a
+   J2CL frontend that accepts source 17 (newer than the Maven-plugin route's newest `0.22.0` — i.e. J2CL's Bazel
+   distribution or a locally-built newer plugin), or **(b)** a Java-8-level source set for the transpiled subset (a
+   split of the shared core, since down-leveling it wholesale is an undesirable regression). Bundle size is budgeted and
+   measured once one of these produces a bundle; Option B (native TS port) stays the documented fallback if the cost
+   proves unacceptable.
 5. **Runtime. (sketched, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per
    workspace across tabs. The runtime sketch is in `vellum-client-web/src/runtime`: `WorkspaceClient` (the main-thread
    Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace write lock on mutating methods), and

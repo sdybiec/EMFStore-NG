@@ -27,8 +27,8 @@
   </description>
 
   <properties>
-    <!-- Pin against the toolchain on the first real build; the Vertispan j2cl-maven-plugin is the Maven route to J2CL. -->
-    <j2cl.maven.plugin.version>0.22.1</j2cl.maven.plugin.version>
+    <!-- The Vertispan j2cl-maven-plugin is the Maven route to J2CL. 0.22.0 is the latest release on Central. -->
+    <j2cl.maven.plugin.version>0.22.0</j2cl.maven.plugin.version>
     <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
     <elemental2.version>1.2.1</elemental2.version>
   </properties>
@@ -93,16 +93,14 @@
         <configuration>
           <!-- The @JsType entry the Web Worker imports. -->
           <entrypoint>com.humanfactor.emf.repository.web.VellumEngine</entrypoint>
-          <!-- ADVANCED for the smallest bundle once the surface is stable; BUNDLE_JAR speeds iteration. -->
-          <compilationLevel>ADVANCED</compilationLevel>
+          <!-- BUNDLE_JAR for the first transpile (fast iteration; transpiles all sources without Closure ADVANCED
+               dead-code passes). Switch to ADVANCED for the smallest production bundle once the surface is stable. -->
+          <compilationLevel>BUNDLE_JAR</compilationLevel>
           <!-- Host-only packages that must NOT be transpiled (filesystem, JDK HttpClient, daemon-thread pollers);
                their browser equivalents live in vellum-client-web (OPFS/IndexedDB/fetch/EventSource/WebSocket).
-               NOTE: the exact exclusion mechanism (source excludes vs a stripped classifier artifact) is pinned on
-               the first real build — J2CL fails fast on any java.nio.file / java.net.http reference it is asked to
-               compile, which is the signal that the phase-2.1/2.2 seam refactors did their job. -->
-          <!-- <excludedPaths>com/humanfactor/emf/repository/client/workspace/server/**,
-                              com/humanfactor/emf/repository/**/net/**,
-                              com/humanfactor/emf/repository/**/realtime/**</excludedPaths> -->
+               J2CL fails fast on any java.nio.file / java.net.http reference it is asked to compile, which is the
+               signal that the phase-2.1/2.2 seam refactors did their job. -->
+          <classpathScope>compile</classpathScope>
         </configuration>
       </plugin>
     </plugins>
