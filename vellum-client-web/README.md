@@ -70,6 +70,34 @@ try {
 }
 ```
 
+## Realtime consumption — auto-update + presence
+
+Phase 1's `Realtime` opens the ticketed SSE and presence WebSocket; phase 3 (ADR 0015) adds the **consumption** layer on
+top: a reconnecting version-event stream that drives auto-update, and a presence session with an "also here" registry.
+
+```ts
+import { VersionEventStream, PresenceSession } from "@vellum/client";
+
+// Auto-update: a remote commit → a VersionEvent → the engine runs an update.
+const events = VersionEventStream.open(vellum.realtime, "my-project", {
+  onEvent: (e) => engine.update(e.projectId, e.branch), // e = { projectId, branch, version }
+});
+
+// Presence: track who else is editing, for the "also here" decoration.
+const presence = PresenceSession.open(vellum.realtime, "my-project", {
+  onPeers: (peers) => render(peers), // peers = [{ user, node, since }] — a full snapshot on every change
+});
+presence.announce("structure-node-id"); // re-sent automatically after a reconnect
+```
+
+Both **rewrite reconnect/backoff for the browser**, and there's a real wrinkle: a Vellum stream ticket is
+*single-use*, so the platform's native `EventSource`/`WebSocket` auto-reconnect can't be used (it would replay a spent
+ticket and 401). Each consumer manages its own loop instead — on a drop it mints a **fresh ticket** and reconnects with
+capped exponential backoff (immediate first retry, 500 ms→30 s, then gives up), matching the desktop client's schedule.
+Presence is advisory: a send while disconnected is dropped, and the local position is **re-announced** on reconnect so
+the peer view is restored. The timer and clock are injectable, so the reconnect behavior is unit-tested without real
+time.
+
 ## Realtime tickets
 
 A browser `EventSource` / `WebSocket` cannot set the `X-Session-Id` header, so the realtime channels authenticate with a

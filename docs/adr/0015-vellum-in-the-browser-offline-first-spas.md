@@ -228,11 +228,20 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
   *The 2.3/2.4/2.5 browser stores, the 2.7 runtime, and the 2.8 parity harness add 85 vitest cases (all green); the two
   Java fixture generators add 4 more tests over a 12-fixture corpus; the default `mvn` reactor is unaffected by 2.6.*
-- **Phase 3 — not started (transport primitives already exist).** The browser realtime *transports* landed in phase 1:
-  `@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket
-  (phase 0.2–0.4). What remains is *consuming* them in the engine runtime — auto-update on a version event, and wiring
-  the "also here" presence decoration — with reconnect/backoff over the browser primitives. Begins once the transpiled
-  engine (2.6) and its runtime (2.7) are live.
+- **Phase 3 — consumption layer done; engine/UI wiring remains.** The browser realtime *transports* landed in phase 1
+  (`@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket,
+  phases 0.2–0.4). Phase 3 adds the **consumption** layer in `vellum-client-web/src/realtime`:
+  - `VersionEventStream` — a resilient consumer of the version-event SSE that delivers each `VersionEvent` (the
+    auto-update trigger).
+  - `PresenceSession` — a resilient consumer of the presence WebSocket that tracks the peer snapshot for the "also
+    here" decoration and re-announces the local position on reconnect.
+  - `reconnect.ts` — capped exponential backoff rewritten for the browser. The key wrinkle: a Vellum stream ticket is
+    single-use, so native `EventSource`/`WebSocket` auto-reconnect cannot be used (it would replay a spent ticket); each
+    consumer mints a fresh ticket per reconnect. Timer + clock are injectable, so reconnect is unit-tested (11 cases)
+    without real time.
+
+  What remains is wiring these into the transpiled engine's `update` (auto-update) and a framework adapter's presence
+  UI — both follow the first transpile (2.6) and the runtime (2.7).
 - **Phase 4 — not started.** Framework adapters (`@vellum/react` etc.), a Rubric-driven example SPA, reference docs
   mirroring the `WorkspaceSdk` surface, and finishing the outstanding ADR 0011 façade stubs the web flow surfaces.
 - **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a

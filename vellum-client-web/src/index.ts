@@ -14,6 +14,12 @@ export type {
 } from "./endpoint.js";
 export { Realtime, toWebSocketUrl } from "./realtime.js";
 export type { EventSourceFactory, WebSocketFactory, RealtimeOptions } from "./realtime.js";
+export { VersionEventStream } from "./realtime/events.js";
+export type { VersionEvent, VersionEventStreamOptions } from "./realtime/events.js";
+export { PresenceSession } from "./realtime/presence.js";
+export type { Peer, PresenceSessionOptions } from "./realtime/presence.js";
+export { backoffDelay, defaultScheduler } from "./realtime/reconnect.js";
+export type { Scheduler, BackoffOptions, ConnectionStatus } from "./realtime/reconnect.js";
 export { PROTOCOL_VERSION } from "./version.js";
 export { MemoryPendingLogStore, encodeHeader, decodeHeader } from "./pending/store.js";
 export type { PendingLogStore, PendingLogHeader } from "./pending/store.js";
