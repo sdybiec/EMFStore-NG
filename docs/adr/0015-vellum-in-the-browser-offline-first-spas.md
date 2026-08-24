@@ -1,7 +1,8 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
-- **Status:** Accepted — implemented (phases 0–1, plus every framework-independent piece of phases 3–4; phase 2's
-  offline engine remains gated on the J2CL transpile — see Phase progress)
+- **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
+  desktop sidecar host; phase 2's offline engine remains gated on the J2CL transpile, phase 5's native packaging on the
+  Tauri/Electron toolchain — see Phase progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
@@ -114,7 +115,8 @@ key; `realtime/*` threading is excluded and reimplemented over native `EventSour
 ### D. Web-tech desktop app hosting the headless SDK as a sidecar
 A Tauri/Electron shell whose web UI calls a bundled JVM (or GraalVM native-image) running `WorkspaceSdk` over localhost.
 **Pro:** full fidelity, near-zero client-logic port. **Con:** not a *browser* SPA — ships a binary. The right answer only
-if "SPA" means a web-tech desktop app.
+if "SPA" means a web-tech desktop app. Realized as phase 5 in [`vellum-desktop`](../vellum-desktop) (`@vellum/desktop`):
+the sidecar supervisor + client bootstrap are built and tested; only the native binary packaging is toolchain-gated.
 
 ## Consequences
 
@@ -260,9 +262,20 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
   engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
   app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
   the transpiled engine).
-- **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a
-  Tauri/Electron sidecar and point `@vellum/client` at localhost. Independent of phases 2–4; pursued only if a
-  full-fidelity desktop-web app is wanted sooner.
+- **Phase 5 — started: the sidecar host is built and verified; only native packaging remains.** The web-tech desktop
+  route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
+  it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the
+  TypeScript counterpart of the RCP `LocalServerController`) allocates a free `127.0.0.1` port, launches the standalone
+  [`vellum-server`](../repository-dist) dist with the matching `VELLUM_*` env (`VELLUM_REPOSITORY_PORT`, `VELLUM_USERS`,
+  `VELLUM_ALLOWED_ORIGINS`), waits for it to answer HTTP (`httpReadyProbe` — any status ⇒ up; a crash-before-ready
+  rejects with `ServerExitedError`), and tears it down on exit. `startLocalVellum` returns a **logged-in** `VellumClient`
+  at the loopback base URL — the "zero engine port" path proven end to end. `runDesktopApp` over a shell-neutral
+  `DesktopHost` seam (with an `electronHost` adapter) starts the sidecar, hands its base URL to the UI as a
+  `?vellumBase=…` query parameter, and stops it on quit — the bundled SPA being the phase-4
+  [`vellum-example-spa`](../vellum-example-spa) built for production. Every seam (port scan, process spawn, readiness
+  probe, shell host) is injectable, so 20 vitest cases (all fakes; no real server or Electron) are green — typecheck
+  clean, `tsc` build produces `dist/`. What remains is **native packaging** (bundling the JRE + server dist + built SPA
+  into a Tauri/Electron binary, code-signing, per-OS installers) — a platform-toolchain step, not a code gap.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 

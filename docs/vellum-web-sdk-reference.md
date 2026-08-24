@@ -12,6 +12,9 @@ so the mental model transfers between the two. Two packages:
 A runnable **example SPA** ([`vellum-example-spa`](../vellum-example-spa)) wires both packages together — login →
 catalog → a Rubric project's schema/history/presence with auto-update — as the copy-me starting point for a new app.
 
+For a **web-tech desktop** app (ADR 0015 phase 5, Option D), [`@vellum/desktop`](../vellum-desktop) runs the real
+Vellum server as a loopback sidecar and points `@vellum/client` at it — full server fidelity with zero engine port.
+
 ## Mental model
 
 `WorkspaceSdk`'s lifecycle is **open → addServer → login → share/checkout → use → edit → commit/update/sync/resolve →
