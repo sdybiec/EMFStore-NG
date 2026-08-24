@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
+# Native-packaging build outputs (staged payloads + electron-builder installers) — large, reproducible from the recipe.
+resources/
+installers/

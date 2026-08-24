@@ -5,6 +5,8 @@
   "type": "module",
   "license": "UNLICENSED",
   "sideEffects": false,
+  "author": "Human Factor <vellum@humanfactor.com>",
+  "homepage": "https://humanfactor.com/vellum",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,6 +33,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
+    "electron": "^31.7.7",
+    "electron-builder": "^25.1.8",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5"
   }

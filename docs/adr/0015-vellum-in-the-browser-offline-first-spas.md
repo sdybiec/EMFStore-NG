@@ -5,9 +5,9 @@
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
   layer** (12/12), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
   IndexedDB, committing to a live Vellum server and recovering across a worker restart (7/7); phase 5's native-packaging
-  recipe is in place (Electron entry, resource resolver, `electron-builder` config, staging script) with only the
-  toolchain step — running `electron-builder` per OS with a JRE and signing certs — remaining — see Phase
-  progress)
+  recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
+  JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout, with
+  only the per-OS **signed** macOS/Windows builds remaining — see Phase progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
@@ -121,7 +121,9 @@ key; `realtime/*` threading is excluded and reimplemented over native `EventSour
 A Tauri/Electron shell whose web UI calls a bundled JVM (or GraalVM native-image) running `WorkspaceSdk` over localhost.
 **Pro:** full fidelity, near-zero client-logic port. **Con:** not a *browser* SPA — ships a binary. The right answer only
 if "SPA" means a web-tech desktop app. Realized as phase 5 in [`vellum-desktop`](../vellum-desktop) (`@vellum/desktop`):
-the sidecar supervisor + client bootstrap are built and tested; only the native binary packaging is toolchain-gated.
+the sidecar supervisor + client bootstrap are built and tested, and the installer build has been run on Linux
+(`electron-builder` → an AppImage + `.deb` bundling a trimmed `jlink` JRE + the server dist + the SPA); only the
+per-OS **signed** macOS/Windows builds remain toolchain-gated.
 
 ## Consequences
 
@@ -188,8 +190,10 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
 phase 3 (realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
-(the desktop sidecar host *and* the native-packaging recipe). Phase 2 is now exercised in a real browser against a live
-server (below), so the **only real-toolchain step left across the whole ADR is running the phase-5 installer build**.
+(the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
+AppImage + `.deb`). Phase 2 is exercised in a real browser against a live server (below), and phase 5's installer step
+has been run on Linux, so the **only real-toolchain step left across the whole ADR is the per-OS *signed* macOS/Windows
+installer build**.
 **Phase 2's offline-first client loop is complete and verified end to end:** the earlier `-source 8` language wall
 is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and the real merge core *and* offline-sync
 engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes, including `Merger`,
@@ -206,10 +210,12 @@ each behind the main↔worker RPC under the per-workspace write lock, with crash
 Chromium against a live Vellum server** (`vellum-client-web/e2e/`): the transpiled `WorkspaceHost` runs in a real Web
 Worker over the real OPFS + IndexedDB stores, commits to the live server (the byte-identical `WireCodec` envelope the
 server accepts), and recovers its uncommitted work across a worker restart — 7/7 checks (and the exercise caught two
-worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). The only step left across the
-whole ADR is, for phase 5, **running the native-packaging toolchain** — the Electron entry, resource resolver,
-`electron-builder` config, and staging script are in place (and unit-tested); producing signed per-OS installers is the
-`electron-builder` step with a JRE and signing certs. The per-phase detail follows.
+worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). For phase 5, **the
+native-packaging toolchain has now been run on Linux**: `electron-builder` produces an AppImage + `.deb` that bundle a
+trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resources/{jre,server,ui}`, and the bundled
+JRE launches the real server from the packaged layout (verified end to end). The only step left across the whole ADR is
+the per-OS **signed** macOS (dmg/zip + notarization) and Windows (nsis) builds — the same `electron-builder` invocation
+with each platform's signing identity. The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -384,7 +390,7 @@ whole ADR is, for phase 5, **running the native-packaging toolchain** — the El
   engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
   app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
   the transpiled engine).
-- **Phase 5 — the sidecar host and native-packaging recipe are built and verified; only the packaging toolchain step remains.** The web-tech desktop
+- **Phase 5 — the sidecar host and native-packaging recipe are built and verified, and the Linux installer build has been run; only the signed per-OS macOS/Windows builds remain.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the
   TypeScript counterpart of the RCP `LocalServerController`) allocates a free `127.0.0.1` port, launches the standalone
@@ -396,17 +402,23 @@ whole ADR is, for phase 5, **running the native-packaging toolchain** — the El
   `?vellumBase=…` query parameter, and stops it on quit — the bundled SPA being the phase-4
   [`vellum-example-spa`](../vellum-example-spa) built for production. Every seam (port scan, process spawn, readiness
   probe, shell host) is injectable, so 29 vitest cases (all fakes; no real server or Electron) are green — typecheck
-  clean, `tsc` build produces `dist/`. The **native-packaging recipe is now in place**: `packaging.ts` resolves the
-  bundled JRE / server dist / SPA under `process.resourcesPath` (`resources/{jre,server,ui}`) and assembles the runner
-  config — launching the bundled JRE against the dist's `lib/*` classpath (`ServerLauncher`, no shell) and opening the
-  SPA from `file://`; `electron-main.ts` is the Electron entry (electron loaded via `createRequire` so the package stays
-  dependency-free); `scripts/stage-resources.mjs` stages the three payloads; and `electron-builder.yml` declares the
-  per-OS targets (dmg/zip, nsis, AppImage/deb), placing the staged payloads at `process.resourcesPath` via
-  `extraResources` and pointing Electron at `dist/electron-main.js` via `extraMetadata.main`. The resolution/staging
-  logic is unit-tested (9 new cases). What remains is the **toolchain step itself** — running `electron-builder` on each
-  target OS with a JRE (ideally a trimmed `jlink` runtime) and its signing identity + macOS notarization — which needs
-  the native toolchains, per-OS runners, and certs, so it is not part of this repo's headless CI; the code and config
-  here are what that step consumes.
+  clean, `tsc` build produces `dist/`. The **native-packaging recipe is in place and has been run on Linux**:
+  `packaging.ts` resolves the bundled JRE / server dist / SPA under `process.resourcesPath` (`resources/{jre,server,ui}`)
+  and assembles the runner config — launching the bundled JRE against the dist's `lib/*` classpath (`ServerLauncher`, no
+  shell) and opening the SPA from `file://`; `electron-main.ts` is the Electron entry (electron loaded via
+  `createRequire` so the package stays dependency-free); `scripts/stage-resources.mjs` stages the three payloads; and
+  `electron-builder.yml` declares the per-OS targets (dmg/zip, nsis, AppImage/deb), placing the staged payloads at
+  `process.resourcesPath` via `extraResources` and pointing Electron at `dist/electron-main.js` via `extraMetadata.main`.
+  The resolution/staging logic is unit-tested (9 cases). **The Linux installer build has now been produced end to end**
+  (`electron + electron-builder` are pinned devDependencies): `npm run package -- --linux` stages a **trimmed `jlink`
+  runtime** (`java.se` + the jdk crypto/reflection/http modules the server touches, ~58 MB) plus the server dist and the
+  SPA, then emits `Vellum-<version>.AppImage` (~150 MB) and `Vellum-<version>.deb` (~113 MB), each carrying
+  `resources/{jre,server,ui}` exactly where `resolveBundledResources()` looks. Verified: the packaged layout resolves
+  through the runtime seam, and the bundled JRE launches the *real* server from the unpacked app
+  (`resources/jre/bin/java -cp resources/server/lib/* ServerLauncher` → *Vellum node up*, HTTP `401` pre-login). What
+  remains is the per-OS **signed** step — the same `electron-builder` invocation on macOS (dmg/zip + Developer-ID +
+  notarization) and Windows (nsis + Authenticode) — which needs those platforms' runners and signing certs; the Linux
+  artifacts here are unsigned. The code and config are what all three consume; only the signing identities differ.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 

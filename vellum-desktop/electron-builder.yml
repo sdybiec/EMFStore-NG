@@ -4,12 +4,19 @@
 # shell. The three payloads are staged into ./resources first (scripts/stage-resources.mjs), then placed at the app's
 # process.resourcesPath by extraResources — exactly where packaging.ts's resolveBundledResources() looks for them.
 #
-# This config is the packaging recipe; producing signed installers is the `npx electron-builder` toolchain step, run on
-# each target OS with its signing identity (not part of the headless test build).
+# This config is the packaging recipe. The Linux target has been built end to end here (`npm run package -- --linux` →
+# an unsigned AppImage + .deb); the signed macOS/Windows installers are the same invocation run on each target OS with
+# its signing identity (not part of the headless test build).
 
 appId: com.humanfactor.vellum.desktop
 productName: Vellum
 copyright: © Human Factor
+# `homepage` and `author` (the fpm/.deb require them) come from package.json — not valid as config keys here.
+
+# No auto-update publishing: an installer build here produces local artifacts only. Without this, electron-builder's
+# `.deb` auto-update-metadata beta step dereferences a null publish channel and fails after the package is already
+# written; declaring zero publishers skips update-info generation entirely.
+publish: []
 
 directories:
   output: installers
@@ -50,3 +57,14 @@ nsis:
 linux:
   target: [AppImage, deb]
   category: Development
+  # The `.deb` package name / binary (the npm `name` is the scoped `@vellum/desktop`, invalid for a Debian package).
+  executableName: vellum
+  # fpm requires a Debian maintainer; use the project mailbox (not a personal address — this ships in the package).
+  maintainer: Human Factor <vellum@humanfactor.com>
+
+# Name every artifact after the product, not the scoped npm name (so the `.deb` is `Vellum-<version>.deb`, not
+# `@vellum/desktop_<version>_amd64.deb`).
+deb:
+  artifactName: ${productName}-${version}.${ext}
+appImage:
+  artifactName: ${productName}-${version}.${ext}

@@ -84,9 +84,10 @@ npm run build
 
 ## Native packaging
 
-The packaging recipe is in place: an Electron main entry, a resource resolver, an `electron-builder` config, and a
-resource-staging script. The desktop bundles three payloads alongside the shell — a **JRE**, the **`vellum-server`
-dist**, and the **production SPA** — laid out under the app's resources dir as `resources/{jre,server,ui}`.
+The packaging recipe is in place **and exercised**: an Electron main entry, a resource resolver, an `electron-builder`
+config, and a resource-staging script — and the Linux target has been built end to end (see *Building an installer*
+below). The desktop bundles three payloads alongside the shell — a **JRE**, the **`vellum-server` dist**, and the
+**production SPA** — laid out under the app's resources dir as `resources/{jre,server,ui}`.
 
 - **`src/packaging.ts`** — the runtime seam (pure, unit-tested). `resolveBundledResources()` finds the bundled
   `jre/bin/java`, `server/lib`, and `ui/index.html` under `process.resourcesPath` (failing loudly if any is missing);
@@ -103,15 +104,31 @@ dist**, and the **production SPA** — laid out under the app's resources dir as
   payloads at `process.resourcesPath` and `extraMetadata.main` pointing Electron at `dist/electron-main.js` (the
   library `main` stays `dist/index.js`).
 
+### Building an installer
+
 ```bash
 # from repo root, after building the server dist and the SPA:
+mvn -pl repository-dist -am package                    # the standalone server dist (repository-dist/target/vellum-server)
+npm --prefix vellum-desktop install                    # electron + electron-builder are devDependencies
 npm --prefix vellum-desktop run build
-node vellum-desktop/scripts/stage-resources.mjs "$JAVA_HOME" \
+
+# a small, self-contained runtime instead of a full JDK: jlink the modules the server actually needs
+jlink --add-modules java.se,java.compiler,jdk.httpserver,jdk.net,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.unsupported,jdk.zipfs,jdk.management,jdk.naming.dns \
+  --strip-debug --no-header-files --no-man-pages --compress=zip-6 --output /tmp/vellum-jre
+
+node vellum-desktop/scripts/stage-resources.mjs /tmp/vellum-jre \
   repository-dist/target/vellum-server vellum-example-spa/dist
-npm --prefix vellum-desktop run package        # npx electron-builder → installers/
+npm --prefix vellum-desktop run package -- --linux    # electron-builder → vellum-desktop/installers/
 ```
 
-What remains is the **toolchain step itself**: running `electron-builder` on each target OS with its signing identity
-(and notarization on macOS), and supplying a JRE — ideally a `jlink` runtime trimmed to the server's modules. That
-needs the Electron/native toolchains, per-OS runners, and signing certs, so it is **not** part of this repo's headless
-CI; the code and config here are what that step consumes.
+**This has been run on Linux** — `npm run package -- --linux` produces `installers/Vellum-<version>.AppImage`
+(~150 MB) and `installers/Vellum-<version>.deb`, each bundling the trimmed JRE (~58 MB), the `vellum-server` dist, and
+the SPA under `resources/{jre,server,ui}` — exactly where `resolveBundledResources()` looks. Verified end to end: the
+staged layout resolves through the runtime seam, and the bundled JRE launches the real server from the unpacked app
+(`resources/jre/bin/java -cp resources/server/lib/* ServerLauncher` → *Vellum node up*, HTTP `401` before login). The
+`installers/` and `resources/` build outputs are git-ignored.
+
+What remains is the **per-OS, signed** step: running the same `electron-builder` invocation on macOS (dmg/zip, with a
+Developer-ID identity + notarization) and Windows (nsis, with an Authenticode cert). Those need the respective native
+toolchains, runners, and signing certs — the Linux artifacts here are unsigned. The code and config are what all three
+consume; only the signing identities and per-OS runners differ.
