@@ -32,7 +32,7 @@ public final class WorkspaceExporter {
     }
 
     private static ProjectEntry entry(ProjectSpaceHandle handle) {
-        Path dir = handle.stateDir();
+        Path dir = Path.of(handle.stateKey()); // host-only bundle I/O: the FS store's slot key is a directory path
         try {
             byte[] state = Files.readAllBytes(dir.resolve("state.snap"));
             Path pendingFile = dir.resolve("pending.log");

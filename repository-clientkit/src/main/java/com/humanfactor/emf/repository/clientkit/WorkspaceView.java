@@ -169,7 +169,7 @@ public final class WorkspaceView {
         space.setBaseVersion(root);              // writes the durable header through
         ProjectSpaceHandle old = local.handle();
         ProjectSpaceHandle shared = new ProjectSpaceHandle(
-                old.projectId(), old.localName(), origin, root, old.stateDir());
+                old.projectId(), old.localName(), origin, root, old.stateKey());
         locator.snapshot(shared, space);         // rewrite state.snap = current content (pending now empty)
         workspace.removeHandle(old.localName());
         workspace.addHandle(shared);
@@ -192,10 +192,10 @@ public final class WorkspaceView {
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(localName, "localName");
         Objects.requireNonNull(base, "base");
-        Path stateDir = locator.projectDir(projectId);
+        String stateKey = locator.projectSlot(projectId);
         VersionId localBase = VersionId.of("0");     // never shared → no server version yet
         ProjectSpace space = new ProjectSpace(projectId, base, localBase);
-        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateDir);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateKey);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
         space.close();                               // release the pending-log handle: the node reopens its own lazily
         ProjectSpaceView node = addProject(handle, ProjectState.LOCAL); // origin == null ⇒ LOCAL
@@ -228,7 +228,7 @@ public final class WorkspaceView {
         // LOCAL base version while the snapshot and any uncommitted pending operations are preserved on disk.
         node.open().setBaseVersion(localBase);
         ProjectSpaceHandle demoted = new ProjectSpaceHandle(
-                old.projectId(), old.localName(), null, localBase, old.stateDir()); // origin == null ⇒ LOCAL
+                old.projectId(), old.localName(), null, localBase, old.stateKey()); // origin == null ⇒ LOCAL
         workspace.removeHandle(old.localName());
         workspace.addHandle(demoted);
         // Adopt the live space (node.open() above materialized it) so an editor open across the demotion keeps
@@ -253,9 +253,9 @@ public final class WorkspaceView {
         Objects.requireNonNull(base, "base");
         Objects.requireNonNull(version, "version");
         Objects.requireNonNull(origin, "origin");
-        Path stateDir = locator.projectDir(projectId);
+        String stateKey = locator.projectSlot(projectId);
         ProjectSpace space = new ProjectSpace(projectId, base, version);
-        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateDir);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateKey);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
         space.close();                               // release the pending-log handle: the node reopens its own lazily
         ProjectSpaceView node = addProject(handle, state); // registers handle + node, fires added
@@ -303,7 +303,7 @@ public final class WorkspaceView {
         }
         ProjectSpaceHandle old = node.handle();
         ProjectSpaceHandle renamed = new ProjectSpaceHandle(
-                old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateDir());
+                old.projectId(), newLocalName, old.origin(), old.baseVersion(), old.stateKey());
         workspace.removeHandle(old.localName());
         workspace.addHandle(renamed);
         ProjectSpaceView renamedNode = new ProjectSpaceView(renamed, node.state(), locator);

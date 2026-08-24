@@ -55,10 +55,10 @@ public final class WorkspaceImporter {
         for (ProjectEntry e : export.projects()) {
             String localName = resolveName(workspace, e, onConflict);
             if (localName == null) continue;   // SKIP
-            Path dir = store.projectDir(e.projectId());
-            writeProjectFiles(dir, e);
+            String slot = store.projectSlot(e.projectId());
+            writeProjectFiles(Path.of(slot), e); // host-only bundle I/O: the FS store's slot key is a directory path
             workspace.addHandle(new ProjectSpaceHandle(e.projectId(), localName,
-                    new ServerRef(e.originServerId()), e.baseVersion(), dir));
+                    new ServerRef(e.originServerId()), e.baseVersion(), slot));
         }
         store.persist(workspace);
         return workspace;

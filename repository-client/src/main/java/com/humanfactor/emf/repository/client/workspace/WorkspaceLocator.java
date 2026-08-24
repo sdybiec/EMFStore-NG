@@ -32,21 +32,25 @@ public final class WorkspaceLocator {
     /** Materialize a handle offline: base snapshot + replayed pending (spec §5.3). */
     public ProjectSpace open(ProjectSpaceHandle handle) { return store.open(handle); }
 
-    /** The per-project state directory under the managed store (spec §5.1). */
-    public Path projectDir(String projectId) { return store.projectDir(projectId); }
+    /** The opaque key for a project's slot under the managed store (spec §5.1). */
+    public String projectSlot(String projectId) { return store.projectSlot(projectId); }
 
     /** Delete a project's durable state from the managed store (spec §4.5 workspace removal). Best-effort. */
     public void deleteProject(String projectId) { store.deleteProject(projectId); }
 
-    /** First-time checkpoint at checkout: enable durability (header + pending.log), then snapshot the base. */
+    /**
+     * First-time checkpoint at checkout: enable durability (header + pending.log), then snapshot the base. Durability
+     * is delegated to the {@link WorkspaceStore}, which owns the backing medium — so this locator stays free of any
+     * filesystem type and transpiles to the browser (ADR 0015 phase 2).
+     */
     public void checkpoint(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
-        projectSpace.enableDurability(handle.stateDir());
+        store.enableDurability(projectSpace, handle);
         snapshot(handle, projectSpace);
     }
 
     /** Refresh the base-state snapshot (spec §5.2); the header/pending.log are maintained by ProjectSpace. */
     public void snapshot(ProjectSpaceHandle handle, ProjectSpace projectSpace) {
-        store.writeSnapshot(handle.stateDir(), baseStateOf(projectSpace));
+        store.writeSnapshot(handle.stateKey(), baseStateOf(projectSpace));
     }
 
     /**

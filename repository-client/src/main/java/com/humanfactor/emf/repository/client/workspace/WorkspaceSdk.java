@@ -205,9 +205,9 @@ public final class WorkspaceSdk {
     private ProjectSpace register(String serverId, String projectId, String localName,
                                   Project base, VersionId version, ServerConnection conn) {
         ServerInfo server = server(serverId);
-        Path stateDir = locator.projectDir(projectId);
+        String stateKey = locator.projectSlot(projectId);
         ProjectSpace ps = new ProjectSpace(projectId, base, version);
-        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, server.ref(), version, stateDir);
+        ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, server.ref(), version, stateKey);
         locator.checkpoint(handle, ps);   // enable durability (header + pending.log) + state.snap
         workspace.addHandle(handle);
         persist();
@@ -221,7 +221,7 @@ public final class WorkspaceSdk {
         ProjectSpace ps = openSpaces.get(localName);
         ProjectSpaceHandle old = workspace.handle(localName).orElseThrow();
         ProjectSpaceHandle updated = new ProjectSpaceHandle(
-                old.projectId(), old.localName(), old.origin(), ps.baseVersion(), old.stateDir());
+                old.projectId(), old.localName(), old.origin(), ps.baseVersion(), old.stateKey());
         workspace.addHandle(updated);
         locator.snapshot(updated, ps);
         persist();

@@ -13,7 +13,6 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,12 +32,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorkspaceViewTest {
 
     private static ProjectSpaceHandle local(String name) {
-        return new ProjectSpaceHandle("id-" + name, name, null, VersionId.of("v0"), Path.of("/state/" + name));
+        return new ProjectSpaceHandle("id-" + name, name, null, VersionId.of("v0"), "/state/" + name);
     }
 
     private static ProjectSpaceHandle checkedOut(String name, String serverId) {
         return new ProjectSpaceHandle("id-" + name, name, new ServerRef(serverId),
-                VersionId.of("v1"), Path.of("/state/" + name));
+                VersionId.of("v1"), "/state/" + name);
     }
 
     private static ServerInfo server(String id) {
@@ -268,12 +267,12 @@ class WorkspaceViewTest {
         }
 
         @Override
-        public void writeSnapshot(Path stateDir, Project baseState) {
+        public void writeSnapshot(String stateKey, Project baseState) {
             // no-op for the registry-level tests
         }
 
         @Override
-        public Optional<Project> readSnapshot(Path stateDir) {
+        public Optional<Project> readSnapshot(String stateKey) {
             return Optional.empty();
         }
 
@@ -285,8 +284,8 @@ class WorkspaceViewTest {
         }
 
         @Override
-        public Path projectDir(String projectId) {
-            return Path.of("/state", projectId);
+        public String projectSlot(String projectId) {
+            return "/state/" + projectId;
         }
 
         @Override

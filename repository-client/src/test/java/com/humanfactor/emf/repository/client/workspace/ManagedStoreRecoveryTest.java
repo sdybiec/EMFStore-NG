@@ -32,7 +32,7 @@ class ManagedStoreRecoveryTest {
     }
 
     private static ProjectSpaceHandle handle(Path stateDir) {
-        return new ProjectSpaceHandle("proj", "mine", new ServerRef("prod"), VersionId.of("v3"), stateDir);
+        return new ProjectSpaceHandle("proj", "mine", new ServerRef("prod"), VersionId.of("v3"), stateDir.toString());
     }
 
     private static String titleOf(ProjectSpace ps) {
@@ -42,7 +42,7 @@ class ManagedStoreRecoveryTest {
     @Test void opensOfflineFromSnapshotPlusPending(@TempDir Path stateDir) {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(stateDir);
         InMemoryProject base = baseWithTitle("A");
-        store.writeSnapshot(stateDir, base);                 // snapshot the committed base (title A)
+        store.writeSnapshot(stateDir.toString(), base);                 // snapshot the committed base (title A)
 
         ProjectSpace live = new ProjectSpace("proj", base, VersionId.of("v3"));
         live.enableDurability(stateDir);                     // header + empty pending.log
@@ -60,7 +60,7 @@ class ManagedStoreRecoveryTest {
     @Test void tornTrailingRecordIsDroppedRestIntact(@TempDir Path stateDir) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(stateDir);
         InMemoryProject base = baseWithTitle("A");
-        store.writeSnapshot(stateDir, base);
+        store.writeSnapshot(stateDir.toString(), base);
 
         ProjectSpace live = new ProjectSpace("proj", base, VersionId.of("v3"));
         live.enableDurability(stateDir);
@@ -82,19 +82,19 @@ class ManagedStoreRecoveryTest {
     @Test void snapshotWriteIsAtomicAndOverwrites(@TempDir Path stateDir) {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(stateDir);
 
-        store.writeSnapshot(stateDir, baseWithTitle("A"));
+        store.writeSnapshot(stateDir.toString(), baseWithTitle("A"));
         assertTrue(Files.exists(stateDir.resolve("state.snap")));
         assertFalse(Files.exists(stateDir.resolve("state.snap.tmp")), "no temp file left behind");
 
-        store.writeSnapshot(stateDir, baseWithTitle("Z"));   // overwrite
-        Project reloaded = store.readSnapshot(stateDir).orElseThrow();
+        store.writeSnapshot(stateDir.toString(), baseWithTitle("Z"));   // overwrite
+        Project reloaded = store.readSnapshot(stateDir.toString()).orElseThrow();
         assertEquals("Z", reloaded.element(BOOK).getAttribute("title"));
         assertFalse(Files.exists(stateDir.resolve("state.snap.tmp")));
     }
 
     @Test void openWithoutSnapshotFailsClearly(@TempDir Path stateDir) {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(stateDir);
-        assertTrue(store.readSnapshot(stateDir).isEmpty());
+        assertTrue(store.readSnapshot(stateDir.toString()).isEmpty());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> store.open(handle(stateDir)));
     }

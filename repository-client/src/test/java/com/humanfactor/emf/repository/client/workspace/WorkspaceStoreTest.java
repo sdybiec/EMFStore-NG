@@ -30,7 +30,7 @@ class WorkspaceStoreTest {
         Workspace ws = store.load();
         ws.addServer(new ServerInfo("prod", "vellum.corp", 8443, Protocol.HTTPS, "main"));
         ws.addHandle(new ProjectSpaceHandle("proj-1", "mine", new ServerRef("prod"),
-                VersionId.of("v5"), root.resolve("projects/proj-1")));
+                VersionId.of("v5"), root.resolve("projects/proj-1").toString()));
         ws.addSession(new UserSession(new ServerRef("prod"), "scott",
                 new SessionId("SECRET-TOKEN-123"), EXPIRES));
         store.persist(ws);
@@ -51,7 +51,7 @@ class WorkspaceStoreTest {
         assertEquals("mine", h.localName());
         assertEquals("prod", h.origin().serverId());
         assertEquals(VersionId.of("v5"), h.baseVersion());
-        assertEquals(root.resolve("projects/proj-1"), h.stateDir());
+        assertEquals(root.resolve("projects/proj-1").toString(), h.stateKey());
     }
 
     @Test void sessionTokenIsNeverWritten(@TempDir Path root) throws Exception {
@@ -80,21 +80,23 @@ class WorkspaceStoreTest {
 
     @Test void snapshotRoundTripsThroughTheStreamingFormat(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        Path dir = store.projectDir("p1");
+        String slot = store.projectSlot("p1");
+        Path dir = Path.of(slot);
         InMemoryProject project = sampleProject();
 
-        store.writeSnapshot(dir, project);
+        store.writeSnapshot(slot, project);
 
         // The snapshot is the streaming project form, not Java serialization (no 0xACED handle-table stream).
         byte[] head = Files.readAllBytes(dir.resolve("state.snap"));
         assertFalse((head[0] & 0xFF) == 0xAC && (head[1] & 0xFF) == 0xED,
                 "state.snap is the bounded-memory streaming form, not a Java-serialized graph");
-        assertEquals(project, store.readSnapshot(dir).orElseThrow(), "the streaming snapshot round-trips");
+        assertEquals(project, store.readSnapshot(slot).orElseThrow(), "the streaming snapshot round-trips");
     }
 
     @Test void aLegacyJavaSerializedSnapshotIsRejectedWithAnActionableMessage(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        Path dir = store.projectDir("p1");
+        String slot = store.projectSlot("p1");
+        Path dir = Path.of(slot);
         Files.createDirectories(dir);
 
         // The pre-streaming format a prior version left on disk: a Java-serialized Snapshot. It is no longer read —
@@ -103,13 +105,13 @@ class WorkspaceStoreTest {
             out.writeObject(Snapshot.of(sampleProject()));
         }
 
-        IllegalStateException rejected = assertThrows(IllegalStateException.class, () -> store.readSnapshot(dir));
+        IllegalStateException rejected = assertThrows(IllegalStateException.class, () -> store.readSnapshot(slot));
         assertTrue(rejected.getMessage().contains("check it out again"),
                 "a legacy snapshot is rejected with an actionable message rather than deserialized");
     }
 
     @Test void absentSnapshotReadsEmpty(@TempDir Path root) {
-        assertTrue(new FilesystemWorkspaceStore(root).readSnapshot(root.resolve("projects/none")).isEmpty());
+        assertTrue(new FilesystemWorkspaceStore(root).readSnapshot(root.resolve("projects/none").toString()).isEmpty());
     }
 
     private static InMemoryProject sampleProject() {
@@ -125,7 +127,7 @@ class WorkspaceStoreTest {
 
     @Test void deleteProjectRemovesTheStateDirAndIsANoOpWhenAbsent(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        Path dir = store.projectDir("p1");
+        Path dir = Path.of(store.projectSlot("p1"));
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("state.snap"), "x");
         assertTrue(Files.exists(dir));

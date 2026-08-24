@@ -15,7 +15,6 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,7 +42,7 @@ class ModelRepositoriesModelTest {
         FakeStore store = new FakeStore();
         for (String id : projectIds) {
             store.workspace.addHandle(new ProjectSpaceHandle(id, "local-" + id, new ServerRef("srv"),
-                    VersionId.of("v1"), Path.of("/state/" + id)));
+                    VersionId.of("v1"), "/state/" + id));
         }
         WorkspaceView model = new WorkspaceView(new WorkspaceLocator(store));
         model.restore();
@@ -165,11 +164,11 @@ class ModelRepositoriesModelTest {
 
         @Override public Workspace load() { return workspace; }
         @Override public void persist(Workspace workspace) { }
-        @Override public void writeSnapshot(Path stateDir, Project baseState) { }
-        @Override public Optional<Project> readSnapshot(Path stateDir) { return Optional.empty(); }
+        @Override public void writeSnapshot(String stateKey, Project baseState) { }
+        @Override public Optional<Project> readSnapshot(String stateKey) { return Optional.empty(); }
         @Override public ProjectSpace open(ProjectSpaceHandle handle) {
             return new ProjectSpace(handle.projectId(), new InMemoryProject(), handle.baseVersion());
         }
-        @Override public Path projectDir(String projectId) { return Path.of("/state", projectId); }
+        @Override public String projectSlot(String projectId) { return "/state/" + projectId; }
     }
 }
