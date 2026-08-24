@@ -116,6 +116,30 @@ reserved for the coarser, async workspace snapshot/registry store, not this log.
   record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
   (via `WireCodec`) and hands the bytes across the seam.
 
+## Workspace storage (`WorkspaceStore`)
+
+The browser realization of the engine's `WorkspaceStore` seam (ADR 0015 phase 2): durable storage for the workspace
+registry (servers, checked-out project handles, tokenless sessions) and each project's materialized base-state
+snapshot. Unlike the pending log, this is **asynchronous** — registry and snapshot I/O happen at coarse checkpoints
+(app load, checkout, share, remove), not per-operation — so it maps to **IndexedDB**:
+
+```ts
+import { IndexedDbWorkspaceStore } from "@vellum/client";
+
+const store = await IndexedDbWorkspaceStore.open("my-workspace");
+await store.saveRegistry(serializedWorkspaceBytes);      // servers + handles + tokenless sessions
+const slot = store.projectSlot("my-project");            // opaque per-project key
+await store.writeSnapshot(slot, serializedProjectBytes); // materialized base state
+const snapshot = await store.readSnapshot(slot);         // null if never checked out
+```
+
+- `IndexedDbWorkspaceStore` — the real store (works on the main thread or in a Worker); `MemoryWorkspaceStore` is the
+  in-memory test/fallback impl. Both satisfy one shared contract.
+- Blobs are opaque `Uint8Array`s — the transpiled engine owns the `Workspace`/`Project` serialization; the store only
+  persists and returns bytes, storing detached copies.
+- Why IndexedDB, not OPFS: this layer's I/O is coarse and async-friendly, and IndexedDB is structured, transactional,
+  and generous on quota. The synchronous per-operation pending log takes OPFS instead (see above).
+
 ## Development
 
 ```bash

@@ -10,6 +10,9 @@ export { MemoryPendingLogStore, encodeHeader, decodeHeader } from "./pending/sto
 export type { PendingLogStore, PendingLogHeader } from "./pending/store.js";
 export { OpfsPendingLogStore, opfsSyncAccessSupported } from "./pending/opfs.js";
 export { encodeRecord, decodeAll } from "./pending/records.js";
+export { MemoryWorkspaceStore } from "./workspace/store.js";
+export type { WorkspaceStore } from "./workspace/store.js";
+export { IndexedDbWorkspaceStore, indexedDbSupported } from "./workspace/indexeddb.js";
 export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
 export {
   VellumError,

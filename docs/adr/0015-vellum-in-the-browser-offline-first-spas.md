@@ -212,18 +212,23 @@ rather than one leap:
    IndexedDB is asynchronous-only, so it cannot back this log; the OPFS sync access handle (worker-only) is the
    browser's `FileChannel` equivalent and the correct fit. IndexedDB is reserved for the coarser, async `WorkspaceStore`
    snapshot/registry layer that crosses the worker boundary anyway.
-2. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
+2. **The browser `WorkspaceStore`. (done, 2.4)** `IndexedDbWorkspaceStore` (`vellum-client-web`) persists the workspace
+   registry and per-project base-state snapshots in **IndexedDB** (with `MemoryWorkspaceStore` for tests). Blobs are
+   opaque — the transpiled engine owns `Workspace`/`Project` serialization. IndexedDB (async) fits this coarse layer,
+   as opposed to the synchronous pending log's OPFS handle. The engine bridges its synchronous `Workspace` view by
+   holding the registry in memory and flushing to this store at checkpoints.
+3. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
    methods) gets a browser implementation over `fetch`, reusing the phase-1 wire code paths.
-3. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
+4. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
    community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. A dedicated
    `vellum-engine-web` module owns the transpile of `repository-core` + the browser-relevant subset of
    `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld`, excluding `server/*`/`net/*`/
    `realtime/*`. Bundle size is budgeted and measured here; Option B (native TS port) stays the documented fallback if
    it proves unacceptable.
-4. **Runtime.** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per workspace across
+5. **Runtime.** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per workspace across
    tabs. The worker exposes the `WorkspaceSdk`-shaped API to the main thread; `@vellum/client` gains an offline mode
    that drives the worker instead of the network directly.
-5. **Parity gate.** The exit bar is unchanged: the transpiled engine passes the conformance TCK **plus a
+6. **Parity gate.** The exit bar is unchanged: the transpiled engine passes the conformance TCK **plus a
    merge-algebra fixture suite** proving byte-for-byte agreement with the server-validated Java merge — the property
    that makes transpilation (Option C) worth its cost over a hand-written port.
 
