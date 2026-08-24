@@ -187,8 +187,9 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
 - **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile + engine wiring remain.** The two
   `java.nio.file.Path` seams are now portable, all three browser stores exist and are green in Node, and the transpile
-  module is scaffolded. What is left needs the J2CL toolchain (absent in the build environment used so far): running the
-  first transpile, completing the engine wiring, the Web Worker + Web Locks runtime, and the parity gate.
+  module is scaffolded and the Web Worker + Web Locks runtime is sketched. What is left needs the J2CL toolchain (absent
+  in the build environment used so far): running the first transpile, completing the engine wiring against it, and the
+  parity gate.
   - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
     not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
     registry format is unchanged.
@@ -209,13 +210,19 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
     (`j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop entry (`VellumEngine`), the
     three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge). Not in the default reactor
     and not yet transpiled here (no J2CL toolchain).
+  - **2.7 — sketched (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks runtime: `WorkspaceClient` (the
+    main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the workspace write lock on
+    mutating methods), and `withWorkspaceWriteLock` over `navigator.locks` — real and tested through an in-memory
+    loopback channel, with the engine as an injected `EngineHost` the transpiled `VellumEngine` will fill.
 
-  *The 2.3/2.4/2.5 browser stores add 68 vitest cases (all green); the default `mvn` reactor is unaffected by 2.6.*
+  *The 2.3/2.4/2.5 browser stores plus the 2.7 runtime add 78 vitest cases (all green); the default `mvn` reactor is
+  unaffected by 2.6.*
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
-rather than one leap. Slices 1–4 are done or scaffolded (above); slices 5–6 need the J2CL toolchain:
+rather than one leap. Slices 1–3 are done, 4 is scaffolded, 5 is sketched (above); only slice 6 — and finishing 4/5
+against a real transpile — needs the J2CL toolchain:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
@@ -250,9 +257,13 @@ rather than one leap. Slices 1–4 are done or scaffolded (above); slices 5–6 
    run J2CL), and its plugin version + interop annotations are first-build placeholders. Bundle size is budgeted and
    measured on the first real transpile; Option B (native TS port) stays the documented fallback if it proves
    unacceptable.
-5. **Runtime.** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per workspace across
-   tabs. The worker exposes the `WorkspaceSdk`-shaped API to the main thread; `@vellum/client` gains an offline mode
-   that drives the worker instead of the network directly.
+5. **Runtime. (sketched, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per
+   workspace across tabs. The runtime sketch is in `vellum-client-web/src/runtime`: `WorkspaceClient` (the main-thread
+   Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace write lock on mutating methods), and
+   `withWorkspaceWriteLock` over `navigator.locks`. It is real and tested through an in-memory loopback channel; the
+   `EngineHost` is the injected `WorkspaceSdk`-shaped surface the transpiled `VellumEngine` will implement, and the
+   async stores are driven inside the host around the synchronous engine. Completing it — the real worker entry over the
+   transpiled engine, and the full typed client verb set — follows the first transpile.
 6. **Parity gate.** The exit bar is unchanged: the transpiled engine passes the conformance TCK **plus a
    merge-algebra fixture suite** proving byte-for-byte agreement with the server-validated Java merge — the property
    that makes transpilation (Option C) worth its cost over a hand-written port.

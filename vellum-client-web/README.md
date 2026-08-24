@@ -116,6 +116,40 @@ reserved for the coarser, async workspace snapshot/registry store, not this log.
   record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
   (via `WireCodec`) and hands the bytes across the seam.
 
+## Engine runtime — Web Worker + Web Locks (sketch)
+
+The offline engine (the J2CL-transpiled Java client, [`vellum-engine-web`](../vellum-engine-web)) runs in a **Web
+Worker**, and the main thread drives it over a small Promise-based RPC. Mutating operations run under a **Web Lock**
+named for the workspace, so two tabs cannot write the same workspace concurrently and corrupt it (ADR 0015 phase 2).
+
+```ts
+// --- worker.ts (inside the Worker) ---
+import { serveEngine, endpointFromWorker } from "@vellum/client";
+// const engine = makeEngineHost(VellumEngine.create(pendingLogStore, workspaceStore, endpoint)); // phase 2.6
+serveEngine(endpointFromWorker(self as unknown as Worker), engine, {
+  workspaceId: "my-workspace",
+  mutatingMethods: ["checkout", "share", "commit", "update", "deleteProject"], // these take the write lock
+});
+
+// --- main thread ---
+import { WorkspaceClient, endpointFromWorker } from "@vellum/client";
+const client = new WorkspaceClient(endpointFromWorker(new Worker("./worker.js", { type: "module" })));
+await client.login("alice", "s3cret");
+const receipt = await client.commit("my-project", "main", head); // serialized across tabs by the Web Lock
+```
+
+- **`WorkspaceClient`** (main thread) — turns each `call(method, ...args)` into a correlated request and resolves the
+  returned promise when the worker replies; a worker-side error is rethrown as a real `Error` with its original name.
+- **`serveEngine`** (worker) — the message loop: dispatches to the `EngineHost` method table, wrapping a mutating call
+  in `withWorkspaceWriteLock` (read-only calls run directly), and posts the result or a serialized error back.
+- **`withWorkspaceWriteLock` / `workspaceWriteLockName`** — one exclusive writer per workspace via `navigator.locks`;
+  falls back to running directly where Web Locks is unavailable.
+
+This is the **runtime sketch**: the RPC, the lock orchestration, and the worker host are real and tested (via an
+in-memory `loopback` channel); the `EngineHost` is the injected `WorkspaceSdk`-shaped surface the transpiled
+`VellumEngine` will implement, and the async storage/network stores are driven inside the host, around the synchronous
+engine. Typed client verbs beyond the illustrative `login` / `commit` land with the engine surface.
+
 ## Sync endpoint (`RepositoryEndpoint`)
 
 The five server operations the offline engine's synchronization loop drives — optimistic commit, head lookup, change

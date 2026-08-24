@@ -22,6 +22,13 @@ export { encodeRecord, decodeAll } from "./pending/records.js";
 export { MemoryWorkspaceStore } from "./workspace/store.js";
 export type { WorkspaceStore } from "./workspace/store.js";
 export { IndexedDbWorkspaceStore, indexedDbSupported } from "./workspace/indexeddb.js";
+export { WorkspaceClient } from "./runtime/client.js";
+export { serveEngine } from "./runtime/host.js";
+export type { EngineHost, HostOptions } from "./runtime/host.js";
+export { endpointFromWorker, loopback } from "./runtime/protocol.js";
+export type { MessageEndpoint, WorkerLike, RpcRequest, RpcResponse } from "./runtime/protocol.js";
+export { withWorkspaceWriteLock, workspaceWriteLockName } from "./runtime/locks.js";
+export type { LockManagerLike } from "./runtime/locks.js";
 export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
 export {
   VellumError,
