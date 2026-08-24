@@ -1,15 +1,23 @@
 package com.humanfactor.emf.repository.presence;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.eclipse.jetty.ee10.websocket.server.JettyWebSocketServlet;
 import org.eclipse.jetty.ee10.websocket.server.JettyWebSocketServletFactory;
 
 /**
  * Mounts the presence WebSocket endpoint at {@code /presence/{projectId}} (design note
- * {@code presence-websocket-channel.md}). On the upgrade handshake it resolves the {@code X-Session-Id} header and the
- * project from the path and asks the {@link PresenceAuthorizer} to READ-authorize the subscription; only an authorized
- * upgrade yields a {@link PresenceEndpoint}, otherwise the handshake is rejected with 403 and no socket is created.
+ * {@code presence-websocket-channel.md}). On the upgrade handshake it resolves the session and the project from the
+ * request and asks the {@link PresenceAuthorizer} to READ-authorize the subscription; only an authorized upgrade
+ * yields a {@link PresenceEndpoint}, otherwise the handshake is rejected (401 re-authable / 403 denied) and no socket
+ * is created.
+ *
+ * <p>The session comes from the {@code X-Session-Id} header (RCP/CLI clients) or, when that is absent, a {@code ?ticket=}
+ * query parameter redeemed through {@link StreamTicketResolver} — because a browser {@code WebSocket} cannot set request
+ * headers (ADR 0015 phase 0.4). Cross-site WebSocket hijacking is refused at the handshake: a browser always sends an
+ * {@code Origin}, and when present it must be in the allowlist; a header-less (non-browser) client is unaffected.
  *
  * <p>Registered on the Jetty host beside the JSON servlet (a longer path-prefix, so it wins for {@code /presence/*});
  * the JDK-default {@code com.sun.net.httpserver} host has no WebSocket, so presence is a Jetty-only capability.
@@ -23,12 +31,27 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
     private final transient PresenceHub hub;
     private final transient PresenceAuthorizer authorizer;
     private final transient Duration idleTimeout;
+    private final transient Set<String> allowedOrigins;
+    private final transient StreamTicketResolver ticketResolver;
     private final AtomicLong connectionIds = new AtomicLong();
 
+    /** Header-auth only, same-origin: no browser ticket redemption and no allow-listed cross-origin upgrades. */
     public PresenceWebSocketServlet(PresenceHub hub, PresenceAuthorizer authorizer, Duration idleTimeout) {
+        this(hub, authorizer, idleTimeout, Set.of(), StreamTicketResolver.NONE);
+    }
+
+    /**
+     * @param allowedOrigins browser {@code Origin}s permitted to upgrade (empty ⇒ browsers refused; header-less
+     *                       non-browser clients are always allowed).
+     * @param ticketResolver redeems a {@code ?ticket=} to a session id when no {@code X-Session-Id} header is sent.
+     */
+    public PresenceWebSocketServlet(PresenceHub hub, PresenceAuthorizer authorizer, Duration idleTimeout,
+            Set<String> allowedOrigins, StreamTicketResolver ticketResolver) {
         this.hub = hub;
         this.authorizer = authorizer;
         this.idleTimeout = idleTimeout;
+        this.allowedOrigins = Set.copyOf(allowedOrigins);
+        this.ticketResolver = ticketResolver;
     }
 
     @Override
@@ -39,7 +62,20 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
             if (projectId == null) {
                 return null; // not a /presence/{id} path
             }
+            // Anti-CSWSH: a browser always sends Origin on a WS upgrade; when present it must be allow-listed. A
+            // header-less client (RCP/CLI over java.net.http) sends no Origin and is unaffected.
+            String origin = request.getHeader("Origin");
+            if (origin != null && !allowedOrigins.contains(origin)) {
+                response.sendForbidden("origin not allowed for presence"); // 403 — cross-site upgrade refused
+                return null;
+            }
             String sessionId = request.getHeader(SESSION_HEADER);
+            if (sessionId == null || sessionId.isEmpty()) {
+                // Browser WebSocket cannot set headers — fall back to a redeemed ?ticket= (ADR 0015 phase 0.4).
+                List<String> ticket = request.getServletParameters().get("ticket");
+                sessionId = ticketResolver.resolve(ticket == null || ticket.isEmpty() ? null : ticket.get(0), projectId)
+                        .orElse(null);
+            }
             PresenceAuthorizer.Decision decision;
             try {
                 decision = authorizer.authorize(sessionId, projectId);

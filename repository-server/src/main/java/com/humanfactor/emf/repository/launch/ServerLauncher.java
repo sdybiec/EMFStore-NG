@@ -741,6 +741,11 @@ public final class ServerLauncher {
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
+        // One shared stream-ticket store (ADR 0015 phases 0.2-0.4): the SSE endpoint and the presence WebSocket both
+        // redeem browser tickets from it, so a ticket minted at POST /stream-tickets works for either stream.
+        com.humanfactor.emf.repository.transport.http.server.StreamTicketStore streamTickets =
+                new com.humanfactor.emf.repository.transport.http.server.StreamTicketStore();
+        repository.withStreamTickets(streamTickets);
         if (!jetty) {
             repository.withWorkerThreads(config.workerThreads()); // the JDK server's worker pool; Jetty has its own
         }
@@ -792,8 +797,12 @@ public final class ServerLauncher {
                     presenceHub = new com.humanfactor.emf.repository.presence.PresenceHub();
                 }
                 secured.withRevocationListener(presenceHub::disconnect);
+                // Browser presence (ADR 0015 phase 0.4): allow-listed cross-origin upgrades (anti-CSWSH) and
+                // ?ticket= auth redeemed from the shared ticket store, since a browser WebSocket sends no headers.
                 jettyRepository.withPresence(presenceHub,
-                        new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions));
+                        new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions),
+                        java.util.Set.copyOf(config.tuning().allowedOrigins()),
+                        (ticket, projectId) -> streamTickets.redeem(ticket, projectId).map(sid -> sid.value()));
             }
             jettyRepository.start();
             JettyHttpServer jettyAdmin = (config.isAdminTls()

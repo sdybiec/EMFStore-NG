@@ -75,11 +75,34 @@ public final class JettyHttpServer {
      * socket past this is closed, so the client reconnects). Tests use a short timeout to exercise the reconnect. */
     public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
             com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout) {
+        return withPresence(hub, authorizer, idleTimeout, java.util.Set.of(),
+                com.humanfactor.emf.repository.presence.StreamTicketResolver.NONE);
+    }
+
+    /**
+     * As {@link #withPresence(com.humanfactor.emf.repository.presence.PresenceHub,
+     * com.humanfactor.emf.repository.presence.PresenceAuthorizer)}, enabling browser access (ADR 0015 phase 0.4):
+     * {@code allowedOrigins} are the cross-origin {@code Origin}s permitted to upgrade (anti-CSWSH; header-less
+     * non-browser clients are always allowed), and {@code ticketResolver} redeems a {@code ?ticket=} to a session when
+     * the browser cannot send the {@code X-Session-Id} header. Uses the default 60s socket idle timeout.
+     */
+    public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer,
+            java.util.Set<String> allowedOrigins,
+            com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver) {
+        return withPresence(hub, authorizer, java.time.Duration.ofSeconds(60), allowedOrigins, ticketResolver);
+    }
+
+    /** The core presence binding: explicit idle timeout plus the browser {@code allowedOrigins} / {@code ticketResolver}. */
+    public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout,
+            java.util.Set<String> allowedOrigins,
+            com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver) {
         org.eclipse.jetty.ee10.websocket.server.config.JettyWebSocketServletContainerInitializer.configure(context, null);
         context.addServlet(
                 new org.eclipse.jetty.ee10.servlet.ServletHolder(
                         new com.humanfactor.emf.repository.presence.PresenceWebSocketServlet(hub, authorizer,
-                                idleTimeout)),
+                                idleTimeout, allowedOrigins, ticketResolver)),
                 "/presence/*");
         return this;
     }
