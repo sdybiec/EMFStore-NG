@@ -190,17 +190,22 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
     `java.nio.file.Path`, so the seam carries no filesystem type. `FilesystemWorkspaceStore` is the sole place the key
     becomes a real `Path`; the on-disk registry format is unchanged. This is the concrete `Path`-seam refactor phase 2
     calls for, landed ahead of the transpile so the engine compiles seam-clean.
+  - **2.2 — done.** `ProjectSpace`'s durability is now the portable **`PendingLog`** seam (`append`/`readAll`/`clear`/
+    header + `close`) with a `PendingLogHeader` value; `FilePendingLog` (wrapping the existing `DurablePendingLog` +
+    `Header`) is the sole filesystem impl. `ProjectSpace.enableDurability(PendingLog)` / `recover(PendingLog, base)` are
+    the portable entries a browser drives with an IndexedDB/OPFS log; the `Path` overloads stay as host-only
+    convenience. Proven by an in-memory-log unit test that runs enable→record→recover with no filesystem.
 
 ### Phase 2 transpile plan (remaining)
 
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
 rather than one leap:
 
-1. **The second seam — `ProjectSpace` durability.** Beyond the store key (2.1), `ProjectSpace` persists its
-   crash-recoverable pending-op log via `enableDurability(Path)` / `recover(Path)` over `DurablePendingLog` + `Header`
-   (real `Files`/channel I/O). This is the browser's "durable pending-op log equivalent." Extract a portable
-   `PendingLog` abstraction: the filesystem `DurablePendingLog` is one impl; an IndexedDB/OPFS-backed log is the
-   browser impl. Until then the offline engine cannot persist edits in the browser.
+1. **The second seam — `ProjectSpace` durability. (done, 2.2)** `ProjectSpace` now persists its crash-recoverable
+   pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
+   (wrapping `DurablePendingLog` + `Header`) is the filesystem impl and the browser supplies an IndexedDB/OPFS impl.
+   `enableDurability(PendingLog)` / `recover(PendingLog, base)` are the portable entries. The browser IndexedDB/OPFS
+   `PendingLog` implementation itself is the remaining offline-persistence work.
 2. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
    methods) gets a browser implementation over `fetch`, reusing the phase-1 wire code paths.
 3. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
@@ -224,7 +229,7 @@ rather than one leap:
 - `repository-clientkit-testkit` — the conformance contracts used as the browser parity gate.
 - `repository-core/.../api/RepositoryEndpoint.java`, `repository-client/.../workspace/WorkspaceStore.java` — the two
   seams a browser implements; the latter's key is now the opaque `String` `ProjectSpaceHandle.stateKey` (phase 2.1).
-- `repository-client/.../client/ProjectSpace.java` — the crash-recoverable pending-op log (`enableDurability`/`recover`),
-  the second seam a browser reimplements over IndexedDB/OPFS (phase 2, remaining).
+- `repository-client/.../client/PendingLog.java` — the portable durable pending-op log seam (`FilePendingLog` = the
+  filesystem impl); `ProjectSpace.enableDurability(PendingLog)`/`recover(PendingLog, …)` are the browser entries (2.2).
 - `vellum-client-web/` — the phase-1 `@vellum/client` TypeScript SDK.
 - `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
