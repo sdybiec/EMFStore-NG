@@ -8,8 +8,6 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.editsession.EditSessionSpace;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -25,7 +23,8 @@ import java.util.List;
  * {@link CompositeOperation}; nesting is allowed.
  *
  * <p>When durability is enabled (spec §14.2) the pending list is mirrored to a
- * crash-recoverable {@link DurablePendingLog}, so offline work survives a restart.
+ * crash-recoverable {@link PendingLog} — {@link FilePendingLog} on the desktop, an IndexedDB/OPFS log in the browser —
+ * so offline work survives a restart.
  *
  * @apiNote Power / SPI layer. Most callers reach a project space through the {@code client.workspace} façade —
  *          {@link com.humanfactor.emf.repository.client.workspace.WorkspaceProject} owns one and exposes its verbs —
@@ -41,8 +40,7 @@ public final class ProjectSpace implements EditSessionSpace {
     private final List<AbstractOperation> pending = new ArrayList<>();
     private final Deque<List<AbstractOperation>> compositeStack = new ArrayDeque<>();
 
-    private Path durabilityDir;
-    private DurablePendingLog log; // null unless durability enabled
+    private PendingLog log; // null unless durability enabled (a filesystem or, in the browser, an IndexedDB impl)
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
     // Change notification (a Tier B "model changed" view hint, fired after each recorded top-level operation). Two
     // seams: a single legacy "primary" slot ({@link #onChange}) the dev Change-Package inspector claims by replacement,
@@ -235,26 +233,33 @@ public final class ProjectSpace implements EditSessionSpace {
         GROUP_COMMIT
     }
 
-    /** Enables crash-recoverable persistence under {@code dir} with a per-record fsync (spec §14.2). */
+    /**
+     * Enables crash-recoverable persistence onto an injected {@link PendingLog} — the portable durability entry
+     * (ADR 0015 phase 2): the browser passes an IndexedDB/OPFS log, the desktop a {@link FilePendingLog}. Writes the
+     * header and persists anything already pending, so the space is durable from this point on.
+     */
+    public void enableDurability(PendingLog pendingLog) {
+        this.log = pendingLog;
+        writeHeader();
+        rewriteLog(); // persist anything already pending
+    }
+
+    /**
+     * Filesystem convenience for {@link #enableDurability(PendingLog)}: enables crash-recoverable persistence under
+     * {@code dir} with a per-record fsync (spec §14.2). Host-only — a browser uses the {@link PendingLog} overload.
+     */
     public void enableDurability(Path dir) {
         enableDurability(dir, DurabilityMode.SYNC_EACH);
     }
 
     /**
-     * Enables crash-recoverable persistence of the pending list under {@code dir} with the given
-     * fsync policy. Under {@link DurabilityMode#GROUP_COMMIT} call {@link #flush()} at save points
-     * (idle, app close, before a sync) to bound what a power loss could drop.
+     * Filesystem convenience for {@link #enableDurability(PendingLog)}: enables crash-recoverable persistence of the
+     * pending list under {@code dir} with the given fsync policy. Under {@link DurabilityMode#GROUP_COMMIT} call
+     * {@link #flush()} at save points (idle, app close, before a sync) to bound what a power loss could drop.
+     * Host-only — a browser uses the {@link PendingLog} overload.
      */
     public void enableDurability(Path dir, DurabilityMode mode) {
-        try {
-            java.nio.file.Files.createDirectories(dir);
-            this.durabilityDir = dir;
-            this.log = new DurablePendingLog(dir.resolve("pending.log"), mode == DurabilityMode.SYNC_EACH);
-            writeHeader();
-            rewriteLog(); // persist anything already pending
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot enable durability at " + dir, e);
-        }
+        enableDurability(new FilePendingLog(dir, mode == DurabilityMode.SYNC_EACH));
     }
 
     /** Forces any group-committed pending records to disk (a power-loss sync point; else a no-op). */
@@ -276,52 +281,45 @@ public final class ProjectSpace implements EditSessionSpace {
      * swallowed (the OS reclaims the descriptor on process exit regardless); a space without durability is a no-op.
      */
     public void close() {
-        DurablePendingLog toClose = this.log;
+        PendingLog toClose = this.log;
         this.log = null; // idempotent: a second close, or an edit after close, sees no log
         if (toClose != null) {
-            try {
-                toClose.close();
-            } catch (IOException ignored) {
-                // best-effort: nothing a caller can do, and the descriptor is reclaimed at process exit
-            }
+            toClose.close(); // best-effort; the impl swallows a close failure (descriptor reclaimed at process exit)
         }
     }
 
     /**
-     * Recovers a project space from a durability directory (spec §14.2): reads the
-     * base version and pending log, replays the pending operations onto {@code baseState}
-     * to reconstruct the pre-crash local state, and re-attaches the log.
+     * Recovers a project space from a durable {@link PendingLog} (spec §14.2) — the portable recovery entry
+     * (ADR 0015 phase 2): reads the header and pending log, replays the pending operations onto {@code baseState} to
+     * reconstruct the pre-crash local state, and re-attaches the log. The browser passes an IndexedDB/OPFS log.
+     */
+    public static ProjectSpace recover(PendingLog pendingLog, Project baseState) {
+        PendingLogHeader header = pendingLog.readHeader();
+        ProjectSpace ps = new ProjectSpace(header.projectId(), baseState, header.baseVersion());
+        List<AbstractOperation> recovered = pendingLog.readAll();
+        for (AbstractOperation op : recovered) {
+            ps.pending.add(op);
+            op.apply(baseState); // rebuild local state = base + pending
+        }
+        ps.log = pendingLog;
+        // A commit token is meaningful only while a pending batch is uncommitted. Empty pending with a
+        // lingering token means a crash between clearing the pending log and clearing the token on a
+        // confirmed commit — normalize it away so the next batch cannot reuse (and be deduped to) it.
+        ps.commitToken = recovered.isEmpty() || header.commitToken() == null
+                ? null : new CommitToken(header.commitToken());
+        return ps;
+    }
+
+    /**
+     * Filesystem convenience for {@link #recover(PendingLog, Project)}: recovers from the durability directory
+     * {@code dir}. Host-only — a browser uses the {@link PendingLog} overload.
      */
     public static ProjectSpace recover(Path dir, Project baseState) {
-        try {
-            Header header = Header.read(dir.resolve("header"));
-            ProjectSpace ps = new ProjectSpace(header.projectId, baseState, header.baseVersion);
-            DurablePendingLog log = new DurablePendingLog(dir.resolve("pending.log"));
-            List<AbstractOperation> recovered = log.readAll();
-            for (AbstractOperation op : recovered) {
-                ps.pending.add(op);
-                op.apply(baseState); // rebuild local state = base + pending
-            }
-            ps.durabilityDir = dir;
-            ps.log = log;
-            // A commit token is meaningful only while a pending batch is uncommitted. Empty pending with a
-            // lingering token means a crash between clearing the pending log and clearing the token on a
-            // confirmed commit — normalize it away so the next batch cannot reuse (and be deduped to) it.
-            ps.commitToken = recovered.isEmpty() || header.commitToken == null
-                    ? null : new CommitToken(header.commitToken);
-            return ps;
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot recover project space from " + dir, e);
-        }
+        return recover(new FilePendingLog(dir, true), baseState);
     }
 
     private void writeHeader() {
-        try {
-            Header.write(durabilityDir.resolve("header"), projectId, baseVersion,
-                    commitToken == null ? null : commitToken.value());
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot write header", e);
-        }
+        log.writeHeader(projectId, baseVersion, commitToken == null ? null : commitToken.value());
     }
 
     private void rewriteLog() {
