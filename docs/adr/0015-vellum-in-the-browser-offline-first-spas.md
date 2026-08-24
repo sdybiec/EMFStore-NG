@@ -184,11 +184,12 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 (server browser-readiness + the online `@vellum/client`), phase 3 (realtime consumption), phase 4 (the `@vellum/react`
 adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, and — within phase 2 — the portable
 seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
-merge-algebra parity corpus + harness. Exactly **two toolchain gates** remain, each now a *diagnosed* build/packaging
-limit rather than a design gap: the **J2CL transpile** (phase 2's offline engine — its first run here proved the Maven
-J2CL route works but hit a hard wall: the `j2cl-maven-plugin:0.22.0` frontend parses at `-source 8` and cannot consume
-the codebase's Java 17 language level, needing either a newer J2CL frontend or a Java-8 source set — see 2.6) and
-**native desktop packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
+merge-algebra parity corpus + harness. Two toolchain gates remain, both now *scoped* rather than open questions: the
+**J2CL transpile** (phase 2's offline engine — its earlier `-source 8` language wall is **resolved**: adopting the
+actively-maintained KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8` transpiles the real Java-17 core with no source
+change, leaving only the ordinary, bounded JRE-emulation port — exclude host/crypto/logging classes and close ~5
+emulation gaps; see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail
+follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -198,11 +199,12 @@ the codebase's Java 17 language level, needing either a newer J2CL frontend or a
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
-- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile is diagnosed but blocked.** The two
+- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile's language wall is cleared.** The two
   `java.nio.file.Path` seams are now portable, all three browser stores exist and are green in Node, and the transpile
-  module is scaffolded and the Web Worker + Web Locks runtime is sketched. The **first transpile has now been run** (2.6):
-  the Maven J2CL route is reachable and executes here, but its `-source 8` frontend cannot parse the codebase's Java 17
-  language level. What is left is clearing that toolchain limit, then completing the engine wiring against it, and the
+  module is scaffolded and the Web Worker + Web Locks runtime is sketched. The transpile has now been run against the real
+  core (2.6): the earlier `-source 8` language wall is **resolved** by adopting the KIE `org.kie.j2cl.tools` plugin
+  (`0.23.8`), which transpiles the Java-17 core with no source change. What is left is the ordinary, bounded JRE-emulation
+  port (exclude host/crypto/logging classes; close ~5 emulation gaps), then completing the engine wiring against it, and the
   parity gate.
   - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
     not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
@@ -220,19 +222,17 @@ the codebase's Java 17 language level, needing either a newer J2CL frontend or a
   - **2.5 — done (`vellum-client-web`).** `RepositoryEndpoint` — the sync transport (commit / headOf / getChanges /
     acquireLock / releaseLock) over `fetch`, same JSON/HTTP contract as `RepositoryHttpClient`, sync error statuses
     (409/422/423/413) mapped to typed errors. Exposed as `client.endpoint`.
-  - **2.6 — scaffolded + first transpile attempted (`vellum-engine-web`, opt-in `web-engine` profile).** The J2CL
-    transpile module: pom (`j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop entry
-    (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge). The
-    **first real `mvn -Pweb-engine` run overturned the "no toolchain here" assumption**: the Vertispan
-    `j2cl-maven-plugin:0.22.0` + the J2CL JRE-emulation/Closure bundles resolve and download through the agent proxy from
-    Maven Central (J2CL is *not* Bazel-only), the four reactor deps build as the transpile inputs, and the plugin enters
-    its transpile step — then aborts at **one well-defined wall**: its Java frontend parses at `-source 8` and rejects
-    the Java 17 language level `repository-core` is written in (32 errors — 24 records, 5 pattern-matching `instanceof`,
-    2 switch-expressions/rules, 1 private-interface-method), with **no plugin knob to raise the input source level**
-    (`build` exposes only `compilationLevel` / `languageOut` / `enableSourcemaps`). So the transpile gate is now a
-    *precisely-diagnosed* toolchain limit, not an unknown: it needs either a J2CL frontend that accepts source 17
-    (newer than the Maven-plugin route's newest, `0.22.0`) **or** a Java-8-level source set for the transpiled subset —
-    see the module [README](../../vellum-engine-web/README.md#first-transpile--findings) and the transpile plan below.
+  - **2.6 — transpiled against the real core; language wall cleared (`vellum-engine-web`, opt-in `web-engine` profile).**
+    The J2CL transpile module: pom (KIE `j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop
+    entry (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge).
+    The first `mvn -Pweb-engine` run proved the Maven J2CL route is reachable (J2CL is *not* Bazel-only) but hit a
+    `-source 8` language wall on the Vertispan `0.22.0` plugin. **That wall is now resolved:** adopting the actively-
+    maintained KIE **`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`** (transpiler `v20260527-1`), whose frontend accepts
+    Java 17, the real `repository-core` transpiles with **zero `-source 8` errors and no source change** — every record,
+    pattern match, and switch expression is accepted. The build now stops only at the **ordinary JRE-emulation wall** (29
+    errors / 11 files: mostly host/crypto/logging classes to `excludedPaths`, plus ~5 real gaps — `Stream.toList()` and one
+    `String.format`). So 2.6's remaining work is a *bounded, ordinary* J2CL port, not a language barrier — see the module
+    [README](../../vellum-engine-web/README.md#first-transpile--findings) and the transpile plan below.
   - **2.7 — sketched (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks runtime: `WorkspaceClient` (the
     main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the workspace write lock on
     mutating methods), and `withWorkspaceWriteLock` over `navigator.locks` — real and tested through an in-memory
@@ -300,9 +300,9 @@ the codebase's Java 17 language level, needing either a newer J2CL frontend or a
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
-rather than one leap. Slices 1–3 are done, 4 is scaffolded and its first transpile has been attempted (finding below),
-5 is sketched, and 6's corpus + harness are done (above); what still blocks the engine is the slice-4 toolchain limit,
-after which the transpiled engine wires into slices 4/5/6:
+rather than one leap. Slices 1–3 are done; slice 4's language wall is cleared (the real core transpiles Java 17 through
+the KIE plugin — finding below), leaving its bounded JRE-emulation port; 5 is sketched, and 6's corpus + harness are done
+(above). After the slice-4 emulation port produces a bundle, the transpiled engine wires into slices 4/5/6:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
@@ -327,7 +327,7 @@ after which the transpiled engine wires into slices 4/5/6:
    statuses (409/422/423/413) mapped to typed errors. Operation-bearing payloads are opaque `WireCodec` wire values the
    transpiled engine produces/consumes. The buffered commit path is done; NDJSON streaming of very large packages is a
    later optimization.
-4. **Toolchain. (scaffolded + first transpile attempted, 2.6)** The `vellum-engine-web` module is **scaffolded**: its
+4. **Toolchain. (language wall cleared via exit (a); bounded emulation port remains, 2.6)** The `vellum-engine-web` module is **scaffolded**: its
    pom configures the transpile of `repository-core` + the browser-relevant subset of
    `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding `server/*`/`net/*`/`realtime/*`),
    and the `com.humanfactor.emf.repository.web` package holds the JsInterop entry (`VellumEngine`) and the three seam
@@ -358,6 +358,21 @@ after which the transpiled engine wires into slices 4/5/6:
    byte-parity sync tax on every future merge-core change. Net: **exit (a) is preferable wherever a Java-17-capable J2CL
    is attainable** (zero source changes, parity by construction); exit (b) is the proven-viable fallback with a budgeted
    maintenance cost.
+   **Exit (a) — investigated and adopted (the pom now uses it).** The Vertispan `com.vertispan.j2cl` line tops out at
+   `0.22.0`, but it is not the only Maven J2CL route: the actively-maintained continuation is
+   **`org.kie.j2cl.tools:j2cl-maven-plugin`** (the KIE / Drools team), at **`0.23.8`** with transpiler **`v20260527-1`**
+   (≈3 years newer), both on Maven Central and reachable through the proxy here. Two builds settle it: a Java-17 probe
+   with all four idioms (record, pattern match, switch expression, private interface method) **transpiles green** through
+   KIE `0.23.8`; and the **real `repository-core`, re-run with the KIE plugin, produces zero `-source 8` errors — every
+   record/pattern-match/switch is accepted with no source change.** The build then stops at the *ordinary* J2CL
+   JRE-emulation wall — **29 errors across 11 files**, all `cannot find symbol` / `org.slf4j does not exist`, in two clean
+   buckets: (i) classes that were always meant to be excluded (SLF4J logging, PBKDF2/post-quantum crypto, `System.getenv`
+   host config — the same category as `server/*`/`net/*`/`realtime/*`, removed by turning on `excludedPaths`), and (ii) a
+   tiny set of real gaps in the genuine transpiled surface — essentially `Stream.toList()` (Java 16, in `Merger` /
+   `CreateDeleteOperation` / `ConflictResult` → `collect(Collectors.toList())`) and one `String.format` in `Json`. So
+   **exit (a) wins**: the language wall is gone for free (`vellum-engine-web/pom.xml` now points at KIE `0.23.8`), and
+   phase 2.6's remaining work is the *bounded, ordinary* J2CL port — scope the transpile with `excludedPaths` and close
+   ~5 emulation gaps — not exit (b)'s shared-core regression. The exit-(b) prototype stands as the priced fallback.
 5. **Runtime. (sketched, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per
    workspace across tabs. The runtime sketch is in `vellum-client-web/src/runtime`: `WorkspaceClient` (the main-thread
    Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace write lock on mutating methods), and

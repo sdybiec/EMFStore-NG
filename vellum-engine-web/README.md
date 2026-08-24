@@ -5,14 +5,15 @@
 the reason Option C was chosen over a hand-written TypeScript port. The transpiled engine is hosted in a Web Worker and
 wired to the browser seam implementations shipped in [`vellum-client-web`](../vellum-client-web).
 
-> **Status: first transpile attempted — blocked on the toolchain's Java source level, not on availability.** This
-> module is **not** in the default reactor and does **not** build in a plain `mvn` run; it is opt-in via the root
-> `web-engine` profile. The first real `mvn -Pweb-engine` run (see [First transpile — findings](#first-transpile--findings))
-> proved the Maven J2CL route **is** reachable and runnable in a proxied build — it downloaded the Closure compiler + JRE
-> emulation, built the four reactor deps, and entered the transpile — then failed at one well-defined wall: the
-> `j2cl-maven-plugin` **0.22.0** frontend parses Java at `-source 8` and cannot consume the Java 17 language level
-> `repository-core` is written in. What *is* real and verified today is everything the transpile depends on: the
-> `Path`-free seams (phases 2.1/2.2) and the browser seam implementations (2.3/2.4/2.5) in `vellum-client-web`.
+> **Status: language wall cleared; remaining work is the ordinary bounded J2CL port.** This module is **not** in the
+> default reactor and does **not** build in a plain `mvn` run; it is opt-in via the root `web-engine` profile. The first
+> `mvn -Pweb-engine` run hit a `-source 8` language wall on the Vertispan `0.22.0` plugin; the fix was to adopt the
+> actively-maintained **KIE `org.kie.j2cl.tools:j2cl-maven-plugin` 0.23.8** (transpiler `v20260527-1`), whose frontend
+> **accepts Java 17 with no source change** — see [First transpile — findings](#first-transpile--findings) and the exit-(a)
+> resolution below. With it, `repository-core` produces **zero** language-level errors; the transpile now stops only on
+> the normal JRE-emulation cost (29 errors / 11 files — mostly classes that should be excluded, plus ~5 one-line
+> emulation gaps). What is real and verified today is everything the transpile depends on: the `Path`-free seams (phases
+> 2.1/2.2) and the browser seam implementations (2.3/2.4/2.5) in `vellum-client-web`.
 
 ## What gets transpiled
 
@@ -40,6 +41,10 @@ imported by the Worker.
 
 ## First transpile — findings
 
+> **TL;DR — resolved.** The first run (Vertispan `0.22.0`) hit a `-source 8` language wall; adopting the KIE
+> `org.kie.j2cl.tools` `0.23.8` plugin **clears it with no source change** (Java 17 accepted). See the exit-(a)
+> resolution at the end of this section. The rest of this section records the original diagnosis that led there.
+
 Running the command above in this proxied build got past every environmental question and reached a single, precise
 toolchain limit:
 
@@ -61,18 +66,38 @@ toolchain limit:
   [ERROR] Failed to execute goal com.vertispan.j2cl:j2cl-maven-plugin:0.22.0:build (build-js) on project vellum-engine-web
   ```
 
-**Two ways forward, both real work (neither a config tweak):**
+Two ways forward were identified — **(a)** a J2CL toolchain whose frontend accepts Java 17, or **(b)** a Java-8 source
+set for the transpiled subset ([prototyped and priced](../vellum-engine-proto/README.md): feasible, but with a standing
+parallel-source sync tax). **Exit (a) was then investigated and won — it is real, on Central, and needs zero source
+changes.** This pom now uses it (`${j2cl.maven.plugin.group}` = `org.kie.j2cl.tools`).
 
-1. **A J2CL toolchain whose Java frontend accepts source 17.** `0.22.0` is the newest `com.vertispan.j2cl:j2cl-maven-plugin`
-   on Central, so this means moving off the Maven-plugin route to a newer J2CL (its Bazel distribution, or a locally-built
-   plugin) that has caught up to Java 17 — a toolchain-provisioning task, not a code change here.
-2. **Down-level the transpiled subset to Java 8.** Rewrite `repository-core` (+ the transpiled client subset) to avoid
-   records, pattern matching, switch expressions, and private interface methods. This is a large, undesirable regression
-   of the *shared* core the desktop/server/CLI also compile, so it is only viable if the transpiled classes are split
-   into a J2CL-friendly source set — itself a significant refactor.
+### Exit (a) — resolved: the KIE `j2cl.tools` plugin transpiles Java 17
 
-The parity gate (2.8) and the Worker runtime (2.7) are ready to receive the engine the moment one of these produces a
-JS bundle; nothing downstream is blocked by anything other than this frontend limit.
+The Vertispan `com.vertispan.j2cl` line tops out at `0.22.0` (transpiler `v20230718-1`, `-source 8`), but it is **not**
+the only Maven J2CL route. The actively-maintained continuation is **`org.kie.j2cl.tools:j2cl-maven-plugin`** (the KIE /
+Drools team), at **`0.23.8`** with transpiler **`v20260527-1`** (≈3 years newer) — both on Maven Central, both reachable
+through the proxy here. Two builds confirmed it:
+
+- **A Java-17 probe** with all four blocking idioms in one class (a `record`, pattern-matching `instanceof`, a switch
+  expression, and a `default`+`private` interface method) **transpiles green** through KIE `0.23.8` — records and all.
+- **The real core**, re-run with the KIE plugin (`mvn -Pweb-engine -pl vellum-engine-web -am package`), produces
+  **zero** `-source 8` language errors — every record, pattern match, and switch expression in `repository-core` is
+  accepted with **no source change**.
+
+The build then stops at a **different, smaller, and expected** wall — the normal J2CL *JRE-emulation* cost: **29 errors
+across 11 files**, all `cannot find symbol` / `package org.slf4j does not exist`, in two clean buckets:
+
+1. **Classes that were always meant to be excluded** (host/server concerns, same category as `server/*`/`net/*`/
+   `realtime/*`): SLF4J logging (`LogLevelController`, `CorrelationContext`), PBKDF2 / post-quantum crypto
+   (`Pbkdf2PasswordHasher`, `PostQuantumSignatureScheme`, `SecretsProvider`), and `System.getenv` host config
+   (`ConfigSource`). These go away by turning on `excludedPaths` (below) — they don't belong in the browser engine.
+2. **A tiny set of real JRE-emulation gaps in the genuine transpiled surface** — essentially two idioms: `Stream.toList()`
+   (Java 16; `Merger`, `CreateDeleteOperation`, `ConflictResult` — replace with `collect(Collectors.toList())`) and one
+   `String.format("\\u%04x", …)` in `Json` (replace with a manual hex helper). A handful of one-line changes.
+
+**Net: the language wall is gone for free (exit a), and phase 2.6's remaining work is the ordinary, bounded J2CL port** —
+scope the transpile with `excludedPaths` and close ~5 emulation gaps — not the shared-core regression exit (b) implied.
+The parity gate (2.8) and the Worker runtime (2.7) are ready to receive the engine once that bounded port produces a bundle.
 
 ## The seam bridges (`com.humanfactor.emf.repository.web`)
 

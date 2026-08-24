@@ -27,8 +27,12 @@
   </description>
 
   <properties>
-    <!-- The Vertispan j2cl-maven-plugin is the Maven route to J2CL. 0.22.0 is the latest release on Central. -->
-    <j2cl.maven.plugin.version>0.22.0</j2cl.maven.plugin.version>
+    <!-- The KIE j2cl.tools plugin (org.kie.j2cl.tools) is the actively-maintained J2CL Maven route; unlike the
+         Vertispan 0.22.0 line (transpiler v20230718-1, -source 8 only) its transpiler (v20260527-1) accepts Java 17
+         source — records, pattern matching, switch expressions, private interface methods — so the real core needs no
+         down-levelling. Verified by transpiling a Java-17 probe with all four idioms (see README, exit (a)). -->
+    <j2cl.maven.plugin.group>org.kie.j2cl.tools</j2cl.maven.plugin.group>
+    <j2cl.maven.plugin.version>0.23.8</j2cl.maven.plugin.version>
     <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
     <elemental2.version>1.2.1</elemental2.version>
   </properties>
@@ -78,7 +82,7 @@
   <build>
     <plugins>
       <plugin>
-        <groupId>com.vertispan.j2cl</groupId>
+        <groupId>${j2cl.maven.plugin.group}</groupId>
         <artifactId>j2cl-maven-plugin</artifactId>
         <version>${j2cl.maven.plugin.version}</version>
         <executions>
