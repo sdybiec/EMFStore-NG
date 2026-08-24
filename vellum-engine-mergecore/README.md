@@ -12,6 +12,7 @@ mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package    # BUILD SUCCES
 node vellum-engine-mergecore/parity/run-parity.mjs                # parity gate (direct): 12/12 agree ✓
 node vellum-engine-mergecore/parity/run-parity-worker.mjs         # parity gate (worker runtime, merge verb): 12/12 ✓
 node vellum-engine-mergecore/parity/run-parity-session.mjs        # parity gate (worker runtime, sync loop): 12/12 ✓
+node vellum-engine-mergecore/parity/run-parity-store.mjs          # parity gate (async stores around the loop): 12/12 ✓
 ```
 
 The second line **runs the merge-algebra parity gate against the transpiled engine** (ADR 0015 phase 2.8): it loads the
@@ -28,10 +29,19 @@ The fourth line drives the **broadened sync-loop verbs**: the transpiled `Worksp
 (local workspace: base state + pending log + base version) plus `Merger` — exposed to JS. For each fixture it opens a
 session on the base project, `recordAll`s the local edits, and `applyIncoming`s the incoming span across the RPC
 boundary, reproducing the golden result through the record → reconcile loop (not the one-shot `mergeJson`) and rebasing
-correctly (base advances on MERGED, holds on ABORTED) — all 24 mutations under the write lock. The runtime adapters
-(`createMergeCoreEngine` / `createWorkspaceSessionEngine` / `resolveMergeCoreBundle` / `startMergeCoreWorker` /
-`startWorkspaceSessionWorker`) live in `vellum-client-web/src/runtime/{engine,worker}.ts` and are unit-tested there
-(`test/engine.test.ts`, real runtime over faithful fakes).
+correctly (base advances on MERGED, holds on ABORTED) — all 24 mutations under the write lock.
+
+The fifth line drives the **async stores around the session** (the offline-first client loop): a `WorkspaceHost`
+composes the engine with an in-memory `WorkspaceStore` (base-state snapshots), `PendingLogStore` (durable edit log), and
+a fake `RepositoryEndpoint`, and runs `open` → `record` → `update` per fixture — persisting the base snapshot, appending
+each edit durably, fetching the incoming span, reconciling in the session, and flushing the new base snapshot + rebased
+log. It then **reopens a fresh host over the same durable stores** (a crash / reload) and asserts the recovered working
+state matches — the engine's `recover(baseSnapshot, pendingLog)` contract, with the real transpiled engine.
+
+The runtime adapters (`createMergeCoreEngine` / `createWorkspaceSessionEngine` / the `WorkspaceHost` +
+`createWorkspaceHostEngine` / `resolveMergeCoreBundle` / `startMergeCoreWorker` / `startWorkspaceSessionWorker` /
+`startWorkspaceHostWorker`) live in `vellum-client-web/src/runtime/{engine,worker,workspace-host}.ts` and are unit-tested
+there (`test/engine.test.ts` + `test/workspace-host.test.ts`, real runtime over faithful fakes).
 
 ### The exposed engine surface
 
@@ -42,8 +52,10 @@ correctly (base advances on MERGED, holds on ABORTED) — all 24 mutations under
 | `MergeCoreBundle.openSession(base, projectId, baseVersion)` | static | open a stateful `WorkspaceSession` |
 | `WorkspaceSession.recordAll(opsJson)` | mutating | apply + log local edits |
 | `WorkspaceSession.applyIncoming(incoming, policy, headVersion)` | mutating | reconcile the server span; rebase on merge |
+| `WorkspaceSession.markCommitted(newVersion)` | mutating | confirm a server commit (drop pending, advance base) |
 | `WorkspaceSession.revert()` | mutating | discard uncommitted edits |
-| `WorkspaceSession.project()` / `pending()` / `baseVersion()` / `hasPending()` | read | workspace state |
+| `WorkspaceSession.project()` / `pending()` / `baseVersion()` / `hasPending()` | read | working state |
+| `WorkspaceSession.baseProject()` | read | committed base-state (pending unwound) — the host's snapshot |
 
 Output: `target/vellum-engine-mergecore-*/…/sources/com/humanfactor/emf/repository/**/*.impl.java.js` — including
 `merge/Merger`, `conflict/OppositeReservations` (its Java-17 `record Claim` transpiled **directly**, no down-levelling),
@@ -148,10 +160,15 @@ runtime seam: `vellum-client-web/src/runtime/engine.ts` adapts `vellum.MergeCore
 `WorkspaceSession` to the `EngineHost` the worker host dispatches to (`createMergeCoreEngine` /
 `createWorkspaceSessionEngine` / `resolveMergeCoreBundle`), and `worker.ts` (`startMergeCoreWorker` /
 `startWorkspaceSessionWorker`) serves them over the main↔worker RPC channel with the workspace-mutating verbs under the
-per-workspace write lock. The verb set now spans the offline **edit → reconcile loop** — `openSession` → `recordAll` →
-`applyIncoming` (+ `project` / `pending` / `baseVersion` / `revert`) — over the real `ProjectSpace` + `Merger`, proven
-end to end by `run-parity-session.mjs`. The next increment is driving the async `WorkspaceStore` / `RepositoryEndpoint`
-seams around the session in the host (persist `project()`/`pending()` at checkpoints; fetch the incoming span for
-`applyIncoming`), and exposing the commit-package step as the sync loop's send half.
+per-workspace write lock. The verb set spans the offline **edit → reconcile loop** — `openSession` → `recordAll` → `applyIncoming` (+ `project` /
+`pending` / `baseVersion` / `baseProject` / `markCommitted` / `revert`) — over the real `ProjectSpace` + `Merger`, and
+the host now **drives the async stores around it**: `WorkspaceHost` (`src/runtime/workspace-host.ts`) composes the
+session with the `WorkspaceStore` (base-state snapshots), `PendingLogStore` (durable edit log), and `RepositoryEndpoint`
+(server transport) to expose the high-level SDK verbs `open` / `record` / `update` / `commit` — persisting at
+checkpoints, hoisting the network fetch around the synchronous merge, and recovering the working state on reopen. Proven
+end to end by `run-parity-session.mjs` (sync loop) and `run-parity-store.mjs` (stores + crash recovery). The next
+increment is tightening the commit change-package to the server's exact `WireCodec.encodeChangePackage` envelope
+(canonized ops + a full `LogMessage`), and wiring the real `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` /
+`RepositoryEndpoint` into a browser worker entry.
 
 `target/` is git-ignored; re-run the build command above to regenerate, then the `node` commands to re-run the gates.

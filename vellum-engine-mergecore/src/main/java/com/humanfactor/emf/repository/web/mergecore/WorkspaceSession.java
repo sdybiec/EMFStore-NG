@@ -91,6 +91,30 @@ public final class WorkspaceSession {
     return Json.write(WireCodec.encodeOps(projectSpace.pendingOperations()));
   }
 
+  /**
+   * The committed base-version state, in WireCodec JSON — the workspace with its pending edits unwound (newest-first),
+   * on a copy so the live workspace is untouched. This is what the host persists as the {@code WorkspaceStore}
+   * snapshot: reopening from it and replaying the pending log reproduces the current working state, matching the
+   * engine's {@code ProjectSpace.recover(baseState, pendingLog)} contract.
+   */
+  public String baseProject() {
+    Project base = projectSpace.project().copy();
+    List<AbstractOperation> pending = projectSpace.pendingOperations();
+    for (int i = pending.size() - 1; i >= 0; i--) {
+      pending.get(i).reverse().apply(base);
+    }
+    return Json.write(WireCodec.encodeProject(base));
+  }
+
+  /**
+   * Confirms a successful server commit (spec §7.1): drops the pending edits (now durable on the server) and advances
+   * the base version to the committed one. After this the workspace and its base coincide.
+   */
+  public void markCommitted(String newVersion) {
+    projectSpace.clearPending();
+    projectSpace.setBaseVersion(VersionId.of(newVersion));
+  }
+
   /** The base version the workspace is currently anchored at. */
   public String baseVersion() {
     return projectSpace.baseVersion().value();

@@ -8,6 +8,11 @@ import {
   WORKSPACE_SESSION_MUTATING_METHODS,
   type MergeCoreBundle,
 } from "./engine.js";
+import {
+  createWorkspaceHostEngine,
+  WORKSPACE_HOST_MUTATING_METHODS,
+  type WorkspaceHost,
+} from "./workspace-host.js";
 
 /**
  * The Web Worker bootstrap for the transpiled merge engine (ADR 0015 phase 2.7). It stands up the worker's message loop
@@ -68,6 +73,30 @@ export function startWorkspaceSessionWorker(options: WorkspaceSessionWorkerOptio
   const session = openWorkspaceSession(options.bundle, options.projectId, options.base, options.baseVersion);
   serveEngine(options.endpoint, createWorkspaceSessionEngine(session), {
     mutatingMethods: WORKSPACE_SESSION_MUTATING_METHODS,
+    workspaceId: options.projectId,
+  });
+}
+
+/**
+ * The Web Worker bootstrap for the **store-backed workspace host** (ADR 0015 phase 2.7): serves the high-level SDK verbs
+ * (`open` / `record` / `update` / `commit` / …) of a {@link WorkspaceHost} that drives the async `WorkspaceStore`,
+ * `PendingLogStore`, and server transport around the synchronous transpiled session — the offline-first client's full
+ * loop in the worker. The caller constructs the host with the browser stores (`IndexedDbWorkspaceStore`,
+ * `OpfsPendingLogStore`) and the `RepositoryEndpoint` before starting the worker.
+ */
+export interface WorkspaceHostWorkerOptions {
+  /** The message channel to the main thread. */
+  endpoint: MessageEndpoint;
+  /** The store-backed host (already constructed with its bundle, stores, transport, and project id). */
+  host: WorkspaceHost;
+  /** The project the workspace is opened for; scopes the write lock. */
+  projectId: string;
+}
+
+/** Serves a store-backed {@link WorkspaceHost}'s SDK verbs over the worker endpoint, mutations under the write lock. */
+export function startWorkspaceHostWorker(options: WorkspaceHostWorkerOptions): void {
+  serveEngine(options.endpoint, createWorkspaceHostEngine(options.host), {
+    mutatingMethods: WORKSPACE_HOST_MUTATING_METHODS,
     workspaceId: options.projectId,
   });
 }

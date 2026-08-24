@@ -47,8 +47,20 @@ export {
   WORKSPACE_SESSION_MUTATING_METHODS,
 } from "./runtime/engine.js";
 export type { MergeCoreBundle, WorkspaceSession, GoogRuntime } from "./runtime/engine.js";
-export { startMergeCoreWorker, startWorkspaceSessionWorker } from "./runtime/worker.js";
-export type { MergeCoreWorkerOptions, WorkspaceSessionWorkerOptions } from "./runtime/worker.js";
+export { startMergeCoreWorker, startWorkspaceSessionWorker, startWorkspaceHostWorker } from "./runtime/worker.js";
+export type {
+  MergeCoreWorkerOptions,
+  WorkspaceSessionWorkerOptions,
+  WorkspaceHostWorkerOptions,
+} from "./runtime/worker.js";
+export { WorkspaceHost, createWorkspaceHostEngine, WORKSPACE_HOST_MUTATING_METHODS } from "./runtime/workspace-host.js";
+export type {
+  WorkspaceHostDeps,
+  SyncEndpoint,
+  ChangePackageBody,
+  UpdateOutcome,
+  CommitOutcome,
+} from "./runtime/workspace-host.js";
 export { runMergeParity, assertParity, jsonEqual } from "./parity/runner.js";
 export type {
   MergeFixture,

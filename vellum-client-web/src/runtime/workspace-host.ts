@@ -1,0 +1,225 @@
+import type { WorkspaceStore } from "../workspace/store.js";
+import type { PendingLogStore, PendingLogHeader } from "../pending/store.js";
+import type { CommitReceipt } from "../endpoint.js";
+import type { EngineHost } from "./host.js";
+import type { MergeCoreBundle, WorkspaceSession } from "./engine.js";
+import type { MergeOutput } from "../parity/runner.js";
+
+/**
+ * The host orchestration around the synchronous transpiled engine (ADR 0015 phase 2.7): it drives the **asynchronous**
+ * browser stores and network transport that the synchronous {@link WorkspaceSession} cannot touch itself. This is the
+ * "async I/O hoisted around the synchronous engine" the runtime is built for — a session merges in memory; the host
+ * loads the base snapshot, appends to the durable pending log, fetches the incoming span, and flushes the new state, so
+ * the engine's methods see only structured values.
+ *
+ * <ul>
+ *   <li><b>{@link WorkspaceStore}</b> (IndexedDB, async): the committed base-state snapshot per project.</li>
+ *   <li><b>{@link PendingLogStore}</b> (OPFS sync handle in a worker): the durable, crash-recoverable local edit log.</li>
+ *   <li><b>{@link SyncEndpoint}</b> (fetch, async): the server transport — head lookup, change fetch, commit.</li>
+ * </ul>
+ *
+ * <p>The snapshot is the base-version state and the pending log is the local edits on top, so reopening replays the log
+ * onto the snapshot to rebuild the working state (the engine's `recover(baseState, pendingLog)` contract). The session
+ * exposes {@link WorkspaceSession.baseProject} for the snapshot and {@link WorkspaceSession.pending} for the log.
+ */
+
+/** A change package as the server's commit accepts it (the wire form of `WireCodec.encodeChangePackage`). */
+export interface ChangePackageBody {
+  operations: unknown;
+  logMessage: { author: string; message: string };
+}
+
+/**
+ * The narrow slice of the server transport the sync loop drives — the three methods {@link WorkspaceHost} calls, as a
+ * structural interface the concrete `RepositoryEndpoint` satisfies and tests can fake without a real `fetch`.
+ */
+export interface SyncEndpoint {
+  headOf(projectId: string, branch: string): Promise<string>;
+  getChanges(projectId: string, from: string, to: string): Promise<unknown>;
+  commit(
+    projectId: string,
+    branch: string,
+    expectedBase: string,
+    changePackage: ChangePackageBody,
+    log: { author: string; message: string },
+  ): Promise<CommitReceipt>;
+}
+
+/** The result of an {@link WorkspaceHost.update}. */
+export type UpdateOutcome =
+  | { status: "UP_TO_DATE"; version: string }
+  | ({ version: string } & MergeOutput);
+
+/** The result of an {@link WorkspaceHost.commit}. */
+export type CommitOutcome =
+  | { status: "NOTHING_TO_COMMIT"; version: string }
+  | { status: "COMMITTED"; version: string };
+
+/** What {@link WorkspaceHost} needs to run: the transpiled engine plus the three async seams and the project identity. */
+export interface WorkspaceHostDeps {
+  bundle: MergeCoreBundle;
+  store: WorkspaceStore;
+  pendingLog: PendingLogStore;
+  endpoint: SyncEndpoint;
+  projectId: string;
+  /** Defaults to `"main"`. */
+  branch?: string;
+  /** Commit-log author identity; defaults to `"browser"`. */
+  author?: string;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export class WorkspaceHost {
+  private readonly branch: string;
+  private readonly author: string;
+  private readonly slot: string;
+  private session: WorkspaceSession | null = null;
+
+  constructor(private readonly deps: WorkspaceHostDeps) {
+    this.branch = deps.branch ?? "main";
+    this.author = deps.author ?? "browser";
+    this.slot = deps.store.projectSlot(deps.projectId);
+  }
+
+  /**
+   * Opens the workspace. If a base-state snapshot is persisted it recovers from it — reopening the session at the
+   * snapshot and replaying the durable pending log to rebuild the working state; otherwise it initializes a fresh
+   * workspace from `initialBase` at `initialVersion` and persists it. Idempotent for a given host instance.
+   */
+  async open(initialBase?: unknown, initialVersion = "v0"): Promise<void> {
+    if (this.session) return;
+    const snapshot = await this.deps.store.readSnapshot(this.slot);
+    if (snapshot) {
+      const header = this.deps.pendingLog.readHeader();
+      const baseVersion = header?.baseVersion ?? initialVersion;
+      const session = this.deps.bundle.openSession(decoder.decode(snapshot), this.deps.projectId, baseVersion);
+      const records = this.deps.pendingLog.readAll();
+      if (records.length > 0) {
+        const ops = records.map((r) => JSON.parse(decoder.decode(r)) as unknown);
+        session.recordAll(JSON.stringify(ops)); // replay: apply + re-log onto the base snapshot
+      }
+      this.session = session;
+    } else {
+      if (initialBase === undefined) {
+        throw new Error(`no snapshot for project ${this.deps.projectId} and no initialBase to open from`);
+      }
+      this.session = this.deps.bundle.openSession(JSON.stringify(initialBase), this.deps.projectId, initialVersion);
+      await this.deps.store.writeSnapshot(this.slot, encoder.encode(JSON.stringify(initialBase)));
+      this.deps.pendingLog.writeHeader(this.header(initialVersion));
+    }
+  }
+
+  /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
+  async record(ops: unknown[]): Promise<void> {
+    const session = this.require();
+    session.recordAll(JSON.stringify(ops));
+    for (const op of ops) {
+      this.deps.pendingLog.append(encoder.encode(JSON.stringify(op)));
+    }
+    this.deps.pendingLog.writeHeader(this.header(session.baseVersion()));
+  }
+
+  /**
+   * Pulls the server's changes and reconciles them against local pending edits (spec §7.2). Fetches the head and the
+   * incoming span, reconciles in the session under `policy`, and — on a successful merge — flushes the new base-state
+   * snapshot and rewrites the pending log to the rebased edits. An abort leaves the persisted state untouched.
+   */
+  async update(policy: string): Promise<UpdateOutcome> {
+    const session = this.require();
+    const base = session.baseVersion();
+    const head = await this.deps.endpoint.headOf(this.deps.projectId, this.branch);
+    if (head === base) {
+      return { status: "UP_TO_DATE", version: base };
+    }
+    const incoming = await this.deps.endpoint.getChanges(this.deps.projectId, base, head);
+    const out = JSON.parse(session.applyIncoming(JSON.stringify(incoming), policy, head)) as MergeOutput;
+    if (out.status === "MERGED") {
+      await this.flush(head);
+    }
+    return { version: head, ...out };
+  }
+
+  /**
+   * Sends the pending edits to the server and, on success, confirms the commit locally (spec §7.1): advances the base
+   * version, clears the pending log, and flushes the new snapshot. Returns `NOTHING_TO_COMMIT` when the workspace is
+   * clean.
+   */
+  async commit(message: string): Promise<CommitOutcome> {
+    const session = this.require();
+    const base = session.baseVersion();
+    if (!session.hasPending()) {
+      return { status: "NOTHING_TO_COMMIT", version: base };
+    }
+    const operations = JSON.parse(session.pending()) as unknown;
+    const log = { author: this.author, message };
+    const receipt = await this.deps.endpoint.commit(this.deps.projectId, this.branch, base, { operations, logMessage: log }, log);
+    session.markCommitted(receipt.version);
+    await this.flush(receipt.version);
+    return { status: "COMMITTED", version: receipt.version };
+  }
+
+  /** The current working project (base snapshot + pending applied), as a structured value. */
+  project(): unknown {
+    return JSON.parse(this.require().project());
+  }
+
+  /** The uncommitted local operations, as a structured value. */
+  pending(): unknown {
+    return JSON.parse(this.require().pending());
+  }
+
+  /** The base version the workspace is anchored at. */
+  baseVersion(): string {
+    return this.require().baseVersion();
+  }
+
+  /** Whether the workspace has uncommitted local edits. */
+  hasPending(): boolean {
+    return this.require().hasPending();
+  }
+
+  /** Flushes the base-state snapshot and rewrites the pending log to the session's current pending edits. */
+  private async flush(baseVersion: string): Promise<void> {
+    const session = this.require();
+    await this.deps.store.writeSnapshot(this.slot, encoder.encode(session.baseProject()));
+    this.deps.pendingLog.clear();
+    for (const op of JSON.parse(session.pending()) as unknown[]) {
+      this.deps.pendingLog.append(encoder.encode(JSON.stringify(op)));
+    }
+    this.deps.pendingLog.writeHeader(this.header(baseVersion));
+  }
+
+  private header(baseVersion: string): PendingLogHeader {
+    return { projectId: this.deps.projectId, baseVersion, commitToken: null };
+  }
+
+  private require(): WorkspaceSession {
+    if (!this.session) throw new Error("workspace not opened — call open() first");
+    return this.session;
+  }
+}
+
+/** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "record", "update", "commit"];
+
+/**
+ * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
+ * dispatches to — `open` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS}, run under
+ * the per-workspace write lock) plus the `project` / `pending` / `baseVersion` / `hasPending` reads. This is the surface
+ * the main thread's `WorkspaceClient` calls; the host drives the async stores + transport behind each verb.
+ */
+export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
+  return {
+    open: (initialBase?: unknown, initialVersion?: unknown): Promise<void> =>
+      host.open(initialBase, initialVersion === undefined ? undefined : String(initialVersion)),
+    record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
+    update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
+    commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
+    project: (): unknown => host.project(),
+    pending: (): unknown => host.pending(),
+    baseVersion: (): string => host.baseVersion(),
+    hasPending: (): boolean => host.hasPending(),
+  };
+}

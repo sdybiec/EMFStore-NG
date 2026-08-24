@@ -45,10 +45,14 @@ export interface WorkspaceSession {
   project(): string;
   /** The current pending (uncommitted local) operations, in WireCodec JSON. */
   pending(): string;
+  /** The committed base-version state (pending unwound), in WireCodec JSON — what the host persists as the snapshot. */
+  baseProject(): string;
   /** The base version the workspace is anchored at. */
   baseVersion(): string;
   /** Whether the workspace has uncommitted local edits. */
   hasPending(): boolean;
+  /** Confirm a server commit: drop pending edits and advance the base version to the committed one. */
+  markCommitted(newVersion: string): void;
   /** Discard uncommitted edits, restoring the workspace to its base version. */
   revert(): void;
 }
