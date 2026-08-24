@@ -188,9 +188,7 @@ class MergeParityFixtures {
         if (write) {
             Files.createDirectories(dir);
         }
-        List<String> names = new ArrayList<>();
         for (Scenario scenario : scenarios()) {
-            names.add(scenario.name());
             String json = Json.write(buildFixture(scenario));
             Path file = dir.resolve(scenario.name() + ".json");
             if (write) {
@@ -201,14 +199,6 @@ class MergeParityFixtures {
                 assertEquals(json, Files.readString(file).strip(),
                     "golden fixture " + scenario.name() + " is stale — regenerate with -Dvellum.parity.write=true");
             }
-        }
-        Path index = dir.resolve("index.json");
-        String indexJson = Json.write(names);
-        if (write) {
-            Files.writeString(index, indexJson + "\n");
-        } else {
-            assertEquals(indexJson, Files.readString(index).strip(),
-                "parity fixture index is stale — regenerate with -Dvellum.parity.write=true");
         }
     }
 

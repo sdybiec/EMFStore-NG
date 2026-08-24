@@ -12,21 +12,24 @@ import {
 
 const FIXTURE_DIR = fileURLToPath(new URL("../parity/merge/", import.meta.url));
 
+/** The corpus is the directory of `*.json` fixtures — several Java generators contribute to it independently. */
+function fixtureNames(): string[] {
+  return readdirSync(FIXTURE_DIR)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.replace(/\.json$/, ""))
+    .sort();
+}
+
 function loadFixtures(): MergeFixture[] {
-  const index = JSON.parse(readFileSync(`${FIXTURE_DIR}index.json`, "utf8")) as string[];
-  return index.map((name) => JSON.parse(readFileSync(`${FIXTURE_DIR}${name}.json`, "utf8")) as MergeFixture);
+  return fixtureNames().map((name) => JSON.parse(readFileSync(`${FIXTURE_DIR}${name}.json`, "utf8")) as MergeFixture);
 }
 
 const fixtures = loadFixtures();
 
 describe("merge parity fixtures (golden corpus)", () => {
-  it("the index lists every fixture file (and vice versa)", () => {
-    const onDisk = readdirSync(FIXTURE_DIR)
-      .filter((f) => f.endsWith(".json") && f !== "index.json")
-      .map((f) => f.replace(/\.json$/, ""))
-      .sort();
-    expect(fixtures.map((f) => f.name).sort()).toEqual(onDisk);
+  it("loads a non-empty corpus whose fixture names match their files", () => {
     expect(fixtures.length).toBeGreaterThan(0);
+    expect(fixtures.map((f) => f.name).sort()).toEqual(fixtureNames());
   });
 
   it("every fixture is well-formed (scenario inputs + a byte-exact expected result)", () => {
