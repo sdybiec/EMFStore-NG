@@ -175,6 +175,47 @@ flow. *Exit:* a documented, published SDK a third party can adopt.
 If a full-fidelity desktop-web app is wanted sooner, package `WorkspaceSdk` as a Tauri/Electron sidecar (Option D) and
 point `@vellum/client` at localhost — reusing the phase-1 API with zero engine port.
 
+## Phase progress
+
+- **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
+  single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
+  for `GET /projects/{id}/events` (0.3); presence-WebSocket ticket auth + anti-CSWSH `Origin` allowlist (0.4). A
+  browser `fetch`/`EventSource`/`WebSocket` can authenticate cross-origin without setting a custom header.
+- **Phase 1 — done.** `@vellum/client` (`vellum-client-web/`), a framework-neutral TypeScript client over the
+  dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
+  contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
+  mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
+- **Phase 2 — in progress.**
+  - **2.1 — done.** The `WorkspaceStore` seam key is now an opaque `String` (`ProjectSpaceHandle.stateKey`), not a
+    `java.nio.file.Path`, so the seam carries no filesystem type. `FilesystemWorkspaceStore` is the sole place the key
+    becomes a real `Path`; the on-disk registry format is unchanged. This is the concrete `Path`-seam refactor phase 2
+    calls for, landed ahead of the transpile so the engine compiles seam-clean.
+
+### Phase 2 transpile plan (remaining)
+
+The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
+rather than one leap:
+
+1. **The second seam — `ProjectSpace` durability.** Beyond the store key (2.1), `ProjectSpace` persists its
+   crash-recoverable pending-op log via `enableDurability(Path)` / `recover(Path)` over `DurablePendingLog` + `Header`
+   (real `Files`/channel I/O). This is the browser's "durable pending-op log equivalent." Extract a portable
+   `PendingLog` abstraction: the filesystem `DurablePendingLog` is one impl; an IndexedDB/OPFS-backed log is the
+   browser impl. Until then the offline engine cannot persist edits in the browser.
+2. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
+   methods) gets a browser implementation over `fetch`, reusing the phase-1 wire code paths.
+3. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
+   community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. A dedicated
+   `vellum-engine-web` module owns the transpile of `repository-core` + the browser-relevant subset of
+   `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld`, excluding `server/*`/`net/*`/
+   `realtime/*`. Bundle size is budgeted and measured here; Option B (native TS port) stays the documented fallback if
+   it proves unacceptable.
+4. **Runtime.** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per workspace across
+   tabs. The worker exposes the `WorkspaceSdk`-shaped API to the main thread; `@vellum/client` gains an offline mode
+   that drives the worker instead of the network directly.
+5. **Parity gate.** The exit bar is unchanged: the transpiled engine passes the conformance TCK **plus a
+   merge-algebra fixture suite** proving byte-for-byte agreement with the server-validated Java merge — the property
+   that makes transpilation (Option C) worth its cost over a hand-written port.
+
 ## References
 
 - ADR 0004 / 0006 / 0011 / 0012 / 0014 (above) — the seams, offline-first runtime, façade, model family, and neutral
@@ -182,5 +223,8 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 - `repository-clientkit-jsonld` — the EMF-free browser model layer (`JsonLdDocument`, Rubric).
 - `repository-clientkit-testkit` — the conformance contracts used as the browser parity gate.
 - `repository-core/.../api/RepositoryEndpoint.java`, `repository-client/.../workspace/WorkspaceStore.java` — the two
-  seams a browser implements.
+  seams a browser implements; the latter's key is now the opaque `String` `ProjectSpaceHandle.stateKey` (phase 2.1).
+- `repository-client/.../client/ProjectSpace.java` — the crash-recoverable pending-op log (`enableDurability`/`recover`),
+  the second seam a browser reimplements over IndexedDB/OPFS (phase 2, remaining).
+- `vellum-client-web/` — the phase-1 `@vellum/client` TypeScript SDK.
 - `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
