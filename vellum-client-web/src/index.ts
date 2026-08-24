@@ -35,6 +35,17 @@ export { endpointFromWorker, loopback } from "./runtime/protocol.js";
 export type { MessageEndpoint, WorkerLike, RpcRequest, RpcResponse } from "./runtime/protocol.js";
 export { withWorkspaceWriteLock, workspaceWriteLockName } from "./runtime/locks.js";
 export type { LockManagerLike } from "./runtime/locks.js";
+export {
+  createMergeCoreEngine,
+  mergeCoreEngineUnderTest,
+  mergeWith,
+  resolveMergeCoreBundle,
+  MERGE_CORE_NAMESPACE,
+  MERGE_CORE_MUTATING_METHODS,
+} from "./runtime/engine.js";
+export type { MergeCoreBundle, GoogRuntime } from "./runtime/engine.js";
+export { startMergeCoreWorker } from "./runtime/worker.js";
+export type { MergeCoreWorkerOptions } from "./runtime/worker.js";
 export { runMergeParity, assertParity, jsonEqual } from "./parity/runner.js";
 export type {
   MergeFixture,

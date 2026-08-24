@@ -1,9 +1,10 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
 - **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
-  desktop sidecar host; phase 2's offline engine now transpiles and its **merge-algebra parity gate runs green against
-  the transpiled engine** (12/12), leaving only the Web-Worker seam wiring; phase 5's native packaging remains gated on
-  the Tauri/Electron toolchain — see Phase progress)
+  desktop sidecar host; phase 2's offline engine now transpiles, its **merge-algebra parity gate runs green against the
+  transpiled engine** (12/12), and that engine is **wired into the Web Worker runtime** (merge served over the main↔worker
+  RPC under the write lock); phase 5's native packaging remains gated on the Tauri/Electron toolchain — see Phase
+  progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
@@ -195,8 +196,9 @@ JRE-emulation gap the link surfaced (the KIE JRE does not emulate `java.time.Ins
 `java.util.concurrent.CopyOnWriteArrayList` / `java.io` streams) is **closed** with `…web.emu` browser emulations
 swapped in by a build-time token replace plus `@GwtIncompatible` on the host-only members. **The merge-algebra parity
 gate (2.8) runs the 12 golden fixtures through the transpiled `MergeCoreBundle.mergeJson` and all 12 agree with the Java
-`Merger` byte-for-byte** — see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron binary). The
-per-phase detail follows.
+`Merger` byte-for-byte; the engine is now wired into the Web Worker runtime (2.7 — `merge` served over the main↔worker
+RPC under the per-workspace write lock).** See 2.6/2.7) and **native desktop packaging** (to ship phase 5's
+Tauri/Electron binary). The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -257,8 +259,10 @@ per-phase detail follows.
     *optimized* output tree-shakes the unreferenced entry — the runnable gate therefore loads the **`BUNDLE_JAR`** output
     (every class kept; `vellum.MergeCoreBundle` registered as a `goog.module`) into a Node `vm` and calls
     `MergeCoreBundle.mergeJson(base, local, incoming, policy)`, which mirrors `MergeParityFixtures.buildFixture` exactly.
-    **The parity gate now runs and is green (2.8): 12/12 fixtures agree with the Java `Merger`.** The remaining step is
-    wiring `VellumEngine`'s seam bridges onto the bundle in the Web Worker.
+    **The parity gate now runs and is green (2.8): 12/12 fixtures agree with the Java `Merger`.** The bundle is also
+    **wired into the Web Worker runtime (2.7):** `createMergeCoreEngine` adapts it to the host's `EngineHost` and
+    `startMergeCoreWorker` serves `merge` over the main↔worker RPC under the write lock — proven by
+    `run-parity-worker.mjs` (all 12 fixtures agree through the RPC boundary).
   - **2.6 (scaffold) — transpiled against the real core; language wall cleared (`vellum-engine-web`, opt-in `web-engine` profile).**
     The J2CL transpile module: pom (KIE `j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop
     entry (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge).
@@ -270,10 +274,18 @@ per-phase detail follows.
     errors / 11 files: mostly host/crypto/logging classes to `excludedPaths`, plus ~5 real gaps — `Stream.toList()` and one
     `String.format`). So 2.6's remaining work is a *bounded, ordinary* J2CL port, not a language barrier — see the module
     [README](../../vellum-engine-web/README.md#first-transpile--findings) and the transpile plan below.
-  - **2.7 — sketched (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks runtime: `WorkspaceClient` (the
-    main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the workspace write lock on
-    mutating methods), and `withWorkspaceWriteLock` over `navigator.locks` — real and tested through an in-memory
-    loopback channel, with the engine as an injected `EngineHost` the transpiled `VellumEngine` will fill.
+  - **2.7 — built and wired to the transpiled engine (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks
+    runtime: `WorkspaceClient` (the main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the
+    workspace write lock on mutating methods), and `withWorkspaceWriteLock` over `navigator.locks`. The injected
+    `EngineHost` is now **filled by the transpiled engine**: `engine.ts` (`createMergeCoreEngine` /
+    `resolveMergeCoreBundle`) adapts `vellum.MergeCoreBundle` to the host's by-name table, marshalling the `WireCodec`
+    JSON across the boundary, and `worker.ts` (`startMergeCoreWorker`) serves it with `merge` under the write lock (real
+    worker entry: `importScripts('mergecore.js')` → `startMergeCoreWorker({ endpoint: endpointFromWorker(self), bundle:
+    resolveMergeCoreBundle(self.goog) })`). Proven both ways: the client-web vitest suite runs the real runtime over a
+    faithful fake bundle (`test/engine.test.ts`), and `vellum-engine-mergecore/parity/run-parity-worker.mjs` drives the
+    **real transpiled engine** through the RPC channel under the write lock — 12/12 fixtures agree, each merged while
+    holding `vellum:writer:parity`. Broadening the verb set (the `ProjectSpace`/`SynchronizationController` sync loop) and
+    driving the async `WorkspaceStore`/`RepositoryEndpoint` stores inside the host are the next increments.
   - **2.8 — corpus + harness done (the parity gate).** The golden fixtures under `vellum-client-web/parity/merge/` are
     generated by the real Java `Merger` and serialized with `WireCodec` — each is a merge scenario plus its byte-exact
     result. Two generators contribute to the directory (directory-as-truth): `repository-core`'s `MergeParityFixtures`
@@ -288,8 +300,10 @@ per-phase detail follows.
     through the real transpiled `Merger` via `MergeCoreBundle.mergeJson` — 12/12 agree with the Java goldens, so the
     merge algebra is byte-for-byte identical in the browser engine. Phase 2's parity gate has gone green.
 
-  *The 2.3/2.4/2.5 browser stores, the 2.7 runtime, and the 2.8 parity harness add 85 vitest cases (all green); the two
-  Java fixture generators add 4 more tests over a 12-fixture corpus; the default `mvn` reactor is unaffected by 2.6.*
+  *The 2.3/2.4/2.5 browser stores, the 2.7 runtime (including the transpiled-engine adapter), and the 2.8 parity harness
+  bring `@vellum/client` to 105 vitest cases (all green); the two Java fixture generators add 4 more tests over a
+  12-fixture corpus, replayed through the transpiled engine by two Node harnesses (direct + worker runtime); the default
+  `mvn` reactor is unaffected by 2.6.*
 - **Phase 3 — consumption layer done; engine/UI wiring remains.** The browser realtime *transports* landed in phase 1
   (`@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket,
   phases 0.2–0.4). Phase 3 adds the **consumption** layer in `vellum-client-web/src/realtime`:
@@ -421,13 +435,20 @@ remains is wiring the transpiled bundle into the slice-5 Web-Worker runtime so t
    `String.format` — `java.time.Instant`, `java.util.UUID`, `java.util.concurrent.CopyOnWriteArrayList`, the binary
    `java.io` stream codec — are closed with `…web.emu` browser emulations (token-swapped into the copy) plus
    `@GwtIncompatible` on host-only members. See the [module README](../../vellum-engine-mergecore/README.md).
-5. **Runtime. (sketched, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per
-   workspace across tabs. The runtime sketch is in `vellum-client-web/src/runtime`: `WorkspaceClient` (the main-thread
-   Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace write lock on mutating methods), and
-   `withWorkspaceWriteLock` over `navigator.locks`. It is real and tested through an in-memory loopback channel; the
-   `EngineHost` is the injected `WorkspaceSdk`-shaped surface the transpiled `VellumEngine` will implement, and the
-   async stores are driven inside the host around the synchronous engine. Completing it — the real worker entry over the
-   transpiled engine, and the full typed client verb set — follows the first transpile.
+5. **Runtime. (built + wired to the transpiled engine, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web
+   Locks** enforce one writer per workspace across tabs. The runtime is in `vellum-client-web/src/runtime`:
+   `WorkspaceClient` (the main-thread Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace
+   write lock on mutating methods), and `withWorkspaceWriteLock` over `navigator.locks`. The `EngineHost` is now
+   **filled by the transpiled engine**: `engine.ts` (`createMergeCoreEngine` / `resolveMergeCoreBundle`) adapts the
+   transpiled `vellum.MergeCoreBundle` to the host's by-name method table, marshalling the `WireCodec` JSON across the
+   boundary, and `worker.ts` (`startMergeCoreWorker`) serves it with `merge` under the write lock. The real worker entry
+   is `importScripts('mergecore.js')` → `startMergeCoreWorker({ endpoint: endpointFromWorker(self), bundle:
+   resolveMergeCoreBundle(self.goog) })`. This is proven end to end: the client-web vitest suite runs the real runtime
+   over a faithful fake bundle, and `vellum-engine-mergecore/parity/run-parity-worker.mjs` drives the **real transpiled
+   engine** through the main↔worker RPC channel under the write lock — all 12 golden fixtures agree, each merged behind
+   the boundary while holding `vellum:writer:parity`. What remains is broadening the verb set beyond `merge` /
+   `maxSeverity` as the bundle exposes the `ProjectSpace` / `SynchronizationController` sync loop, and driving the async
+   `WorkspaceStore` / `RepositoryEndpoint` stores inside the host around the synchronous engine.
 6. **Parity gate. (green against the transpiled engine, 2.8)** The exit bar is unchanged: the transpiled engine proves
    byte-for-byte agreement with the server-validated Java merge — the property that makes transpilation (Option C) worth
    its cost over a hand-written port. The **merge-algebra corpus and its runner exist**: `MergeParityFixtures` (Java)
