@@ -1,6 +1,7 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
-- **Status:** Accepted — implemented (phases 0–1; phase 2 in progress, see Phase progress)
+- **Status:** Accepted — implemented (phases 0–1, plus every framework-independent piece of phases 3–4; phase 2's
+  offline engine remains gated on the J2CL transpile — see Phase progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
@@ -242,7 +243,8 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
   What remains is wiring these into the transpiled engine's `update` (auto-update) and a framework adapter's presence
   UI — both follow the first transpile (2.6) and the runtime (2.7).
-- **Phase 4 — started: React adapter done.** `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
+- **Phase 4 — the framework-independent pieces are done; only the engine-gated façade stubs remain.** The React
+  adapter, the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
   `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
