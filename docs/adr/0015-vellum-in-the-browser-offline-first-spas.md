@@ -1,0 +1,186 @@
+# ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
+
+- **Status:** Proposed
+- **Date:** 2026-08-24
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
+  [ADR 0006](0006-offline-first-client-architecture.md) (the offline-first runtime a browser must reproduce),
+  [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) and
+  [ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md) (the EMF-free JSON-LD / Rubric model family the web rides),
+  [ADR 0011](0011-headless-vellum-sdk.md) (the headless `WorkspaceSdk` façade a web SDK mirrors),
+  [ADR 0014](0014-metamodel-neutral-model-content-type.md) (the metamodel-neutral content-type that keeps the server
+  agnostic about the browser's models).
+
+---
+
+## Context
+
+Vellum ships two consumers today — the Eclipse RCP **Vellum Workbench** and the headless CLI — both in Java. We want
+developers to build **offline-first single-page applications** (JS/TS in the browser) on Vellum: connect, share,
+checkout, edit, commit, update, detect/resolve conflicts, and react to live events, with **local reads and writes that
+work with no network** and reconcile on reconnect — the same value proposition ADR 0006 gives the desktop.
+
+The client tier was, largely by prior design, already shaped for this (verified against the code):
+
+- **`repository-clientkit` is dependency-light and portable.** Its only runtime dependency is `repository-client`; it
+  uses **no reflection and no third-party libraries**, only `java.time` and collections. Its filesystem and threading
+  use is quarantined in three areas a browser does not port verbatim — `server/*` (local-server launch, N/A remotely),
+  `net/*` (connectivity/truststore, native in a browser), and `realtime/*` (background pollers, replaced by browser
+  `EventSource`/`WebSocket`).
+- **Persistence is already a seam.** `WorkspaceView` delegates to a `WorkspaceLocator` over the
+  **`WorkspaceStore` SPI**; `FilesystemWorkspaceStore` is merely the default. A browser supplies an IndexedDB/OPFS
+  implementation and constructs `new WorkspaceLocator(store)`.
+- **Transport is already a seam.** The sync layer talks to the neutral **`RepositoryEndpoint`** interface (5 methods);
+  `RepositoryHttpClient` is one implementation over `java.net.http`, and `RemoteEndpointProvider` already lets a second
+  protocol (Hessian) plug in. The wire format is Vellum's own **dependency-free JSON** (`transport/Json.java`), a small,
+  well-defined contract rather than Java serialization.
+- **An EMF-free model layer exists.** `repository-clientkit-jsonld` (`JsonLdDocument`, the Rubric family) has **zero
+  EMF/Ecore and zero third-party** imports — `java.util`/regex/charset only. This is the natural browser model
+  representation; ADR 0014's content-type lets the server carry it agnostically.
+- **A parity harness exists.** The `repository-clientkit-testkit` conformance contracts
+  (`RepositoryGatewayContract`, `AclGatewayContract`, `HistoryGatewayContract`, `BlobTransportContract`,
+  `FileNodeStoreContract`) already pin an in-memory fake and the production HTTP binding to identical behaviour.
+- **A façade exists.** ADR 0011's `WorkspaceSdk` (`open → addServer → login → share/checkout → use →
+  edit/commit/update/resolve`) is the metamodel-agnostic API a web SDK should mirror.
+
+So this is **not** a "rewrite the client" decision. The offline-first algebra, the model layer, and the seams are
+reusable; what is missing is (a) two pieces of server *browser-readiness*, (b) browser implementations of the two seams
+plus realtime, and (c) a decision about **where the offline-first engine runs in the browser and how its merge stays
+byte-for-byte identical to the server-validated Java client** — parity being the single highest-risk property, because a
+divergent browser merge means silent lost updates or corruption, not a visible error.
+
+Two server-side facts block any browser client and must be fixed first:
+
+1. **No CORS.** `RepositoryHttpServer` sets no `Access-Control-*` headers and does not handle `OPTIONS` preflight, so a
+   cross-origin SPA cannot call it. The fix is templated in-repo — `AdminHttpServer` and `EditViewHttpServer` already do
+   CORS + OPTIONS correctly.
+2. **Header-only realtime auth.** SSE (`GET /projects/{id}/events`) and the presence WebSocket carry the session in the
+   `X-Session-Id` **header**, but browser `EventSource` and `WebSocket` cannot set request headers. The server must also
+   accept the session for those two channels via a query parameter or cookie.
+
+## Decision
+
+**Bring Vellum to single-page apps as a framework-neutral browser client tier that rides the JSON-LD/Rubric model
+family, reuses the existing offline-first engine rather than re-deriving it, and is gated for merge parity by the
+conformance TCK — delivered in phases, with an online-mostly baseline shipped first and offline-first layered on after.**
+
+Concretely:
+
+1. **Make the server browser-ready** (CORS + a non-header session path for SSE/WebSocket) — a prerequisite for every
+   option, small and low-risk.
+2. **Ship an online-mostly baseline SDK, `@vellum/client`** — a hand-written TypeScript client over the existing
+   dependency-free JSON HTTP surface, with a service worker for read caching. This unblocks SPA developers immediately
+   and is useful on its own.
+3. **Reuse the existing engine for offline-first by transpiling the Java client tier** (`repository-core` +
+   `repository-clientkit` + `repository-clientkit-jsonld`) to JS/Wasm via **J2CL**, supplying browser implementations of
+   the `WorkspaceStore` (IndexedDB/OPFS) and `RepositoryEndpoint` (`fetch`) seams and running the engine in a **Web
+   Worker**. This is chosen over a hand-written TypeScript merge implementation because **parity is guaranteed by
+   construction** — the browser runs the same, server-validated merge code as the RCP/CLI clients. A native TypeScript
+   port (Option B) remains the documented fallback if bundle size proves unacceptable, but only behind the TCK plus a
+   merge-algebra fixture suite.
+4. **Ride the JSON-LD/Rubric family** (`repository-clientkit-jsonld`) as the browser model representation — no Ecore in
+   the browser. The **server stays metamodel-agnostic and ACL-authoritative** (never trust the client), preserving the
+   invariants of ADR 0014 and ADR 0002.
+5. **Keep a framework-neutral core with thin per-framework adapters**, mirroring the RCP "headless kit + thin UI"
+   split and the `WorkspaceSdk` API shape, so the web SDK's mental model transfers from the existing docs.
+
+The pivotal scoping input that selects the depth of this work: whether "SPA" means a **pure browser app** served from a
+URL (phases 0–2 as written) or a **web-tech desktop app** (Tauri/Electron), for which Option D below is a faster
+full-fidelity route; and how strict offline-first is (online-mostly may stop at phase 1). This ADR commits to the
+browser path and treats Option D as an acknowledged alternative for the desktop case.
+
+## Options considered
+
+### A. Thin online-only TS client over the HTTP API
+Hand-write a TypeScript client for the existing REST/SSE surface, plus a service-worker read cache. **Pro:** smallest
+effort; no merge logic to port; unblocks developers now. **Con:** *not* offline-first — no local operation log, merge, or
+outbox; writes need connectivity. Adopted as the **phase-1 baseline**, not the destination.
+
+### B. Native TypeScript reimplementation of the client-kit
+Port the operation model, change packages, sync engine, merge/reconciliation, and conflict policy to TS; persist to
+IndexedDB/OPFS. **Pro:** best web ergonomics, smallest bundle, idiomatic. **Con:** **parity risk** — two independent
+implementations of subtle CRDT/merge semantics drift; the gateway TCK contracts help but do not fully cover the merge
+algebra, so lost-update/corruption risk persists. Kept as a **documented fallback** behind the TCK + merge fixtures.
+
+### C. Transpile the Java client tier to JS/Wasm (J2CL) — **chosen for the engine**
+Compile `repository-core` + `repository-clientkit` + `repository-clientkit-jsonld` and inject browser seam
+implementations. **Pro:** merge/protocol **parity guaranteed by construction**; reuses the crown-jewel logic; the
+clientkit was deliberately built for it (Eclipse-free, no reflection, no third-party, seam-based). **Con:** toolchain
+investment; bundle weight (J2CL is Closure-optimized/smaller but stricter than TeaVM); the `java.nio.file.Path` used as
+an opaque key in `WorkspaceStore`/`WorkspaceSdk.open(Path)` needs transpiler emulation or a small refactor to a string
+key; `realtime/*` threading is excluded and reimplemented over native `EventSource`/`WebSocket`.
+
+### D. Web-tech desktop app hosting the headless SDK as a sidecar
+A Tauri/Electron shell whose web UI calls a bundled JVM (or GraalVM native-image) running `WorkspaceSdk` over localhost.
+**Pro:** full fidelity, near-zero client-logic port. **Con:** not a *browser* SPA — ships a binary. The right answer only
+if "SPA" means a web-tech desktop app.
+
+## Consequences
+
+**Positive.**
+- Developers get an offline-first Vellum client at a URL, in the language of the web, reusing the exact merge semantics
+  the desktop and CLI already trust.
+- The JSON-LD/Rubric family finally has a first-class consumer; the server's metamodel-agnostic and ACL-authoritative
+  invariants extend to the browser unchanged.
+- The seams (`WorkspaceStore`, `RepositoryEndpoint`, gateways) and the TCK were the enabling investments; this ADR
+  spends them rather than adding parallel abstractions.
+
+**Negative / costs.**
+- A J2CL toolchain and a Web-Worker-first architecture are new build and runtime surfaces to own; bundle size must be
+  budgeted and measured.
+- The `java.nio.file.Path` seam coupling (in `WorkspaceStore` and `WorkspaceSdk.open`) needs an opaque-key refactor or
+  emulation; some later-phase `WorkspaceSdk` methods are still ADR 0011 stubs and must be finished.
+- Realtime reconnect/backoff, hand-rolled on daemon threads today, is rewritten over browser primitives — a divergence
+  in behaviour to test.
+- The server changes (CORS, cookie/query session for realtime) widen its browser attack surface; they must ship with
+  CSRF protection, short-lived tokens, and unchanged server-side ACL enforcement.
+
+**Neutral.**
+- The online-only baseline (phase 1) may satisfy some consumers indefinitely; offline-first (phases 2–3) is opt-in depth.
+- Option B stays viable; the TCK makes switching engines a measurable, not a leap-of-faith, decision.
+
+## Implementation phases
+
+**Phase 0 — Server browser-readiness (prerequisite).**
+Add CORS + `OPTIONS` preflight to `RepositoryHttpServer` (allowing `X-Session-Id`, `Content-Type`, correlation headers),
+mirroring `AdminHttpServer`/`EditViewHttpServer`. Add a non-header session path (query param and/or cookie) for
+`GET /projects/{id}/events` and the presence WebSocket. Ship with CSRF protection and short-lived/refreshable tokens.
+*Exit:* a browser `fetch`, `EventSource`, and `WebSocket` can authenticate against a dev server cross-origin.
+
+**Phase 1 — `@vellum/client` online baseline.**
+A hand-written TypeScript client over the dependency-free JSON HTTP surface (login, projects/catalog, share, checkout,
+commit, update, history, ACL), plus a service-worker read cache. API shaped to mirror `WorkspaceSdk`. Published to npm,
+versioned against the server protocol with a version handshake. *Exit:* an SPA can drive the full online flow; TCK
+gateway contracts translated to a JS runner (or run against a live server) pass.
+
+**Phase 2 — Offline-first engine (J2CL) in a Web Worker.**
+Transpile `repository-core` + `repository-clientkit` + `repository-clientkit-jsonld`; exclude `server/*`/`net/*`/
+`realtime/*`. Implement `WorkspaceStore` over IndexedDB/OPFS (with a durable pending-op log equivalent) and
+`RepositoryEndpoint` over `fetch`; refactor the `Path` seam key to an opaque string. Run sync/merge/persistence in a Web
+Worker; add multi-tab coordination (Web Locks — one writer per workspace). *Exit:* offline edit → reconnect → reconcile
+works in the browser and **passes the conformance TCK plus a merge-algebra fixture suite proving byte-for-byte agreement
+with the Java client.**
+
+**Phase 3 — Realtime + presence.**
+Consume version events over native `EventSource` and presence over native `WebSocket`, with reconnect/backoff rewritten
+for the browser and the phase-0 non-header auth. Wire the "also here" presence decoration. *Exit:* a second browser
+client auto-updates and shows presence live.
+
+**Phase 4 — Framework adapters, packaging, docs.**
+Thin `@vellum/react` (and/or Vue/Svelte) bindings over the framework-neutral core; a Rubric-driven example SPA;
+reference docs mirroring the `WorkspaceSdk` surface; finish the outstanding ADR 0011 façade stubs surfaced by the web
+flow. *Exit:* a documented, published SDK a third party can adopt.
+
+**Phase 5 — (Alternative track) web-tech desktop.**
+If a full-fidelity desktop-web app is wanted sooner, package `WorkspaceSdk` as a Tauri/Electron sidecar (Option D) and
+point `@vellum/client` at localhost — reusing the phase-1 API with zero engine port.
+
+## References
+
+- ADR 0004 / 0006 / 0011 / 0012 / 0014 (above) — the seams, offline-first runtime, façade, model family, and neutral
+  content-type this builds on.
+- `repository-clientkit-jsonld` — the EMF-free browser model layer (`JsonLdDocument`, Rubric).
+- `repository-clientkit-testkit` — the conformance contracts used as the browser parity gate.
+- `repository-core/.../api/RepositoryEndpoint.java`, `repository-client/.../workspace/WorkspaceStore.java` — the two
+  seams a browser implements.
+- `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
