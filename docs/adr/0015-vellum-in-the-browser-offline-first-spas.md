@@ -242,8 +242,14 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
   What remains is wiring these into the transpiled engine's `update` (auto-update) and a framework adapter's presence
   UI — both follow the first transpile (2.6) and the runtime (2.7).
-- **Phase 4 — not started.** Framework adapters (`@vellum/react` etc.), a Rubric-driven example SPA, reference docs
-  mirroring the `WorkspaceSdk` surface, and finishing the outstanding ADR 0011 façade stubs the web flow surfaces.
+- **Phase 4 — started: React adapter done.** `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
+  framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
+  `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
+  `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
+  mirroring the RCP "headless kit + thin UI" split. 7 hook tests (jsdom + `@testing-library/react`, fake
+  `EventSource`/`WebSocket`) green. Remaining phase-4 work: a Rubric-driven example SPA, reference docs mirroring the
+  `WorkspaceSdk` surface, and finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on the
+  transpiled engine).
 - **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a
   Tauri/Electron sidecar and point `@vellum/client` at localhost. Independent of phases 2–4; pursued only if a
   full-fidelity desktop-web app is wanted sooner.
