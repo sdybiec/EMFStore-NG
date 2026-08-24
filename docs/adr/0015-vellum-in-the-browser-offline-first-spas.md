@@ -226,8 +226,8 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
     golden fake and catches a corrupting one. Only wiring the transpiled engine (2.6) into `runMergeParity` remains —
     that is the gate that must go green for phase 2 to exit.
 
-  *The 2.3/2.4/2.5 browser stores, the 2.7 runtime, and the 2.8 parity harness add 85 vitest cases (all green); the Java
-  generator adds 2 more; the default `mvn` reactor is unaffected by 2.6.*
+  *The 2.3/2.4/2.5 browser stores, the 2.7 runtime, and the 2.8 parity harness add 85 vitest cases (all green); the two
+  Java fixture generators add 4 more tests over a 12-fixture corpus; the default `mvn` reactor is unaffected by 2.6.*
 - **Phase 3 — not started (transport primitives already exist).** The browser realtime *transports* landed in phase 1:
   `@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket
   (phase 0.2–0.4). What remains is *consuming* them in the engine runtime — auto-update on a version event, and wiring
