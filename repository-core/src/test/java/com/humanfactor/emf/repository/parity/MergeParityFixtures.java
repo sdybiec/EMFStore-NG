@@ -1,0 +1,230 @@
+package com.humanfactor.emf.repository.parity;
+
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
+import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.WireCodec;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * ADR 0015 phase 2 — the merge-algebra <b>parity gate</b>, generator side. Runs the real, server-validated
+ * {@link Merger} over a curated set of merge scenarios and serializes each as a portable JSON fixture (base project,
+ * local ops, incoming ops, and the merged result) via {@link WireCodec}/{@link Json}. Those fixtures are the golden
+ * corpus the browser engine (the J2CL transpile of this same code) must reproduce <b>byte-for-byte</b>: because the
+ * transpiled engine runs this exact merge + WireCodec, agreement is the property that makes the transpile trustworthy.
+ *
+ * <p>The fixtures are committed under {@code vellum-client-web/parity/merge/} and consumed by the JS runner
+ * ({@code vellum-client-web/test/parity.test.ts}). This test keeps them honest: {@link #fixturesMatchCommittedGoldens}
+ * fails if the merger's output drifts from the committed bytes, and regenerates them when run with
+ * {@code -Dvellum.parity.write=true}.
+ */
+class MergeParityFixtures {
+
+    private static final ModelElementId BOOK = ModelElementId.fromString("book");
+    private static final ModelElementId AUTHOR = ModelElementId.fromString("author");
+    private static final ModelElementId LIST = ModelElementId.fromString("list");
+    private static final ModelElementId ITEM = ModelElementId.fromString("item");
+
+    /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
+    private record Scenario(String name, String description, String policy,
+                            Supplier<Project> base,
+                            Supplier<List<AbstractOperation>> local,
+                            Supplier<List<AbstractOperation>> incoming) {}
+
+    private static List<Scenario> scenarios() {
+        return List.of(
+            new Scenario("attribute-independent-merge",
+                "Local edits title, incoming edits a different attribute — a soft merge, no decision.",
+                "PreferLocal",
+                () -> book("orig", 100),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "local")),
+                () -> List.of(new AttributeOperation(BOOK, "pages", 100, 200))),
+
+            new Scenario("attribute-conflict-prefer-local",
+                "Both edit title; PreferLocal keeps the local value and rebases it onto the incoming edit.",
+                "PreferLocal",
+                () -> book("orig", 100),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "local")),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "incoming"))),
+
+            new Scenario("attribute-conflict-prefer-incoming",
+                "Both edit title; PreferIncoming drops the local edit in favor of the incoming value.",
+                "PreferIncoming",
+                () -> book("orig", 100),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "local")),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "incoming"))),
+
+            new Scenario("attribute-conflict-abort",
+                "Both edit title under AbortOnHardConflict — the merge aborts and the workspace is left untouched.",
+                "AbortOnHardConflict",
+                () -> book("orig", 100),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "local")),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "incoming"))),
+
+            new Scenario("multiref-concurrent-add-same-target",
+                "Both add the same target to a unique multi-reference — set-union converges with no hard conflict.",
+                "PreferLocal",
+                MergeParityFixtures::listWithItem,
+                () -> List.of(new MultiReferenceOperation(LIST, "items", true, 0, List.of(ITEM))),
+                () -> List.of(new MultiReferenceOperation(LIST, "items", true, 0, List.of(ITEM)))),
+
+            new Scenario("delete-vs-reference-prefer-incoming",
+                "Local sets a reference to an element the incoming side deletes; PreferIncoming: delete wins, ref rejected.",
+                "PreferIncoming",
+                () -> bookAndAuthor(),
+                () -> List.of(new SingleReferenceOperation(BOOK, "writtenBy", null, AUTHOR)),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true)))
+        );
+    }
+
+    // ---- scenario base builders ------------------------------------------------------------------------------------
+
+    private static Project book(String title, int pages) {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement b = ModelElement.create(BOOK, "Book");
+        b.setAttribute("title", title);
+        b.setAttribute("pages", pages);
+        p.addElement(b);
+        return p;
+    }
+
+    private static Project listWithItem() {
+        InMemoryProject p = new InMemoryProject();
+        p.addElement(ModelElement.create(LIST, "List"));
+        p.addElement(ModelElement.create(ITEM, "Item"));
+        return p;
+    }
+
+    private static Project bookAndAuthor() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement b = ModelElement.create(BOOK, "Book");
+        b.setAttribute("title", "orig");
+        p.addElement(b);
+        p.addElement(ModelElement.create(AUTHOR, "Author"));
+        return p;
+    }
+
+    private static HeadlessMergePolicy policyFor(String name) {
+        return switch (name) {
+            case "PreferLocal" -> new PreferLocalPolicy();
+            case "PreferIncoming" -> new PreferIncomingPolicy();
+            case "AbortOnHardConflict" -> new AbortOnHardConflictPolicy();
+            default -> throw new IllegalArgumentException("unknown policy " + name);
+        };
+    }
+
+    /** Runs one scenario through the real merger and returns the fixture as a neutral JSON structure. */
+    private static Object buildFixture(Scenario scenario) {
+        Project workspace = scenario.base().get().copy();
+        List<AbstractOperation> local = new ArrayList<>(scenario.local().get());
+        List<AbstractOperation> incoming = new ArrayList<>(scenario.incoming().get());
+        for (AbstractOperation op : local) {
+            op.apply(workspace); // the merger expects the workspace already at base + local
+        }
+        MergeResult result = new Merger().merge(workspace, local, incoming, policyFor(scenario.policy()));
+        return Json.obj(
+            "name", scenario.name(),
+            "description", scenario.description(),
+            "policy", scenario.policy(),
+            "base", WireCodec.encodeProject(scenario.base().get()),
+            "local", WireCodec.encodeOps(scenario.local().get()),
+            "incoming", WireCodec.encodeOps(scenario.incoming().get()),
+            "expected", Json.obj(
+                "status", result.status().name(),
+                "decisionCount", result.decisions().size(),
+                "mergedProject", WireCodec.encodeProject(workspace),
+                "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+    }
+
+    // ---- the gate: the fixtures are deterministic, round-trip, and match the committed goldens ----------------------
+
+    @Test void fixturesAreDeterministicAndRoundTrip() {
+        for (Scenario scenario : scenarios()) {
+            String first = Json.write(buildFixture(scenario));
+            String second = Json.write(buildFixture(scenario));
+            assertEquals(first, second, "merge is non-deterministic for " + scenario.name());
+
+            // Every serialized project/op list must survive a WireCodec decode→encode unchanged, so the golden bytes
+            // are a faithful, replayable wire form (the same property the JS runner relies on).
+            Object fixture = buildFixture(scenario);
+            Object expected = ((java.util.Map<?, ?>) fixture).get("expected");
+            Object mergedProject = ((java.util.Map<?, ?>) expected).get("mergedProject");
+            Object mergedPending = ((java.util.Map<?, ?>) expected).get("mergedPending");
+            assertEquals(Json.write(mergedProject),
+                Json.write(WireCodec.encodeProject(WireCodec.decodeProject(reparse(mergedProject)))),
+                "mergedProject does not round-trip for " + scenario.name());
+            assertEquals(Json.write(mergedPending),
+                Json.write(WireCodec.encodeOps(WireCodec.decodeOps(reparse(mergedPending)))),
+                "mergedPending does not round-trip for " + scenario.name());
+        }
+    }
+
+    @Test void fixturesMatchCommittedGoldens() throws IOException {
+        boolean write = Boolean.getBoolean("vellum.parity.write");
+        Path dir = repoRoot().resolve("vellum-client-web").resolve("parity").resolve("merge");
+        if (write) {
+            Files.createDirectories(dir);
+        }
+        List<String> names = new ArrayList<>();
+        for (Scenario scenario : scenarios()) {
+            names.add(scenario.name());
+            String json = Json.write(buildFixture(scenario));
+            Path file = dir.resolve(scenario.name() + ".json");
+            if (write) {
+                Files.writeString(file, json + "\n");
+            } else {
+                assertTrue(Files.exists(file),
+                    "missing golden fixture " + file + " — regenerate with -Dvellum.parity.write=true");
+                assertEquals(json, Files.readString(file).strip(),
+                    "golden fixture " + scenario.name() + " is stale — regenerate with -Dvellum.parity.write=true");
+            }
+        }
+        Path index = dir.resolve("index.json");
+        String indexJson = Json.write(names);
+        if (write) {
+            Files.writeString(index, indexJson + "\n");
+        } else {
+            assertEquals(indexJson, Files.readString(index).strip(),
+                "parity fixture index is stale — regenerate with -Dvellum.parity.write=true");
+        }
+    }
+
+    private static Object reparse(Object neutral) {
+        return Json.parse(Json.write(neutral));
+    }
+
+    /** Locates the reactor root by walking up until the sibling {@code vellum-client-web} package appears. */
+    private static Path repoRoot() {
+        Path p = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        while (p != null && !Files.isDirectory(p.resolve("vellum-client-web"))) {
+            p = p.getParent();
+        }
+        if (p == null) {
+            throw new IllegalStateException("cannot locate the reactor root (no vellum-client-web ancestor)");
+        }
+        return p;
+    }
+}

@@ -29,6 +29,14 @@ export { endpointFromWorker, loopback } from "./runtime/protocol.js";
 export type { MessageEndpoint, WorkerLike, RpcRequest, RpcResponse } from "./runtime/protocol.js";
 export { withWorkspaceWriteLock, workspaceWriteLockName } from "./runtime/locks.js";
 export type { LockManagerLike } from "./runtime/locks.js";
+export { runMergeParity, assertParity, jsonEqual } from "./parity/runner.js";
+export type {
+  MergeFixture,
+  MergeRequest,
+  MergeOutput,
+  MergeEngineUnderTest,
+  ParityResult,
+} from "./parity/runner.js";
 export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
 export {
   VellumError,
