@@ -1,7 +1,7 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
 - **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
-  desktop sidecar host; **phase 2's offline-first client loop is complete end to end** — the merge/sync core transpiles
+  desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete end to end** — the merge/sync core transpiles
   and links, its **merge-algebra parity gate runs green through every runtime layer** (12/12), and the real browser
   worker entry drives it over OPFS/IndexedDB persistence and a `fetch` transport, leaving only real-browser/live-server
   exercise; phase 5's native-packaging recipe is in place (Electron entry, resource resolver, `electron-builder` config,
@@ -185,10 +185,12 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 ## Phase progress
 
-**At a glance.** Every piece that can be built and verified without a new toolchain is done and green: phases 0–1
-(server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below), phase 3
-(realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5's desktop
-sidecar host. **Phase 2's offline-first client loop is now complete end to end:** the earlier `-source 8` language wall
+**At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
+phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
+phase 3 (realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
+(the desktop sidecar host *and* the native-packaging recipe). Only two real-toolchain steps remain across the whole ADR:
+exercising the phase-2 loop in a real browser against a live server, and running the phase-5 installer build. **Phase 2's
+offline-first client loop is now complete end to end:** the earlier `-source 8` language wall
 is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and the real merge core *and* offline-sync
 engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes, including `Merger`,
 `ProjectSpace`, `SynchronizationController`) **transpile to a JS bundle and link under Closure `ADVANCED`** — the
