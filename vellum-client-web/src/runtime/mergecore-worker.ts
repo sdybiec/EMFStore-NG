@@ -1,0 +1,167 @@
+import { IndexedDbWorkspaceStore } from "../workspace/indexeddb.js";
+import { OpfsPendingLogStore } from "../pending/opfs.js";
+import { VellumTransport } from "../transport.js";
+import { RepositoryEndpoint } from "../endpoint.js";
+import type { WorkspaceStore } from "../workspace/store.js";
+import type { PendingLogStore } from "../pending/store.js";
+import { WorkspaceClient } from "./client.js";
+import { endpointFromWorker, type WorkerLike } from "./protocol.js";
+import { resolveMergeCoreBundle, type GoogRuntime, type MergeCoreBundle } from "./engine.js";
+import { WorkspaceHost, type SyncEndpoint } from "./workspace-host.js";
+import { startWorkspaceHostWorker } from "./worker.js";
+
+/**
+ * The real Web Worker entry for the offline-first engine (ADR 0015 phase 2.7): it stands up the transpiled engine with
+ * the **real browser stores** — `IndexedDbWorkspaceStore` (base-state snapshots), `OpfsPendingLogStore` (the durable
+ * edit log, on an OPFS sync handle only reachable inside a worker), and a `RepositoryEndpoint` over `fetch` — behind a
+ * {@link WorkspaceHost}, and serves its SDK verbs over the main↔worker RPC. The orchestration is injectable
+ * ({@link MergeCoreWorkerEnv}) so it is unit-tested with in-memory fakes; {@link defaultWorkerEnv} supplies the real
+ * implementations from a worker global scope.
+ *
+ * <p>The actual worker module (`mergecore.worker.ts`) is two lines: `runMergeCoreWorker(self, defaultWorkerEnv(self))`.
+ * The main thread connects with {@link connectMergeCoreWorker}, which drives the init handshake and returns a
+ * {@link WorkspaceClient} once the worker's stores are open.
+ */
+
+/** The narrow worker global-scope surface this entry uses (a `DedicatedWorkerGlobalScope`, typed structurally). */
+export interface WorkerScope extends WorkerLike {
+  importScripts(...urls: string[]): void;
+  goog?: GoogRuntime;
+  [key: string]: unknown;
+}
+
+/** Configuration the main thread sends to open a workspace in the worker. */
+export interface MergeCoreWorkerConfig {
+  /** URLs of the transpiled goog bundles, in load order (bootstrap, JRE, app) — `importScripts`'d in the worker. */
+  bundleScripts: string[];
+  /** The project whose workspace this worker drives; also scopes the write lock and the default store names. */
+  projectId: string;
+  /** Absolute base URL of the Vellum server. */
+  baseUrl: string;
+  /** The authenticated session id to carry on requests, or null/absent for an unauthenticated (read-only) endpoint. */
+  sessionId?: string | null;
+  /** Defaults to `"main"`. */
+  branch?: string;
+  /** Commit-log author identity; defaults to `"browser"`. */
+  author?: string;
+  /** IndexedDB database name; defaults to `"vellum-workspace"`. */
+  dbName?: string;
+  /** OPFS pending-log name; defaults to `vellum-pending-{projectId}`. */
+  logName?: string;
+}
+
+/** The injectable environment: how the worker loads the bundle, opens its stores, and reaches the server. */
+export interface MergeCoreWorkerEnv {
+  /** Loads the transpiled bundle scripts (real: `importScripts`; a no-op where the bundle is already present). */
+  importBundle(urls: string[]): void;
+  /** Resolves the loaded `vellum.MergeCoreBundle`. */
+  resolveBundle(): MergeCoreBundle;
+  /** Opens the base-state snapshot store. */
+  openWorkspaceStore(dbName: string): Promise<WorkspaceStore>;
+  /** Opens the durable pending-op log. */
+  openPendingLog(name: string): Promise<PendingLogStore>;
+  /** Builds the server transport for the sync loop. */
+  makeEndpoint(baseUrl: string, sessionId: string | null): SyncEndpoint;
+}
+
+/**
+ * Opens the workspace's stores and serves a {@link WorkspaceHost} over `messageEndpoint`. Called once per worker, after
+ * the main thread's init message. Returns the host (for tests); the running SPA reaches it through the RPC channel.
+ */
+export async function bootMergeCoreWorker(
+  config: MergeCoreWorkerConfig,
+  env: MergeCoreWorkerEnv,
+  messageEndpoint: WorkerLike,
+): Promise<WorkspaceHost> {
+  env.importBundle(config.bundleScripts);
+  const bundle = env.resolveBundle();
+  const [store, pendingLog] = await Promise.all([
+    env.openWorkspaceStore(config.dbName ?? "vellum-workspace"),
+    env.openPendingLog(config.logName ?? `vellum-pending-${config.projectId}`),
+  ]);
+  const endpoint = env.makeEndpoint(config.baseUrl, config.sessionId ?? null);
+  const host = new WorkspaceHost({
+    bundle,
+    store,
+    pendingLog,
+    endpoint,
+    projectId: config.projectId,
+    ...(config.branch !== undefined ? { branch: config.branch } : {}),
+    ...(config.author !== undefined ? { author: config.author } : {}),
+  });
+  startWorkspaceHostWorker({ endpoint: endpointFromWorker(messageEndpoint), host, projectId: config.projectId });
+  return host;
+}
+
+/** The message the main thread sends to open a workspace, and the ack the worker posts once its stores are ready. */
+interface InitMessage {
+  type: "init";
+  config: MergeCoreWorkerConfig;
+}
+
+/**
+ * Drives the worker side of the init handshake: on the main thread's `{type:'init', config}` it boots the host (opening
+ * the real stores) and posts `{type:'ready'}`. RPC messages that arrive after `ready` flow to the served host; the
+ * `init` message is ignored by the RPC endpoint (it carries no request id), so the two share one channel cleanly.
+ */
+export function runMergeCoreWorker(scope: WorkerScope, env: MergeCoreWorkerEnv): void {
+  scope.addEventListener("message", (event) => {
+    const message = event.data as Partial<InitMessage> | null;
+    if (message && message.type === "init" && message.config) {
+      void bootMergeCoreWorker(message.config, env, scope).then(
+        () => scope.postMessage({ type: "ready" }),
+        (error: unknown) =>
+          scope.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) }),
+      );
+    }
+  });
+}
+
+/**
+ * The real worker environment from a worker global scope: `importScripts` for the bundle, `resolveMergeCoreBundle` off
+ * `scope.goog`, the real `IndexedDbWorkspaceStore` / `OpfsPendingLogStore`, and a `RepositoryEndpoint` over a
+ * session-scoped `VellumTransport`.
+ */
+export function defaultWorkerEnv(scope: WorkerScope): MergeCoreWorkerEnv {
+  return {
+    importBundle: (urls) => {
+      // Disable Closure's debug loader (no network dep-fetch in a worker) before the bootstrap bundle runs.
+      scope["CLOSURE_NO_DEPS"] = true;
+      scope["CLOSURE_UNCOMPILED_DEFINES"] = { "goog.ENABLE_DEBUG_LOADER": false };
+      scope.importScripts(...urls);
+    },
+    resolveBundle: () => {
+      if (!scope.goog) throw new Error("goog runtime not present after importScripts — check the bundle scripts");
+      return resolveMergeCoreBundle(scope.goog);
+    },
+    openWorkspaceStore: (dbName) => IndexedDbWorkspaceStore.open(dbName),
+    openPendingLog: (name) => OpfsPendingLogStore.open(name),
+    makeEndpoint: (baseUrl, sessionId) => {
+      const transport = new VellumTransport({ baseUrl });
+      transport.setSession(sessionId);
+      return new RepositoryEndpoint(transport);
+    },
+  };
+}
+
+/**
+ * The main-thread counterpart: sends the init config to `worker`, waits for its `ready` ack (the stores are open), and
+ * resolves with a {@link WorkspaceClient} bound to the worker. Rejects if the worker reports an init error.
+ */
+export function connectMergeCoreWorker(worker: WorkerLike, config: MergeCoreWorkerConfig): Promise<WorkspaceClient> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    worker.addEventListener("message", (event) => {
+      if (settled) return;
+      const message = event.data as { type?: string; message?: string } | null;
+      if (message?.type === "ready") {
+        settled = true;
+        resolve(new WorkspaceClient(endpointFromWorker(worker)));
+      } else if (message?.type === "error") {
+        settled = true;
+        reject(new Error(`merge-core worker failed to start: ${message.message ?? "unknown error"}`));
+      }
+    });
+    worker.postMessage({ type: "init", config } satisfies InitMessage);
+  });
+}

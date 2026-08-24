@@ -171,8 +171,14 @@ session with the `WorkspaceStore` (base-state snapshots), `PendingLogStore` (dur
 checkpoints, hoisting the network fetch around the synchronous merge, and recovering the working state on reopen. Proven
 end to end by `run-parity-session.mjs` (sync loop) and `run-parity-store.mjs` (stores + crash recovery + commit). The
 commit change package is the engine's exact `WireCodec.encodeChangePackage` envelope (canonized ops + a `LogMessage`
-with a null client timestamp — the server stamps the authoritative version time), byte-identical to the desktop/CLI. The
-next increment is wiring the real `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `RepositoryEndpoint` into a browser
-worker entry so the running SPA drives this loop against a live server.
+with a null client timestamp — the server stamps the authoritative version time), byte-identical to the desktop/CLI.
+
+**The real browser worker entry is wired (`src/runtime/mergecore.worker.ts`).** A Web Worker `importScripts`es the
+transpiled bundle, opens the real `IndexedDbWorkspaceStore` (snapshots) + `OpfsPendingLogStore` (durable log, on an OPFS
+sync handle only reachable inside a worker) + a `fetch` `RepositoryEndpoint`, and serves the `WorkspaceHost`'s SDK verbs
+over the main↔worker RPC. The main thread calls `connectMergeCoreWorker(worker, config)` to drive the init handshake and
+get a `WorkspaceClient`. The orchestration (`bootMergeCoreWorker` / `runMergeCoreWorker` / `connectMergeCoreWorker`) is
+injectable and unit-tested end to end with in-memory fakes (`test/mergecore-worker.test.ts`); `defaultWorkerEnv` supplies
+the real stores. This completes the offline-first client loop from the SPA down to the transpiled Java merge engine.
 
 `target/` is git-ignored; re-run the build command above to regenerate, then the `node` commands to re-run the gates.

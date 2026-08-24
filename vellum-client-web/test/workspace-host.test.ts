@@ -13,77 +13,9 @@ import {
   type ChangePackageBody,
   type WireLog,
 } from "../src/runtime/workspace-host.js";
-import type { MergeCoreBundle, WorkspaceSession } from "../src/runtime/engine.js";
+import { FakeBundle } from "./fake-engine.js";
 
 const decoder = new TextDecoder();
-
-/**
- * A faithful stand-in for the transpiled engine at the *orchestration* level: it models base state vs pending vs
- * version (so `baseProject` / reopen round-trips work) without the real merge algebra — which the real transpiled
- * engine drives through the same host in `run-parity-store.mjs`. The point here is to pin the host's store/transport
- * orchestration exactly.
- */
-class FakeBundle implements MergeCoreBundle {
-  mergeJson(): string {
-    return "{}";
-  }
-  maxSeverity(a: string, b: string): string {
-    return a >= b ? a : b;
-  }
-  openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
-    return new FakeSession(JSON.parse(baseJson), baseVersion);
-  }
-}
-
-class FakeSession implements WorkspaceSession {
-  private pendingOps: unknown[] = [];
-  constructor(
-    private baseState: unknown,
-    private version: string,
-  ) {}
-  recordAll(opsJson: string): void {
-    this.pendingOps.push(...(JSON.parse(opsJson) as unknown[]));
-  }
-  applyIncoming(incomingJson: string, policy: string, headVersion: string): string {
-    const incoming = JSON.parse(incomingJson) as unknown[];
-    if (policy !== "AbortOnHardConflict") {
-      this.baseState = { head: headVersion, from: this.baseState }; // stand-in for base+incoming
-      this.pendingOps = incoming; // rebased local
-      this.version = headVersion;
-      return JSON.stringify({ status: "MERGED", decisionCount: incoming.length, mergedProject: this.project0(), mergedPending: this.pendingOps });
-    }
-    return JSON.stringify({ status: "ABORTED", decisionCount: incoming.length, mergedProject: this.project0(), mergedPending: this.pendingOps });
-  }
-  private project0(): unknown {
-    return { base: this.baseState, pending: this.pendingOps };
-  }
-  project(): string {
-    return JSON.stringify(this.project0());
-  }
-  pending(): string {
-    return JSON.stringify(this.pendingOps);
-  }
-  baseProject(): string {
-    return JSON.stringify(this.baseState);
-  }
-  changePackageJson(author: string, message: string): string {
-    // Stand-in for the WireCodec envelope: canonization is identity here, timestamp null (see the real engine).
-    return JSON.stringify({ operations: this.pendingOps, logMessage: { author, timestamp: null, message } });
-  }
-  baseVersion(): string {
-    return this.version;
-  }
-  hasPending(): boolean {
-    return this.pendingOps.length > 0;
-  }
-  markCommitted(newVersion: string): void {
-    this.pendingOps = [];
-    this.version = newVersion;
-  }
-  revert(): void {
-    this.pendingOps = [];
-  }
-}
 
 /** A scriptable in-memory server transport, recording the commit body it received. */
 class FakeEndpoint implements SyncEndpoint {

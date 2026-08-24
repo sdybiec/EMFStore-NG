@@ -62,6 +62,13 @@ export type {
   UpdateOutcome,
   CommitOutcome,
 } from "./runtime/workspace-host.js";
+export {
+  bootMergeCoreWorker,
+  runMergeCoreWorker,
+  defaultWorkerEnv,
+  connectMergeCoreWorker,
+} from "./runtime/mergecore-worker.js";
+export type { MergeCoreWorkerConfig, MergeCoreWorkerEnv, WorkerScope } from "./runtime/mergecore-worker.js";
 export { runMergeParity, assertParity, jsonEqual } from "./parity/runner.js";
 export type {
   MergeFixture,
