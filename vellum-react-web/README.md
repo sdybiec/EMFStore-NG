@@ -10,7 +10,8 @@ Thin **React bindings** for the Vellum browser client (ADR 0015 phase 4) — hoo
 npm install @vellum/react @vellum/client react
 ```
 
-`react` is a peer dependency (18 or 19); `@vellum/client` is the core.
+`react` is a peer dependency (18 or 19); `@vellum/client` is the core. For the full API surface, see the
+[Web SDK reference](../docs/vellum-web-sdk-reference.md).
 
 ## Usage
 

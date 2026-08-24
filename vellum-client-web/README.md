@@ -6,7 +6,8 @@ drive the full online flow (`open → login → gateways / realtime`) over the s
 with **no EMF, no Eclipse, no Java** on the wire — just typed HTTP.
 
 It mirrors the shape of the headless Java `WorkspaceSdk`, so the mental model transfers between the two clients, and it
-is typed against the same wire contract the conformance TCK pins for the Java `RepositoryHttpClient`. Offline-first (a
+is typed against the same wire contract the conformance TCK pins for the Java `RepositoryHttpClient`. For the full API
+surface and the `WorkspaceSdk`→browser mapping, see the [Web SDK reference](../docs/vellum-web-sdk-reference.md). Offline-first (a
 local operation log, merge, and outbox) is layered on in a later phase; this surface is designed to absorb that without
 a breaking change.
 

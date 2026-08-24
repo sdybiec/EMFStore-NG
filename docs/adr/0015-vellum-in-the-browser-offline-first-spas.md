@@ -247,9 +247,11 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
   `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
   mirroring the RCP "headless kit + thin UI" split. 7 hook tests (jsdom + `@testing-library/react`, fake
-  `EventSource`/`WebSocket`) green. Remaining phase-4 work: a Rubric-driven example SPA, reference docs mirroring the
-  `WorkspaceSdk` surface, and finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on the
-  transpiled engine).
+  `EventSource`/`WebSocket`) green. The **reference docs** are done too:
+  [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
+  equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` surface.
+  Remaining phase-4 work: a Rubric-driven example SPA, and finishing the outstanding ADR 0011 façade stubs the web flow
+  surfaces (some depend on the transpiled engine).
 - **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a
   Tauri/Electron sidecar and point `@vellum/client` at localhost. Independent of phases 2–4; pursued only if a
   full-fidelity desktop-web app is wanted sooner.
@@ -319,5 +321,6 @@ what still needs the J2CL toolchain is running the transpile and wiring the tran
   seams a browser implements; the latter's key is now the opaque `String` `ProjectSpaceHandle.stateKey` (phase 2.1).
 - `repository-client/.../client/PendingLog.java` — the portable durable pending-op log seam (`FilePendingLog` = the
   filesystem impl); `ProjectSpace.enableDurability(PendingLog)`/`recover(PendingLog, …)` are the browser entries (2.2).
-- `vellum-client-web/` — the phase-1 `@vellum/client` TypeScript SDK.
+- `vellum-client-web/` — the `@vellum/client` TypeScript SDK; `vellum-react-web/` — the `@vellum/react` bindings.
+- `docs/vellum-web-sdk-reference.md` — the Web SDK reference, mirroring the `WorkspaceSdk` surface.
 - `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
