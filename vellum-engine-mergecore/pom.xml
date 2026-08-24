@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-engine-mergecore</artifactId>
+  <name>Vellum — merge-core JS bundle (J2CL)</name>
+  <description>
+    ADR 0015 phase 2.6 — the bounded J2CL port, driven to a real JS bundle. This module transpiles the actual,
+    server-validated merge core of `repository-core` (merge / conflict / operation / model / change / version /
+    transport / api value types) to JavaScript with the KIE J2CL plugin, proving the parity-critical engine runs in
+    the browser from the same source the desktop compiles.
+
+    It does NOT depend on repository-core as a transpiled module (that would drag the whole server surface into J2CL,
+    which does not emulate JDBC / java.net.http / crypto). Instead it copies exactly the browser-safe closure into a
+    generated source root and transpiles that self-contained set — the concrete realisation of the ADR's "transpiled
+    subset". The copy is a build artifact (target/), so the real sources in repository-core stay the single source of
+    truth; the ~4 JRE-emulation fixes it needed (Stream.toList → Collectors.toList, String.format → manual hex) are
+    made in-place in repository-core and are behaviour-preserving for the desktop/server build too.
+
+    Not in the default reactor; opt-in via the root `web-engine-mergecore` profile.
+  </description>
+
+  <properties>
+    <j2cl.maven.plugin.group>org.kie.j2cl.tools</j2cl.maven.plugin.group>
+    <j2cl.maven.plugin.version>0.23.8</j2cl.maven.plugin.version>
+    <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
+    <build-helper.version>3.5.0</build-helper.version>
+    <!-- The browser-safe closure copied from repository-core (relative to its src/main/java). -->
+    <core.src>${project.basedir}/../repository-core/src/main/java</core.src>
+    <browser.src>${project.build.directory}/browser-src</browser.src>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.google.jsinterop</groupId>
+      <artifactId>jsinterop-annotations</artifactId>
+      <version>${jsinterop.annotations.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- 1. Copy the browser-safe merge closure into a generated source root (server/crypto/logging never copied). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-browser-closure</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${browser.src}</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${core.src}</directory>
+                  <includes>
+                    <include>com/humanfactor/emf/repository/merge/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/conflict/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/operation/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/model/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/change/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/version/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/transport/*.java</include>
+                    <include>com/humanfactor/emf/repository/api/*.java</include>
+                    <include>com/humanfactor/emf/repository/protocol/CommitToken.java</include>
+                  </includes>
+                  <excludes>
+                    <!-- The audit cluster is the merge core's only MessageDigest user and is referenced by nothing
+                         outside itself — an optional feature, excluded so J2CL is not asked to emulate crypto. -->
+                    <exclude>com/humanfactor/emf/repository/merge/InMemoryMergeAuditLog.java</exclude>
+                    <exclude>com/humanfactor/emf/repository/merge/MergeAuditEvent.java</exclude>
+                    <exclude>com/humanfactor/emf/repository/merge/MergeAuditExport.java</exclude>
+                    <exclude>com/humanfactor/emf/repository/merge/MergeAuditIntegrityException.java</exclude>
+                    <exclude>com/humanfactor/emf/repository/merge/MergeAuditLog.java</exclude>
+                  </excludes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- 2. Add the copied closure as a source root, so J2CL transpiles it alongside the entrypoint. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>${build-helper.version}</version>
+        <executions>
+          <execution>
+            <id>add-browser-closure</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>add-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${browser.src}</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- 3. Transpile the self-contained set to a JS bundle. -->
+      <plugin>
+        <groupId>${j2cl.maven.plugin.group}</groupId>
+        <artifactId>j2cl-maven-plugin</artifactId>
+        <version>${j2cl.maven.plugin.version}</version>
+        <executions>
+          <execution>
+            <id>build-js</id>
+            <goals>
+              <goal>build</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <entrypoint>com.humanfactor.emf.repository.web.mergecore.MergeCoreBundle</entrypoint>
+          <compilationLevel>BUNDLE_JAR</compilationLevel>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

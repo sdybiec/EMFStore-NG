@@ -28,7 +28,8 @@ public final class CreateDeleteOperation extends AbstractOperation {
         if (elements.isEmpty()) {
             throw new IllegalArgumentException("CreateDeleteOperation needs at least one element");
         }
-        this.elements = elements.stream().map(ModelElement::deepCopy).toList();
+        this.elements = java.util.Collections.unmodifiableList(
+                elements.stream().map(ModelElement::deepCopy).collect(java.util.stream.Collectors.toList()));
         this.isDelete = isDelete;
     }
 
@@ -38,7 +39,8 @@ public final class CreateDeleteOperation extends AbstractOperation {
 
     /** Defensive deep copies of the embedded element(s). */
     public List<ModelElement> elements() {
-        return elements.stream().map(ModelElement::deepCopy).toList();
+        return java.util.Collections.unmodifiableList(
+                elements.stream().map(ModelElement::deepCopy).collect(java.util.stream.Collectors.toList()));
     }
 
     @Override

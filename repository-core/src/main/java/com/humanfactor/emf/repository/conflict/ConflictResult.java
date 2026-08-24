@@ -26,7 +26,9 @@ public final class ConflictResult {
 
     /** Soft conflicts only — auto-mergeable, shown as warnings (spec §8.5). */
     public List<Conflict> softConflicts() {
-        return conflicts.stream().filter(c -> c.severity() == Severity.SOFT).toList();
+        return java.util.Collections.unmodifiableList(
+                conflicts.stream().filter(c -> c.severity() == Severity.SOFT)
+                        .collect(java.util.stream.Collectors.toList()));
     }
 
     public Severity maxSeverity() {

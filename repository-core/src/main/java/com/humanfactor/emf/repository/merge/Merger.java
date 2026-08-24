@@ -232,7 +232,7 @@ public final class Merger {
 
         Map<AbstractOperation, List<AbstractOperation>> adjacency = new IdentityHashMap<>();
         List<Conflict> hard = conflicts.conflicts().stream()
-                .filter(c -> c.severity() == Severity.HARD).toList();
+                .filter(c -> c.severity() == Severity.HARD).collect(java.util.stream.Collectors.toList());
         for (Conflict c : hard) {
             adjacency.computeIfAbsent(c.local(), k -> new ArrayList<>()).add(c.incoming());
             adjacency.computeIfAbsent(c.incoming(), k -> new ArrayList<>()).add(c.local());
