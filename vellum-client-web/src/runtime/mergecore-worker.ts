@@ -125,7 +125,10 @@ export function runMergeCoreWorker(scope: WorkerScope, env: MergeCoreWorkerEnv):
 export function defaultWorkerEnv(scope: WorkerScope): MergeCoreWorkerEnv {
   return {
     importBundle: (urls) => {
-      // Disable Closure's debug loader (no network dep-fetch in a worker) before the bootstrap bundle runs.
+      // Configure Closure's uncompiled bootstrap before the goog bundles run: an identity eval-prefilter (the bootstrap
+      // evals its bundled modules through `CLOSURE_EVAL_PREFILTER`), no debug loader / dep-fetch (there is no network
+      // deps file in a worker). These must be set on the worker global before `importScripts`.
+      scope["CLOSURE_EVAL_PREFILTER"] = (src: string) => src;
       scope["CLOSURE_NO_DEPS"] = true;
       scope["CLOSURE_UNCOMPILED_DEFINES"] = { "goog.ENABLE_DEBUG_LOADER": false };
       scope.importScripts(...urls);

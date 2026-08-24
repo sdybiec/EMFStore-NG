@@ -49,8 +49,11 @@ export class VellumTransport {
 
   constructor(options: TransportOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    // The global `fetch` must be invoked with `this` === the global scope. A `WorkerGlobalScope` enforces this and
+    // throws "Illegal invocation" if `fetch` is called as a bare method reference (a `window` is lenient), so bind the
+    // default to `globalThis`. An injected `options.fetch` is used as-is (the caller owns its binding).
     const globalFetch = (globalThis as { fetch?: FetchLike }).fetch;
-    const chosen = options.fetch ?? globalFetch;
+    const chosen = options.fetch ?? (globalFetch ? globalFetch.bind(globalThis) : undefined);
     if (!chosen) {
       throw new Error("no fetch available — pass options.fetch");
     }

@@ -1,12 +1,12 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
 - **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
-  desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete end to end** — the merge/sync core transpiles
-  and links, its **merge-algebra parity gate runs green through every runtime layer** (12/12), and the real browser
-  worker entry drives it over OPFS/IndexedDB persistence and a `fetch` transport, leaving only real-browser/live-server
-  exercise; phase 5's native-packaging recipe is in place (Electron entry, resource resolver, `electron-builder` config,
-  staging script) with only the toolchain step — running `electron-builder` per OS with a JRE and signing certs —
-  remaining — see Phase
+  desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete and verified end to
+  end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
+  layer** (12/12), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
+  IndexedDB, committing to a live Vellum server and recovering across a worker restart (7/7); phase 5's native-packaging
+  recipe is in place (Electron entry, resource resolver, `electron-builder` config, staging script) with only the
+  toolchain step — running `electron-builder` per OS with a JRE and signing certs — remaining — see Phase
   progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
@@ -188,9 +188,9 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
 phase 3 (realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
-(the desktop sidecar host *and* the native-packaging recipe). Only two real-toolchain steps remain across the whole ADR:
-exercising the phase-2 loop in a real browser against a live server, and running the phase-5 installer build. **Phase 2's
-offline-first client loop is now complete end to end:** the earlier `-source 8` language wall
+(the desktop sidecar host *and* the native-packaging recipe). Phase 2 is now exercised in a real browser against a live
+server (below), so the **only real-toolchain step left across the whole ADR is running the phase-5 installer build**.
+**Phase 2's offline-first client loop is complete and verified end to end:** the earlier `-source 8` language wall
 is **resolved** by the KIE `org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and the real merge core *and* offline-sync
 engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes, including `Merger`,
 `ProjectSpace`, `SynchronizationController`) **transpile to a JS bundle and link under Closure `ADVANCED`** — the
@@ -202,11 +202,14 @@ with the Java `Merger` byte-for-byte** — via the one-shot `mergeJson`, via the
 (`recordAll` → `applyIncoming`), and through the async-store `WorkspaceHost` (`open` → `record` → `update` → `commit`),
 each behind the main↔worker RPC under the per-workspace write lock, with crash-recovery reopen and a byte-identical
 `WireCodec` commit envelope. The **real browser worker entry** (`mergecore.worker.ts`) drives that loop over the real
-`IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. What remains is **exercising this loop
-in a real browser against a live server** (the Node harnesses cover everything a headless run can) and, for phase 5,
-**running the native-packaging toolchain** — the Electron entry, resource resolver, `electron-builder` config, and
-staging script are in place (and unit-tested); producing signed per-OS installers is the `electron-builder` step with a
-JRE and signing certs. The per-phase detail follows.
+`IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. That loop is now **exercised in real
+Chromium against a live Vellum server** (`vellum-client-web/e2e/`): the transpiled `WorkspaceHost` runs in a real Web
+Worker over the real OPFS + IndexedDB stores, commits to the live server (the byte-identical `WireCodec` envelope the
+server accepts), and recovers its uncommitted work across a worker restart — 7/7 checks (and the exercise caught two
+worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). The only step left across the
+whole ADR is, for phase 5, **running the native-packaging toolchain** — the Electron entry, resource resolver,
+`electron-builder` config, and staging script are in place (and unit-tested); producing signed per-OS installers is the
+`electron-builder` step with a JRE and signing certs. The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -216,7 +219,7 @@ JRE and signing certs. The per-phase detail follows.
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
-- **Phase 2 — the offline-first client loop is complete end to end (headless-verified).** The two `java.nio.file.Path`
+- **Phase 2 — the offline-first client loop is complete and verified end to end (headless *and* real-browser).** The two `java.nio.file.Path`
   seams are portable, all three browser stores are green in Node, and the transpile is **done**: adopting the KIE
   `org.kie.j2cl.tools` plugin (`0.23.8`) resolved the `-source 8` language wall (the Java-17 core transpiles with no
   source change), and the bounded JRE-emulation port is complete (host/crypto/logging excluded;
@@ -226,9 +229,14 @@ JRE and signing certs. The per-phase detail follows.
   `WorkspaceHost` (`open`/`record`/`update`/`commit`) — served over the main↔worker RPC under the per-workspace write
   lock, with a **real browser worker entry** (`mergecore.worker.ts`) over the real `IndexedDbWorkspaceStore` /
   `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. The **merge-algebra parity gate (2.8) is green through every
-  layer** (12/12 fixtures), including crash-recovery reopen and a byte-identical `WireCodec` commit envelope. What
-  remains is exercising the loop in a real browser against a live server — everything a headless Node run can verify is
-  done and green.
+  layer** (12/12 fixtures), including crash-recovery reopen and a byte-identical `WireCodec` commit envelope. And the
+  loop is now **exercised in real Chromium against a live Vellum server** (`vellum-client-web/e2e/run-live-loop.mjs`):
+  the transpiled `WorkspaceHost` runs in a real Web Worker over the real OPFS pending log + IndexedDB snapshot store +
+  `fetch` transport, `login`s and `share`s a project, commits an offline edit the live server accepts (head advances to
+  the committed version), and recovers an uncommitted edit across a worker restart — 7/7 checks. Standing up the real
+  loop caught two worker-only bugs the in-memory Node harnesses could not, now fixed: `VellumTransport` called the
+  global `fetch` unbound (a `WorkerGlobalScope` rejects that as *"Illegal invocation"*), and `defaultWorkerEnv` did not
+  set Closure's `CLOSURE_EVAL_PREFILTER` before `importScripts`. Nothing in phase 2 remains.
   - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
     not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
     registry format is unchanged.

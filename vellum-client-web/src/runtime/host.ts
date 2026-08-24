@@ -50,10 +50,13 @@ export function serveEngine(endpoint: MessageEndpoint, engine: EngineHost, optio
       endpoint.postMessage({ id: request.id, ok: true, result } satisfies RpcResponse);
     } catch (error) {
       const e = error instanceof Error ? error : new Error(String(error));
+      // Append the cause chain so a wrapped failure (e.g. a transport NetworkError over a fetch TypeError) stays
+      // diagnosable after crossing the worker boundary, where the Error object itself cannot travel.
+      const cause = e instanceof Error && "cause" in e && e.cause ? ` (cause: ${String((e as { cause: unknown }).cause)})` : "";
       endpoint.postMessage({
         id: request.id,
         ok: false,
-        error: { name: e.name || "Error", message: e.message || String(error) },
+        error: { name: e.name || "Error", message: (e.message || String(error)) + cause },
       } satisfies RpcResponse);
     }
   };
