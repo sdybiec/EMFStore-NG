@@ -129,6 +129,9 @@ public final class RepositoryHttpServer {
     // Cross-origin allowlist for browser SPAs (ADR 0015 phase 0). Empty ⇒ same-origin only (the secure default);
     // a request from a listed Origin gets CORS response headers, and OPTIONS preflight is answered with 204.
     private volatile java.util.Set<String> allowedOrigins = java.util.Set.of();
+    // Short-lived, single-use tickets so a browser can authenticate the SSE / presence channels, which cannot send the
+    // X-Session-Id header (ADR 0015 phase 0.2). Minted at POST /stream-tickets; redeemed from ?ticket= on the stream.
+    private StreamTicketStore streamTickets = new StreamTicketStore();
 
     // Version-event SSE (GET /projects/{id}/events). null transport ⇒ the stream opens but only heartbeats.
     private com.humanfactor.emf.repository.event.NotificationTransport notifications;
@@ -231,6 +234,16 @@ public final class RepositoryHttpServer {
     /** As {@link #withAllowedOrigins(String...)}, from a collection (e.g. a parsed {@code VELLUM_ALLOWED_ORIGINS}). */
     public RepositoryHttpServer withAllowedOrigins(java.util.Collection<String> origins) {
         this.allowedOrigins = java.util.Set.copyOf(origins);
+        return this;
+    }
+
+    /**
+     * Overrides the {@link StreamTicketStore} backing {@code POST /stream-tickets} and the {@code ?ticket=} auth on the
+     * SSE / presence streams (ADR 0015 phase 0.2) — e.g. to inject a fixed lifetime or a test clock. A default store
+     * (60-second, single-use tickets) is used when this is not called.
+     */
+    public RepositoryHttpServer withStreamTickets(StreamTicketStore streamTickets) {
+        this.streamTickets = streamTickets;
         return this;
     }
 
@@ -625,6 +638,16 @@ public final class RepositoryHttpServer {
         if (method.equals("POST") && p.length == 1 && p[0].equals("logout")) {
             return logout(ex);
         }
+        // Mint a short-lived stream ticket so a browser can authenticate the SSE / presence channels, which cannot
+        // send the X-Session-Id header (ADR 0015 phase 0.2). Requires a live session (header auth); the optional
+        // {projectId} binds the ticket to one project. The durable session id never travels in the stream URL.
+        if (method.equals("POST") && p.length == 1 && p[0].equals("stream-tickets")) {
+            SessionId sid = requireSession(ex);
+            sessions.resolve(sid); // reject a stale/unknown session before issuing a ticket
+            String projectId = (String) body(ex).get("projectId"); // null ⇒ usable for any project the session can READ
+            return Json.obj("ticket", streamTickets.mint(sid, projectId),
+                    "expiresInSeconds", streamTickets.ttlSeconds());
+        }
         if (blobs != null && p.length >= 1 && p[0].equals("blobs")) {
             sessions.resolve(requireSession(ex)); // blob access requires a live session (spec §14.6)
             if (method.equals("POST") && p.length == 1) {
@@ -656,6 +679,13 @@ public final class RepositoryHttpServer {
         }
         if (p.length == 1 && p[0].equals("projects") && method.equals("GET")) {
             return Json.obj("projects", server.listProjects(requireSession(ex)));
+        }
+        // Version-event SSE (GET /projects/{id}/events) is resolved here, before the header-only requireSession below,
+        // so a browser EventSource can authenticate with ?ticket= instead of the X-Session-Id header (ADR 0015 phase
+        // 0.3). READ authorization is unchanged — streamVersionEvents still gates on server.headOf.
+        if (method.equals("GET") && p.length == 3 && p[0].equals("projects") && p[2].equals("events")) {
+            streamVersionEvents(ex, resolveStreamSession(ex, q, p[1]), p[1]);
+            return HANDLED;
         }
         if (p.length == 3 && p[0].equals("projects")) {
             String projectId = p[1];
@@ -791,12 +821,7 @@ public final class RepositoryHttpServer {
                         return Json.obj("removed", server.removeTag(sid, projectId, q.get("name")));
                     }
                     break;
-                case "events":
-                    if (method.equals("GET")) {
-                        streamVersionEvents(ex, sid, projectId);
-                        return HANDLED;
-                    }
-                    break;
+                // "events" (GET) is handled above this block so a browser can authenticate with ?ticket= (phase 0.3).
                 case "lock":
                     if (method.equals("POST")) {
                         return Json.obj("token", WireCodec.encodeLock(server.acquireLock(sid, projectId)));
@@ -1199,6 +1224,23 @@ public final class RepositoryHttpServer {
             throw new AuthenticationException("missing " + SESSION_HEADER);
         }
         return new SessionId(value);
+    }
+
+    /**
+     * Resolves the session for a streaming request (SSE / presence, ADR 0015 phase 0.3): the {@code X-Session-Id}
+     * header when present (header-auth clients — RCP/CLI — are unchanged), else a {@code ?ticket=} query parameter
+     * redeemed once against the {@link StreamTicketStore} (browser {@code EventSource}/{@code WebSocket}, which cannot
+     * set headers). The ticket, when project-bound, must match {@code projectId}. Throws {@link AuthenticationException}
+     * (mapped to 401) when neither is present or the ticket is invalid/expired. Authorization is still enforced
+     * downstream — this only acquires the session. Package-visible for tests.
+     */
+    SessionId resolveStreamSession(ServerExchange ex, Map<String, String> query, String projectId) {
+        String header = ex.requestHeader(SESSION_HEADER);
+        if (header != null && !header.isEmpty()) {
+            return new SessionId(header);
+        }
+        return streamTickets.redeem(query.get("ticket"), projectId)
+                .orElseThrow(() -> new AuthenticationException("missing " + SESSION_HEADER + " or a valid stream ticket"));
     }
 
     private Map<String, Object> body(ServerExchange ex) throws IOException {
