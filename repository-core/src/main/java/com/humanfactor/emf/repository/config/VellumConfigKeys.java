@@ -30,6 +30,8 @@ public final class VellumConfigKeys {
     public static final String EVENTS_ENABLED = "vellum.events.enabled";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
     public static final String PRESENCE_RELAY = "vellum.presence.relay";
+    /** Comma-separated browser Origins allowed cross-origin (SPA/CORS, ADR 0015); empty ⇒ same-origin only. */
+    public static final String ALLOWED_ORIGINS = "vellum.allowed.origins";
     public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
     public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";

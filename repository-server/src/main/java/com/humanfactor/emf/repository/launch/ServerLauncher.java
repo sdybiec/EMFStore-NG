@@ -191,7 +191,12 @@ public final class ServerLauncher {
          */
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
-                             boolean eventsEnabled, boolean presenceEnabled, String presenceRelay) {
+                             boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
+                             List<String> allowedOrigins) {
+
+            public Tuning {
+                allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
+            }
             /**
              * No overload protection wired; log level at the default; tracing off; {@code auto} HTTP provider (Jetty
              * when on the classpath, else the JDK host); 30s timeout; version-event SSE off (opt in with
@@ -200,7 +205,8 @@ public final class ServerLauncher {
              * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB).
              */
             public static Tuning none() {
-                return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none");
+                return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
+                        List.of());
             }
         }
 
@@ -401,9 +407,16 @@ public final class ServerLauncher {
             boolean eventsEnabled = cfg.getBoolean(VellumConfigKeys.EVENTS_ENABLED, false);
             boolean presenceEnabled = cfg.getBoolean(VellumConfigKeys.PRESENCE_ENABLED, false);
             String presenceRelay = cfg.get(VellumConfigKeys.PRESENCE_RELAY, "none");
+            List<String> allowedOrigins = cfg.find(VellumConfigKeys.ALLOWED_ORIGINS)
+                    .filter(s -> !s.isBlank())
+                    .map(s -> java.util.Arrays.stream(s.split(","))
+                            .map(String::trim)
+                            .filter(o -> !o.isEmpty())
+                            .toList())
+                    .orElse(List.of());
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
-                    presenceRelay);
+                    presenceRelay, allowedOrigins);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -727,6 +740,7 @@ public final class ServerLauncher {
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
+        repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
         if (!jetty) {
             repository.withWorkerThreads(config.workerThreads()); // the JDK server's worker pool; Jetty has its own
         }

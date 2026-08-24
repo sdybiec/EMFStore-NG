@@ -126,6 +126,9 @@ public final class RepositoryHttpServer {
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
+    // Cross-origin allowlist for browser SPAs (ADR 0015 phase 0). Empty ⇒ same-origin only (the secure default);
+    // a request from a listed Origin gets CORS response headers, and OPTIONS preflight is answered with 204.
+    private volatile java.util.Set<String> allowedOrigins = java.util.Set.of();
 
     // Version-event SSE (GET /projects/{id}/events). null transport ⇒ the stream opens but only heartbeats.
     private com.humanfactor.emf.repository.event.NotificationTransport notifications;
@@ -210,6 +213,24 @@ public final class RepositoryHttpServer {
     /** Enables the streaming blob endpoints ({@code /blobs}) backed by the given store (spec §14.6). */
     public RepositoryHttpServer withBlobStore(BlobStore blobStore) {
         this.blobs = blobStore;
+        return this;
+    }
+
+    /**
+     * Allowlists browser {@code Origin}s for cross-origin (SPA) access (ADR 0015 phase 0). With none set (the default),
+     * the server is same-origin only — no CORS headers are emitted, exactly as before. A request whose {@code Origin}
+     * exactly matches a listed value receives {@code Access-Control-*} response headers, and {@code OPTIONS} preflight
+     * is answered {@code 204}. Origins are matched literally (scheme+host+port), never wildcarded, and no credentials
+     * mode is enabled (browser realtime auth uses short-lived stream tickets, not cookies — phase 0.2+).
+     */
+    public RepositoryHttpServer withAllowedOrigins(String... origins) {
+        this.allowedOrigins = java.util.Set.of(origins);
+        return this;
+    }
+
+    /** As {@link #withAllowedOrigins(String...)}, from a collection (e.g. a parsed {@code VELLUM_ALLOWED_ORIGINS}). */
+    public RepositoryHttpServer withAllowedOrigins(java.util.Collection<String> origins) {
+        this.allowedOrigins = java.util.Set.copyOf(origins);
         return this;
     }
 
@@ -420,7 +441,16 @@ public final class RepositoryHttpServer {
 
     private void dispatch0(ServerExchange exchange) throws IOException {
         try {
+            // Cross-origin (SPA) support — applied before anything else so preflight and CORS headers cover every
+            // path (ADR 0015 phase 0). No-op unless an Origin allowlist is configured.
+            applyCors(exchange);
             String method = exchange.method();
+            if (method.equals("OPTIONS")) {
+                // CORS preflight: headers already applied; answer 204 with no body, unauthenticated and unmetered
+                // (a preflight carries no credentials and must not consume rate-limit / load-shed budget).
+                exchange.beginResponse(204, 0).close();
+                return;
+            }
             String[] path = exchange.path().replaceAll("^/|/$", "").split("/");
 
             // Ops scrape endpoint (spec §13.3): unauthenticated, not rate-limited, not counted.
@@ -1136,6 +1166,31 @@ public final class RepositoryHttpServer {
         }
         String remote = ex.remoteAddress();
         return "ip:" + (remote == null ? "unknown" : remote);
+    }
+
+    /**
+     * Emits allowlisted CORS response headers so a browser SPA on a listed {@code Origin} can call the API
+     * (ADR 0015 phase 0). No-op when no origins are configured (same-origin only — the secure default) or when the
+     * request's {@code Origin} is not an exact match. Advertises the repository API's real methods
+     * (GET/POST/PUT/DELETE), the request headers a browser client sends ({@code X-Session-Id},
+     * {@code X-Idempotency-Key}, correlation/trace), and exposes the response headers JS must read
+     * ({@code X-Quota-Scope} for a 402, correlation id, {@code Retry-After} for 429/503). No credentials mode is
+     * enabled — browser realtime auth uses short-lived stream tickets, not cookies (phase 0.2+).
+     */
+    private void applyCors(ServerExchange ex) {
+        if (allowedOrigins.isEmpty()) {
+            return; // same-origin only (the secure default)
+        }
+        String origin = ex.requestHeader("Origin");
+        if (origin != null && allowedOrigins.contains(origin)) {
+            ex.setResponseHeader("Access-Control-Allow-Origin", origin);
+            ex.setResponseHeader("Vary", "Origin");
+            ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            ex.setResponseHeader("Access-Control-Allow-Headers",
+                    "X-Session-Id, X-Idempotency-Key, Content-Type, X-Correlation-Id, traceparent");
+            ex.setResponseHeader("Access-Control-Expose-Headers", "X-Quota-Scope, X-Correlation-Id, Retry-After");
+            ex.setResponseHeader("Access-Control-Max-Age", "600");
+        }
     }
 
     private SessionId requireSession(ServerExchange ex) {
