@@ -217,8 +217,13 @@ rather than one leap:
    opaque — the transpiled engine owns `Workspace`/`Project` serialization. IndexedDB (async) fits this coarse layer,
    as opposed to the synchronous pending log's OPFS handle. The engine bridges its synchronous `Workspace` view by
    holding the registry in memory and flushing to this store at checkpoints.
-3. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
-   methods) gets a browser implementation over `fetch`, reusing the phase-1 wire code paths.
+3. **`RepositoryEndpoint` over `fetch`. (done, 2.5)** The sync transport seam
+   (`repository-core/.../api/RepositoryEndpoint.java`, 5 methods) has a browser client (`RepositoryEndpoint` in
+   `vellum-client-web`, on `client.endpoint`) over the phase-1 `VellumTransport`/`fetch`, speaking the same JSON/HTTP
+   contract as `RepositoryHttpClient`: commit / headOf / getChanges / acquireLock / releaseLock, with the sync error
+   statuses (409/422/423/413) mapped to typed errors. Operation-bearing payloads are opaque `WireCodec` wire values the
+   transpiled engine produces/consumes. The buffered commit path is done; NDJSON streaming of very large packages is a
+   later optimization.
 4. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
    community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. A dedicated
    `vellum-engine-web` module owns the transpile of `repository-core` + the browser-relevant subset of

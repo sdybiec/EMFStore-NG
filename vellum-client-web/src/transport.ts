@@ -2,10 +2,13 @@ import {
   AuthError,
   ConflictError,
   ForbiddenError,
+  LockUnavailableError,
   NetworkError,
   NotFoundError,
+  PayloadTooLargeError,
   QuotaError,
   UnavailableError,
+  ValidationError,
   VellumError,
 } from "./errors.js";
 
@@ -138,6 +141,12 @@ function toError(response: Response, parsed: unknown): VellumError {
       return new NotFoundError(message, status, correlationId);
     case 409:
       return new ConflictError(message, status, correlationId);
+    case 413:
+      return new PayloadTooLargeError(message, status, correlationId);
+    case 422:
+      return new ValidationError(message, status, correlationId);
+    case 423:
+      return new LockUnavailableError(message, status, correlationId);
     case 429:
     case 503: {
       const header = response.headers.get("Retry-After");

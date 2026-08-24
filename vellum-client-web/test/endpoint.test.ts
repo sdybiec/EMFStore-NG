@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { RepositoryEndpoint } from "../src/endpoint.js";
+import { VellumTransport } from "../src/transport.js";
+import {
+  ConflictError,
+  LockUnavailableError,
+  PayloadTooLargeError,
+  ValidationError,
+} from "../src/errors.js";
+import { fixedCorrelation, mockFetch } from "./support.js";
+
+const BASE = "https://vellum.example";
+
+function endpoint(mf: ReturnType<typeof mockFetch>): RepositoryEndpoint {
+  return new RepositoryEndpoint(new VellumTransport({ baseUrl: BASE, fetch: mf.fetch, correlationId: fixedCorrelation }));
+}
+
+describe("RepositoryEndpoint", () => {
+  it("commits with expectedBase/changePackage/log and returns the receipt", async () => {
+    const mf = mockFetch({ json: { version: "v5", branch: "main", sequence: 4 } });
+    const receipt = await endpoint(mf).commit("p", "main", "v4", { ops: [1, 2] }, { author: "a" });
+    expect(mf.last().method).toBe("POST");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/commit?branch=main`);
+    expect(mf.last().body).toEqual({ expectedBase: "v4", changePackage: { ops: [1, 2] }, log: { author: "a" } });
+    expect(mf.last().headers["X-Idempotency-Key"]).toBeUndefined();
+    expect(receipt).toEqual({ version: "v5", branch: "main", sequence: 4 });
+  });
+
+  it("carries the idempotency token on a commit when given", async () => {
+    const mf = mockFetch({ json: { version: "v5", branch: "main", sequence: 4 } });
+    await endpoint(mf).commit("p", "main", "v4", {}, {}, { idempotencyKey: "tok-9" });
+    expect(mf.last().headers["X-Idempotency-Key"]).toBe("tok-9");
+  });
+
+  it("URL-encodes the project id in the path", async () => {
+    const mf = mockFetch({ json: { version: "v1", branch: "b", sequence: 0 } });
+    await endpoint(mf).commit("team/app", "b", "v0", {}, {});
+    expect(mf.last().url).toBe(`${BASE}/projects/team%2Fapp/commit?branch=b`);
+  });
+
+  it("reads the branch head", async () => {
+    const mf = mockFetch({ json: { version: "v9" } });
+    expect(await endpoint(mf).headOf("p", "feature")).toBe("v9");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/head?branch=feature`);
+  });
+
+  it("fetches the opaque operations between two versions (empty when absent)", async () => {
+    const ops = [{ op: "add" }, { op: "set" }];
+    const mf = mockFetch({ json: { operations: ops } });
+    expect(await endpoint(mf).getChanges("p", "v1", "v3")).toEqual(ops);
+    expect(mf.last().url).toBe(`${BASE}/projects/p/changes?from=v1&to=v3`);
+
+    const empty = mockFetch({ json: {} });
+    expect(await endpoint(empty).getChanges("p", "v1", "v3")).toEqual([]);
+  });
+
+  it("acquires and releases the sync lock, round-tripping the opaque token", async () => {
+    const acquire = mockFetch({ json: { token: { id: "lock-1", owner: "alice" } } });
+    const token = await endpoint(acquire).acquireLock("p");
+    expect(acquire.last().method).toBe("POST");
+    expect(acquire.last().url).toBe(`${BASE}/projects/p/lock`);
+    expect(acquire.last().body).toEqual({});
+    expect(token).toEqual({ id: "lock-1", owner: "alice" });
+
+    const release = mockFetch({ text: "" });
+    await endpoint(release).releaseLock("p", token);
+    expect(release.last().url).toBe(`${BASE}/projects/p/unlock`);
+    expect(release.last().body).toEqual({ token: { id: "lock-1", owner: "alice" } });
+  });
+
+  it("maps a stale-base commit (409) to ConflictError", async () => {
+    const mf = mockFetch({ status: 409, json: { error: "base is stale" } });
+    await expect(endpoint(mf).commit("p", "main", "v4", {}, {})).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("maps a held lock (423) to LockUnavailableError", async () => {
+    const mf = mockFetch({ status: 423, json: { error: "lock held" } });
+    await expect(endpoint(mf).acquireLock("p")).rejects.toBeInstanceOf(LockUnavailableError);
+  });
+
+  it("maps an invalid model (422) to ValidationError and an oversize body (413) to PayloadTooLargeError", async () => {
+    const invalid = mockFetch({ status: 422, json: { error: "constraint failed" } });
+    await expect(endpoint(invalid).commit("p", "main", "v4", {}, {})).rejects.toBeInstanceOf(ValidationError);
+    const tooBig = mockFetch({ status: 413, json: { error: "too large" } });
+    await expect(endpoint(tooBig).commit("p", "main", "v4", {}, {})).rejects.toBeInstanceOf(PayloadTooLargeError);
+  });
+});

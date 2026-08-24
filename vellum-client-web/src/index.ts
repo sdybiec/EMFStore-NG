@@ -3,6 +3,15 @@ export type { VellumClientOptions, Readiness } from "./client.js";
 export { VellumTransport } from "./transport.js";
 export type { FetchLike, TransportOptions, RequestOptions } from "./transport.js";
 export { RepositoryGateway, AclGateway, HistoryGateway } from "./gateways.js";
+export { RepositoryEndpoint } from "./endpoint.js";
+export type {
+  CommitReceipt,
+  CommitOptions,
+  WireChangePackage,
+  WireLogMessage,
+  WireOperations,
+  WireLockToken,
+} from "./endpoint.js";
 export { Realtime, toWebSocketUrl } from "./realtime.js";
 export type { EventSourceFactory, WebSocketFactory, RealtimeOptions } from "./realtime.js";
 export { PROTOCOL_VERSION } from "./version.js";
@@ -22,5 +31,8 @@ export {
   ConflictError,
   QuotaError,
   UnavailableError,
+  ValidationError,
+  LockUnavailableError,
+  PayloadTooLargeError,
   NetworkError,
 } from "./errors.js";

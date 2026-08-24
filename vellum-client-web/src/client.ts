@@ -1,5 +1,6 @@
 import { AclGateway, HistoryGateway, RepositoryGateway } from "./gateways.js";
 import { Realtime, type RealtimeOptions } from "./realtime.js";
+import { RepositoryEndpoint } from "./endpoint.js";
 import { UnavailableError } from "./errors.js";
 import { VellumTransport, type TransportOptions } from "./transport.js";
 
@@ -25,6 +26,8 @@ export class VellumClient {
   readonly acl: AclGateway;
   readonly history: HistoryGateway;
   readonly realtime: Realtime;
+  /** The sync-protocol endpoint (commit / head / changes / locking) the offline engine drives. */
+  readonly endpoint: RepositoryEndpoint;
 
   private constructor(transport: VellumTransport, realtime: RealtimeOptions) {
     this.transport = transport;
@@ -32,6 +35,7 @@ export class VellumClient {
     this.acl = new AclGateway(transport);
     this.history = new HistoryGateway(transport);
     this.realtime = new Realtime(transport, realtime);
+    this.endpoint = new RepositoryEndpoint(transport);
   }
 
   /** Opens a client against a server `baseUrl` (e.g. `https://vellum.example`). Does not connect until you `login`. */

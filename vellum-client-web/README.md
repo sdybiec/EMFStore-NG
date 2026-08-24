@@ -116,6 +116,39 @@ reserved for the coarser, async workspace snapshot/registry store, not this log.
   record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
   (via `WireCodec`) and hands the bytes across the seam.
 
+## Sync endpoint (`RepositoryEndpoint`)
+
+The five server operations the offline engine's synchronization loop drives — optimistic commit, head lookup, change
+fetch, and `sync` locking — over the same JSON/HTTP contract as the desktop `RepositoryHttpClient` (ADR 0015 phase 2).
+Exposed on the client as `client.endpoint`:
+
+```ts
+import { ConflictError } from "@vellum/client";
+
+const head = await vellum.endpoint.headOf("my-project", "main");
+try {
+  const receipt = await vellum.endpoint.commit(
+    "my-project", "main", head,
+    changePackageWire, // WireCodec output — opaque to the client
+    logWire,
+    { idempotencyKey: durableCommitToken }, // a retry with the same token de-dupes server-side
+  );
+  // receipt: { version, branch, sequence }
+} catch (err) {
+  if (err instanceof ConflictError) { /* stale base — fetch head, rebase, retry */ }
+}
+
+const ops = await vellum.endpoint.getChanges("my-project", fromVersion, toVersion); // opaque wire ops
+const lock = await vellum.endpoint.acquireLock("my-project");
+await vellum.endpoint.releaseLock("my-project", lock);
+```
+
+The operation-bearing payloads (change package, log, returned operations, lock token) are **opaque wire values** the
+transpiled engine produces and consumes via `WireCodec`; this client forwards them and handles only the HTTP mechanics.
+Sync failures map to typed errors: `ConflictError` (409, stale base), `LockUnavailableError` (423, lock held),
+`ValidationError` (422, invalid model), `PayloadTooLargeError` (413). This is the buffered commit path; NDJSON
+streaming for very large change packages is a later optimization (the wire is identical for typical sizes).
+
 ## Workspace storage (`WorkspaceStore`)
 
 The browser realization of the engine's `WorkspaceStore` seam (ADR 0015 phase 2): durable storage for the workspace

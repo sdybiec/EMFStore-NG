@@ -42,6 +42,15 @@ export class UnavailableError extends VellumError {
   }
 }
 
+/** 422 — the server rejected a commit's model as invalid (a validation rule failed). Fix the model and retry. */
+export class ValidationError extends VellumError {}
+
+/** 423 — the project's `sync` lock is held by someone else. Retry after a backoff, or wait for release. */
+export class LockUnavailableError extends VellumError {}
+
+/** 413 — the request body exceeded the server's limit (e.g. a change package too large for one request). */
+export class PayloadTooLargeError extends VellumError {}
+
 /** A transport-level failure with no HTTP response — offline, DNS, TLS, or a CORS block. Status is 0. */
 export class NetworkError extends VellumError {
   constructor(message: string, readonly cause?: unknown) {
