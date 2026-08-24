@@ -33,10 +33,12 @@ correctly (base advances on MERGED, holds on ABORTED) — all 24 mutations under
 
 The fifth line drives the **async stores around the session** (the offline-first client loop): a `WorkspaceHost`
 composes the engine with an in-memory `WorkspaceStore` (base-state snapshots), `PendingLogStore` (durable edit log), and
-a fake `RepositoryEndpoint`, and runs `open` → `record` → `update` per fixture — persisting the base snapshot, appending
-each edit durably, fetching the incoming span, reconciling in the session, and flushing the new base snapshot + rebased
-log. It then **reopens a fresh host over the same durable stores** (a crash / reload) and asserts the recovered working
-state matches — the engine's `recover(baseSnapshot, pendingLog)` contract, with the real transpiled engine.
+a fake `RepositoryEndpoint`, and runs `open` → `record` → `update` → `commit` per fixture — persisting the base
+snapshot, appending each edit durably, fetching the incoming span, reconciling in the session, flushing the new base
+snapshot + rebased log, and sending the commit change package. It then **reopens a fresh host over the same durable
+stores** (a crash / reload) and asserts the recovered working state matches — the engine's `recover(baseSnapshot,
+pendingLog)` contract, with the real transpiled engine — and checks the commit body is the exact `WireCodec` envelope
+(`{operations, logMessage}`, canonized ops, null client timestamp), byte-identical to the desktop/CLI commit.
 
 The runtime adapters (`createMergeCoreEngine` / `createWorkspaceSessionEngine` / the `WorkspaceHost` +
 `createWorkspaceHostEngine` / `resolveMergeCoreBundle` / `startMergeCoreWorker` / `startWorkspaceSessionWorker` /
@@ -52,6 +54,7 @@ there (`test/engine.test.ts` + `test/workspace-host.test.ts`, real runtime over 
 | `MergeCoreBundle.openSession(base, projectId, baseVersion)` | static | open a stateful `WorkspaceSession` |
 | `WorkspaceSession.recordAll(opsJson)` | mutating | apply + log local edits |
 | `WorkspaceSession.applyIncoming(incoming, policy, headVersion)` | mutating | reconcile the server span; rebase on merge |
+| `WorkspaceSession.changePackageJson(author, message)` | read | the commit body in the exact `WireCodec` envelope (canonized ops + log) |
 | `WorkspaceSession.markCommitted(newVersion)` | mutating | confirm a server commit (drop pending, advance base) |
 | `WorkspaceSession.revert()` | mutating | discard uncommitted edits |
 | `WorkspaceSession.project()` / `pending()` / `baseVersion()` / `hasPending()` | read | working state |
@@ -166,9 +169,10 @@ the host now **drives the async stores around it**: `WorkspaceHost` (`src/runtim
 session with the `WorkspaceStore` (base-state snapshots), `PendingLogStore` (durable edit log), and `RepositoryEndpoint`
 (server transport) to expose the high-level SDK verbs `open` / `record` / `update` / `commit` — persisting at
 checkpoints, hoisting the network fetch around the synchronous merge, and recovering the working state on reopen. Proven
-end to end by `run-parity-session.mjs` (sync loop) and `run-parity-store.mjs` (stores + crash recovery). The next
-increment is tightening the commit change-package to the server's exact `WireCodec.encodeChangePackage` envelope
-(canonized ops + a full `LogMessage`), and wiring the real `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` /
-`RepositoryEndpoint` into a browser worker entry.
+end to end by `run-parity-session.mjs` (sync loop) and `run-parity-store.mjs` (stores + crash recovery + commit). The
+commit change package is the engine's exact `WireCodec.encodeChangePackage` envelope (canonized ops + a `LogMessage`
+with a null client timestamp — the server stamps the authoritative version time), byte-identical to the desktop/CLI. The
+next increment is wiring the real `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `RepositoryEndpoint` into a browser
+worker entry so the running SPA drives this loop against a live server.
 
 `target/` is git-ignored; re-run the build command above to regenerate, then the `node` commands to re-run the gates.

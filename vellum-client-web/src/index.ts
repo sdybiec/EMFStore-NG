@@ -58,6 +58,7 @@ export type {
   WorkspaceHostDeps,
   SyncEndpoint,
   ChangePackageBody,
+  WireLog,
   UpdateOutcome,
   CommitOutcome,
 } from "./runtime/workspace-host.js";

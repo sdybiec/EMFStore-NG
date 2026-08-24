@@ -51,6 +51,8 @@ export interface WorkspaceSession {
   baseVersion(): string;
   /** Whether the workspace has uncommitted local edits. */
   hasPending(): boolean;
+  /** The commit change package in the exact `WireCodec` envelope (canonized ops + log), as a JSON string. */
+  changePackageJson(author: string, message: string): string;
   /** Confirm a server commit: drop pending edits and advance the base version to the committed one. */
   markCommitted(newVersion: string): void;
   /** Discard uncommitted edits, restoring the workspace to its base version. */

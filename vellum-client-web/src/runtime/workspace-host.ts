@@ -23,10 +23,21 @@ import type { MergeOutput } from "../parity/runner.js";
  * exposes {@link WorkspaceSession.baseProject} for the snapshot and {@link WorkspaceSession.pending} for the log.
  */
 
-/** A change package as the server's commit accepts it (the wire form of `WireCodec.encodeChangePackage`). */
+/** A commit log serialized to the wire (`WireCodec.encodeLog`): author, an ISO-or-null timestamp, and the message. */
+export interface WireLog {
+  author: string;
+  timestamp: string | null;
+  message: string;
+}
+
+/**
+ * A change package in the exact wire form the server's commit decodes (`WireCodec.encodeChangePackage`): the canonized
+ * operations and the embedded log. Produced by the transpiled engine ({@link WorkspaceSession.changePackageJson}), so
+ * it is byte-identical to the desktop/CLI commit body.
+ */
 export interface ChangePackageBody {
   operations: unknown;
-  logMessage: { author: string; message: string };
+  logMessage: WireLog;
 }
 
 /**
@@ -41,7 +52,7 @@ export interface SyncEndpoint {
     branch: string,
     expectedBase: string,
     changePackage: ChangePackageBody,
-    log: { author: string; message: string },
+    log: WireLog,
   ): Promise<CommitReceipt>;
 }
 
@@ -152,9 +163,15 @@ export class WorkspaceHost {
     if (!session.hasPending()) {
       return { status: "NOTHING_TO_COMMIT", version: base };
     }
-    const operations = JSON.parse(session.pending()) as unknown;
-    const log = { author: this.author, message };
-    const receipt = await this.deps.endpoint.commit(this.deps.projectId, this.branch, base, { operations, logMessage: log }, log);
+    // The engine builds the exact WireCodec envelope (canonized ops + log); the top-level `log` mirrors its logMessage.
+    const changePackage = JSON.parse(session.changePackageJson(this.author, message)) as ChangePackageBody;
+    const receipt = await this.deps.endpoint.commit(
+      this.deps.projectId,
+      this.branch,
+      base,
+      changePackage,
+      changePackage.logMessage,
+    );
     session.markCommitted(receipt.version);
     await this.flush(receipt.version);
     return { status: "COMMITTED", version: receipt.version };

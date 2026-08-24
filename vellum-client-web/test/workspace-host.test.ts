@@ -11,6 +11,7 @@ import {
   WORKSPACE_HOST_MUTATING_METHODS,
   type SyncEndpoint,
   type ChangePackageBody,
+  type WireLog,
 } from "../src/runtime/workspace-host.js";
 import type { MergeCoreBundle, WorkspaceSession } from "../src/runtime/engine.js";
 
@@ -65,6 +66,10 @@ class FakeSession implements WorkspaceSession {
   baseProject(): string {
     return JSON.stringify(this.baseState);
   }
+  changePackageJson(author: string, message: string): string {
+    // Stand-in for the WireCodec envelope: canonization is identity here, timestamp null (see the real engine).
+    return JSON.stringify({ operations: this.pendingOps, logMessage: { author, timestamp: null, message } });
+  }
   baseVersion(): string {
     return this.version;
   }
@@ -84,7 +89,7 @@ class FakeSession implements WorkspaceSession {
 class FakeEndpoint implements SyncEndpoint {
   head = "v0";
   incoming: unknown = [];
-  committed: { base: string; body: ChangePackageBody } | null = null;
+  committed: { base: string; body: ChangePackageBody; log: WireLog } | null = null;
   private seq = 0;
 
   async headOf(): Promise<string> {
@@ -93,8 +98,8 @@ class FakeEndpoint implements SyncEndpoint {
   async getChanges(): Promise<unknown> {
     return this.incoming;
   }
-  async commit(_projectId: string, branch: string, expectedBase: string, changePackage: ChangePackageBody): Promise<{ version: string; branch: string; sequence: number }> {
-    this.committed = { base: expectedBase, body: changePackage };
+  async commit(_projectId: string, branch: string, expectedBase: string, changePackage: ChangePackageBody, log: WireLog): Promise<{ version: string; branch: string; sequence: number }> {
+    this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
   }
 }
@@ -185,9 +190,12 @@ describe("WorkspaceHost — async stores around the session", () => {
 
     const out = await host.commit("my message");
     expect(out.status).toBe("COMMITTED");
+    // The commit body is the WireCodec envelope; the top-level log mirrors the change package's logMessage.
+    const wireLog = { author: "browser", timestamp: null, message: "my message" };
     expect(endpoint.committed).toEqual({
       base: "v0",
-      body: { operations: [{ op: "local" }], logMessage: { author: "browser", message: "my message" } },
+      body: { operations: [{ op: "local" }], logMessage: wireLog },
+      log: wireLog,
     });
     expect(host.hasPending()).toBe(false);
     expect(host.baseVersion()).toBe(out.version);

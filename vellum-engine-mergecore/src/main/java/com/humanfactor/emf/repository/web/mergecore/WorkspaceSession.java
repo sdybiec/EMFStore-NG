@@ -1,10 +1,13 @@
 package com.humanfactor.emf.repository.web.mergecore;
 
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -104,6 +107,24 @@ public final class WorkspaceSession {
       pending.get(i).reverse().apply(base);
     }
     return Json.write(WireCodec.encodeProject(base));
+  }
+
+  /**
+   * The change package to send at commit, in the <em>exact</em> {@code WireCodec} envelope the server decodes
+   * ({@code {operations, logMessage}}, spec §5.3/§7.1): the pending edits <b>canonized</b> for the wire (inverse-adjacent
+   * pairs collapsed, sequential sets merged — as {@code SynchronizationController.commit} does) plus a {@link LogMessage}.
+   * Built with the real {@link Canonization} and {@link WireCodec}, so it is byte-identical to the desktop/CLI commit
+   * body — the parity the transpile exists to guarantee. The client timestamp is left {@code null} (the server records
+   * the authoritative version time); the browser engine has no wall clock, and the emulated {@code Instant} does not
+   * format ISO-8601.
+   *
+   * @param author  the commit author identity
+   * @param message the commit log message
+   */
+  public String changePackageJson(String author, String message) {
+    ChangePackage cp = new ChangePackage(
+        Canonization.canonize(projectSpace.pendingOperations()), new LogMessage(author, null, message));
+    return Json.write(WireCodec.encodeChangePackage(cp));
   }
 
   /**

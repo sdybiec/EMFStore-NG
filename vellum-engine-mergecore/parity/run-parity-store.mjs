@@ -82,9 +82,19 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId }) {
       if (out.status === "MERGED") await flush(head);
       return { version: head, ...out };
     },
+    async commit(message) {
+      const base = session.baseVersion();
+      if (!session.hasPending()) return { status: "NOTHING_TO_COMMIT", version: base };
+      const cp = JSON.parse(session.changePackageJson("browser", message));
+      const receipt = await endpoint.commit(base, cp, cp.logMessage);
+      session.markCommitted(receipt.version);
+      await flush(receipt.version);
+      return { status: "COMMITTED", version: receipt.version };
+    },
     project: () => JSON.parse(session.project()),
     pending: () => JSON.parse(session.pending()),
     baseVersion: () => session.baseVersion(),
+    hasPending: () => session.hasPending(),
   };
 }
 
@@ -99,7 +109,15 @@ let failures = 0;
 for (const fx of fixtures) {
   const store = memWorkspaceStore();
   const log = memPendingLog();
-  const endpoint = { headOf: async () => "v1", getChanges: async () => fx.incoming };
+  let committed = null;
+  const endpoint = {
+    headOf: async () => "v1",
+    getChanges: async () => fx.incoming,
+    commit: async (expectedBase, changePackage, logField) => {
+      committed = { expectedBase, changePackage, logField };
+      return { version: "v2", branch: "main", sequence: 1 };
+    },
+  };
 
   const host = workspaceHost({ bundle, store, pendingLog: log, endpoint, projectId: "parity" });
   await host.open(fx.base, "v0");
@@ -117,6 +135,21 @@ for (const fx of fixtures) {
   const reopened = workspaceHost({ bundle, store, pendingLog: log, endpoint, projectId: "parity" });
   await reopened.open();
   if (!jsonEqual(reopened.project(), working)) mismatches.push("reopen≠working");
+
+  // Commit send-half: the real engine builds the WireCodec envelope; verify its shape + post-commit state.
+  const hadPending = host.hasPending();
+  const baseBefore = host.baseVersion();
+  const cr = await host.commit("sync");
+  if (hadPending) {
+    const cp = committed?.changePackage;
+    const okEnvelope =
+      cp && Array.isArray(cp.operations) &&
+      cp.logMessage && cp.logMessage.author === "browser" && cp.logMessage.timestamp === null &&
+      cp.logMessage.message === "sync" &&
+      jsonEqual(committed.logField, cp.logMessage) && committed.expectedBase === baseBefore;
+    if (!okEnvelope) mismatches.push("changePackageEnvelope");
+    if (cr.status !== "COMMITTED" || host.hasPending() || host.baseVersion() !== "v2") mismatches.push("postCommitState");
+  }
 
   const ok = mismatches.length === 0;
   if (!ok) failures++;
