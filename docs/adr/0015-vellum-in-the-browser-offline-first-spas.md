@@ -1,6 +1,6 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
-- **Status:** Proposed
+- **Status:** Accepted — implemented (phases 0–1; phase 2 in progress, see Phase progress)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
