@@ -201,11 +201,17 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
 rather than one leap:
 
-1. **The second seam — `ProjectSpace` durability. (done, 2.2)** `ProjectSpace` now persists its crash-recoverable
+1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
-   (wrapping `DurablePendingLog` + `Header`) is the filesystem impl and the browser supplies an IndexedDB/OPFS impl.
-   `enableDurability(PendingLog)` / `recover(PendingLog, base)` are the portable entries. The browser IndexedDB/OPFS
-   `PendingLog` implementation itself is the remaining offline-persistence work.
+   (wrapping `DurablePendingLog` + `Header`) is the filesystem impl; `enableDurability(PendingLog)` /
+   `recover(PendingLog, base)` are the portable entries (2.2). The **browser store landed** (2.3, `vellum-client-web`):
+   `OpfsPendingLogStore` over an **OPFS synchronous access handle** — the byte-level, worker-only durable log the
+   transpiled `PendingLog` adapter drives (with `MemoryPendingLogStore` for tests). Record framing matches
+   `DurablePendingLog` (length-prefixed, torn-tail-safe).
+   *Design note — why OPFS, not IndexedDB:* the seam is **synchronous** (`append` durable before it returns), and
+   IndexedDB is asynchronous-only, so it cannot back this log; the OPFS sync access handle (worker-only) is the
+   browser's `FileChannel` equivalent and the correct fit. IndexedDB is reserved for the coarser, async `WorkspaceStore`
+   snapshot/registry layer that crosses the worker boundary anyway.
 2. **`RepositoryEndpoint` over `fetch`.** The transport seam (`repository-core/.../api/RepositoryEndpoint.java`, 5
    methods) gets a browser implementation over `fetch`, reusing the phase-1 wire code paths.
 3. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the

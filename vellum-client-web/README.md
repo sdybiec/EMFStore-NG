@@ -88,6 +88,34 @@ The server must have the phase-0 browser-readiness wiring enabled:
 
 See ADR 0015 phase 0 for the server-side details.
 
+## Offline durability (`PendingLogStore`)
+
+The browser realization of the engine's durable pending-op log (ADR 0015 phase 2). The offline-first engine records
+each uncommitted operation to a crash-recoverable log so work survives a reload; on the desktop that log is a file, in
+the browser it is a `PendingLogStore`:
+
+```ts
+import { OpfsPendingLogStore } from "@vellum/client";
+
+// In a Web Worker only — synchronous access handles are unavailable on the main thread.
+const log = await OpfsPendingLogStore.open("my-project");
+log.append(serializedOperationBytes); // durable before it returns (per-record fsync)
+const records = log.readAll();         // replay on reload; a torn trailing record is dropped
+log.writeHeader({ projectId: "my-project", baseVersion: "v3", commitToken: null });
+```
+
+The store is deliberately **synchronous** — `append` makes a record durable before returning — because that is the
+seam the Java engine defines. The only web primitive that honors it is an **OPFS synchronous access handle**
+(`FileSystemSyncAccessHandle`), the browser's `FileChannel` equivalent, which exists **only inside a Web Worker**. That
+is why the engine runs in a worker. IndexedDB is asynchronous-only and cannot back a synchronous append-log, so it is
+reserved for the coarser, async workspace snapshot/registry store, not this log.
+
+- `OpfsPendingLogStore` — the real store; `open(name)` is async (opening the handle), every operation after is sync.
+- `MemoryPendingLogStore` — no persistence; used in tests and as a fallback where OPFS is unavailable.
+- Records use the same length-prefixed framing as the desktop `DurablePendingLog`, so recovery drops a torn trailing
+  record rather than half-applying it. Record bytes are opaque here — the transpiled engine serializes each operation
+  (via `WireCodec`) and hands the bytes across the seam.
+
 ## Development
 
 ```bash

@@ -6,6 +6,10 @@ export { RepositoryGateway, AclGateway, HistoryGateway } from "./gateways.js";
 export { Realtime, toWebSocketUrl } from "./realtime.js";
 export type { EventSourceFactory, WebSocketFactory, RealtimeOptions } from "./realtime.js";
 export { PROTOCOL_VERSION } from "./version.js";
+export { MemoryPendingLogStore, encodeHeader, decodeHeader } from "./pending/store.js";
+export type { PendingLogStore, PendingLogHeader } from "./pending/store.js";
+export { OpfsPendingLogStore, opfsSyncAccessSupported } from "./pending/opfs.js";
+export { encodeRecord, decodeAll } from "./pending/records.js";
 export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
 export {
   VellumError,
