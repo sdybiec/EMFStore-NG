@@ -185,21 +185,37 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
   mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
-- **Phase 2 — in progress.**
-  - **2.1 — done.** The `WorkspaceStore` seam key is now an opaque `String` (`ProjectSpaceHandle.stateKey`), not a
-    `java.nio.file.Path`, so the seam carries no filesystem type. `FilesystemWorkspaceStore` is the sole place the key
-    becomes a real `Path`; the on-disk registry format is unchanged. This is the concrete `Path`-seam refactor phase 2
-    calls for, landed ahead of the transpile so the engine compiles seam-clean.
-  - **2.2 — done.** `ProjectSpace`'s durability is now the portable **`PendingLog`** seam (`append`/`readAll`/`clear`/
-    header + `close`) with a `PendingLogHeader` value; `FilePendingLog` (wrapping the existing `DurablePendingLog` +
-    `Header`) is the sole filesystem impl. `ProjectSpace.enableDurability(PendingLog)` / `recover(PendingLog, base)` are
-    the portable entries a browser drives with an IndexedDB/OPFS log; the `Path` overloads stay as host-only
-    convenience. Proven by an in-memory-log unit test that runs enable→record→recover with no filesystem.
+- **Phase 2 — in progress: the browser tier is built and verified; the J2CL transpile + engine wiring remain.** The two
+  `java.nio.file.Path` seams are now portable, all three browser stores exist and are green in Node, and the transpile
+  module is scaffolded. What is left needs the J2CL toolchain (absent in the build environment used so far): running the
+  first transpile, completing the engine wiring, the Web Worker + Web Locks runtime, and the parity gate.
+  - **2.1 — done (JVM-verified).** The `WorkspaceStore` seam key is an opaque `String` (`ProjectSpaceHandle.stateKey`),
+    not a `java.nio.file.Path`; `FilesystemWorkspaceStore` is the sole place it becomes a real `Path`, and the on-disk
+    registry format is unchanged.
+  - **2.2 — done (JVM-verified).** `ProjectSpace`'s durability is the portable **`PendingLog`** seam
+    (`append`/`readAll`/`clear`/header + `close`) with a `PendingLogHeader` value; `FilePendingLog` (wrapping the
+    existing `DurablePendingLog` + `Header`) is the sole filesystem impl, and `enableDurability(PendingLog)` /
+    `recover(PendingLog, base)` are the portable entries. Proven by an in-memory-log test (enable→record→recover, no
+    filesystem).
+  - **2.3 — done (`vellum-client-web`).** `OpfsPendingLogStore` — the durable pending-op log over an OPFS synchronous
+    access handle (worker-only), record framing byte-compatible with `DurablePendingLog`; `MemoryPendingLogStore` for
+    tests. Chosen over IndexedDB because the seam is synchronous.
+  - **2.4 — done (`vellum-client-web`).** `IndexedDbWorkspaceStore` — the workspace registry + per-project snapshots in
+    IndexedDB (async, matching the coarse checkpoints this layer writes at); `MemoryWorkspaceStore` for tests.
+  - **2.5 — done (`vellum-client-web`).** `RepositoryEndpoint` — the sync transport (commit / headOf / getChanges /
+    acquireLock / releaseLock) over `fetch`, same JSON/HTTP contract as `RepositoryHttpClient`, sync error statuses
+    (409/422/423/413) mapped to typed errors. Exposed as `client.endpoint`.
+  - **2.6 — scaffolded (`vellum-engine-web`, opt-in `web-engine` profile).** The J2CL transpile module: pom
+    (`j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop entry (`VellumEngine`), the
+    three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge). Not in the default reactor
+    and not yet transpiled here (no J2CL toolchain).
 
-### Phase 2 transpile plan (remaining)
+  *The 2.3/2.4/2.5 browser stores add 68 vitest cases (all green); the default `mvn` reactor is unaffected by 2.6.*
+
+### Phase 2 transpile plan (slice-by-slice, with status)
 
 The engine transpile is the highest-risk, highest-cost step; it is planned as discrete, independently-verifiable slices
-rather than one leap:
+rather than one leap. Slices 1–4 are done or scaffolded (above); slices 5–6 need the J2CL toolchain:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
