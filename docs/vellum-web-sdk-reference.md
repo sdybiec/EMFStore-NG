@@ -9,6 +9,9 @@ so the mental model transfers between the two. Two packages:
   transpile) the offline engine runtime.
 - **`@vellum/react`** ([`vellum-react-web`](../vellum-react-web)) — thin React hooks over the core.
 
+A runnable **example SPA** ([`vellum-example-spa`](../vellum-example-spa)) wires both packages together — login →
+catalog → a Rubric project's schema/history/presence with auto-update — as the copy-me starting point for a new app.
+
 ## Mental model
 
 `WorkspaceSdk`'s lifecycle is **open → addServer → login → share/checkout → use → edit → commit/update/sync/resolve →

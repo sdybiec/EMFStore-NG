@@ -1,0 +1,52 @@
+import { useState, type FormEvent } from "react";
+import { VellumClient } from "@vellum/client";
+
+/** How to open a client from a base URL — injectable so tests can supply one with a scripted transport. */
+export type Connect = (baseUrl: string) => VellumClient;
+
+const defaultConnect: Connect = (baseUrl) => VellumClient.open(baseUrl);
+
+/** The connect screen: a server URL + credentials; on success it hands the logged-in {@link VellumClient} up. */
+export function LoginForm({ onConnected, connect = defaultConnect }: { onConnected: (client: VellumClient) => void; connect?: Connect }) {
+  const [baseUrl, setBaseUrl] = useState("https://localhost:8443");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const client = connect(baseUrl);
+    try {
+      await client.login(username, password);
+      onConnected(client);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="panel login" onSubmit={submit}>
+      <h1>Vellum · Rubric SPA</h1>
+      <label>
+        Server
+        <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://vellum.example" />
+      </label>
+      <label>
+        Username
+        <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+      </label>
+      <label>
+        Password
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      </label>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      <button type="submit" disabled={busy}>
+        {busy ? "Connecting…" : "Connect"}
+      </button>
+    </form>
+  );
+}

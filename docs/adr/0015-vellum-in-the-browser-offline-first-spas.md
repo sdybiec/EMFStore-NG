@@ -250,8 +250,14 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
   `EventSource`/`WebSocket`) green. The **reference docs** are done too:
   [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
   equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` surface.
-  Remaining phase-4 work: a Rubric-driven example SPA, and finishing the outstanding ADR 0011 façade stubs the web flow
-  surfaces (some depend on the transpiled engine).
+  The **Rubric-driven example SPA** (`vellum-example-spa/`, `@vellum/example-rubric-spa`) is done too: a Vite + React
+  reference app over `@vellum/client` + `@vellum/react` that logs in, browses the project catalog (`useProjects`), and
+  opens a Rubric-model project to show its recorded Rubric schema (metamodel) + content-type, its version history, and
+  its live "also here" collaborators (`usePresence`), auto-updating on a remote commit's version event
+  (`useVersionEvents`). It's the copy-me shape a third party starts from; the read-only view is exactly where the
+  engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
+  app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
+  the transpiled engine).
 - **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a
   Tauri/Electron sidecar and point `@vellum/client` at localhost. Independent of phases 2–4; pursued only if a
   full-fidelity desktop-web app is wanted sooner.

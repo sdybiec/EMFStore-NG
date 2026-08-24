@@ -1,0 +1,51 @@
+# Vellum · Rubric example SPA
+
+A small **Rubric-driven single-page app** on the Vellum browser client (ADR 0015 phase 4) — the reference SPA a third
+party can copy. It's built with Vite + React over [`@vellum/client`](../vellum-client-web) and
+[`@vellum/react`](../vellum-react-web), and demonstrates the online + realtime surface end to end:
+
+- **Connect** to a Vellum server and log in.
+- **Browse** the project catalog (`useProjects`).
+- **Open** a Rubric-model project to see its recorded **Rubric schema** (metamodel) + content-type, its **version
+  history**, and its live **collaborators** ("also here", via `usePresence`).
+- **Auto-update**: a remote commit's version event re-fetches the view (`useVersionEvents`).
+
+The view is read-only: **editing** a Rubric model runs in the offline engine (the J2CL-transpiled client in a Web
+Worker; ADR 0015 phase 2, engine-gated). This app shows everything the online client can do today, and is the shape the
+engine's edit/commit/update verbs slot into.
+
+## Run
+
+```bash
+npm install     # symlinks ../vellum-client-web and ../vellum-react-web (build them first)
+npm run dev     # Vite dev server
+```
+
+Point the login screen at a Vellum server that has the phase-0 browser-readiness wiring enabled (CORS allowlist +
+stream tickets — see the [Web SDK reference](../docs/vellum-web-sdk-reference.md)).
+
+## Develop
+
+```bash
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # vitest (jsdom) + @testing-library/react
+npm run build       # vite build → dist/
+```
+
+The tests render the components against the real client with a scripted `fetch` — no live server or browser needed —
+covering the initial login screen, a successful login handing the client up, a surfaced login error, and the catalog
+list + selection. `npm run build` bundles the whole app (including `@vellum/client`), which is the "it compiles and
+links" check.
+
+## Layout
+
+```
+src/
+  main.tsx              # mounts <App>
+  App.tsx               # login gate → provider → list + detail
+  components/
+    LoginForm.tsx       # server URL + credentials → a logged-in VellumClient
+    ProjectList.tsx     # the catalog (useProjects)
+    ProjectDetail.tsx   # Rubric schema + history + presence + auto-update
+  styles.css
+```
