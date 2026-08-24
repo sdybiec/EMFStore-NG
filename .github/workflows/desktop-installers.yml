@@ -12,15 +12,12 @@
 #           APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID  (notarization — see build/notarize.cjs)
 #   Windows WIN_CSC_LINK (base64 of an Authenticode .pfx) + WIN_CSC_KEY_PASSWORD
 #
-# Expensive (three OS runners, a full Maven reactor build, an Electron download each), so it is not wired to push:
-# release tags and manual dispatch only, matching the repo's cost-aware CI policy.
+# Expensive (three OS runners, a full Maven reactor build, an Electron download each), so it never runs on push or
+# tags: manual dispatch only, matching the repo's cost-aware CI policy.
 name: desktop-installers
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: read

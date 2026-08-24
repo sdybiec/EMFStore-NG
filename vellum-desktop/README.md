@@ -131,8 +131,8 @@ A jlink JRE is native to the JDK that produces it (no cross-linking), and code-s
 platform's own toolchain — so the macOS and Windows installers are built **on their own OS**. The
 [`desktop-installers`](../.github/workflows/desktop-installers.yml) workflow is that per-OS runner: on
 `macos-latest` / `windows-latest` / `ubuntu-latest` it runs the exact pipeline above (server dist → JS packages →
-jlink → stage → `electron-builder`) and uploads each installer as a build artifact. Trigger it with a `v*` tag or a
-manual dispatch.
+jlink → stage → `electron-builder`) and uploads each installer as a build artifact. It runs on **manual dispatch only**
+(Actions → *desktop-installers* → *Run workflow*) — the build is expensive, so it is never triggered by a push or tag.
 
 **Signing is driven by repository secrets and is optional** — with them set the job signs (and, on macOS, notarizes);
 without them the same job builds an unsigned installer, so the pipeline is runnable before any certificate exists:
@@ -149,5 +149,5 @@ the separately-signed JRE). `build/notarize.cjs` is an `afterSign` hook that sub
 when the `APPLE_*` credentials are present, and skips otherwise.
 
 The one step this repo cannot perform for you is providing the certificates themselves — a Developer-ID identity and an
-Authenticode cert are yours to obtain and store as the secrets above. Once they are set, a tagged release or a manual
-run of the workflow produces the signed, notarized installers.
+Authenticode cert are yours to obtain and store as the secrets above. Once they are set, a manual run of the workflow
+produces the signed, notarized installers.

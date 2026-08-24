@@ -430,8 +430,9 @@ release produces the signed installers. The per-phase detail follows.
   identities, `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` for notarization (the `build/notarize.cjs`
   `afterSign` hook), with `build/entitlements.mac.plist` granting the hardened-runtime app the entitlements to host the
   bundled JVM. Signing is optional (unsigned when the secrets are absent), so the workflow is runnable before any
-  certificate exists. The one input this repo cannot self-provide is the certificates themselves — a Developer-ID
-  identity and an Authenticode cert — after which a tagged release produces the signed, notarized installers.
+  certificate exists (it runs on manual dispatch only). The one input this repo cannot self-provide is the certificates
+  themselves — a Developer-ID identity and an Authenticode cert — after which a manual run produces the signed,
+  notarized installers.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
