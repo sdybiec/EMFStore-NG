@@ -1,9 +1,11 @@
-# vellum-engine-mergecore — the merge core as a JS bundle (J2CL)
+# vellum-engine-mergecore — the merge + sync engine as a JS bundle (J2CL)
 
 **ADR 0015 phase 2.6 — the bounded J2CL port, driven to a real JavaScript bundle.** This module transpiles the
-actual, server-validated **merge core of `repository-core`** — the same Java 17 source the desktop and CLI compile —
-to JavaScript with the KIE J2CL plugin. It is the concrete proof of the whole ADR-0015 bet: the parity-critical
-merge/conflict/operation code runs in the browser *by construction*, not via a hand-written port.
+actual, server-validated **merge core and offline-sync engine** of `repository-core` + `repository-client` — the same
+Java 17 source the desktop and CLI compile — to JavaScript with the KIE J2CL plugin. It is the concrete proof of the
+whole ADR-0015 bet: the parity-critical merge/conflict/operation code **and** the `ProjectSpace` +
+`SynchronizationController` offline-edit → reconcile loop run in the browser *by construction*, not via a hand-written
+port.
 
 ```bash
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package   # BUILD SUCCESS, ~10s
@@ -11,8 +13,9 @@ mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package   # BUILD SUCCESS
 
 Output: `target/vellum-engine-mergecore-*/…/sources/com/humanfactor/emf/repository/**/*.impl.java.js` — including
 `merge/Merger`, `conflict/OppositeReservations` (its Java-17 `record Claim` transpiled **directly**, no down-levelling),
-`conflict/FineGrainedConflictStrategy`, `conflict/ReservationConflictDetector`, `transport/WireCodec`,
-`model/ModelElementId`, and the exported `MergeCoreBundle` entrypoint. **82 real `repository-core` source files → JS.**
+`transport/WireCodec`, `model/ModelElementId`, the `client/ProjectSpace` + `client/SynchronizationController` sync
+engine, `client/ChangeRecorder`/`ApiChangeRecorder`/`SyncResults`, `editsession/EditSessionSpace`/`ViewCommand`, and the
+exported `MergeCoreBundle` entrypoint. **167 real `repository-core` / `repository-client` classes → JS.**
 
 ## How it stays honest (no fork of the core)
 
@@ -21,15 +24,23 @@ crypto, SLF4J) that J2CL can't emulate — and the KIE `build` goal has no sourc
 depend on `repository-core` as a transpiled module. Instead it **copies exactly the browser-safe closure** into a
 generated source root (`target/browser-src`, a build artifact) and transpiles that self-contained set:
 
-- **Copied (the closure):** `merge` / `conflict` / `operation` / `model` / `change` / `version`, plus the top-level
-  `transport` (`WireCodec`, `Json`, …) and `api` value/exception types, plus `protocol/CommitToken`. Verified
-  self-contained: the only cross-package reference out of this set is `protocol.CommitToken`, pulled in explicitly.
+- **Copied (the closure):** from `repository-core` — `merge` / `conflict` / `operation` / `model` / `change` /
+  `version` / `editsession` / `validate`, plus the top-level `transport` (`WireCodec`, `Json`, …) and `api`
+  value/exception types, `protocol/CommitToken`, and the `GwtIncompatible` marker; from `repository-client` — the
+  `client` package (`ProjectSpace`, `SynchronizationController`, `ChangeRecorder`, `ConflictDetection`, `SyncResults`,
+  the portable `PendingLog` seam …).
 - **Not copied:** `server`-adjacent packages (`config`, `security`, `crypto`, `logging`, `tracing`, `protocol` bar
-  `CommitToken`, `resilience`, `integrity`, `event`, `api/admin|backup|quota`, `transport/http`), and the merge **audit
-  cluster** (`MergeAuditExport` & co.) — the merge core's only `MessageDigest` user, referenced by nothing outside
-  itself.
+  `CommitToken`, `resilience`, `integrity`, `event`, `api/admin|backup|quota`, `transport/http`), the merge **audit
+  cluster** (`MergeAuditExport` & co., the only `MessageDigest` user), `client/RealtimeSynchronizer` (thread-based),
+  and the `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`, credentials, directory, exchange) — those are
+  online/host concerns already served by `@vellum/client` (phase 1), not part of the offline sync *engine*.
+- **Stripped, not excluded:** the filesystem durability impls (`FilePendingLog`, `DurablePendingLog`, `Header`) and
+  `ProjectSpace`'s own `enableDurability(Path)` / `recover(Path,…)` overloads are marked **`@GwtIncompatible`** — javac
+  compiles them (the JDK has `java.nio.file`), and J2CL strips them (and their imports) before emitting JS. This is the
+  idiomatic way to keep host-only members on an otherwise browser-safe class; the browser reaches the same
+  `PendingLog` seam through the OPFS store instead.
 
-The real sources in `repository-core` remain the single source of truth; nothing is forked or moved.
+The real sources in `repository-core` / `repository-client` remain the single source of truth; nothing is forked or moved.
 
 ## The bounded port, itemised
 
@@ -39,20 +50,23 @@ confirmed the modern KIE JRE **emulates `java.time.Instant` and `java.util.UUID`
 
 | Gap (not emulated) | Fix (in `repository-core`, behaviour-preserving) | Sites |
 | --- | --- | --- |
-| `Stream.toList()` (Java 16) | `.collect(Collectors.toList())`, kept immutable via `Collections.unmodifiableList` where returned | `Merger`, `ConflictResult`, `CreateDeleteOperation` |
+| `Stream.toList()` (Java 16) | `.collect(Collectors.toList())`, kept immutable via `Collections.unmodifiableList` where returned | `Merger`, `ConflictResult`, `CreateDeleteOperation`, `editsession/ViewCommand` |
 | `String.format("\\u%04x", …)` | manual 4-digit hex via `Integer.toHexString` | `Json` |
 | `MessageDigest` | n/a — confined to the excluded audit cluster | (scoped out) |
+| host-only `Path` members | `@GwtIncompatible` (stripped by J2CL, no-op on the JVM) | `ProjectSpace` + `FilePendingLog`/`DurablePendingLog`/`Header` |
 
-These four edits are in-place in the shared core (they compile and behave identically for the desktop/server build),
-so there is **no parallel source set and no sync tax** — the exit-(a) payoff over exit (b).
+Every edit is in-place in the shared core (they compile and behave identically for the desktop/server build — verified
+by `repository-core`'s 260 tests and `repository-client`'s suite staying green), so there is **no parallel source set
+and no sync tax** — the exit-(a) payoff over exit (b).
 
 ## Scope achieved, and what's next
 
-This bundles the **merge/conflict/operation/model/wire** core — the parity-critical heart. It does **not** yet include
-the sync/`WorkspaceSdk` surface (`ProjectSpace`, `SynchronizationController`, the `repository-client`/`clientkit`
-layers), which pulls in more packages and its own emulation gaps. Extending the copied closure to that surface, wiring
-`VellumEngine`'s seam bridges (`vellum-engine-web`) onto the bundle, and running the merge-algebra **parity gate** (2.8)
-against the transpiled `Merger` are the remaining phase-2 steps — now unblocked, since the toolchain and the core both
-transpile.
+This bundles the parity-critical **merge/conflict/operation/model/wire** core **and** the offline-sync **engine**
+(`ProjectSpace` + `SynchronizationController` + `ChangeRecorder`/`ConflictDetection`/`SyncResults` over the portable
+`PendingLog` / `RepositoryEndpoint` seams) — the full offline-edit → record → reconcile loop. It deliberately does
+**not** include the `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`, credentials, directory, exchange):
+those are the online connection/catalog/auth concerns already covered by `@vellum/client`, not the engine. The
+remaining phase-2 steps — now unblocked — are wiring `VellumEngine`'s seam bridges (`vellum-engine-web`) onto this
+bundle inside the Web Worker, and running the merge-algebra **parity gate** (2.8) against the transpiled `Merger`.
 
 `target/` is git-ignored; re-run the command above to regenerate.

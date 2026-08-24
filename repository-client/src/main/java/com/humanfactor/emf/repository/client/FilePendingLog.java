@@ -15,6 +15,7 @@ import java.util.List;
  * This is the sole place the pending-log seam touches {@code java.nio.file} — a browser store implements
  * {@link PendingLog} over IndexedDB/OPFS instead (ADR 0015 phase 2).
  */
+@com.humanfactor.emf.repository.GwtIncompatible // filesystem impl — stripped from the browser transpile
 final class FilePendingLog implements PendingLog {
 
     private static final String LOG = "pending.log";

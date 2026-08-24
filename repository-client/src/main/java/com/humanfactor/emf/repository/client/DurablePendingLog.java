@@ -35,6 +35,7 @@ import java.util.List;
  * A torn final record is handled identically under both — {@code append} always writes a
  * whole record, so recovery still drops only an incomplete tail.
  */
+@com.humanfactor.emf.repository.GwtIncompatible // filesystem impl — stripped from the browser transpile
 final class DurablePendingLog implements Closeable {
 
     private final FileChannel channel;

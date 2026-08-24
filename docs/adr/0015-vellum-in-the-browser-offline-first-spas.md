@@ -186,11 +186,12 @@ adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, a
 seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
 merge-algebra parity corpus + harness. Two toolchain gates remain, both now *scoped* rather than open questions: the
 **J2CL transpile** (phase 2's offline engine — the `-source 8` language wall is **resolved** by the KIE
-`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and **the merge core now transpiles to a real JS bundle**
-(`vellum-engine-mergecore`, 82 real `repository-core` files → `.js`, four behaviour-preserving in-place fixes,
-core tests still green); what remains is extending the transpiled closure to the sync/SDK surface and wiring the seam
-bridges — see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron binary). The per-phase detail
-follows.
+`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and **the merge core *and* the offline-sync engine now transpile to a
+real JS bundle** (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes → `.js`, including
+`Merger`, `ProjectSpace`, and `SynchronizationController`; small behaviour-preserving in-place fixes + `@GwtIncompatible`
+stripping of host members; core + client tests still green); what remains is wiring the seam bridges onto the bundle in
+the Web Worker and the parity gate — see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron binary).
+The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -223,17 +224,22 @@ follows.
   - **2.5 — done (`vellum-client-web`).** `RepositoryEndpoint` — the sync transport (commit / headOf / getChanges /
     acquireLock / releaseLock) over `fetch`, same JSON/HTTP contract as `RepositoryHttpClient`, sync error statuses
     (409/422/423/413) mapped to typed errors. Exposed as `client.endpoint`.
-  - **2.6 — the merge core transpiles to a JS bundle (`vellum-engine-mergecore`); language wall cleared.**
-    The bounded J2CL port is done for the parity-critical heart: **`vellum-engine-mergecore`** (opt-in
-    `web-engine-mergecore`) transpiles the real merge closure of `repository-core` — `merge` / `conflict` / `operation`
-    / `model` / `change` / `version` / `transport` / `api` (82 source files, Java 17 records and all) — to a **JS bundle
-    via KIE `j2cl-maven-plugin:0.23.8`** (`BUILD SUCCESS`, ~10s; `Merger`, `OppositeReservations`, `WireCodec`,
-    `ModelElementId` all emitted as `.js`). It stays honest by copying only the browser-safe closure into a generated
-    source root (the real sources remain the single source of truth), and needed just **four in-place, behaviour-preserving
-    emulation fixes** in `repository-core` (`Stream.toList()`→`Collectors.toList()` ×3, `String.format`→manual hex ×1) —
-    `repository-core`'s 260 tests stay green. A probe confirmed the KIE JRE emulates `Instant` and `UUID`, so no further
-    gaps. What remains is extending the closure to the sync/`WorkspaceSdk` surface and wiring `VellumEngine`'s seam
-    bridges onto the bundle — now unblocked.
+  - **2.6 — the merge *and* sync engine transpile to a JS bundle (`vellum-engine-mergecore`); language wall cleared.**
+    The bounded J2CL port is done for the parity-critical engine: **`vellum-engine-mergecore`** (opt-in
+    `web-engine-mergecore`) transpiles the real closure of `repository-core` + `repository-client` — the merge core
+    (`merge` / `conflict` / `operation` / `model` / `change` / `version` / `transport` / `api`) **and** the offline-sync
+    engine (`client/ProjectSpace` + `client/SynchronizationController` + `ChangeRecorder` / `ConflictDetection` /
+    `SyncResults` over the portable `PendingLog` / `RepositoryEndpoint` seams, plus `editsession` / `validate`) — to a
+    **JS bundle via KIE `j2cl-maven-plugin:0.23.8`** (`BUILD SUCCESS`, ~10s; **167 classes → `.js`**, Java-17 records and
+    all). It stays honest by copying only the browser-safe closure into a generated source root (real sources remain the
+    single source of truth) and marking the handful of host-only members **`@GwtIncompatible`** so J2CL strips them
+    (`FilePendingLog`/`DurablePendingLog`/`Header` and `ProjectSpace`'s `Path` overloads — the browser uses the OPFS
+    `PendingLog` store instead). It needed only small in-place, behaviour-preserving emulation fixes
+    (`Stream.toList()`→`Collectors.toList()`, `String.format`→manual hex) — `repository-core`'s 260 and
+    `repository-client`'s 79 tests stay green; a probe confirmed the KIE JRE emulates `Instant` and `UUID`. The
+    `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`, credentials) is deliberately out — online concerns
+    already served by `@vellum/client`. What remains is wiring `VellumEngine`'s seam bridges onto this bundle in the Web
+    Worker and running the parity gate (2.8) against the transpiled `Merger` — now unblocked.
   - **2.6 (scaffold) — transpiled against the real core; language wall cleared (`vellum-engine-web`, opt-in `web-engine` profile).**
     The J2CL transpile module: pom (KIE `j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop
     entry (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge).

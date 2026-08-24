@@ -248,6 +248,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * Filesystem convenience for {@link #enableDurability(PendingLog)}: enables crash-recoverable persistence under
      * {@code dir} with a per-record fsync (spec §14.2). Host-only — a browser uses the {@link PendingLog} overload.
      */
+    @com.humanfactor.emf.repository.GwtIncompatible
     public void enableDurability(Path dir) {
         enableDurability(dir, DurabilityMode.SYNC_EACH);
     }
@@ -258,6 +259,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * {@link #flush()} at save points (idle, app close, before a sync) to bound what a power loss could drop.
      * Host-only — a browser uses the {@link PendingLog} overload.
      */
+    @com.humanfactor.emf.repository.GwtIncompatible
     public void enableDurability(Path dir, DurabilityMode mode) {
         enableDurability(new FilePendingLog(dir, mode == DurabilityMode.SYNC_EACH));
     }
@@ -314,6 +316,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * Filesystem convenience for {@link #recover(PendingLog, Project)}: recovers from the durability directory
      * {@code dir}. Host-only — a browser uses the {@link PendingLog} overload.
      */
+    @com.humanfactor.emf.repository.GwtIncompatible
     public static ProjectSpace recover(Path dir, Project baseState) {
         return recover(new FilePendingLog(dir, true), baseState);
     }

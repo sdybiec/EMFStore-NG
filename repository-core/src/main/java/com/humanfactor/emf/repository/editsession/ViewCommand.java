@@ -79,7 +79,7 @@ public interface ViewCommand {
     record AddReference(String elementId, String feature, int index, List<String> targets) implements ViewCommand {
         @Override public void applyTo(SessionEditor r) {
             r.addToReference(ModelElementId.fromString(elementId), feature, index,
-                    targets.stream().map(ModelElementId::fromString).toList());
+                    targets.stream().map(ModelElementId::fromString).collect(java.util.stream.Collectors.toList()));
         }
         @Override public Map<String, Object> toJson() {
             return map("type", "addReference", "elementId", elementId, "feature", feature,
@@ -164,6 +164,7 @@ public interface ViewCommand {
         if (!(value instanceof List<?> list)) {
             throw new IllegalArgumentException("expected a list, got: " + value);
         }
-        return list.stream().map(String::valueOf).toList();
+        return java.util.Collections.unmodifiableList(
+                list.stream().map(String::valueOf).collect(java.util.stream.Collectors.toList()));
     }
 }

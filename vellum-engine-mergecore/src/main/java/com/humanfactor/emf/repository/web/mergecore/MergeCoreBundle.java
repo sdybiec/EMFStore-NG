@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.web.mergecore;
 
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.merge.Merger;
@@ -42,5 +44,10 @@ public final class MergeCoreBundle {
   /** The merge engine's class name — forces the full Merger closure into the bundle. */
   public static String engine() {
     return Merger.class.getName();
+  }
+
+  /** The sync engine's class names — forces the ProjectSpace + SynchronizationController closure into the bundle. */
+  public static String syncEngine() {
+    return ProjectSpace.class.getName() + "," + SynchronizationController.class.getName();
   }
 }

@@ -33,8 +33,9 @@
     <j2cl.maven.plugin.version>0.23.8</j2cl.maven.plugin.version>
     <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
     <build-helper.version>3.5.0</build-helper.version>
-    <!-- The browser-safe closure copied from repository-core (relative to its src/main/java). -->
+    <!-- The browser-safe closure copied from repository-core / repository-client (relative to their src/main/java). -->
     <core.src>${project.basedir}/../repository-core/src/main/java</core.src>
+    <client.src>${project.basedir}/../repository-client/src/main/java</client.src>
     <browser.src>${project.build.directory}/browser-src</browser.src>
   </properties>
 
@@ -71,9 +72,12 @@
                     <include>com/humanfactor/emf/repository/model/**/*.java</include>
                     <include>com/humanfactor/emf/repository/change/**/*.java</include>
                     <include>com/humanfactor/emf/repository/version/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/editsession/**/*.java</include>
+                    <include>com/humanfactor/emf/repository/validate/**/*.java</include>
                     <include>com/humanfactor/emf/repository/transport/*.java</include>
                     <include>com/humanfactor/emf/repository/api/*.java</include>
                     <include>com/humanfactor/emf/repository/protocol/CommitToken.java</include>
+                    <include>com/humanfactor/emf/repository/GwtIncompatible.java</include>
                   </includes>
                   <excludes>
                     <!-- The audit cluster is the merge core's only MessageDigest user and is referenced by nothing
@@ -83,6 +87,25 @@
                     <exclude>com/humanfactor/emf/repository/merge/MergeAuditExport.java</exclude>
                     <exclude>com/humanfactor/emf/repository/merge/MergeAuditIntegrityException.java</exclude>
                     <exclude>com/humanfactor/emf/repository/merge/MergeAuditLog.java</exclude>
+                  </excludes>
+                </resource>
+                <!-- The browser-safe sync engine from repository-client: ProjectSpace + SynchronizationController +
+                     their client/ support types, over the portable PendingLog / RepositoryEndpoint seams. The host
+                     impls (filesystem durability, thread-based realtime) are excluded; ProjectSpace's own filesystem
+                     convenience overloads are @GwtIncompatible-stripped. The client/workspace façade (ServerConnection,
+                     credentials, directory, exchange) is NOT included — those are online/host concerns. -->
+                <resource>
+                  <directory>${client.src}</directory>
+                  <includes>
+                    <include>com/humanfactor/emf/repository/client/*.java</include>
+                  </includes>
+                  <excludes>
+                    <!-- The filesystem durability impls (FilePendingLog/DurablePendingLog/Header) ARE copied — they
+                         are @GwtIncompatible, so javac compiles them (JDK has java.nio.file) and J2CL strips them; they
+                         must be present for javac to compile ProjectSpace's @GwtIncompatible filesystem overloads.
+                         RealtimeSynchronizer (thread-based realtime) is referenced by nothing browser-safe, so it is
+                         excluded outright. -->
+                    <exclude>com/humanfactor/emf/repository/client/RealtimeSynchronizer.java</exclude>
                   </excludes>
                 </resource>
               </resources>

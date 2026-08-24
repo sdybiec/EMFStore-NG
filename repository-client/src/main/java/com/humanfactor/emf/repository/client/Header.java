@@ -14,6 +14,7 @@ import java.util.List;
  * pending log. Format: three lines — {@code projectId}, {@code baseVersion} (empty = none yet), and
  * {@code commitToken} (empty = none). A legacy two-line header reads back with no token.
  */
+@com.humanfactor.emf.repository.GwtIncompatible // filesystem impl — stripped from the browser transpile
 final class Header {
 
     final String projectId;
