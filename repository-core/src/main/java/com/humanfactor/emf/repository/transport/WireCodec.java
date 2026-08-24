@@ -86,6 +86,7 @@ public final class WireCodec {
      * element count; a very large model serializes in roughly its own footprint with bounded stack. The caller owns
      * {@code project} for the duration (durable writers pass a fresh base copy, so nothing mutates it concurrently).
      */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static void writeProjectStream(Project project, OutputStream rawOut) throws IOException {
         List<ModelElementId> ids = new ArrayList<>();
         project.elementIds().forEach(ids::add); // ids only — cheap; gives a stable count and iteration order
@@ -104,6 +105,7 @@ public final class WireCodec {
      * project being built plus a single element's neutral form; the per-element decode recurses only within that
      * element (bounded depth), so neither memory nor stack scales with the element count.
      */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static Project readProjectStream(InputStream rawIn) throws IOException {
         DataInputStream in = new DataInputStream(new BufferedInputStream(rawIn));
         int magic = in.readInt();
@@ -497,6 +499,7 @@ public final class WireCodec {
     private static final byte B_LIST = 7;
 
     /** Encodes one operation to compact tagged binary. */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static byte[] encodeOpBinary(AbstractOperation op) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(128);
         try (DataOutputStream out = new DataOutputStream(bytes)) {
@@ -508,6 +511,7 @@ public final class WireCodec {
     }
 
     /** Decodes one operation from the {@link #encodeOpBinary} form. */
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — the browser uses the JSON codec, not the binary/stream variants
     public static AbstractOperation decodeOpBinary(byte[] bytes) {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             return decodeOp(readNeutral(in));
@@ -516,6 +520,7 @@ public final class WireCodec {
         }
     }
 
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — binary codec helper, browser uses the JSON codec
     private static void writeNeutral(Object v, DataOutputStream out) throws IOException {
         if (v == null) {
             out.writeByte(B_NULL);
@@ -548,6 +553,7 @@ public final class WireCodec {
         }
     }
 
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — binary codec helper, browser uses the JSON codec
     private static Object readNeutral(DataInputStream in) throws IOException {
         byte tag = in.readByte();
         switch (tag) {
@@ -585,12 +591,14 @@ public final class WireCodec {
         }
     }
 
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — binary codec helper, browser uses the JSON codec
     private static void writeString(String s, DataOutputStream out) throws IOException {
         byte[] b = s.getBytes(StandardCharsets.UTF_8);
         out.writeInt(b.length);
         out.write(b);
     }
 
+    @com.humanfactor.emf.repository.GwtIncompatible // java.io streams — binary codec helper, browser uses the JSON codec
     private static String readString(DataInputStream in) throws IOException {
         byte[] b = new byte[in.readInt()];
         in.readFully(b);

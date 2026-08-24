@@ -36,6 +36,10 @@
     <!-- BUNDLE_JAR for fast iteration; override with -Dmergecore.compilationLevel=ADVANCED to emit a single
          optimized, standalone script (the parity gate loads that and calls vellum.MergeCoreBundle.mergeJson). -->
     <mergecore.compilationLevel>BUNDLE_JAR</mergecore.compilationLevel>
+    <!-- Skip javac for this module: J2CL does its own frontend compilation, and skipping maven-compiler lets us
+         super-source minimal java.* emulations (java.time.Instant, java.util.concurrent.CopyOnWriteArrayList) that the
+         KIE JRE lacks — javac would reject them as sealed java packages, but J2CL's bootclasspath does not include them. -->
+    <maven.main.skip>true</maven.main.skip>
     <!-- The browser-safe closure copied from repository-core / repository-client (relative to their src/main/java). -->
     <core.src>${project.basedir}/../repository-core/src/main/java</core.src>
     <client.src>${project.basedir}/../repository-client/src/main/java</client.src>
@@ -77,7 +81,10 @@
                     <include>com/humanfactor/emf/repository/version/**/*.java</include>
                     <include>com/humanfactor/emf/repository/editsession/**/*.java</include>
                     <include>com/humanfactor/emf/repository/validate/**/*.java</include>
-                    <include>com/humanfactor/emf/repository/transport/*.java</include>
+                    <include>com/humanfactor/emf/repository/transport/WireCodec.java</include>
+                    <include>com/humanfactor/emf/repository/transport/Json.java</include>
+                    <include>com/humanfactor/emf/repository/transport/TransportException.java</include>
+                    <include>com/humanfactor/emf/repository/transport/VersionSummary.java</include>
                     <include>com/humanfactor/emf/repository/api/*.java</include>
                     <include>com/humanfactor/emf/repository/protocol/CommitToken.java</include>
                     <include>com/humanfactor/emf/repository/GwtIncompatible.java</include>
@@ -112,6 +119,32 @@
                   </excludes>
                 </resource>
               </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- 1b. Rewrite the JRE types the KIE JRE does not emulate (and which JPMS blocks super-sourcing into java.*)
+           to the browser emulations in ...web.emu, in the copied sources only (a build artifact). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>rewrite-jre-refs</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <replace dir="${browser.src}" token="java.time.Instant"
+                         value="com.humanfactor.emf.repository.web.emu.Instant"/>
+                <replace dir="${browser.src}" token="java.util.concurrent.CopyOnWriteArrayList"
+                         value="com.humanfactor.emf.repository.web.emu.CopyOnWriteArrayList"/>
+                <replace dir="${browser.src}" token="java.util.UUID"
+                         value="com.humanfactor.emf.repository.web.emu.UUID"/>
+              </target>
             </configuration>
           </execution>
         </executions>

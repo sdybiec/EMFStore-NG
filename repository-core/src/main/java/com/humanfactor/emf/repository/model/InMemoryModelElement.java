@@ -190,6 +190,7 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
     }
 
     /** Repairs {@code maps}/{@code featureMaps}/{@code multiAttributes} fields absent from an older stream. */
+    @com.humanfactor.emf.repository.GwtIncompatible // Java serialization — not used in the browser
     private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
         in.defaultReadObject();
         if (maps == null) {

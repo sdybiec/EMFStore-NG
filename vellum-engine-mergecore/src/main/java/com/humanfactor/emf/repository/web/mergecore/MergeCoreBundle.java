@@ -1,8 +1,5 @@
 package com.humanfactor.emf.repository.web.mergecore;
 
-import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.SynchronizationController;
-import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
@@ -10,13 +7,11 @@ import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import jsinterop.annotations.JsType;
@@ -39,26 +34,6 @@ public final class MergeCoreBundle {
   public static String maxSeverity(String a, String b) {
     Severity max = Severity.max(Severity.valueOf(a), Severity.valueOf(b));
     return max.name();
-  }
-
-  /** An empty conflict result grades to NONE — proves ConflictResult transpiled and runs. */
-  public static String emptyResultSeverity() {
-    return new ConflictResult(new ArrayList<>()).maxSeverity().name();
-  }
-
-  /** A fresh model-element id — proves ModelElementId (UUID) transpiled and runs in the browser. */
-  public static String freshId() {
-    return ModelElementId.create().toString();
-  }
-
-  /** The merge engine's class name — forces the full Merger closure into the bundle. */
-  public static String engine() {
-    return Merger.class.getName();
-  }
-
-  /** The sync engine's class names — forces the ProjectSpace + SynchronizationController closure into the bundle. */
-  public static String syncEngine() {
-    return ProjectSpace.class.getName() + "," + SynchronizationController.class.getName();
   }
 
   /**

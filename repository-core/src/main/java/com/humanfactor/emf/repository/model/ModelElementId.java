@@ -41,6 +41,7 @@ public final class ModelElementId implements Serializable {
      * The same {@code (parent, discriminator)} always yields the same id — the
      * reproducibility that makes full-fidelity migration commute (spec §13.5).
      */
+    @com.humanfactor.emf.repository.GwtIncompatible // UUID.nameUUIDFromBytes (MD5) — not exercised in the browser
     public static ModelElementId deriveFrom(ModelElementId parent, String discriminator) {
         String seed = parent.id + "/" + discriminator;
         return new ModelElementId(

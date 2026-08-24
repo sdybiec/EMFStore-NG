@@ -8,8 +8,14 @@ whole ADR-0015 bet: the parity-critical merge/conflict/operation code **and** th
 port.
 
 ```bash
-mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package   # BUILD SUCCESS, ~10s
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package   # BUILD SUCCESS, ~10s (BUNDLE_JAR, per-class JS)
+node vellum-engine-mergecore/parity/run-parity.mjs               # merge parity gate: 12/12 fixtures agree ✓
 ```
+
+The second line **runs the merge-algebra parity gate against the transpiled engine** (ADR 0015 phase 2.8): it loads the
+J2CL bundle into a Node `vm` and replays every golden fixture under `vellum-client-web/parity/merge/` through the
+transpiled `vellum.MergeCoreBundle.mergeJson`. Because the browser engine runs the *same* `Merger` + `WireCodec` the
+goldens were generated with, agreement is exact — all 12 fixtures pass.
 
 Output: `target/vellum-engine-mergecore-*/…/sources/com/humanfactor/emf/repository/**/*.impl.java.js` — including
 `merge/Merger`, `conflict/OppositeReservations` (its Java-17 `record Claim` transpiled **directly**, no down-levelling),
@@ -54,42 +60,60 @@ in-place fixes in the shared core:
 | `String.format("\\u%04x", …)` | manual 4-digit hex via `Integer.toHexString` | `Json` |
 | `MessageDigest` | n/a — confined to the excluded audit cluster | (scoped out) |
 | host-only `Path` members | `@GwtIncompatible` (stripped by J2CL, no-op on the JVM) | `ProjectSpace` + `FilePendingLog`/`DurablePendingLog`/`Header` |
+| host-only `java.io` stream codec | `@GwtIncompatible` on the binary `*Stream`/`writeNeutral`/`readNeutral`/`*String` helpers (the browser uses the JSON path) | `WireCodec`, `InMemoryModelElement.readObject` |
+| JRE types the KIE JRE lacks (`java.time.Instant`, `java.util.UUID`, `java.util.concurrent.CopyOnWriteArrayList`) | browser emulations in `…web.emu`, swapped into the *copied* sources by a build-time token replace | `…web/emu/{Instant,UUID,CopyOnWriteArrayList}` |
 
 Every edit is in-place in the shared core (they compile and behave identically for the desktop/server build — verified
-by `repository-core`'s 260 tests and `repository-client`'s suite staying green), so there is **no parallel source set
-and no sync tax** — the exit-(a) payoff over exit (b).
+by `repository-core`'s 262 tests and `repository-client`'s 79-test suite staying green), so there is **no parallel source
+set and no sync tax** — the exit-(a) payoff over exit (b).
 
-## Transpile vs. run — the honest gap before the parity gate
+## Transpile → link → run — closing the gap so the gate runs
 
-**`BUNDLE_JAR` transpiles the closure but does not fully *link* it.** Emitting a runnable, optimized bundle (Closure
-`ADVANCED`, which the parity gate loads) does full reference resolution, and it surfaces gaps `BUNDLE_JAR` tolerates —
-because `BUNDLE_JAR` only needs a referenced JRE namespace *forward-declared*, while `ADVANCED` needs it *provided*. The
-`ADVANCED` link revealed that the KIE JRE (`jre-v20260527-1.jar`) **does not emulate `java.time.Instant` or
-`java.util.UUID`** — an isolated one-class probe fails identically, so this is the emulation, not our code. (This
-corrects an earlier note in this file that said a probe *confirmed* those were emulated; that probe only proved they
-*transpile* under `BUNDLE_JAR`, not that they link or run.) `Instant` is threaded through the merge core
-(`Merger`/`Decision`/`LogMessage`/`WireCodec` commit-time metadata) and `UUID` through id minting
-(`ModelElementId.create` / `CommitToken.create`), plus a few host classes are still over-included
-(`transport/{EmbeddedServerProvider,RemoteEndpointProvider,ServerExchange,Tls}`, `InMemoryModelElement`'s `readObject`,
-`ProjectSpace`'s `CopyOnWriteArrayList`).
+`BUNDLE_JAR` (per-class JS emit) is permissive: it only needs a referenced JRE namespace *forward-declared*. Emitting an
+**optimized** bundle (Closure `ADVANCED`, `-Dmergecore.compilationLevel=ADVANCED`) does full reference resolution and
+*link-checks every transpiled class*, which surfaced the gaps `BUNDLE_JAR` tolerated: the KIE JRE
+(`jre-v20260527-1.jar`) **does not emulate `java.time.Instant`, `java.util.UUID`, `java.util.concurrent.CopyOnWriteArrayList`,
+or the `java.io` streams** the binary `WireCodec` codec uses. (An isolated one-class probe fails identically, so this is
+the emulation surface, not our code — correcting an earlier note that a probe *confirmed* those were emulated; that probe
+only proved they *transpile* under `BUNDLE_JAR`.) The gap is now **closed** three ways:
 
-So **the parity-gate adapter is ready but the gate cannot run against the engine yet.** The transpiled `MergeCoreBundle`
-exposes a `mergeJson(base, local, incoming, policy)` entry that mirrors the Java `MergeParityFixtures.buildFixture` step
-for step (decode → apply local → merge → encode), which the JS runner (`vellum-client-web`'s `runMergeParity`) will call.
-Making it *executable* — and thus actually running the gate — is the next slice: provide/port a J2CL `java.time`
-emulation (or refactor the merge core's timestamps to epoch-millis `long`), add a browser id seam for `UUID` (or
-`@GwtIncompatible` the `create()` paths, which the fixtures never hit), `@GwtIncompatible` the serialization/concurrency
-members, and drop the host transport classes from the closure — then the `ADVANCED` bundle links and the gate runs.
+- **Emulate what the parity path links to.** `Instant`, `UUID`, and `CopyOnWriteArrayList` get minimal browser
+  emulations in `com.humanfactor.emf.repository.web.emu`. Super-sourcing them into `java.*` is walled by JPMS
+  (`package exists in another module: java.base`), so they live in a normal package and the module pom's
+  `maven-antrun-plugin` token-rewrites `java.time.Instant` / `java.util.UUID` /
+  `java.util.concurrent.CopyOnWriteArrayList` to the `emu` types **in the copied sources only** (a `target/` artifact —
+  the real core is untouched). `maven.main.skip=true` lets the build run without javac, so the `emu` classes need no
+  sealed-package tricks; J2CL does its own frontend compilation. The parity corpus mints no ids and carries no `Instant`
+  values, so these link but are never executed by the gate.
+- **Strip the host-only members.** The binary `java.io` stream codec in `WireCodec` (`writeProjectStream`/`readProjectStream`/
+  `encodeOpBinary`/`decodeOpBinary` and their `writeNeutral`/`readNeutral`/`writeString`/`readString` helpers) and
+  `InMemoryModelElement.readObject` are `@GwtIncompatible` — the browser reaches the same wire format through the JSON
+  path, so stripping the stream variants costs nothing.
+- **Un-strip the reachable id mints.** `ModelElementId.create()`, `CommitToken.create()`, and
+  `SynchronizationController`'s default-client-id constructor were briefly `@GwtIncompatible`; because the sync surface
+  reaches them, they are restored and link through the `emu` `UUID` instead. `ModelElementId.deriveFrom` stays
+  `@GwtIncompatible` (unreachable from the browser closure).
+
+With those in place the **`ADVANCED` build links cleanly** and emits an optimized `mergecore.js`. One J2CL wrinkle
+remains for the *optimized* artifact: J2CL emits `@JsType` members without a `goog.exportSymbol`, so Closure's
+dead-code pass prunes the unreferenced `mergeJson`/`maxSeverity` exports from the optimized output. The **runnable gate
+therefore loads the `BUNDLE_JAR` output** — which keeps every class and registers `vellum.MergeCoreBundle` as a
+`goog.module` — into a Node `vm` (`parity/run-parity.mjs`), retrieves it via `goog.module.get`, and calls `mergeJson`.
+The `ADVANCED` link stays valuable as the whole-closure link check; the gate runs on the un-pruned `BUNDLE_JAR` engine.
+
+The transpiled `MergeCoreBundle.mergeJson(base, local, incoming, policy)` mirrors the Java `MergeParityFixtures.buildFixture`
+step for step (decode → apply local → merge → encode), and the harness feeds it through `vellum-client-web`'s
+`runMergeParity` / `assertParity`. **Result: 12/12 fixtures agree with the Java goldens** — the merge algebra is
+byte-for-byte identical in the browser engine.
 
 ## Scope achieved, and what's next
 
 This bundles the parity-critical **merge/conflict/operation/model/wire** core **and** the offline-sync **engine**
 (`ProjectSpace` + `SynchronizationController` + `ChangeRecorder`/`ConflictDetection`/`SyncResults` over the portable
-`PendingLog` / `RepositoryEndpoint` seams) — the full offline-edit → record → reconcile loop. It deliberately does
-**not** include the `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`, credentials, directory, exchange):
-those are the online connection/catalog/auth concerns already covered by `@vellum/client`, not the engine. The
-remaining phase-2 steps are: **close the `ADVANCED`-link gap** (the `java.time`/`UUID` emulation above) so the engine is
-*runnable*; **run the merge-algebra parity gate (2.8)** against the linked `Merger` via the `mergeJson` adapter; and wire
-`VellumEngine`'s seam bridges (`vellum-engine-web`) onto the bundle inside the Web Worker.
+`PendingLog` / `RepositoryEndpoint` seams) — the full offline-edit → record → reconcile loop — and **runs the phase-2.8
+merge parity gate against it, green**. It deliberately does **not** include the `client/workspace` façade (`WorkspaceSdk`,
+`ServerConnection`, credentials, directory, exchange): those are the online connection/catalog/auth concerns already
+covered by `@vellum/client`, not the engine. The remaining phase-2 step is to wire `VellumEngine`'s seam bridges
+(`vellum-engine-web`) onto the bundle inside the Web Worker so the running app calls the transpiled engine directly.
 
-`target/` is git-ignored; re-run the command above to regenerate.
+`target/` is git-ignored; re-run the build command above to regenerate, then the `node` command to re-run the gate.
