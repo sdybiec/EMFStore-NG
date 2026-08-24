@@ -298,8 +298,10 @@ with each platform's signing identity. The per-phase detail follows.
     Java 17, the real `repository-core` transpiles with **zero `-source 8` errors and no source change** — every record,
     pattern match, and switch expression is accepted. The build now stops only at the **ordinary JRE-emulation wall** (29
     errors / 11 files: mostly host/crypto/logging classes to `excludedPaths`, plus ~5 real gaps — `Stream.toList()` and one
-    `String.format`). So 2.6's remaining work is a *bounded, ordinary* J2CL port, not a language barrier — see the module
-    [README](../../vellum-engine-web/README.md#first-transpile--findings) and the transpile plan below.
+    `String.format`). That confirmed 2.6 was a *bounded, ordinary* J2CL port, not a language barrier — and **that port is
+    now complete**: the merge core *and* offline-sync engine transpile and link under Closure `ADVANCED`, with the
+    JRE-emulation gaps closed by the `…web.emu` browser emulations (see the transpile plan below). See the module
+    [README](../../vellum-engine-web/README.md#first-transpile--findings).
   - **2.7 — built and wired to the transpiled engine (`vellum-client-web/src/runtime`).** The Web Worker + Web Locks
     runtime: `WorkspaceClient` (the main-thread Promise-RPC proxy), `serveEngine` (the worker message loop that takes the
     workspace write lock on mutating methods), and `withWorkspaceWriteLock` over `navigator.locks`. The injected
