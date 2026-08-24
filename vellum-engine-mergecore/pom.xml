@@ -33,6 +33,9 @@
     <j2cl.maven.plugin.version>0.23.8</j2cl.maven.plugin.version>
     <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
     <build-helper.version>3.5.0</build-helper.version>
+    <!-- BUNDLE_JAR for fast iteration; override with -Dmergecore.compilationLevel=ADVANCED to emit a single
+         optimized, standalone script (the parity gate loads that and calls vellum.MergeCoreBundle.mergeJson). -->
+    <mergecore.compilationLevel>BUNDLE_JAR</mergecore.compilationLevel>
     <!-- The browser-safe closure copied from repository-core / repository-client (relative to their src/main/java). -->
     <core.src>${project.basedir}/../repository-core/src/main/java</core.src>
     <client.src>${project.basedir}/../repository-client/src/main/java</client.src>
@@ -150,7 +153,8 @@
         </executions>
         <configuration>
           <entrypoint>com.humanfactor.emf.repository.web.mergecore.MergeCoreBundle</entrypoint>
-          <compilationLevel>BUNDLE_JAR</compilationLevel>
+          <compilationLevel>${mergecore.compilationLevel}</compilationLevel>
+          <initialScriptFilename>mergecore.js</initialScriptFilename>
         </configuration>
       </plugin>
     </plugins>

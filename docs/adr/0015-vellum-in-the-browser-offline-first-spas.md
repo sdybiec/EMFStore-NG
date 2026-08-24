@@ -186,12 +186,13 @@ adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, a
 seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
 merge-algebra parity corpus + harness. Two toolchain gates remain, both now *scoped* rather than open questions: the
 **J2CL transpile** (phase 2's offline engine — the `-source 8` language wall is **resolved** by the KIE
-`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and **the merge core *and* the offline-sync engine now transpile to a
-real JS bundle** (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes → `.js`, including
-`Merger`, `ProjectSpace`, and `SynchronizationController`; small behaviour-preserving in-place fixes + `@GwtIncompatible`
-stripping of host members; core + client tests still green); what remains is wiring the seam bridges onto the bundle in
-the Web Worker and the parity gate — see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron binary).
-The per-phase detail follows.
+`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8`, and **the merge core *and* the offline-sync engine now transpile**
+(`vellum-engine-mergecore`: 167 real `repository-core` + `repository-client` classes → per-class `.js` under `BUNDLE_JAR`,
+including `Merger`, `ProjectSpace`, `SynchronizationController`; core + client tests still green). Making that bundle
+*runnable* — the `ADVANCED` link the parity gate needs — has a remaining JRE-emulation gap: the KIE JRE does not emulate
+`java.time.Instant` / `java.util.UUID`. The parity-gate adapter (`MergeCoreBundle.mergeJson`) is in place; closing the
+link gap so the gate runs is the next step — see 2.6) and **native desktop packaging** (to ship phase 5's Tauri/Electron
+binary). The per-phase detail follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
@@ -236,10 +237,18 @@ The per-phase detail follows.
     (`FilePendingLog`/`DurablePendingLog`/`Header` and `ProjectSpace`'s `Path` overloads — the browser uses the OPFS
     `PendingLog` store instead). It needed only small in-place, behaviour-preserving emulation fixes
     (`Stream.toList()`→`Collectors.toList()`, `String.format`→manual hex) — `repository-core`'s 260 and
-    `repository-client`'s 79 tests stay green; a probe confirmed the KIE JRE emulates `Instant` and `UUID`. The
-    `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`, credentials) is deliberately out — online concerns
-    already served by `@vellum/client`. What remains is wiring `VellumEngine`'s seam bridges onto this bundle in the Web
-    Worker and running the parity gate (2.8) against the transpiled `Merger` — now unblocked.
+    `repository-client`'s 79 tests stay green. The `client/workspace` façade (`WorkspaceSdk`, `ServerConnection`,
+    credentials) is deliberately out — online concerns already served by `@vellum/client`. **Transpile ≠ run, though:**
+    `BUNDLE_JAR` emits per-class JS but does not fully *link*; the Closure `ADVANCED` link (what a runnable/optimized
+    bundle needs, and what the parity gate loads) surfaced that the KIE JRE **does not emulate `java.time.Instant` or
+    `java.util.UUID`** (an isolated one-class probe fails identically — correcting an earlier note that a probe had
+    *confirmed* those emulate; it had only proven they *transpile*). `Instant` runs through the merge core's commit-time
+    metadata and `UUID` through id minting, and a few host classes are still over-included. So a **parity-gate adapter is
+    in place** — `MergeCoreBundle.mergeJson(base, local, incoming, policy)` mirrors `MergeParityFixtures.buildFixture`
+    exactly, ready for the JS `runMergeParity` — but the gate cannot *run* against the engine until it links. Closing that
+    link gap (provide/port a J2CL `java.time` emulation or move timestamps to epoch-millis `long`; a `UUID`/id seam;
+    `@GwtIncompatible` the serialization/concurrency; drop the host transport classes) is the concrete next step, then the
+    parity gate (2.8) runs and `VellumEngine`'s seam bridges wire onto the bundle in the Web Worker.
   - **2.6 (scaffold) — transpiled against the real core; language wall cleared (`vellum-engine-web`, opt-in `web-engine` profile).**
     The J2CL transpile module: pom (KIE `j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop
     entry (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge).
