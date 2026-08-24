@@ -346,6 +346,18 @@ after which the transpiled engine wires into slices 4/5/6:
    split of the shared core, since down-leveling it wholesale is an undesirable regression). Bundle size is budgeted and
    measured once one of these produces a bundle; Option B (native TS port) stays the documented fallback if the cost
    proves unacceptable.
+   **Exit (b) — probed (`vellum-engine-proto`, opt-in `web-engine-proto` profile).** A self-contained Java-8 rewrite of a
+   representative merge-core slice (the `OppositeReservations` opposite-endpoint conflict logic + its `Conflict` /
+   `Severity` / operation-model cluster, 16 classes) **transpiles green** through the *same* `j2cl-maven-plugin:0.22.0`
+   that rejects the real core — `BUILD SUCCESS`, JS emitted for every class including the record-derived
+   `OppositeReservations$Claim`. So exit (b) is *feasible*, and the [prototype README](../../vellum-engine-proto/README.md)
+   prices it: the per-idiom rewrite is mechanical (record → final class, `instanceof` pattern binding → cast, switch
+   expression → classic switch, private interface method → static helper), but the scale is real (81 records across 49
+   files, ~120 pattern-match sites in `repository-core` alone) and the *architectural* cost has no free option —
+   down-levelling in place regresses the shared modern core, while a parallel Java-8 source set incurs a standing
+   byte-parity sync tax on every future merge-core change. Net: **exit (a) is preferable wherever a Java-17-capable J2CL
+   is attainable** (zero source changes, parity by construction); exit (b) is the proven-viable fallback with a budgeted
+   maintenance cost.
 5. **Runtime. (sketched, 2.7)** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per
    workspace across tabs. The runtime sketch is in `vellum-client-web/src/runtime`: `WorkspaceClient` (the main-thread
    Promise-RPC proxy), `serveEngine` (the worker message loop, taking the workspace write lock on mutating methods), and

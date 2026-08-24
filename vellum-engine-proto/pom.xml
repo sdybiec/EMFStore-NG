@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-engine-proto</artifactId>
+  <name>Vellum — J2CL source-split prototype (merge core, Java 8)</name>
+  <description>
+    ADR 0015 phase 2.6, exit (b) probe. A SELF-CONTAINED, Java-8-level rewrite of a representative merge-core slice
+    (the reservation/severity conflict primitive + the operation model it pattern-matches), built to answer one
+    question: does the J2CL toolchain that rejects the real repository-core at `-source 8` accept the SAME logic once
+    the Java 17 idioms are down-levelled? If this transpiles green, exit (b) — a Java-8 source set for the transpiled
+    subset — is viable; the module measures how mechanical the rewrite is. It depends on NOTHING from the reactor
+    (that is the point: the un-transpilable core is not on its classpath), so it is not in the default reactor and is
+    opt-in via the root `web-engine-proto` profile.
+  </description>
+
+  <properties>
+    <!-- Enforce Java 8 at the bytecode compile too, so any stray Java 9+ idiom fails here before J2CL even runs. -->
+    <maven.compiler.release>8</maven.compiler.release>
+    <j2cl.maven.plugin.version>0.22.0</j2cl.maven.plugin.version>
+    <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.google.jsinterop</groupId>
+      <artifactId>jsinterop-annotations</artifactId>
+      <version>${jsinterop.annotations.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.vertispan.j2cl</groupId>
+        <artifactId>j2cl-maven-plugin</artifactId>
+        <version>${j2cl.maven.plugin.version}</version>
+        <executions>
+          <execution>
+            <id>build-js</id>
+            <goals>
+              <goal>build</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <entrypoint>com.humanfactor.emf.repository.web.proto.VellumEngineProto</entrypoint>
+          <compilationLevel>BUNDLE_JAR</compilationLevel>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
