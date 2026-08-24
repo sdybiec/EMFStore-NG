@@ -218,9 +218,10 @@ trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resou
 JRE launches the real server from the packaged layout (verified end to end). The **signed macOS/Windows builds are
 wired** as the `desktop-installers` CI workflow — a `macos`/`windows`/`ubuntu` matrix that runs the same pipeline
 (server dist → JS packages → `jlink` → stage → `electron-builder`) with code-signing + macOS notarization driven by
-repository secrets (unsigned when absent, so it is runnable before any cert exists). The only step left across the whole
-ADR is **supplying the signing certificates** — a Developer-ID identity + an Authenticode cert — after which a tagged
-release produces the signed installers. The per-phase detail follows.
+repository secrets (unsigned when absent, so it is runnable before any cert exists; it runs on manual dispatch only).
+The only step left across the whole ADR is **supplying the signing certificates** — a Developer-ID identity + an
+Authenticode cert — after which a manual run of the workflow produces the signed installers. The per-phase detail
+follows.
 
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
