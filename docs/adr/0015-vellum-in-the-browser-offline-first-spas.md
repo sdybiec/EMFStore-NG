@@ -180,6 +180,14 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 ## Phase progress
 
+**At a glance.** Every piece that can be built and verified without a new toolchain is done and green: phases 0–1
+(server browser-readiness + the online `@vellum/client`), phase 3 (realtime consumption), phase 4 (the `@vellum/react`
+adapter, reference docs, and the example SPA), phase 5's desktop sidecar host, and — within phase 2 — the portable
+seams, all three browser stores, the transpile-module scaffold, the Web Worker + Web Locks runtime sketch, and the
+merge-algebra parity corpus + harness. Exactly **two toolchain gates** remain, each a build/packaging step rather than
+a design gap: the **J2CL transpile** (to produce and wire in phase 2's offline engine) and **native desktop packaging**
+(to ship phase 5's Tauri/Electron binary). The per-phase detail follows.
+
 - **Phase 0 — done.** CORS + `OPTIONS` on `RepositoryHttpServer` with an `Origin` allowlist (0.1); short-lived
   single-use stream tickets (`POST /stream-tickets`) minted over the authenticated JSON API (0.2); SSE `?ticket=` auth
   for `GET /projects/{id}/events` (0.3); presence-WebSocket ticket auth + anti-CSWSH `Origin` allowlist (0.4). A
