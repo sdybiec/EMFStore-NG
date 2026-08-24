@@ -224,12 +224,16 @@ rather than one leap:
    statuses (409/422/423/413) mapped to typed errors. Operation-bearing payloads are opaque `WireCodec` wire values the
    transpiled engine produces/consumes. The buffered commit path is done; NDJSON streaming of very large packages is a
    later optimization.
-4. **Toolchain.** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven route is the
-   community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. A dedicated
-   `vellum-engine-web` module owns the transpile of `repository-core` + the browser-relevant subset of
-   `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld`, excluding `server/*`/`net/*`/
-   `realtime/*`. Bundle size is budgeted and measured here; Option B (native TS port) stays the documented fallback if
-   it proves unacceptable.
+4. **Toolchain. (scaffolded, 2.6)** J2CL is Bazel-native and **no Bazel is present in this environment**; the Maven
+   route is the community `j2cl-maven-plugin` (Vertispan), which pulls the Closure compiler + JRE emulation. The
+   `vellum-engine-web` module is **scaffolded**: its pom configures the transpile of `repository-core` + the
+   browser-relevant subset of `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding
+   `server/*`/`net/*`/`realtime/*`), and the `com.humanfactor.emf.repository.web` package holds the JsInterop entry
+   (`VellumEngine`) and the three seam bridges to the `vellum-client-web` stores — with `BridgedPendingLog` the concrete
+   sync-to-sync example. It is opt-in via the root `web-engine` profile (kept out of the default reactor, which cannot
+   run J2CL), and its plugin version + interop annotations are first-build placeholders. Bundle size is budgeted and
+   measured on the first real transpile; Option B (native TS port) stays the documented fallback if it proves
+   unacceptable.
 5. **Runtime.** Sync/merge/persistence run in a **Web Worker**; **Web Locks** enforce one writer per workspace across
    tabs. The worker exposes the `WorkspaceSdk`-shaped API to the main thread; `@vellum/client` gains an offline mode
    that drives the worker instead of the network directly.

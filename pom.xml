@@ -303,6 +303,16 @@
   </build>
 
   <profiles>
+    <!-- The browser engine (ADR 0015 phase 2): the J2CL transpile of the Java client tier. Opt-in and NOT in the
+         default reactor, because it needs the J2CL toolchain (the j2cl-maven-plugin downloads the Closure compiler +
+         JRE emulation on first use) and would otherwise fail every plain `mvn` build. Activate with `-Pweb-engine` in
+         a network-capable environment. See vellum-engine-web/README.md. -->
+    <profile>
+      <id>web-engine</id>
+      <modules>
+        <module>vellum-engine-web</module>
+      </modules>
+    </profile>
 		<!-- Supply-chain assurance (PROD-17), CI-only. Inactive by default so the offline `mvn -o` build never
          resolves these plugins; the supply-chain workflow activates it with `-Pci` (where network is
          available) to emit one aggregate CycloneDX SBOM at target/bom.json for the reactor. -->

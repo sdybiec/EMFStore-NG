@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>vellum-engine-web</artifactId>
+  <name>Vellum — browser engine (J2CL transpile)</name>
+  <description>
+    ADR 0015 phase 2. Transpiles the Java client tier (repository-core + the browser-relevant subset of
+    repository-client / repository-clientkit + repository-clientkit-jsonld) to JavaScript with J2CL, so a browser runs
+    the exact, server-validated merge/protocol code the desktop and CLI clients use — parity guaranteed by construction.
+    The transpiled engine is driven from a Web Worker and wired to the browser seam implementations in
+    `vellum-client-web` (OpfsPendingLogStore, IndexedDbWorkspaceStore, RepositoryEndpoint) through the JsInterop bridges
+    under `com.humanfactor.emf.repository.web`.
+
+    SCAFFOLD: this module is NOT part of the default reactor and does NOT build in a plain `mvn` run. It is opt-in via
+    the root `web-engine` profile and requires the J2CL toolchain (the j2cl-maven-plugin downloads the Closure compiler
+    and JRE emulation on first use — a network-capable build). The plugin version, goal bindings, entrypoints, and the
+    exact JsInterop annotations are expected to be pinned/refined during the first real transpile. See README.md.
+  </description>
+
+  <properties>
+    <!-- Pin against the toolchain on the first real build; the Vertispan j2cl-maven-plugin is the Maven route to J2CL. -->
+    <j2cl.maven.plugin.version>0.22.1</j2cl.maven.plugin.version>
+    <jsinterop.annotations.version>2.0.2</jsinterop.annotations.version>
+    <elemental2.version>1.2.1</elemental2.version>
+  </properties>
+
+  <dependencies>
+    <!-- The Java tier to transpile. server/*, net/*, and realtime/* threading are excluded at the J2CL level
+         (see the plugin config below); those are reimplemented over browser primitives, not transpiled. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-jsonld</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- JsInterop + browser API bindings, used by the bridge classes in com.humanfactor.emf.repository.web. -->
+    <dependency>
+      <groupId>com.google.jsinterop</groupId>
+      <artifactId>jsinterop-annotations</artifactId>
+      <version>${jsinterop.annotations.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.google.elemental2</groupId>
+      <artifactId>elemental2-core</artifactId>
+      <version>${elemental2.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.google.elemental2</groupId>
+      <artifactId>elemental2-promise</artifactId>
+      <version>${elemental2.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.vertispan.j2cl</groupId>
+        <artifactId>j2cl-maven-plugin</artifactId>
+        <version>${j2cl.maven.plugin.version}</version>
+        <executions>
+          <execution>
+            <id>build-js</id>
+            <goals>
+              <!-- 'build' emits the Closure-optimized JS bundle for the entrypoint below. -->
+              <goal>build</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <!-- The @JsType entry the Web Worker imports. -->
+          <entrypoint>com.humanfactor.emf.repository.web.VellumEngine</entrypoint>
+          <!-- ADVANCED for the smallest bundle once the surface is stable; BUNDLE_JAR speeds iteration. -->
+          <compilationLevel>ADVANCED</compilationLevel>
+          <!-- Host-only packages that must NOT be transpiled (filesystem, JDK HttpClient, daemon-thread pollers);
+               their browser equivalents live in vellum-client-web (OPFS/IndexedDB/fetch/EventSource/WebSocket).
+               NOTE: the exact exclusion mechanism (source excludes vs a stripped classifier artifact) is pinned on
+               the first real build — J2CL fails fast on any java.nio.file / java.net.http reference it is asked to
+               compile, which is the signal that the phase-2.1/2.2 seam refactors did their job. -->
+          <!-- <excludedPaths>com/humanfactor/emf/repository/client/workspace/server/**,
+                              com/humanfactor/emf/repository/**/net/**,
+                              com/humanfactor/emf/repository/**/realtime/**</excludedPaths> -->
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
