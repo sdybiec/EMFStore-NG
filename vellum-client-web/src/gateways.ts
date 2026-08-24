@@ -1,0 +1,149 @@
+import type { VellumTransport } from "./transport.js";
+import type { Grants, ProjectDetails, RemoteRole, VersionSummary } from "./types.js";
+
+const DEFAULT_BRANCH = "default";
+
+/**
+ * The project catalog and per-project metadata (the `RepositoryGateway` contract of the conformance TCK, over HTTP).
+ * Read-oriented online operations: list the catalog, resolve a project's head/branches/content-type, and delete a
+ * project. Mirrors `HttpRepositoryGateway` (Java) so the JS client and the server-validated Java client agree.
+ */
+export class RepositoryGateway {
+  constructor(private readonly transport: VellumTransport) {}
+
+  /** All project ids on the server (`GET /projects`). */
+  async listProjects(): Promise<string[]> {
+    const resp = await this.transport.request<{ projects: string[] }>("GET", "/projects");
+    return resp.projects ?? [];
+  }
+
+  /** The head version id on `branch` (`GET /projects/{id}/head`). */
+  async headOf(projectId: string, branch: string = DEFAULT_BRANCH): Promise<string> {
+    const resp = await this.transport.request<{ version: string }>(
+      "GET",
+      `/projects/${seg(projectId)}/head`,
+      { query: { branch } },
+    );
+    return resp.version;
+  }
+
+  /** The project's branch names (`GET /projects/{id}/branches`). */
+  async branches(projectId: string): Promise<string[]> {
+    const resp = await this.transport.request<{ branches: string[] }>(
+      "GET",
+      `/projects/${seg(projectId)}/branches`,
+    );
+    return resp.branches ?? [];
+  }
+
+  /** The recorded content-type (ADR 0014), or null (`GET /projects/{id}/contentType`). */
+  async contentTypeOf(projectId: string): Promise<string | null> {
+    const resp = await this.transport.request<{ contentType: string | null }>(
+      "GET",
+      `/projects/${seg(projectId)}/contentType`,
+    );
+    return resp.contentType ?? null;
+  }
+
+  /** The recorded metamodel id (ADR 0008), or null (`GET /projects/{id}/metamodel`). */
+  async metamodelOf(projectId: string): Promise<string | null> {
+    const resp = await this.transport.request<{ metamodel: string | null }>(
+      "GET",
+      `/projects/${seg(projectId)}/metamodel`,
+    );
+    return resp.metamodel ?? null;
+  }
+
+  /** A composed {@link ProjectDetails} — head + branches + content-type + metamodel, fetched concurrently. */
+  async details(projectId: string): Promise<ProjectDetails> {
+    const [head, branches, contentType, metamodel] = await Promise.all([
+      this.headOf(projectId),
+      this.branches(projectId),
+      this.contentTypeOf(projectId),
+      this.metamodelOf(projectId),
+    ]);
+    return { projectId, head, branches, contentType, metamodel };
+  }
+
+  /**
+   * Deletes a project (`POST /projects/{id}/delete`). The server requires a typed confirmation equal to the project
+   * id (the same guard the RCP/CLI clients send), so a mis-click cannot destroy a project.
+   */
+  async deleteProject(projectId: string, confirmation: string): Promise<void> {
+    await this.transport.request("POST", `/projects/${seg(projectId)}/delete`, { body: { confirm: confirmation } });
+  }
+}
+
+/**
+ * Project role grants (the `AclGateway` contract of the conformance TCK, over HTTP). Requires ADMIN on the project;
+ * the server enforces the last-admin invariant (a change/revoke that would leave a project with no admin is rejected).
+ */
+export class AclGateway {
+  constructor(private readonly transport: VellumTransport) {}
+
+  /** The user → role map for the project (`GET /projects/{id}/acl`). */
+  async grants(projectId: string): Promise<Grants> {
+    const resp = await this.transport.request<{ grants: Grants }>("GET", `/projects/${seg(projectId)}/acl`);
+    return resp.grants ?? {};
+  }
+
+  /** Grants or changes a user's role (`PUT /projects/{id}/acl/{user}`). */
+  async grant(projectId: string, username: string, role: RemoteRole): Promise<void> {
+    await this.transport.request("PUT", `/projects/${seg(projectId)}/acl/${seg(username)}`, { body: { role } });
+  }
+
+  /** Revokes a user's grant (`DELETE /projects/{id}/acl/{user}`). */
+  async revoke(projectId: string, username: string): Promise<void> {
+    await this.transport.request("DELETE", `/projects/${seg(projectId)}/acl/${seg(username)}`);
+  }
+}
+
+/**
+ * A project's version history (the `HistoryGateway` contract of the conformance TCK, over HTTP). Read-only: the
+ * version graph a browser history view renders.
+ */
+export class HistoryGateway {
+  constructor(private readonly transport: VellumTransport) {}
+
+  /** The version rows on `branch`, newest-first as the server orders them (`GET /projects/{id}/history`). */
+  async history(projectId: string, branch: string = DEFAULT_BRANCH): Promise<VersionSummary[]> {
+    const resp = await this.transport.request<{ versions: HistoryRow[] }>(
+      "GET",
+      `/projects/${seg(projectId)}/history`,
+      { query: { branch } },
+    );
+    return (resp.versions ?? []).map(toVersionSummary);
+  }
+}
+
+interface HistoryRow {
+  id: string;
+  branch: string;
+  author?: string;
+  message?: string;
+  operations: number;
+  hasSnapshot?: boolean;
+  previous?: string | null;
+  mergedFrom?: string | null;
+  tags?: string[];
+}
+
+function toVersionSummary(row: HistoryRow): VersionSummary {
+  const summary: VersionSummary = {
+    id: row.id,
+    branch: row.branch,
+    operations: row.operations,
+    hasSnapshot: row.hasSnapshot === true,
+    tags: row.tags ?? [],
+  };
+  if (row.author != null) summary.author = row.author;
+  if (row.message != null) summary.message = row.message;
+  if (row.previous != null) summary.previous = row.previous;
+  if (row.mergedFrom != null) summary.mergedFrom = row.mergedFrom;
+  return summary;
+}
+
+/** URL-encodes one path segment (a project id or username may contain characters needing escaping). */
+function seg(value: string): string {
+  return encodeURIComponent(value);
+}

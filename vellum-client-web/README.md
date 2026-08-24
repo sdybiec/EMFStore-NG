@@ -1,0 +1,102 @@
+# @vellum/client
+
+The framework-neutral **browser client** for the Vellum model repository — the *online-mostly* baseline delivered in
+**phase 1** of [ADR 0015](../docs/adr/0015-vellum-in-the-browser-offline-first-spas.md). It lets a pure browser SPA
+drive the full online flow (`open → login → gateways / realtime`) over the server's dependency-free JSON contract,
+with **no EMF, no Eclipse, no Java** on the wire — just typed HTTP.
+
+It mirrors the shape of the headless Java `WorkspaceSdk`, so the mental model transfers between the two clients, and it
+is typed against the same wire contract the conformance TCK pins for the Java `RepositoryHttpClient`. Offline-first (a
+local operation log, merge, and outbox) is layered on in a later phase; this surface is designed to absorb that without
+a breaking change.
+
+## Install
+
+```bash
+npm install @vellum/client
+```
+
+Requires a host with `fetch` (every modern browser; Node ≥ 18). The realtime channels use the browser's `EventSource`
+and `WebSocket`, both injectable for tests or non-browser hosts.
+
+## Usage
+
+```ts
+import { VellumClient } from "@vellum/client";
+
+const vellum = VellumClient.open("https://vellum.example");
+await vellum.login("alice", "s3cret");
+
+// Repository catalog + per-project metadata
+const ids = await vellum.projects.listProjects();
+const details = await vellum.projects.details(ids[0]); // head + branches + contentType + metamodel
+
+// Version history (newest-first)
+const history = await vellum.history.history(ids[0]);
+
+// ACL (requires ADMIN on the project)
+await vellum.acl.grant(ids[0], "bob", "WRITER");
+const grants = await vellum.acl.grants(ids[0]);
+
+// Realtime: a short-lived stream ticket authenticates the browser stream,
+// so the durable session id never appears in a URL.
+const events = await vellum.realtime.openVersionEvents(ids[0]); // EventSource (SSE)
+const presence = await vellum.realtime.openPresence(ids[0]);    // WebSocket
+```
+
+### Errors
+
+Every rejection is a typed [`VellumError`](./src/errors.ts) subclass, so callers branch on the failure kind instead of
+parsing strings:
+
+| Status  | Error               | Meaning                                              |
+| ------- | ------------------- | ---------------------------------------------------- |
+| 401     | `AuthError`         | No / invalid / expired session — re-`login`.         |
+| 403     | `ForbiddenError`    | Session valid, permission missing.                   |
+| 404     | `NotFoundError`     | Project / version does not exist.                    |
+| 409     | `ConflictError`     | Optimistic conflict (stale base) — update and retry. |
+| 402     | `QuotaError`        | Quota exhausted (`.scope` names the budget).         |
+| 429/503 | `UnavailableError`  | Rate-limited / draining (`.retryAfterSeconds`).      |
+| 0       | `NetworkError`      | No HTTP response — offline, TLS, or a CORS block.    |
+
+```ts
+import { ConflictError } from "@vellum/client";
+
+try {
+  await vellum.projects.deleteProject(id, id); // typed confirmation guards a mis-click
+} catch (err) {
+  if (err instanceof ConflictError) { /* refresh and retry */ }
+  else throw err;
+}
+```
+
+## Realtime tickets
+
+A browser `EventSource` / `WebSocket` cannot set the `X-Session-Id` header, so the realtime channels authenticate with a
+**short-lived, single-use stream ticket** minted over the authenticated JSON API (`POST /stream-tickets`, ADR 0015
+phases 0.2–0.4). Each `open*` call mints a fresh ticket and connects with `?ticket=…`, keeping the durable session id
+out of URLs and logs. This is transparent — you call `openVersionEvents` / `openPresence` and the ticket dance happens
+underneath.
+
+## Server requirements
+
+The server must have the phase-0 browser-readiness wiring enabled:
+
+- **CORS** with the SPA's origin on the allowlist (`vellum.allowed.origins`) — credential-free, so the browser sends no
+  cookies and the session travels in the `X-Session-Id` header.
+- **Stream tickets** (`POST /stream-tickets`) and ticket-authenticated SSE / presence endpoints.
+
+See ADR 0015 phase 0 for the server-side details.
+
+## Development
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # vitest run
+npm run build       # emit dist/ (ESM + .d.ts)
+```
+
+The tests are the JS translation of the conformance TCK's gateway contracts (the phase-1 exit criterion): they drive
+each gateway and the transport error mapping against a scripted `fetch`, and the realtime ticket flow against injected
+`EventSource` / `WebSocket` factories — no live server needed.

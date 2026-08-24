@@ -1,0 +1,19 @@
+export { VellumClient } from "./client.js";
+export type { VellumClientOptions, Readiness } from "./client.js";
+export { VellumTransport } from "./transport.js";
+export type { FetchLike, TransportOptions, RequestOptions } from "./transport.js";
+export { RepositoryGateway, AclGateway, HistoryGateway } from "./gateways.js";
+export { Realtime, toWebSocketUrl } from "./realtime.js";
+export type { EventSourceFactory, WebSocketFactory, RealtimeOptions } from "./realtime.js";
+export { PROTOCOL_VERSION } from "./version.js";
+export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
+export {
+  VellumError,
+  AuthError,
+  ForbiddenError,
+  NotFoundError,
+  ConflictError,
+  QuotaError,
+  UnavailableError,
+  NetworkError,
+} from "./errors.js";

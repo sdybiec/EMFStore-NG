@@ -1,0 +1,155 @@
+import {
+  AuthError,
+  ConflictError,
+  ForbiddenError,
+  NetworkError,
+  NotFoundError,
+  QuotaError,
+  UnavailableError,
+  VellumError,
+} from "./errors.js";
+
+/** The subset of `fetch` the transport needs — injectable so tests can supply a stub and the browser its native. */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface TransportOptions {
+  /** Absolute base URL of the Vellum server, e.g. `https://vellum.example` (no trailing slash required). */
+  baseUrl: string;
+  /** Defaults to the global `fetch`. Supply one for tests or a custom (retrying) fetch. */
+  fetch?: FetchLike;
+  /** Mints an `X-Correlation-Id` per request so a browser action can be traced through the server logs. */
+  correlationId?: () => string;
+}
+
+export interface RequestOptions {
+  query?: Record<string, string | number | boolean | undefined>;
+  /** A value to JSON-encode as the request body (sets `Content-Type: application/json`). */
+  body?: unknown;
+  /** `X-Idempotency-Key` — set on a retriable write (e.g. commit) so a replay is de-duplicated server-side. */
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+const SESSION_HEADER = "X-Session-Id";
+
+/**
+ * The HTTP transport for the Vellum JSON API: sets the session and correlation headers, encodes/decodes JSON, and maps
+ * the server's status codes to the typed {@link VellumError} hierarchy. Holds the current session id (set by
+ * {@link VellumClient.login}) and applies it to every request. Everything above this — the gateways — is transport
+ * agnostic. Matches the wire contract of `RepositoryHttpClient` (the Java client) exactly.
+ */
+export class VellumTransport {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly correlationId: () => string;
+  private session: string | null = null;
+
+  constructor(options: TransportOptions) {
+    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    const globalFetch = (globalThis as { fetch?: FetchLike }).fetch;
+    const chosen = options.fetch ?? globalFetch;
+    if (!chosen) {
+      throw new Error("no fetch available — pass options.fetch");
+    }
+    this.fetchImpl = chosen;
+    this.correlationId = options.correlationId ?? defaultCorrelationId;
+  }
+
+  setSession(id: string | null): void {
+    this.session = id;
+  }
+
+  currentSession(): string | null {
+    return this.session;
+  }
+
+  /** Builds an absolute URL for `path` with an optional query string (undefined values are dropped). */
+  url(path: string, query?: RequestOptions["query"]): string {
+    const search = query
+      ? Object.entries(query)
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+          .join("&")
+      : "";
+    return this.baseUrl + path + (search ? `?${search}` : "");
+  }
+
+  async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+    const headers: Record<string, string> = { "X-Correlation-Id": this.correlationId() };
+    if (this.session) {
+      headers[SESSION_HEADER] = this.session;
+    }
+    if (options.idempotencyKey) {
+      headers["X-Idempotency-Key"] = options.idempotencyKey;
+    }
+    const init: RequestInit = { method, headers };
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    if (options.signal) {
+      init.signal = options.signal;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path, options.query), init);
+    } catch (cause) {
+      throw new NetworkError(`request to ${path} failed (offline, TLS, or CORS)`, cause);
+    }
+
+    const text = await response.text();
+    const parsed = text ? safeJson(text) : undefined;
+    if (!response.ok) {
+      throw toError(response, parsed);
+    }
+    return parsed as T;
+  }
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: text };
+  }
+}
+
+function messageOf(parsed: unknown): string | undefined {
+  return parsed && typeof parsed === "object" && "error" in parsed
+    ? String((parsed as { error: unknown }).error)
+    : undefined;
+}
+
+function toError(response: Response, parsed: unknown): VellumError {
+  const status = response.status;
+  const correlationId = response.headers.get("X-Correlation-Id") ?? undefined;
+  const message = messageOf(parsed) ?? `${status} ${response.statusText}`;
+  switch (status) {
+    case 401:
+      return new AuthError(message, status, correlationId);
+    case 402: {
+      const scope = response.headers.get("X-Quota-Scope") ?? undefined;
+      return new QuotaError(message, status, scope, correlationId);
+    }
+    case 403:
+      return new ForbiddenError(message, status, correlationId);
+    case 404:
+      return new NotFoundError(message, status, correlationId);
+    case 409:
+      return new ConflictError(message, status, correlationId);
+    case 429:
+    case 503: {
+      const header = response.headers.get("Retry-After");
+      const retryAfter = header ? Number(header) : undefined;
+      return new UnavailableError(message, status, Number.isFinite(retryAfter) ? retryAfter : undefined, correlationId);
+    }
+    default:
+      return new VellumError(message, status, correlationId);
+  }
+}
+
+function defaultCorrelationId(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  return c?.randomUUID ? c.randomUUID() : Math.random().toString(36).slice(2);
+}
