@@ -7,10 +7,12 @@ import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
 
@@ -65,7 +67,23 @@ public final class MergeCoreBundle {
         "mergedPending", WireCodec.encodeOps(result.mergedPending())));
   }
 
-  private static HeadlessMergePolicy policyFor(String name) {
+  /**
+   * Opens a stateful {@link WorkspaceSession} over the transpiled offline-sync engine (ADR 0015 phase 2.7) — the
+   * broadened verb surface beyond the one-shot {@link #mergeJson}. The worker holds the returned session and drives the
+   * local edit → reconcile loop through its methods (`recordAll` / `applyIncoming` / `project` / `pending` / …), with
+   * the server transport supplied by the host around it.
+   *
+   * @param baseJson    the committed base project, in WireCodec JSON
+   * @param projectId   the project identifier the workspace is opened for
+   * @param baseVersion the base version id the workspace starts at (non-empty)
+   */
+  public static WorkspaceSession openSession(String baseJson, String projectId, String baseVersion) {
+    Project base = WireCodec.decodeProject(Json.parse(baseJson));
+    return new WorkspaceSession(new ProjectSpace(projectId, base, VersionId.of(baseVersion)));
+  }
+
+  /** Resolves a headless merge policy by name; shared with {@link WorkspaceSession}. */
+  static HeadlessMergePolicy policyFor(String name) {
     switch (name) {
       case "PreferLocal":
         return new PreferLocalPolicy();

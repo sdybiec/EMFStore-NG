@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { loopback } from "../src/runtime/protocol.js";
 import { WorkspaceClient } from "../src/runtime/client.js";
 import { type LockManagerLike } from "../src/runtime/locks.js";
-import { startMergeCoreWorker } from "../src/runtime/worker.js";
+import { startMergeCoreWorker, startWorkspaceSessionWorker } from "../src/runtime/worker.js";
 import {
   createMergeCoreEngine,
   mergeCoreEngineUnderTest,
   resolveMergeCoreBundle,
   MERGE_CORE_NAMESPACE,
   type MergeCoreBundle,
+  type WorkspaceSession,
 } from "../src/runtime/engine.js";
 import { runMergeParity, assertParity } from "../src/parity/runner.js";
 
@@ -37,6 +38,63 @@ class FakeMergeCoreBundle implements MergeCoreBundle {
 
   maxSeverity(a: string, b: string): string {
     return a >= b ? a : b;
+  }
+
+  openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
+    return new FakeWorkspaceSession(baseJson, baseVersion);
+  }
+}
+
+/**
+ * A faithful stand-in for the transpiled `WorkspaceSession`: it honours the contract (WireCodec-JSON strings across the
+ * boundary, base state + pending + version, rebase-on-merge) without the real engine — which the
+ * `run-parity-session.mjs` harness exercises against the true transpiled session. Records the args it receives.
+ */
+class FakeWorkspaceSession implements WorkspaceSession {
+  readonly recorded: string[] = [];
+  private base: unknown;
+  private pendingOps: unknown[] = [];
+  private version: string;
+
+  constructor(baseJson: string, baseVersion: string) {
+    this.base = JSON.parse(baseJson);
+    this.version = baseVersion;
+  }
+
+  recordAll(opsJson: string): void {
+    this.recorded.push(opsJson);
+    this.pendingOps.push(...(JSON.parse(opsJson) as unknown[]));
+  }
+
+  applyIncoming(incomingJson: string, policy: string, headVersion: string): string {
+    const incoming = JSON.parse(incomingJson) as unknown[];
+    const aborted = policy === "AbortOnHardConflict";
+    if (!aborted) {
+      this.pendingOps = incoming; // rebase: pending becomes the merged ops
+      this.version = headVersion;
+    }
+    return JSON.stringify({
+      status: aborted ? "ABORTED" : "MERGED",
+      decisionCount: incoming.length,
+      mergedProject: this.base,
+      mergedPending: this.pendingOps,
+    });
+  }
+
+  project(): string {
+    return JSON.stringify(this.base);
+  }
+  pending(): string {
+    return JSON.stringify(this.pendingOps);
+  }
+  baseVersion(): string {
+    return this.version;
+  }
+  hasPending(): boolean {
+    return this.pendingOps.length > 0;
+  }
+  revert(): void {
+    this.pendingOps = [];
   }
 }
 
@@ -177,6 +235,73 @@ describe("write-lock discipline for the transpiled engine", () => {
 
     await Promise.all([client.call("merge", "A"), client.call("merge", "B")]);
     expect(marks).toEqual(["enter:A", "leave:A", "enter:B", "leave:B"]);
+  });
+});
+
+describe("workspace session over the worker runtime (broadened sync-loop verbs)", () => {
+  function openSessionClient(bundle: MergeCoreBundle, base: unknown): WorkspaceClient {
+    const [main, worker] = loopback();
+    startWorkspaceSessionWorker({ endpoint: worker, bundle, projectId: "p", base, baseVersion: "v0" });
+    return new WorkspaceClient(main);
+  }
+
+  it("drives the edit → reconcile loop across the RPC boundary", async () => {
+    const base = { elements: [{ id: "book", type: "Book" }] };
+    const client = openSessionClient(new FakeMergeCoreBundle(), base);
+
+    expect(await client.call("baseVersion")).toBe("v0");
+    expect(await client.call("hasPending")).toBe(false);
+
+    await client.call("recordAll", [{ op: "attribute", element: "book" }]);
+    expect(await client.call("hasPending")).toBe(true);
+    expect(await client.call("pending")).toEqual([{ op: "attribute", element: "book" }]);
+
+    const merged = (await client.call("applyIncoming", [{ op: "x" }, { op: "y" }], "PreferLocal", "v1")) as {
+      status: string;
+      decisionCount: number;
+    };
+    expect(merged.status).toBe("MERGED");
+    expect(merged.decisionCount).toBe(2);
+    expect(await client.call("baseVersion")).toBe("v1"); // rebased onto head
+    expect(await client.call("project")).toEqual(base);
+  });
+
+  it("leaves the workspace anchored when the reconcile aborts", async () => {
+    const base = { elements: [] };
+    const client = openSessionClient(new FakeMergeCoreBundle(), base);
+    await client.call("recordAll", [{ op: "attribute", element: "book" }]);
+    const out = (await client.call("applyIncoming", [{ op: "x" }], "AbortOnHardConflict", "v9")) as { status: string };
+    expect(out.status).toBe("ABORTED");
+    expect(await client.call("baseVersion")).toBe("v0"); // untouched
+    expect(await client.call("hasPending")).toBe(true); // local edits kept
+  });
+
+  it("runs the mutating verbs under the workspace write lock and reads without one", async () => {
+    const locks = new SerializingLocks();
+    const { serveEngine } = await import("../src/runtime/host.js");
+    const { createWorkspaceSessionEngine, openWorkspaceSession, WORKSPACE_SESSION_MUTATING_METHODS } = await import(
+      "../src/runtime/engine.js"
+    );
+    const session = openWorkspaceSession(new FakeMergeCoreBundle(), "p", { elements: [] }, "v0");
+    const [main, worker] = loopback();
+    serveEngine(worker, createWorkspaceSessionEngine(session), {
+      mutatingMethods: WORKSPACE_SESSION_MUTATING_METHODS,
+      workspaceId: "p",
+      locks,
+    });
+    const client = new WorkspaceClient(main);
+
+    await client.call("recordAll", [{ op: "a" }]);
+    await client.call("applyIncoming", [{ op: "b" }], "PreferLocal", "v1");
+    await client.call("revert");
+    expect(locks.log.filter((e) => e === "acquire:vellum:writer:p")).toHaveLength(3); // three mutations, three locks
+
+    locks.log.length = 0;
+    await client.call("project");
+    await client.call("pending");
+    await client.call("baseVersion");
+    await client.call("hasPending");
+    expect(locks.log).toEqual([]); // four reads, no lock
   });
 });
 

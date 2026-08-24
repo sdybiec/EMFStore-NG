@@ -24,6 +24,33 @@ export interface MergeCoreBundle {
   mergeJson(baseJson: string, localJson: string, incomingJson: string, policy: string): string;
   /** The stronger of two conflict-severity names — a pure merge-core primitive. */
   maxSeverity(a: string, b: string): string;
+  /**
+   * Opens a stateful {@link WorkspaceSession} over the transpiled offline-sync engine (the broadened verb surface): a
+   * `ProjectSpace`-backed local workspace at `baseVersion`, driven through the session's edit → reconcile verbs.
+   */
+  openSession(baseJson: string, projectId: string, baseVersion: string): WorkspaceSession;
+}
+
+/**
+ * The transpiled offline-sync engine's stateful surface (ADR 0015 phase 2.7): the real `ProjectSpace` + `Merger` local
+ * edit → reconcile loop, exposed to JavaScript. Every payload crosses as `WireCodec` JSON. Held by the worker for the
+ * lifetime of one open workspace.
+ */
+export interface WorkspaceSession {
+  /** Decode a WireCodec-JSON operation array, apply each to the workspace, and log it to the pending list. */
+  recordAll(opsJson: string): void;
+  /** Reconcile a server-fetched incoming span against local pending edits; returns the merge-result JSON. */
+  applyIncoming(incomingJson: string, policy: string, headVersion: string): string;
+  /** The current workspace project, in WireCodec JSON. */
+  project(): string;
+  /** The current pending (uncommitted local) operations, in WireCodec JSON. */
+  pending(): string;
+  /** The base version the workspace is anchored at. */
+  baseVersion(): string;
+  /** Whether the workspace has uncommitted local edits. */
+  hasPending(): boolean;
+  /** Discard uncommitted edits, restoring the workspace to its base version. */
+  revert(): void;
 }
 
 /** The minimal Closure runtime surface used to fetch the transpiled module by namespace (`goog.module.get`). */
@@ -37,6 +64,9 @@ export const MERGE_CORE_NAMESPACE = "vellum.MergeCoreBundle";
 /** The engine verbs that mutate the workspace and must run under its exclusive write lock (see {@link createMergeCoreEngine}). */
 export const MERGE_CORE_MUTATING_METHODS: readonly string[] = ["merge"];
 
+/** The session verbs that mutate the workspace and must run under its exclusive write lock (see {@link createWorkspaceSessionEngine}). */
+export const WORKSPACE_SESSION_MUTATING_METHODS: readonly string[] = ["recordAll", "applyIncoming", "revert"];
+
 /**
  * Fetches the transpiled `MergeCoreBundle` from a loaded Closure runtime. In a real Web Worker the bundle is brought in
  * with `importScripts('mergecore.js')` (which registers the goog module) and this reads it off `self.goog`; in Node the
@@ -45,7 +75,12 @@ export const MERGE_CORE_MUTATING_METHODS: readonly string[] = ["merge"];
  */
 export function resolveMergeCoreBundle(goog: GoogRuntime): MergeCoreBundle {
   const bundle = goog.module.get(MERGE_CORE_NAMESPACE) as Partial<MergeCoreBundle> | null | undefined;
-  if (!bundle || typeof bundle.mergeJson !== "function" || typeof bundle.maxSeverity !== "function") {
+  if (
+    !bundle ||
+    typeof bundle.mergeJson !== "function" ||
+    typeof bundle.maxSeverity !== "function" ||
+    typeof bundle.openSession !== "function"
+  ) {
     throw new Error(`transpiled ${MERGE_CORE_NAMESPACE} not found — is the merge-core bundle loaded?`);
   }
   return bundle as MergeCoreBundle;
@@ -80,5 +115,35 @@ export function createMergeCoreEngine(bundle: MergeCoreBundle): EngineHost {
   return {
     merge: (request: unknown): MergeOutput => mergeWith(bundle, request as MergeRequest),
     maxSeverity: (a: unknown, b: unknown): string => bundle.maxSeverity(String(a), String(b)),
+  };
+}
+
+/** Opens a stateful workspace session over the transpiled engine — the worker holds one per open workspace. */
+export function openWorkspaceSession(
+  bundle: MergeCoreBundle,
+  projectId: string,
+  base: unknown,
+  baseVersion: string,
+): WorkspaceSession {
+  return bundle.openSession(JSON.stringify(base), projectId, baseVersion);
+}
+
+/**
+ * Builds the worker {@link EngineHost} over a stateful {@link WorkspaceSession}: the broadened sync-loop verb table
+ * `serveEngine` dispatches to. `recordAll` / `applyIncoming` / `revert` are **mutating**
+ * ({@link WORKSPACE_SESSION_MUTATING_METHODS}) — they advance the workspace, so they run under the per-workspace write
+ * lock; `project` / `pending` / `baseVersion` / `hasPending` are reads. Structured values are marshalled to/from the
+ * session's `WireCodec` JSON at the boundary.
+ */
+export function createWorkspaceSessionEngine(session: WorkspaceSession): EngineHost {
+  return {
+    recordAll: (ops: unknown): void => session.recordAll(JSON.stringify(ops)),
+    applyIncoming: (incoming: unknown, policy: unknown, headVersion: unknown): MergeOutput =>
+      JSON.parse(session.applyIncoming(JSON.stringify(incoming), String(policy), String(headVersion))) as MergeOutput,
+    project: (): unknown => JSON.parse(session.project()),
+    pending: (): unknown => JSON.parse(session.pending()),
+    baseVersion: (): string => session.baseVersion(),
+    hasPending: (): boolean => session.hasPending(),
+    revert: (): void => session.revert(),
   };
 }

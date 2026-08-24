@@ -37,15 +37,18 @@ export { withWorkspaceWriteLock, workspaceWriteLockName } from "./runtime/locks.
 export type { LockManagerLike } from "./runtime/locks.js";
 export {
   createMergeCoreEngine,
+  createWorkspaceSessionEngine,
+  openWorkspaceSession,
   mergeCoreEngineUnderTest,
   mergeWith,
   resolveMergeCoreBundle,
   MERGE_CORE_NAMESPACE,
   MERGE_CORE_MUTATING_METHODS,
+  WORKSPACE_SESSION_MUTATING_METHODS,
 } from "./runtime/engine.js";
-export type { MergeCoreBundle, GoogRuntime } from "./runtime/engine.js";
-export { startMergeCoreWorker } from "./runtime/worker.js";
-export type { MergeCoreWorkerOptions } from "./runtime/worker.js";
+export type { MergeCoreBundle, WorkspaceSession, GoogRuntime } from "./runtime/engine.js";
+export { startMergeCoreWorker, startWorkspaceSessionWorker } from "./runtime/worker.js";
+export type { MergeCoreWorkerOptions, WorkspaceSessionWorkerOptions } from "./runtime/worker.js";
 export { runMergeParity, assertParity, jsonEqual } from "./parity/runner.js";
 export type {
   MergeFixture,

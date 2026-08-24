@@ -10,7 +10,8 @@ port.
 ```bash
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package    # BUILD SUCCESS, ~10s (BUNDLE_JAR, per-class JS)
 node vellum-engine-mergecore/parity/run-parity.mjs                # parity gate (direct): 12/12 agree ✓
-node vellum-engine-mergecore/parity/run-parity-worker.mjs         # parity gate (worker runtime): 12/12 agree ✓
+node vellum-engine-mergecore/parity/run-parity-worker.mjs         # parity gate (worker runtime, merge verb): 12/12 ✓
+node vellum-engine-mergecore/parity/run-parity-session.mjs        # parity gate (worker runtime, sync loop): 12/12 ✓
 ```
 
 The second line **runs the merge-algebra parity gate against the transpiled engine** (ADR 0015 phase 2.8): it loads the
@@ -21,10 +22,28 @@ goldens were generated with, agreement is exact — all 12 fixtures pass.
 The third line runs the same 12 fixtures **through the Web Worker runtime** (phase 2.7): it builds the `EngineHost`
 adapter over the transpiled bundle and drives every merge across the main↔worker RPC message channel, under the
 per-workspace write lock — exactly as `vellum-client-web/src/runtime` does in the browser. All 12 agree *and* each merge
-ran while holding `vellum:writer:parity`, proving the engine is wired into the runtime, not just callable directly. The
-runtime adapter itself (`createMergeCoreEngine`, `resolveMergeCoreBundle`, `startMergeCoreWorker`) lives in
-`vellum-client-web/src/runtime/{engine,worker}.ts` and is unit-tested there (`test/engine.test.ts`, real runtime over a
-faithful fake bundle).
+ran while holding `vellum:writer:parity`, proving the engine is wired into the runtime, not just callable directly.
+
+The fourth line drives the **broadened sync-loop verbs**: the transpiled `WorkspaceSession` — the real `ProjectSpace`
+(local workspace: base state + pending log + base version) plus `Merger` — exposed to JS. For each fixture it opens a
+session on the base project, `recordAll`s the local edits, and `applyIncoming`s the incoming span across the RPC
+boundary, reproducing the golden result through the record → reconcile loop (not the one-shot `mergeJson`) and rebasing
+correctly (base advances on MERGED, holds on ABORTED) — all 24 mutations under the write lock. The runtime adapters
+(`createMergeCoreEngine` / `createWorkspaceSessionEngine` / `resolveMergeCoreBundle` / `startMergeCoreWorker` /
+`startWorkspaceSessionWorker`) live in `vellum-client-web/src/runtime/{engine,worker}.ts` and are unit-tested there
+(`test/engine.test.ts`, real runtime over faithful fakes).
+
+### The exposed engine surface
+
+| Entry | Kind | Purpose |
+| --- | --- | --- |
+| `MergeCoreBundle.mergeJson(base, local, incoming, policy)` | static | one-shot merge (the parity primitive) |
+| `MergeCoreBundle.maxSeverity(a, b)` | static | conflict-severity join |
+| `MergeCoreBundle.openSession(base, projectId, baseVersion)` | static | open a stateful `WorkspaceSession` |
+| `WorkspaceSession.recordAll(opsJson)` | mutating | apply + log local edits |
+| `WorkspaceSession.applyIncoming(incoming, policy, headVersion)` | mutating | reconcile the server span; rebase on merge |
+| `WorkspaceSession.revert()` | mutating | discard uncommitted edits |
+| `WorkspaceSession.project()` / `pending()` / `baseVersion()` / `hasPending()` | read | workspace state |
 
 Output: `target/vellum-engine-mergecore-*/…/sources/com/humanfactor/emf/repository/**/*.impl.java.js` — including
 `merge/Merger`, `conflict/OppositeReservations` (its Java-17 `record Claim` transpiled **directly**, no down-levelling),
@@ -124,12 +143,15 @@ merge parity gate against it, green**. It deliberately does **not** include the 
 `ServerConnection`, credentials, directory, exchange): those are the online connection/catalog/auth concerns already
 covered by `@vellum/client`, not the engine.
 
-**Wired into the Web Worker runtime (phase 2.7).** The transpiled bundle is now driven through the runtime seam:
-`vellum-client-web/src/runtime/engine.ts` adapts `vellum.MergeCoreBundle` to the `EngineHost` the worker host dispatches
-to (`createMergeCoreEngine` / `resolveMergeCoreBundle`), and `worker.ts` (`startMergeCoreWorker`) serves it over the
-main↔worker RPC channel with `merge` under the per-workspace write lock. The worker-runtime harness above exercises this
-end to end against the real transpiled engine. The next increment is broadening the exposed verb set beyond `merge` /
-`maxSeverity` as `MergeCoreBundle` grows `@JsType` entries for the `ProjectSpace` / `SynchronizationController` sync
-loop, and driving the async `WorkspaceStore` / `RepositoryEndpoint` seams around it in the host.
+**Wired into the Web Worker runtime (phase 2.7), sync loop and all.** The transpiled bundle is driven through the
+runtime seam: `vellum-client-web/src/runtime/engine.ts` adapts `vellum.MergeCoreBundle` and its stateful
+`WorkspaceSession` to the `EngineHost` the worker host dispatches to (`createMergeCoreEngine` /
+`createWorkspaceSessionEngine` / `resolveMergeCoreBundle`), and `worker.ts` (`startMergeCoreWorker` /
+`startWorkspaceSessionWorker`) serves them over the main↔worker RPC channel with the workspace-mutating verbs under the
+per-workspace write lock. The verb set now spans the offline **edit → reconcile loop** — `openSession` → `recordAll` →
+`applyIncoming` (+ `project` / `pending` / `baseVersion` / `revert`) — over the real `ProjectSpace` + `Merger`, proven
+end to end by `run-parity-session.mjs`. The next increment is driving the async `WorkspaceStore` / `RepositoryEndpoint`
+seams around the session in the host (persist `project()`/`pending()` at checkpoints; fetch the incoming span for
+`applyIncoming`), and exposing the commit-package step as the sync loop's send half.
 
 `target/` is git-ignored; re-run the build command above to regenerate, then the `node` commands to re-run the gates.

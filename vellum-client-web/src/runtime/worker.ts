@@ -2,7 +2,10 @@ import { serveEngine } from "./host.js";
 import type { MessageEndpoint } from "./protocol.js";
 import {
   createMergeCoreEngine,
+  createWorkspaceSessionEngine,
+  openWorkspaceSession,
   MERGE_CORE_MUTATING_METHODS,
+  WORKSPACE_SESSION_MUTATING_METHODS,
   type MergeCoreBundle,
 } from "./engine.js";
 
@@ -37,5 +40,34 @@ export function startMergeCoreWorker(options: MergeCoreWorkerOptions): void {
   serveEngine(options.endpoint, createMergeCoreEngine(options.bundle), {
     mutatingMethods: MERGE_CORE_MUTATING_METHODS,
     ...(options.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
+  });
+}
+
+/**
+ * The Web Worker bootstrap for a **stateful workspace session** (ADR 0015 phase 2.7): opens a `ProjectSpace`-backed
+ * session over the transpiled engine at the given base project/version, then serves its edit → reconcile verbs
+ * (`recordAll` / `applyIncoming` / `project` / …) over the message endpoint, with the mutating verbs under the
+ * per-workspace write lock. The host drives the server transport around it — fetching the incoming span and passing it
+ * to `applyIncoming`, and persisting the session's `project()` / `pending()` to the async stores at checkpoints.
+ */
+export interface WorkspaceSessionWorkerOptions {
+  /** The message channel to the main thread. */
+  endpoint: MessageEndpoint;
+  /** The transpiled engine — `resolveMergeCoreBundle(self.goog)` after `importScripts('mergecore.js')`. */
+  bundle: MergeCoreBundle;
+  /** The project the workspace is opened for; also scopes the write lock. */
+  projectId: string;
+  /** The committed base project the session opens on, as a structured `WireCodec` value. */
+  base: unknown;
+  /** The base version id the workspace starts at. */
+  baseVersion: string;
+}
+
+/** Opens a workspace session over the transpiled engine and serves its sync-loop verbs, mutations under the write lock. */
+export function startWorkspaceSessionWorker(options: WorkspaceSessionWorkerOptions): void {
+  const session = openWorkspaceSession(options.bundle, options.projectId, options.base, options.baseVersion);
+  serveEngine(options.endpoint, createWorkspaceSessionEngine(session), {
+    mutatingMethods: WORKSPACE_SESSION_MUTATING_METHODS,
+    workspaceId: options.projectId,
   });
 }
