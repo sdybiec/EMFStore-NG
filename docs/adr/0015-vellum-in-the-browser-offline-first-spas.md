@@ -217,6 +217,16 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
   *The 2.3/2.4/2.5 browser stores plus the 2.7 runtime add 78 vitest cases (all green); the default `mvn` reactor is
   unaffected by 2.6.*
+- **Phase 3 — not started (transport primitives already exist).** The browser realtime *transports* landed in phase 1:
+  `@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket
+  (phase 0.2–0.4). What remains is *consuming* them in the engine runtime — auto-update on a version event, and wiring
+  the "also here" presence decoration — with reconnect/backoff over the browser primitives. Begins once the transpiled
+  engine (2.6) and its runtime (2.7) are live.
+- **Phase 4 — not started.** Framework adapters (`@vellum/react` etc.), a Rubric-driven example SPA, reference docs
+  mirroring the `WorkspaceSdk` surface, and finishing the outstanding ADR 0011 façade stubs the web flow surfaces.
+- **Phase 5 — not started (alternative track).** The web-tech desktop route (Option D): package `WorkspaceSdk` as a
+  Tauri/Electron sidecar and point `@vellum/client` at localhost. Independent of phases 2–4; pursued only if a
+  full-fidelity desktop-web app is wanted sooner.
 
 ### Phase 2 transpile plan (slice-by-slice, with status)
 
