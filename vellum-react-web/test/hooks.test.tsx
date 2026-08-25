@@ -2,7 +2,8 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { VellumClient } from "@vellum/client";
-import { VellumProvider, useProjects, usePresence, useVellumClient, useVersionEvents } from "../src/index.js";
+import { VellumProvider, useProjects, usePresence, useVellumClient, useVersionEvents, useWorkspace } from "../src/index.js";
+import type { WorkspaceFacade } from "@vellum/client";
 
 const BASE = "https://vellum.example";
 
@@ -144,6 +145,134 @@ describe("useProjects", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.projects).toEqual(["alpha", "beta"]);
     expect(result.current.error).toBeNull();
+  });
+});
+
+/**
+ * A minimal in-memory stand-in for the offline `WorkspaceFacade`: it models base + pending so the working reads
+ * (`project` / `pending` / `hasPending` / `baseVersion`) reflect the edit verbs, without a worker or the real engine.
+ */
+class FakeFacade {
+  base: unknown;
+  private pendingOps: unknown[] = [];
+  version = "v0";
+  calls: string[] = [];
+  constructor(base: unknown = { elements: [] }) {
+    this.base = base;
+  }
+  async project<T = unknown>(): Promise<T> {
+    return { base: this.base, pending: this.pendingOps } as T;
+  }
+  async pending<T = unknown>(): Promise<T[]> {
+    return this.pendingOps.slice() as T[];
+  }
+  async hasPending(): Promise<boolean> {
+    return this.pendingOps.length > 0;
+  }
+  async baseVersion(): Promise<string> {
+    return this.version;
+  }
+  async edit(ops: unknown[]): Promise<void> {
+    this.calls.push("edit");
+    this.pendingOps.push(...ops);
+  }
+  async commit(_message: string): Promise<{ status: string; version: string }> {
+    this.calls.push("commit");
+    if (this.pendingOps.length === 0) return { status: "NOTHING_TO_COMMIT", version: this.version };
+    this.pendingOps = [];
+    this.version = "v1";
+    return { status: "COMMITTED", version: this.version };
+  }
+  async commitWithRebase(_message: string, _policy?: string): Promise<{ phase: string; commit: { status: string; version: string } }> {
+    this.calls.push("commitWithRebase");
+    const commit = await this.commit(_message);
+    return { phase: "commit", commit };
+  }
+  async update(_policy?: string): Promise<{ status: string; version: string }> {
+    this.calls.push("update");
+    return { status: "UP_TO_DATE", version: this.version };
+  }
+  async sync(message: string, policy?: string): Promise<{ phase: string; update: unknown; commit?: unknown }> {
+    this.calls.push("sync");
+    const update = await this.update(policy);
+    const commit = await this.commit(message);
+    return { phase: "commit", update, commit };
+  }
+}
+const asFacade = (f: FakeFacade) => f as unknown as WorkspaceFacade;
+
+describe("useWorkspace", () => {
+  it("loads the working state once the facade is given", async () => {
+    const facade = new FakeFacade({ elements: ["seed"] });
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+    expect(result.current.project).toEqual({ base: { elements: ["seed"] }, pending: [] });
+    expect(result.current.hasPending).toBe(false);
+  });
+
+  it("holds an inert binding for a null facade", () => {
+    const { result } = renderHook(() => useWorkspace(null));
+    expect(result.current.project).toBeNull();
+    expect(result.current.baseVersion).toBeNull();
+    expect(result.current.pending).toEqual([]);
+    expect(result.current.hasPending).toBe(false);
+  });
+
+  it("edit records into pending and re-reads the working state", async () => {
+    const facade = new FakeFacade();
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+
+    await act(async () => {
+      await result.current.edit([{ op: "a" }]);
+    });
+    expect(result.current.pending).toEqual([{ op: "a" }]);
+    expect(result.current.hasPending).toBe(true);
+  });
+
+  it("commitWithRebase pushes, refreshes to the new version, and clears pending", async () => {
+    const facade = new FakeFacade();
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+
+    await act(async () => {
+      await result.current.edit([{ op: "a" }]);
+    });
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.commitWithRebase("m");
+    });
+    expect(outcome).toEqual({ phase: "commit", commit: { status: "COMMITTED", version: "v1" } });
+    expect(result.current.baseVersion).toBe("v1"); // refreshed after the mutation
+    expect(result.current.hasPending).toBe(false);
+    expect(facade.calls).toContain("commitWithRebase");
+  });
+
+  it("surfaces a verb error and clears busy", async () => {
+    const facade = new FakeFacade();
+    facade.edit = async () => {
+      throw new Error("record failed");
+    };
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+
+    await act(async () => {
+      await expect(result.current.edit([{ op: "a" }])).rejects.toThrow("record failed");
+    });
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("refresh re-reads without a mutation (the version-event auto-update path)", async () => {
+    const facade = new FakeFacade();
+    const { result } = renderHook(() => useWorkspace(asFacade(facade)));
+    await waitFor(() => expect(result.current.baseVersion).toBe("v0"));
+
+    facade.version = "v5"; // a remote commit advanced the workspace out of band
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.baseVersion).toBe("v5");
   });
 });
 

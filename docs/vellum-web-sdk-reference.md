@@ -249,7 +249,7 @@ With `dir`, the **entire `WorkspaceSdk` surface is now available in the browser*
 ## `@vellum/react` — hooks (✅ now)
 
 ```tsx
-import { VellumProvider, useProjects, useVersionEvents, usePresence } from "@vellum/react";
+import { VellumProvider, useProjects, useVersionEvents, usePresence, useWorkspace } from "@vellum/react";
 ```
 
 | Hook | Returns |
@@ -258,6 +258,10 @@ import { VellumProvider, useProjects, useVersionEvents, usePresence } from "@vel
 | `useProjects()` | `{ projects, loading, error, reload }` |
 | `useVersionEvents(projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(projectId)` | `{ peers, announce, status }` — the "also here" list |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — reactive binding over the offline `WorkspaceFacade`: the working reads plus the edit verbs, each of which mutates then re-reads. Pass `null` for an inert binding; call `refresh` (or `update`) from a `useVersionEvents` handler to auto-update. |
+
+`useWorkspace` (the offline-editing binding) lands React-first; the Svelte store / Vue composable equivalents follow, as
+the online hooks did. The rows below cover the online (client-driven) surface, which is at parity across all three.
 
 ## `@vellum/svelte` — stores (✅ now)
 
