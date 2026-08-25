@@ -63,6 +63,8 @@ function makeServer(bundle, genesisProject) {
   // The authoritative head state, maintained incrementally so the server can validate each change package before
   // accepting it (finding #1). Always referentially consistent by the invariant `commit` enforces below.
   let headState = JSON.stringify(genesisProject);
+  // Idempotency-token → receipt (spec §14.3): a retried commit under the same token dedups to its recorded receipt.
+  const tokens = new Map();
   return {
     head: () => versions[versions.length - 1].id,
     versionCount: () => versions.length,
@@ -81,8 +83,15 @@ function makeServer(bundle, genesisProject) {
      *  referentially consistent / reference-unique — the server never accepts a commit that would dangle a reference or
      *  duplicate a target. A rejection here is an oracle failure: a well-behaved client (well-formed delete scrub +
      *  finding-#3 well-formed merge re-record) must always produce a server-valid package. Only on both checks passing
-     *  is a new version linearized and the authoritative head advanced. */
-    commit(expectedBase, changePackage) {
+     *  is a new version linearized and the authoritative head advanced.
+     *
+     *  <p>Idempotency token (spec §14.3): a repeated `token` returns the already-committed receipt — checked BEFORE the
+     *  stale-base check (as `RepositoryService` does), so a retry of a commit whose ack was lost is de-duplicated even
+     *  though its base is now stale. This is exactly-once for op families the merge algebra cannot dedup by value. */
+    commit(expectedBase, changePackage, token) {
+      if (token != null && tokens.has(token)) {
+        return tokens.get(token); // exactly-once: already committed under this token
+      }
       if (expectedBase !== this.head()) {
         throw { stale: true, expectedBase, head: this.head() };
       }
@@ -95,7 +104,9 @@ function makeServer(bundle, genesisProject) {
       headState = candidate;
       const id = `v${versions.length}`;
       versions.push({ id, ops: changePackage.operations });
-      return { version: id, branch: "main", sequence: versions.length - 1 };
+      const receipt = { version: id, branch: "main", sequence: versions.length - 1 };
+      if (token != null) tokens.set(token, receipt);
+      return receipt;
     },
     /** Materialize the head state via serial replay — the faithful way an actor reaches it: start at genesis and
      *  `applyIncoming` each accepted version's ops in order (no local pending, so it is a pure apply). This is the
@@ -135,12 +146,29 @@ function memPendingLog() {
   };
 }
 
+// A process-global, deterministic (call-order) idempotency-token minter — globally unique so a token survives a
+// host rebuild (crash) without colliding with a fresh batch's token. Token values never enter an oracle; only their
+// dedup behavior matters, so their determinism across runs is irrelevant (and holds anyway: call order is fixed).
+let GLOBAL_TOKEN_SEQ = 0;
+const defaultMintToken = () => `tok-${GLOBAL_TOKEN_SEQ++}`;
+
 /** The WorkspaceHost offline loop, mirroring `vellum-client-web/src/runtime/workspace-host.ts` (as run-parity-store
- *  does) but with a real multi-version `endpoint` so head/getChanges/commit reflect the shared server. */
-function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author }) {
+ *  does) but with a real multi-version `endpoint` so head/getChanges/commit reflect the shared server. Includes the
+ *  §14.3 idempotency-token lifecycle (mint write-ahead / reuse across retries + crash / clear on confirm), mirroring
+ *  the real host, so a mid-commit ack-loss recovers exactly-once even for op families the merge algebra can't dedup. */
+function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author, newCommitToken = defaultMintToken }) {
   const slot = store.projectSlot(projectId);
   let session = null;
-  const header = (baseVersion) => ({ projectId, baseVersion, commitToken: null });
+  let commitToken = null; // the durable token for the current uncommitted batch, or null when none is in flight
+  const header = (baseVersion) => ({ projectId, baseVersion, commitToken });
+  /** Mint + write-ahead-persist a token on first use for this batch; reused across retries/crash; cleared on confirm. */
+  const currentCommitToken = (baseVersion) => {
+    if (commitToken === null) {
+      commitToken = newCommitToken();
+      pendingLog.writeHeader(header(baseVersion)); // durable before the RPC
+    }
+    return commitToken;
+  };
   async function flush(baseVersion) {
     await store.writeSnapshot(slot, enc.encode(session.baseProject()));
     pendingLog.clear();
@@ -155,6 +183,9 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author 
         session = bundle.openSession(dec.decode(snapshot), projectId, h?.baseVersion ?? initialVersion);
         const records = pendingLog.readAll();
         if (records.length) session.recordAll(JSON.stringify(records.map((r) => JSON.parse(dec.decode(r)))));
+        // Recover the in-flight token — but normalize a lingering token over empty pending to null (a crash between
+        // clearing the pending log and clearing the token), so the next batch cannot be deduped to an old version.
+        commitToken = records.length === 0 ? null : (h?.commitToken ?? null);
       } else {
         session = bundle.openSession(JSON.stringify(initialBase), projectId, initialVersion);
         await store.writeSnapshot(slot, enc.encode(JSON.stringify(initialBase)));
@@ -179,8 +210,10 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author 
       const base = session.baseVersion();
       if (!session.hasPending()) return { status: "NOTHING_TO_COMMIT", version: base };
       const cp = JSON.parse(session.changePackageJson(author, message));
-      const receipt = await endpoint.commit(base, cp, cp.logMessage); // throws { stale:true } on a lost race
+      const token = currentCommitToken(base); // write-ahead; reused across retries + crash, kept on a thrown rejection
+      const receipt = await endpoint.commit(base, cp, token); // throws { stale:true } on a lost race
       session.markCommitted(receipt.version);
+      commitToken = null; // confirmed: a fresh batch mints a new token
       await flush(receipt.version);
       return { status: "COMMITTED", version: receipt.version };
     },
@@ -420,7 +453,7 @@ async function runScenario(bundle, spec, stepsOverride) {
   const endpoint = {
     headOf: async () => server.head(),
     getChanges: async (from, to) => server.getChanges(from, to),
-    commit: async (expectedBase, cp) => server.commit(expectedBase, cp),
+    commit: async (expectedBase, cp, token) => server.commit(expectedBase, cp, token),
   };
   const problems = [];
   const steps = stepsOverride ?? plan(spec, rng, counters);
@@ -535,8 +568,8 @@ async function commitCrashScenario(bundle) {
   const endpoint = {
     headOf: async () => server.head(),
     getChanges: async (from, to) => server.getChanges(from, to),
-    commit: async (expectedBase, cp) => {
-      const receipt = server.commit(expectedBase, cp); // the server accepts + linearizes the new version…
+    commit: async (expectedBase, cp, token) => {
+      const receipt = server.commit(expectedBase, cp, token); // the server accepts + linearizes (recording the token)…
       if (!faulted) {
         faulted = true; // …then, exactly once, the ack is lost before the client records it (the mid-commit crash).
         throw new Error("connection dropped after the server committed (ack lost)");
@@ -585,6 +618,67 @@ async function commitCrashScenario(bundle) {
   const head = server.checkoutHead();
   const title = head.elements.find((e) => e.id === "e0")?.attributes?.title?.v;
   if (title !== "committed-once") problems.push(`head title is ${JSON.stringify(title)}, expected "committed-once"`);
+  if (!converged(actor.host.project(), head)) problems.push("actor diverged from head after recovery");
+  return { problems };
+}
+
+// ---- mid-commit crash recovery for a NON-idempotent op — needs the idempotency token, not merge dedup -------------
+// The attribute case above recovers exactly-once because the merge normalizer elides the rerecorded no-op. A **bag**
+// (non-unique) multi-valued add cannot be deduped by the algebra — re-applying it legitimately appends the value again
+// (that is correct bag semantics for two *different* actors). So after a mid-commit ack-loss, the client's own re-commit
+// would double-append UNLESS the server de-duplicates it by the durable idempotency token (spec §14.3). This scenario
+// proves the client's token lifecycle drives exactly-once through the full crash → recover → drain loop, deterministically
+// — the deterministic counterpart to the live-E2E HTTP proof. Without the token it would fail (a second version, a
+// doubled list); the token is what makes it exactly-once.
+async function commitCrashTokenScenario(bundle) {
+  const problems = [];
+  const genesisProject = genesis({ elements: 1, victims: 0 });
+  const server = makeServer(bundle, genesisProject);
+  let faulted = false;
+  const endpoint = {
+    headOf: async () => server.head(),
+    getChanges: async (from, to) => server.getChanges(from, to),
+    commit: async (expectedBase, cp, token) => {
+      const receipt = server.commit(expectedBase, cp, token); // accepts + records the token…
+      if (!faulted) {
+        faulted = true; // …then the ack is lost (the mid-commit crash)
+        throw new Error("connection dropped after the server committed (ack lost)");
+      }
+      return receipt;
+    },
+  };
+  const actor = { store: memWorkspaceStore(), pendingLog: memPendingLog() };
+  const build = () => workspaceHost({ bundle, store: actor.store, pendingLog: actor.pendingLog, endpoint, projectId: "wa", author: "actor-0" });
+  actor.host = build();
+  await actor.host.open(genesisProject, "v0");
+
+  // A NON-unique multi-attribute add: applied twice it appends "x" twice — the observable double the token must prevent.
+  const bagAdd = { op: "multiAttr", element: "e0", feature: "tags", isAdd: true, index: 0, values: [{ k: "s", v: "x" }], unique: false };
+  await actor.host.record([bagAdd]);
+  try {
+    await actor.host.commit("bag add");
+  } catch {
+    /* the injected ack-loss */
+  }
+
+  // Crash → recover → re-commit. The recovery retries the COMMIT first (as the client does after an uncertain commit):
+  // the re-commit carries the SAME durable token, and the server checks the token before the base — so it dedups to the
+  // already-committed version even though the local base (v0) is now stale, WITHOUT the client double-applying its own
+  // change via an update/merge. (Committing first is exactly `commitWithRebase`; an update-first loop would append the
+  // bag value a second time locally before the dedup, which is the very divergence the token+commit-first path avoids.)
+  actor.host = build();
+  await actor.host.open();
+  await commitWithRebase(actor.host);
+  await actor.host.update("PreferLocal"); // settle at head (already there after the deduped commit)
+
+  // Oracle: exactly-once — the bag holds "x" ONCE (not twice), and no spurious second version was appended.
+  if (server.versionCount() !== 2) {
+    problems.push(`recovery double-committed the bag add — server has ${server.versionCount() - 1} commits, expected 1 (the token did not dedup)`);
+  }
+  const head = server.checkoutHead();
+  const tags = head.elements.find((e) => e.id === "e0")?.multiAttributes?.tags ?? [];
+  if (tags.length !== 1) problems.push(`bag "tags" holds ${tags.length} values after recovery, expected exactly 1 (double-applied)`);
+  if (actor.host.hasPending()) problems.push("actor still has pending after recovery");
   if (!converged(actor.host.project(), head)) problems.push("actor diverged from head after recovery");
   return { problems };
 }
@@ -717,6 +811,19 @@ for (const spec of specs) {
   const ok = result.problems.length === 0;
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"}  mid-commit crash (ack lost) → idempotent recovery  (${ok ? "no duplicate commit; converged" : result.problems.join("; ")})`);
+}
+
+// Mid-commit crash for a NON-idempotent (bag) op: merge dedup can't help — exactly-once comes from the §14.3 token.
+{
+  let result;
+  try {
+    result = await commitCrashTokenScenario(bundle);
+  } catch (e) {
+    result = { problems: [`threw: ${e.message || e}`] };
+  }
+  const ok = result.problems.length === 0;
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  mid-commit crash (bag add) → exactly-once via idempotency token  (${ok ? "no double-apply; converged" : result.problems.join("; ")})`);
 }
 
 if (failures === 0) {

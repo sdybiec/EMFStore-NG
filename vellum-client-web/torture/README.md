@@ -102,16 +102,25 @@ finding-#1 change-package validation on every commit, so the referential-integri
 only at the converged head. And **replay + shrink** makes a failure minimizable — a captured plan replays
 deterministically and a delta-debugger reduces it to a minimal reproducer (self-tested via a planted fault).
 
-A dedicated **mid-commit crash** scenario covers the one crash window the edit-time crash axis does not: the server
+Two dedicated **mid-commit crash** scenarios cover the crash window the edit-time crash axis does not: the server
 **accepts** the commit but the ack is lost before the client records it (tab reload / worker death / dropped connection
 mid-RPC). On reopen the durable pending still sits at the old base while the server head has already advanced by that
-very commit, so recovery must be **idempotent** — reconciling must recognize the pending is already in head and converge
-*without* re-committing it. The version-count oracle catches a non-idempotent client directly (a spurious second
-version). This surfaced a real engine gap — the merge's rerecord left a single-valued *no-op* (`old == new`) in the
-merged pending, which then re-committed as a redundant empty version — now fixed by extending the normalizer's existing
-no-op elision (already applied to double-removes and set-union adds) to attribute / single-reference / map ops. One
-parity golden's `mergedPending` shrank from a no-op to `[]` as a result; the fix ships in the shared merge core, so the
-desktop/CLI clients gain the same idempotent recovery.
+very commit, so recovery must be **exactly-once**.
+
+- **Merge-elision path (idempotent op).** For an attribute set, reconciling recognizes the pending is already in head
+  and converges *without* re-committing. The version-count oracle catches a non-idempotent client directly (a spurious
+  second version). Building this surfaced a real engine gap — the merge's rerecord left a single-valued *no-op*
+  (`old == new`) in the merged pending, which then re-committed as a redundant empty version — now fixed by extending the
+  normalizer's no-op elision (already covering double-removes and set-union adds) to attribute / single-reference / map
+  ops. One parity golden's `mergedPending` shrank to `[]`; the fix ships in the shared merge core, so desktop/CLI gain
+  the same recovery.
+- **Idempotency-token path (non-idempotent op).** A **bag** (non-unique) multi-valued add cannot be deduped by the
+  algebra — re-applying it legitimately appends the value again (correct for two *different* actors). Exactly-once here
+  comes only from the durable **commit token** (spec §14.3): the client's recovery re-commits with the same token, and
+  the server dedups it (checking the token before the base). The mirror server + host model the token lifecycle
+  (mint write-ahead / reuse across the crash / clear on confirm), so this proves the client's token loop deterministically
+  — the counterpart to the live-E2E HTTP proof. Recovery must **commit first** (not update first), so the token dedups
+  before any local re-merge could double-apply the value; the oracle checks the bag holds the value exactly once.
 
 Deliberately deferred (the design note's build order): the real-browser tiers **WB** (OPFS / IndexedDB / worker) and
 **WC** (multi-browser), whose non-deterministic soak failures shrink back here by capturing seed + plan.
