@@ -22,6 +22,8 @@ class FakeEndpoint implements SyncEndpoint {
   head = "v0";
   incoming: unknown = [];
   committed: { base: string; body: ChangePackageBody; log: WireLog } | null = null;
+  checkoutState: { project: unknown; version: string } = { project: { elements: ["srv"] }, version: "v0" };
+  checkouts = 0;
   private seq = 0;
 
   async headOf(): Promise<string> {
@@ -29,6 +31,10 @@ class FakeEndpoint implements SyncEndpoint {
   }
   async getChanges(): Promise<unknown> {
     return this.incoming;
+  }
+  async checkout(): Promise<{ project: unknown; version: string }> {
+    this.checkouts += 1;
+    return this.checkoutState;
   }
   async commit(_projectId: string, branch: string, expectedBase: string, changePackage: ChangePackageBody, log: WireLog): Promise<{ version: string; branch: string; sequence: number }> {
     this.committed = { base: expectedBase, body: changePackage, log };
@@ -66,6 +72,34 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ elements: [] }));
     expect(log.readHeader()).toEqual({ projectId: "proj", baseVersion: "v0", commitToken: null });
     expect(host.baseVersion()).toBe("v0");
+  });
+
+  it("checkout materializes server state into a fresh workspace", async () => {
+    const { host, store, endpoint } = makeHost();
+    endpoint.checkoutState = { project: { elements: ["book"] }, version: "v7" };
+
+    await host.checkout();
+    expect(endpoint.checkouts).toBe(1);
+    expect(host.baseVersion()).toBe("v7");
+    expect(host.project()).toEqual({ base: { elements: ["book"] }, pending: [] });
+    // persisted, so a reopen recovers without another fetch
+    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(
+      JSON.stringify({ elements: ["book"] }),
+    );
+  });
+
+  it("checkout recovers an existing local workspace instead of re-fetching (no clobber)", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const first = makeHost(store, log);
+    await first.host.open({ elements: ["local"] }, "v3");
+    await first.host.record([{ op: "unsaved" }]);
+
+    const second = makeHost(store, log); // a new tab checks out the same project it already has locally
+    await second.host.checkout();
+    expect(second.endpoint.checkouts).toBe(0); // no server round-trip
+    expect(second.host.baseVersion()).toBe("v3");
+    expect(second.host.pending()).toEqual([{ op: "unsaved" }]); // local edits preserved
   });
 
   it("record appends each edit durably to the pending log", async () => {

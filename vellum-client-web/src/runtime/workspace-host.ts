@@ -47,6 +47,8 @@ export interface ChangePackageBody {
 export interface SyncEndpoint {
   headOf(projectId: string, branch: string): Promise<string>;
   getChanges(projectId: string, from: string, to: string): Promise<unknown>;
+  /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
+  checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
   commit(
     projectId: string,
     branch: string,
@@ -120,6 +122,22 @@ export class WorkspaceHost {
       await this.deps.store.writeSnapshot(this.slot, encoder.encode(JSON.stringify(initialBase)));
       this.deps.pendingLog.writeHeader(this.header(initialVersion));
     }
+  }
+
+  /**
+   * Checks out the project from the server (`WorkspaceSdk.checkout`): if no local copy exists, materializes the full
+   * project state at head from the endpoint and initializes the workspace from it; if the workspace is already checked
+   * out locally, recovers it (never clobbering local pending edits). Idempotent.
+   */
+  async checkout(): Promise<void> {
+    if (this.session) return;
+    const snapshot = await this.deps.store.readSnapshot(this.slot);
+    if (snapshot) {
+      await this.open(); // already checked out — recover the persisted snapshot + pending log
+      return;
+    }
+    const result = await this.deps.endpoint.checkout(this.deps.projectId, this.branch);
+    await this.open(result.project, result.version);
   }
 
   /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
@@ -219,18 +237,19 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "record", "update", "commit"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "checkout", "record", "update", "commit"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
- * dispatches to — `open` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS}, run under
- * the per-workspace write lock) plus the `project` / `pending` / `baseVersion` / `hasPending` reads. This is the surface
- * the main thread's `WorkspaceClient` calls; the host drives the async stores + transport behind each verb.
+ * dispatches to — `open` / `checkout` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS},
+ * run under the per-workspace write lock) plus the `project` / `pending` / `baseVersion` / `hasPending` reads. This is the
+ * surface the main thread's `WorkspaceClient` calls; the host drives the async stores + transport behind each verb.
  */
 export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
   return {
     open: (initialBase?: unknown, initialVersion?: unknown): Promise<void> =>
       host.open(initialBase, initialVersion === undefined ? undefined : String(initialVersion)),
+    checkout: (): Promise<void> => host.checkout(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),

@@ -19,6 +19,16 @@ export interface CommitReceipt {
   sequence: number;
 }
 
+/**
+ * A materialized checkout: the full project state at a version, as the server reconstructed it. `project` is an opaque
+ * `WireCodec` project value the engine opens a workspace from; `version` is the head the state is anchored at.
+ */
+export interface CheckoutResult {
+  project: unknown;
+  version: string;
+  branch: string;
+}
+
 /** Options for a {@link RepositoryEndpoint.commit}. */
 export interface CommitOptions {
   /**
@@ -65,6 +75,14 @@ export class RepositoryEndpoint {
       body: { expectedBase, changePackage, log },
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     });
+  }
+
+  /**
+   * Materializes the project's current state on `branch` (`GET /projects/{id}/checkout`): the full `WireCodec` project
+   * plus the head version it is anchored at. This is what a fresh browser checkout opens its local workspace from.
+   */
+  async checkout(projectId: string, branch: string): Promise<CheckoutResult> {
+    return this.transport.request<CheckoutResult>("GET", `/projects/${seg(projectId)}/checkout`, { query: { branch } });
   }
 
   /** The current head version id of `branch` (`GET /projects/{id}/head`). */

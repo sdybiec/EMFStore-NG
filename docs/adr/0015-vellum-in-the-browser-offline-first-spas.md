@@ -413,9 +413,12 @@ follows.
   before committing if the update surfaces a conflict), plus the `project`/`pending`/`baseVersion`/`hasPending` reads —
   so an app calls typed methods instead of raw `client.call("…")`. 7 façade tests (verb mapping, `open` arg-passing,
   and `sync` composition incl. the conflict-stop) green; the SDK reference's `WorkspaceSdk`→browser table now marks
-  those rows delivered. What remains are the few remaining façade compositions that need a further engine verb or server
-  endpoint: `share`/`checkout` (a server "materialize state at version" op), and `resolve`/`conflicts`/`previewUpdate`/
-  `dir`/`forget`/`list`.
+  those rows delivered. **`checkout` is wired too**: the server already materializes full project state
+  (`GET /projects/{id}/checkout` → `{ project, version }`), so `RepositoryEndpoint.checkout` + `WorkspaceHost.checkout`
+  (fetch-then-open, or recover the local copy without clobbering pending edits) + `WorkspaceFacade.checkout` complete the
+  fresh-open path with no server change. What remains are the compositions that need a *new* server or engine verb:
+  `share` (a create-project verb), `checkoutVersion` (checkout at a past version), and
+  `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the

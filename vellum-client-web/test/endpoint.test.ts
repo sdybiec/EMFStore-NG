@@ -44,6 +44,14 @@ describe("RepositoryEndpoint", () => {
     expect(mf.last().url).toBe(`${BASE}/projects/p/head?branch=feature`);
   });
 
+  it("materializes a checkout (project state + version at head)", async () => {
+    const project = { elements: [{ id: "book", attributes: { title: { k: "s", v: "orig" } } }] };
+    const mf = mockFetch({ json: { project, version: "v9", branch: "trunk" } });
+    expect(await endpoint(mf).checkout("p", "trunk")).toEqual({ project, version: "v9", branch: "trunk" });
+    expect(mf.last().method).toBe("GET");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/checkout?branch=trunk`);
+  });
+
   it("fetches the opaque operations between two versions (empty when absent)", async () => {
     const ops = [{ op: "add" }, { op: "set" }];
     const mf = mockFetch({ json: { operations: ops } });

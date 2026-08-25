@@ -43,6 +43,15 @@ export class WorkspaceFacade {
     return this.rpc.call<void>("open", initialBase, initialVersion);
   }
 
+  /**
+   * Checks out the project from the server (`WorkspaceSdk.checkout`): materializes its current state and opens a local
+   * workspace from it, or recovers the existing local workspace if it was already checked out. Unlike {@link open}, no
+   * initial base is supplied — the server provides it.
+   */
+  checkout(): Promise<void> {
+    return this.rpc.call<void>("checkout");
+  }
+
   /** Records local edits into the pending log (`WorkspaceSdk.edit` → `ApiChangeRecorder`). */
   edit(ops: unknown[]): Promise<void> {
     return this.rpc.call<void>("record", ops);

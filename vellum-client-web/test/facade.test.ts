@@ -61,6 +61,12 @@ describe("WorkspaceFacade", () => {
     expect(rpc.calls[1]!.args).toEqual(["PreferLocal"]); // default policy
   });
 
+  it("checkout delegates to the engine's checkout verb", async () => {
+    const rpc = new FakeRpc({ checkout: undefined });
+    await new WorkspaceFacade(rpc).checkout();
+    expect(rpc.calls).toEqual([{ method: "checkout", args: [] }]);
+  });
+
   it("update passes an explicit policy through", async () => {
     const rpc = new FakeRpc({ update: { status: "UP_TO_DATE", version: "v1" } });
     await new WorkspaceFacade(rpc).update("PreferIncoming");

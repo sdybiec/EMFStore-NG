@@ -52,7 +52,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `servers()` | — (one server per client) | 🚫 n/a |
 | `list()` | local checked-out handles — engine workspace registry | ⚙️ engine |
 | `share(serverId, projectId, localName, initial)` | `engine.share(...)` (worker RPC) | ⚙️ engine |
-| `checkout(serverId, projectId, localName)` | `engine.checkout(...)` | ⚙️ engine |
+| `checkout(serverId, projectId, localName)` | `ws.checkout()` — materializes the server's state into a local workspace | ✅ engine |
 | `checkoutVersion(localName, version)` | `engine.checkoutVersion(...)` | ⚙️ engine |
 | `project(localName)` / `use(localName)` | `ws.open(...)` (recovers/opens the local workspace) | ✅ engine |
 | `edit(localName)` → `ApiChangeRecorder` | `ws.edit(ops)` (records operations into the pending log) | ✅ engine |
@@ -168,14 +168,15 @@ import { connectMergeCoreWorker, workspaceFacade } from "@vellum/client";
 const client = await connectMergeCoreWorker(new Worker("./vellum-worker.js"), workerConfig);
 const ws = workspaceFacade(client);
 
-await ws.open(initialBase, baseVersion); // use — recover/open the local workspace
-await ws.edit([titleOp("edited")]);      // record edits into the pending log
+await ws.checkout();                      // materialize the server's state into a local workspace (or recover it)
+await ws.edit([titleOp("edited")]);       // record edits into the pending log
 const result = await ws.sync("offline edit"); // update-then-commit; result.phase === "commit" on success
 ```
 
 | `WorkspaceFacade` | Signature | Notes |
 | --- | --- | --- |
 | `open` | `(initialBase?, initialVersion?) => Promise<void>` | No args reopens/recovers from the persisted snapshot + pending log. |
+| `checkout` | `() => Promise<void>` | Materializes the server's project state into a fresh local workspace (`GET /checkout`); recovers the local copy if already checked out (never clobbers local edits). |
 | `edit` | `(ops: unknown[]) => Promise<void>` | Records operations into the durable pending log. |
 | `update` | `(policy?) => Promise<UpdateOutcome>` | Fetch + reconcile the server's changes; `policy` defaults to `"PreferLocal"`. |
 | `commit` | `(message: string) => Promise<CommitOutcome>` | Send pending edits; `COMMITTED` or `NOTHING_TO_COMMIT`. |
@@ -187,8 +188,8 @@ gated by the merge-algebra fixture suite, and exercised in real Chromium against
 browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWorkspaceStore` (snapshots), and
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
-Still on the façade's to-do list (⚙️ engine): `share`/`checkout` (need a server "materialize state at version"
-endpoint), and `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
+Still on the façade's to-do list (⚙️ engine): `share` (needs a create-project verb), `checkoutVersion` (checkout at a
+past version), and `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
 
 ## `@vellum/react` — hooks (✅ now)
 
