@@ -13,8 +13,9 @@ Chromium), in three families:
   [Tier WB](#tier-wb--multi-actor-real-browser-torture)), and `run-wc.mjs` (**Tier WC** — separate Chromium processes).
 - **Example SPA (through its UI)** — `run-spa-live.mjs` (proxy) and `run-spa-server-ui.mjs` (server-serves-UI), plus the
   multi-client `run-spa-two-client.mjs` (live auto-update) and `run-spa-conflict.mjs` (same-attribute conflict).
-- **Framework adapters** — `run-adapters-live.mjs` drives the Svelte `workspaceStore` + Vue `useWorkspace` bindings
-  against the real engine ([below](#framework-adapters-run-adapters-livemjs)).
+- **Framework adapters** — `run-adapters-live.mjs` drives the Svelte + Vue **offline** bindings against the real engine,
+  and `run-adapters-online.mjs` the **online** ones (catalog / SSE / presence) against the real server
+  ([below](#framework-adapters-run-adapters-livemjs)).
 
 Every runner has a named npm script (see [Run](#run)).
 
@@ -55,7 +56,8 @@ npm run test:spa            # SPA offline editor through its UI (proxy) → "exa
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
 npm run test:spa:conflict   # two clients, same-attribute conflict → "two-client conflict exercise: 5/5 ✓"
-npm run test:adapters       # Svelte + Vue offline bindings vs the real engine → "framework-adapter live exercise: 10/10 ✓"
+npm run test:adapters         # Svelte + Vue OFFLINE bindings vs the real engine → "framework-adapter live exercise: 10/10 ✓"
+npm run test:adapters:online  # Svelte + Vue ONLINE bindings (catalog/SSE/presence) → "framework-adapter online exercise: 6/6 ✓"
 ```
 
 (`test:adapters` also needs the two adapter packages' installed deps — `npm --prefix ../../vellum-svelte-web install` and
@@ -195,6 +197,18 @@ reactive primitives run **headlessly** — no component/template compilation, ju
 
 ```bash
 npm run test:adapters   # → "framework-adapter live exercise: 10/10 checks pass ✓"
+```
+
+`run-adapters-online.mjs` closes the same gap for the adapters' **online** bindings — the project catalog, the
+version-event **SSE** stream, and the **presence WebSocket**: Svelte's `projectsStore` / `versionEventsStore` /
+`presenceStore` and Vue's `useProjects` / `useVersionEvents` / `usePresence` (React's are proven live via the SPA). These
+take a `VellumClient`, not the offline engine — so there's no worker/J2CL; instead the real server serves a tiny test
+page **same-origin** (`VELLUM_UI_DIR`, events + presence on) so the SSE stream and the WebSocket upgrade work. In real
+Chromium each binding, read through its own reactive surface (subscribe / refs), lists the seeded catalog, opens the SSE
+stream and sees a real commit arrive as a version event, and opens the presence channel (6 checks — 3 per adapter).
+
+```bash
+npm run test:adapters:online   # → "framework-adapter online exercise: 6/6 checks pass ✓"
 ```
 
 ## What it caught
