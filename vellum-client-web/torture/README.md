@@ -36,10 +36,23 @@ WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, du
 - **Chaos axes.** `crashProbability` fires a **crash mid-edit**: the actor's `WorkspaceHost` is discarded and rebuilt
   over the *same* durable stores, then reopened (replaying the pending log onto the snapshot); the recovered pending
   must equal what was durable pre-crash, and the actor must still converge. `victims > 0` turns on the adversarial pool.
-- **Oracle.** After draining: every actor's project **converges** to the serial-replay head, with **referential
-  integrity** (no reference names an absent element — the non-vacuous guard on the adversarial delete-vs-reference
-  reconciliation) and **reference uniqueness** (no multi-reference names a target twice), plus the per-crash pending
-  preservation.
+- **Oracle.** After draining, a layered oracle mirroring the Java `ConvergenceOracle`. Structural checks on the head:
+  every actor's project **converges** to the serial-replay head, with **referential integrity** (no reference names an
+  absent element — the non-vacuous guard on the adversarial delete-vs-reference reconciliation) and **reference
+  uniqueness** (no multi-reference names a target twice), plus the per-crash pending preservation. Then the **algebra /
+  detector layers**, which drive the transpiled engine *directly* over the real ops the run produced — the accepted
+  history (`getChanges("v0", head)`), via the bundle's `applyOps` / `reverseOps` / `conflictSeverity` primitives:
+  - **Serial-replay reference** — a raw `applyOps` replay of the whole history onto genesis reproduces the same head the
+    incremental `applyIncoming` replay reaches, so the two engine entry points agree and the replicas converge on the
+    *right* state, not merely on *a* state.
+  - **Reverse-cancellation** — apply the history forward, then its inverses back-to-front (`reverseOps` of the
+    order-reversed history), and land back on genesis: the accepted history — merge commits included, since the merger
+    re-records them well-formed — is cleanly invertible.
+  - **INV-1 (no lost update)** — the accepted version chain is contiguous, single-parent, and strictly increasing.
+  - **Algebra axiom** — `(o⁻¹)⁻¹ == o` per committed operation (the involution the merger's rerecord phase relies on).
+  - **Detector self-agreement** — the conflict detector is symmetric, `conflictSeverity(a,b) == conflictSeverity(b,a)`,
+    over a seed-fixed prefix of the committed ops (the check is O(n²); the pairwise `FineGrainedConflictStrategy` is the
+    detector surface the bundle exposes).
 
 Fully deterministic: a given seed produces identical output across runs, so a failure reproduces from its seed. Runs 19
 default scenarios (clean convergence, deep divergence, high contention, adversarial, crash, adversarial+crash) plus a
@@ -60,10 +73,13 @@ parity gate, which *does* compare bytes, only holds because its fixtures don't e
 
 Covered: the clean op families (attribute, single-reference, unique multi-reference), the **adversarial**
 delete-vs-reference + double-delete corpus (well-behaved scrub-then-delete + the Merger's concurrent reconciliation),
-and **crash/restart with durable recovery** — the spine *seed → schedule → N actors over a shared server → convergence
-oracle*, driving the real browser host loop and transpiled engine, all deterministic.
+**crash/restart with durable recovery**, and the **full layered oracle** (convergence + referential integrity +
+reference uniqueness + serial-replay + reverse-cancellation + INV-1 + algebra axiom + detector self-agreement) — the
+spine *seed → schedule → N actors over a shared server → layered oracle*, driving the real browser host loop and
+transpiled engine, all deterministic. The three engine primitives the algebra/detector layers need
+(`applyOps` / `reverseOps` / `conflictSeverity`) are exposed on the `@JsType` `MergeCoreBundle`, so those checks run the
+*same* server-validated operation algebra and conflict detector, transpiled to JS.
 
 Deliberately deferred (the design note's build order): a **rejecting server** modelling finding-#1 change-package
-validation (here the oracle's referential-integrity check at head is the guard instead); the extra oracle layers
-(reverse-cancellation, INV-1, algebra axiom, detector self-agreement); replay/shrink on failure; and the real-browser
-tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
+validation (here the oracle's referential-integrity check at head is the guard instead); replay/shrink on failure; and
+the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).

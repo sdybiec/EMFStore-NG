@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.web.mergecore;
 
+import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
@@ -14,6 +15,7 @@ import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import jsinterop.annotations.JsType;
@@ -80,6 +82,58 @@ public final class MergeCoreBundle {
   public static WorkspaceSession openSession(String baseJson, String projectId, String baseVersion) {
     Project base = WireCodec.decodeProject(Json.parse(baseJson));
     return new WorkspaceSession(new ProjectSpace(projectId, base, VersionId.of(baseVersion)));
+  }
+
+  /**
+   * Applies a sequence of operations to a base project and returns the result (ADR 0015 phase 2.9 — the torture
+   * harness's oracle surface). It decodes the base project and the {@code WireCodec}-JSON op list, applies each op in
+   * order through the real transpiled {@link AbstractOperation#apply}, and re-encodes the mutated project. Used by the
+   * Tier-WA oracle to materialize a head from genesis+ops and to check the reverse-cancellation law without threading a
+   * whole {@link WorkspaceSession}.
+   *
+   * @param baseJson the base project, in WireCodec JSON
+   * @param opsJson  the operations to apply, in WireCodec JSON
+   * @return the mutated project, in WireCodec JSON
+   */
+  public static String applyOps(String baseJson, String opsJson) {
+    Project workspace = WireCodec.decodeProject(Json.parse(baseJson));
+    for (AbstractOperation op : WireCodec.decodeOps(Json.parse(opsJson))) {
+      op.apply(workspace);
+    }
+    return Json.write(WireCodec.encodeProject(workspace));
+  }
+
+  /**
+   * Reverses a sequence of operations — each op replaced by its {@link AbstractOperation#reverse inverse}, in the same
+   * list order (the caller applies them back-to-front). Exposes the merge core's operation-inversion algebra to JS so
+   * the Tier-WA oracle can assert reverse-cancellation ({@code apply(head, reverse(ops)) == base}) and the involution
+   * axiom ({@code reverse(reverse(ops)) == ops}) against the same code the server runs.
+   *
+   * @param opsJson the operations to invert, in WireCodec JSON
+   * @return the inverted operations, in WireCodec JSON, in input order
+   */
+  public static String reverseOps(String opsJson) {
+    List<AbstractOperation> ops = WireCodec.decodeOps(Json.parse(opsJson));
+    List<AbstractOperation> reversed = new ArrayList<>();
+    for (AbstractOperation op : ops) {
+      reversed.add(op.reverse());
+    }
+    return Json.write(WireCodec.encodeOps(reversed));
+  }
+
+  /**
+   * The fine-grained conflict severity of two operations, by name — the merge core's real
+   * {@link FineGrainedConflictStrategy#conflicts detector}, callable from JS. The Tier-WA oracle uses it to assert
+   * detector self-agreement (symmetry: {@code conflictSeverity(a, b) == conflictSeverity(b, a)}) over committed op pairs.
+   *
+   * @param aJson one operation, in WireCodec JSON
+   * @param bJson the other operation, in WireCodec JSON
+   * @return the conflict {@link Severity} name
+   */
+  public static String conflictSeverity(String aJson, String bJson) {
+    AbstractOperation a = WireCodec.decodeOp(Json.parse(aJson));
+    AbstractOperation b = WireCodec.decodeOp(Json.parse(bJson));
+    return new FineGrainedConflictStrategy().conflicts(a, b).name();
   }
 
   /** Resolves a headless merge policy by name; shared with {@link WorkspaceSession}. */

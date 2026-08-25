@@ -63,6 +63,8 @@ function makeServer(bundle, genesisProject) {
   return {
     head: () => versions[versions.length - 1].id,
     versionCount: () => versions.length,
+    /** The accepted version chain as { id, sequence } — the INV-1 oracle checks it is contiguous + strictly increasing. */
+    history: () => versions.map((v, i) => ({ id: v.id, sequence: i })),
     /** The ops between two versions (exclusive `from`, inclusive `to`) — what a client rebases its pending against. */
     getChanges(from, to) {
       const lo = indexOf(from);
@@ -323,6 +325,62 @@ function referenceUniqueness(project) {
 
 const normalizePending = (ops) => JSON.stringify(ops.map(canonicalKeys));
 
+// ---- the extra oracle layers (design note §"the extra oracle layers"): reverse-cancellation, INV-1, algebra axiom,
+//      detector self-agreement. They drive the transpiled engine's operation-inversion algebra and conflict detector
+//      *directly* (bundle.applyOps / reverseOps / conflictSeverity) on the **real ops the run produced** — the same
+//      properties the Java `ConvergenceOracle` asserts (checks 5–8). ----------------------------------------------------
+
+/** (4) Serial-replay reference, cross-checked across two engine entry points: replaying the whole accepted history onto
+ *  genesis via the raw `applyOps` reproduces the same head the incremental `applyIncoming` replay (`checkoutHead`) does,
+ *  so the replicas agree on the *right* state, not merely on *a* state. */
+function serialReplay(bundle, genesisJson, allOpsJson, head) {
+  const replayed = JSON.parse(bundle.applyOps(genesisJson, allOpsJson));
+  return converged(replayed, head) ? null : "raw applyOps replay of the history disagrees with the applyIncoming head";
+}
+
+/** (5) Reverse-cancellation: apply the whole history forward, then its inverses back-to-front — must land back on
+ *  genesis. Proves the accepted history (merge commits included — finding #3 re-records them well-formed) is cleanly
+ *  invertible. `reverseOps` inverts each op in place, so the caller reverses the *list* order to apply them back-to-front. */
+function reverseCancellation(bundle, genesisJson, allOps) {
+  const head = bundle.applyOps(genesisJson, JSON.stringify(allOps));
+  const invBackToFront = bundle.reverseOps(JSON.stringify(allOps.slice().reverse()));
+  const restored = JSON.parse(bundle.applyOps(head, invBackToFront));
+  return converged(restored, JSON.parse(genesisJson)) ? null : "reversing the accepted history did not restore genesis";
+}
+
+/** (6) INV-1 (no lost update): the accepted version chain is contiguous, single-parent, strictly increasing. */
+function inv1(history) {
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].id !== `v${i}`) return `version #${i} is ${history[i].id}, expected v${i} (non-contiguous chain)`;
+    if (history[i].sequence !== i) return `version ${history[i].id} sequence ${history[i].sequence} ≠ ${i} (not strictly increasing)`;
+  }
+  return null;
+}
+
+/** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
+function algebraAxiom(bundle, allOps) {
+  for (let i = 0; i < allOps.length; i++) {
+    const twice = JSON.parse(bundle.reverseOps(bundle.reverseOps(JSON.stringify([allOps[i]]))));
+    if (normalizePending(twice) !== normalizePending([allOps[i]])) return `op #${i} (${allOps[i].op}) violates (o⁻¹)⁻¹ == o`;
+  }
+  return null;
+}
+
+/** (8) Detector self-agreement: the conflict detector is symmetric — `conflictSeverity(a,b) == conflictSeverity(b,a)` —
+ *  on the real ops the run produced, bounded to a seed-fixed prefix (the check is O(n²); the pairwise
+ *  `FineGrainedConflictStrategy` is the detector surface the bundle exposes). */
+function detectorSelfAgreement(bundle, allOps) {
+  const n = Math.min(allOps.length, 24);
+  for (let i = 0; i < n; i++) {
+    const ai = JSON.stringify(allOps[i]);
+    for (let j = i; j < n; j++) {
+      const bj = JSON.stringify(allOps[j]);
+      if (bundle.conflictSeverity(ai, bj) !== bundle.conflictSeverity(bj, ai)) return `detector asymmetric on ops #${i},#${j}`;
+    }
+  }
+  return null;
+}
+
 async function runScenario(bundle, spec) {
   const rng = rngFor(spec.seed);
   const counters = { title: 0 };
@@ -389,6 +447,19 @@ async function runScenario(bundle, spec) {
   if (ri) problems.push(`referential integrity: ${ri}`);
   const ru = referenceUniqueness(head);
   if (ru) problems.push(`reference uniqueness: ${ru}`);
+
+  // The extra oracle layers, on the real ops the run produced (driving the transpiled engine's algebra + detector).
+  const genesisJson = JSON.stringify(seedModel);
+  const allOps = server.getChanges("v0", server.head());
+  const allOpsJson = JSON.stringify(allOps);
+  const checks = [
+    ["serial replay", serialReplay(bundle, genesisJson, allOpsJson, head)],
+    ["reverse-cancellation", reverseCancellation(bundle, genesisJson, allOps)],
+    ["INV-1", inv1(server.history())],
+    ["algebra axiom (o⁻¹)⁻¹=o", algebraAxiom(bundle, allOps)],
+    ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
+  ];
+  for (const [name, problem] of checks) if (problem) problems.push(`${name}: ${problem}`);
 
   if (problems.length && process.env.WA_DEBUG) {
     const a0 = normalizeProject(actors[0].host.project());

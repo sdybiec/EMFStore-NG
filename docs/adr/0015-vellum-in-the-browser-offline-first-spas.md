@@ -651,7 +651,17 @@ the whole loop additionally exercised in real Chromium against a live server (12
    these cases too; the corpus can be broadened further from the randomized torture regressions as needed. Applying the
    Java offline **torture harness** to the browser tier — the substrate tiers, the shared-workload differential oracle,
    and the browser-specific determinism/concurrency considerations — is worked through in the design note
-   [`spa-offline-torture-test-harness.md`](../design/spa-offline-torture-test-harness.md).
+   [`spa-offline-torture-test-harness.md`](../design/spa-offline-torture-test-harness.md), and its first tier is built:
+   **Tier-WA** ([`vellum-client-web/torture/`](../../vellum-client-web/torture/)) runs N real `WorkspaceHost` actors over
+   in-memory stores + the transpiled engine against one shared in-memory server with genuine optimistic-commit / linear
+   version semantics, under a seeded logical scheduler (diverge → contend → drain), with adversarial delete-vs-reference /
+   double-delete and mid-edit crash + durable-recovery axes. Its oracle now mirrors the Java `ConvergenceOracle` in full:
+   convergence (semantic value equality) + referential integrity + reference uniqueness, plus the algebra/detector layers
+   driven directly over the transpiled engine — serial-replay reference, reverse-cancellation, INV-1, the algebra axiom
+   `(o⁻¹)⁻¹ = o`, and detector self-agreement. Three op-level primitives were added to the `@JsType` `MergeCoreBundle` to
+   expose that surface to JS — `applyOps` / `reverseOps` / `conflictSeverity` — so those checks run the same
+   server-validated algebra and conflict detector, transpiled; 19 default scenarios + a soak all green and deterministic,
+   with the parity gate still 19/19 across all five harnesses after the bundle grew.
 
 ## References
 

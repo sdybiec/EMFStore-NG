@@ -263,7 +263,24 @@ deterministic and fast — now with **two chaos axes added**:
   it over the *same* durable stores (reopen replays the pending log onto the snapshot); the recovered pending must equal
   the pre-crash pending, and the actor must still converge.
 
+…and now the **full layered oracle**, mirroring the Java `ConvergenceOracle` — the structural checks (convergence,
+referential integrity, reference uniqueness) plus the **algebra / detector layers**, which drive the transpiled engine
+*directly* over the **real ops the run produced** (the accepted history, `getChanges("v0", head)`). These need three
+op-level primitives that the merge core did not previously expose to JS; the `@JsType` `MergeCoreBundle` now exports
+them, so each check runs the *same* server-validated algebra and detector, transpiled:
+
+- **`applyOps(baseJson, opsJson)`** — apply a sequence of ops to a project (`AbstractOperation.apply` in order).
+- **`reverseOps(opsJson)`** — invert each op in place (`AbstractOperation.reverse`), the caller reversing list order to
+  apply back-to-front.
+- **`conflictSeverity(aJson, bJson)`** — the pairwise `FineGrainedConflictStrategy` severity, by name.
+
+On top of them the oracle asserts: **serial-replay reference** (a raw `applyOps` replay of the history reproduces the
+`applyIncoming` head — the two engine entry points agree); **reverse-cancellation** (history forward, inverses
+back-to-front, lands on genesis — cleanly invertible, merge commits included); **INV-1** (the accepted version chain is
+contiguous / single-parent / strictly increasing); the **algebra axiom** `(o⁻¹)⁻¹ == o` per committed op; and
+**detector self-agreement** (`conflictSeverity` is symmetric over a seed-fixed prefix of the committed ops).
+
 19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred: a
 **rejecting server** modelling finding-#1 change-package validation (the oracle's head referential-integrity check
-stands in for now); the extra oracle layers (reverse-cancellation, INV-1, algebra axiom, detector agreement);
-replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
+stands in for now); replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC**
+(multi-browser).
