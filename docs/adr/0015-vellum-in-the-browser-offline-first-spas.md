@@ -667,7 +667,12 @@ the whole loop additionally exercised in real Chromium against a live server (12
    after the bundle grew. A captured plan **replays deterministically** and a delta-debugger (`ddmin`) shrinks a failure
    to a minimal reproducer — the design note's mechanism for diagnosing a future non-deterministic real-browser (WB/WC)
    failure back in this tier — self-tested against a planted finding-#1 fault that reduces from a ~70-step plan to a
-   single offending edit. **Tier WB — the real-browser tier — is built too**
+   single offending edit. A dedicated **mid-commit crash** scenario (the server accepts a commit but the ack is lost,
+   then the client crashes and recovers) asserts **idempotent** recovery — and building it surfaced and fixed a real
+   engine gap: the merge's rerecord left a single-valued *no-op* (`old == new`) in the merged pending, which re-committed
+   as a redundant empty version. The fix extends `MergeRerecord`'s no-op elision (already covering double-removes and
+   set-union adds) to attribute / single-reference / map ops, in the **shared merge core** — so desktop/CLI gain the same
+   idempotent recovery; one parity golden's `mergedPending` shrank to `[]`, and the parity gate stays 19/19. **Tier WB — the real-browser tier — is built too**
    ([`vellum-client-web/e2e/run-wb.mjs`](../../vellum-client-web/e2e/run-wb.mjs), over the shared live-browser
    `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the WA spine run over the real browser substrate —
    OPFS + IndexedDB + Web Workers + the Web Locks single-writer — against a live server, scaling the single-actor

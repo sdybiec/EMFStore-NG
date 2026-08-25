@@ -43,11 +43,17 @@ final class MergeRerecord {
     }
 
     /**
-     * Rebuilds {@code op} well-formed against {@code ws}, applies it, and returns the rebuilt op — or {@code null}
-     * when the op is a no-op on this state whose reverse would <b>not</b> be a no-op (a remove of an already-absent
-     * value: forward it does nothing, but its reverse is an add that would spuriously re-introduce the value). Such an
-     * op must be dropped from the merged package, or reversing the history re-adds the value. This is the multi-valued
-     * analogue of the redundant-delete drop (a "double-remove": both sides removed the same value).
+     * Rebuilds {@code op} well-formed against {@code ws}, applies it, and returns the rebuilt op — or {@code null} when
+     * the op rerecords to a <b>no-op</b> on this state and must be dropped from the merged package. Two shapes drop:
+     * <ul>
+     *   <li>a <i>multi-valued</i> no-op whose reverse would <b>not</b> be a no-op — a remove of an already-absent value
+     *       (forward does nothing, but its reverse re-introduces the value), or a unique add of an already-present value;
+     *       dropping these keeps reversing the history faithful. The multi-valued analogue of the redundant-delete drop;
+     *   <li>a <i>single-valued</i> no-op (an attribute/single-reference/map set whose new value already equals the
+     *       current one) — whose reverse is also a no-op, so dropping is trivially convergence-safe. This makes an
+     *       interrupted commit's recovery <b>idempotent</b>: reconciling one's own already-committed change rerecords its
+     *       ops to no-ops that drop, instead of leaving them to re-commit as a redundant empty version.
+     * </ul>
      */
     static AbstractOperation normalizeAndApply(AbstractOperation op, Project ws) {
         if (op instanceof CompositeOperation composite) {
@@ -86,11 +92,22 @@ final class MergeRerecord {
         }
         String f = feature.featureName();
         if (op instanceof AttributeOperation a) {
-            return new AttributeOperation(a.modelElementId(), f, element.getAttribute(f), a.newValue());
+            Object currentOld = element.getAttribute(f);
+            if (Objects.equals(currentOld, a.newValue())) {
+                return null; // rerecords to a no-op — the value already equals what this op would set (e.g. an
+                // identical concurrent edit, or a lost-ack recommit of one's own change). Drop it, so an interrupted
+                // commit's recovery is idempotent rather than a redundant empty version. A single-valued no-op's
+                // reverse is a no-op too, so dropping is trivially convergence-safe.
+            }
+            return new AttributeOperation(a.modelElementId(), f, currentOld, a.newValue());
         }
         if (op instanceof SingleReferenceOperation s) {
             List<ModelElementId> ref = element.references(f);
             ModelElementId currentOld = ref.isEmpty() ? null : ref.get(0);
+            if (Objects.equals(currentOld, s.newValue())) {
+                return null; // rerecords to a no-op — the single reference already points at the target. Drop it (as
+                // for the attribute no-op above): idempotent recovery of an already-applied identical set.
+            }
             return new SingleReferenceOperation(s.modelElementId(), f, s.bidirectional(), s.oppositeFeature(),
                     currentOld, s.newValue());
         }
@@ -168,6 +185,9 @@ final class MergeRerecord {
         }
         if (op instanceof MapOperation mp) {
             MapValue currentOld = element.mapValues(f).get(mp.key());
+            if (Objects.equals(currentOld, mp.newValue())) {
+                return null; // rerecords to a no-op map put — the key already holds this value. Drop it (as above).
+            }
             return new MapOperation(mp.modelElementId(), f, mp.key(), currentOld, mp.newValue());
         }
         if (op instanceof FeatureMapMoveOperation m) { // before FeatureMapOperation

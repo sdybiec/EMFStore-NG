@@ -102,5 +102,16 @@ finding-#1 change-package validation on every commit, so the referential-integri
 only at the converged head. And **replay + shrink** makes a failure minimizable — a captured plan replays
 deterministically and a delta-debugger reduces it to a minimal reproducer (self-tested via a planted fault).
 
+A dedicated **mid-commit crash** scenario covers the one crash window the edit-time crash axis does not: the server
+**accepts** the commit but the ack is lost before the client records it (tab reload / worker death / dropped connection
+mid-RPC). On reopen the durable pending still sits at the old base while the server head has already advanced by that
+very commit, so recovery must be **idempotent** — reconciling must recognize the pending is already in head and converge
+*without* re-committing it. The version-count oracle catches a non-idempotent client directly (a spurious second
+version). This surfaced a real engine gap — the merge's rerecord left a single-valued *no-op* (`old == new`) in the
+merged pending, which then re-committed as a redundant empty version — now fixed by extending the normalizer's existing
+no-op elision (already applied to double-removes and set-union adds) to attribute / single-reference / map ops. One
+parity golden's `mergedPending` shrank from a no-op to `[]` as a result; the fix ships in the shared merge core, so the
+desktop/CLI clients gain the same idempotent recovery.
+
 Deliberately deferred (the design note's build order): the real-browser tiers **WB** (OPFS / IndexedDB / worker) and
 **WC** (multi-browser), whose non-deterministic soak failures shrink back here by capturing seed + plan.

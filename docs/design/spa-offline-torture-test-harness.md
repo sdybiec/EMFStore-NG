@@ -300,6 +300,18 @@ element, which the rejecting server refuses), sweeps for the first failing seed,
 plan still fails, is far smaller, and is deterministic across two shrinks; a ~70-step plan reduces to a **single**
 orphan-reference edit.
 
+A dedicated **mid-commit crash** scenario (deterministic, no seed) covers the crash window the edit-time axis does not:
+the server **accepts** a commit but the ack is lost before the client records it, then the client crashes and recovers.
+Recovery must be **idempotent** — on reopen the durable pending sits at the old base while the head has already advanced
+by that very commit, so reconciling must recognize the pending is already in head and converge without re-committing it.
+Building this **surfaced a real engine gap and fixed it:** the merge's Phase-2 rerecord left a single-valued *no-op*
+(`old == new`, e.g. reconciling one's own already-committed identical edit) in the merged pending, which then
+re-committed as a redundant empty version. The fix extends `MergeRerecord`'s existing no-op elision — already applied to
+double-removes and unique/set-union adds — to attribute / single-reference / map operations, so a rerecorded no-op is
+dropped. It lands in the **shared merge core**, so the desktop and CLI clients gain the same idempotent recovery; one
+parity golden's `mergedPending` shrank from a no-op to `[]`, regenerated across both fixture generators, and the whole
+parity gate stays 19/19 (18/18 conflicts).
+
 19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic.
 
 **Tier WB is now built too** (build-order step 3), as `vellum-client-web/e2e/run-wb.mjs` over the shared live-browser

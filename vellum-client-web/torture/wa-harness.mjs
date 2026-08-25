@@ -518,6 +518,77 @@ async function runScenario(bundle, spec, stepsOverride) {
   return { problems, versions: server.versionCount(), elements: headElements, steps };
 }
 
+// ---- mid-commit crash recovery: idempotent re-commit ---------------------------------------------------------------
+// The hardest crash window the edit-time crash axis does NOT cover: the client sends a commit, the **server accepts it**
+// (a new version is linearized), and *then* the ack is lost — the tab reloads / the worker dies / the network drops
+// before `markCommitted` + flush. On reopen the durable pending still sits at the old base, but the server head has
+// already advanced by that very commit. Recovery must be **idempotent**: reconciling must recognize the pending is
+// already in head and converge WITHOUT re-committing it a second time. A non-idempotent client would double-apply the
+// edit (a spurious extra version), which the version-count oracle below catches directly. This mirrors the desktop
+// `SynchronizationController`'s at-least-once→exactly-once commit recovery, now asserted for the browser host loop.
+async function commitCrashScenario(bundle) {
+  const problems = [];
+  const spec = { elements: 3, victims: 0 };
+  const genesisProject = genesis(spec);
+  const server = makeServer(bundle, genesisProject);
+  let faulted = false;
+  const endpoint = {
+    headOf: async () => server.head(),
+    getChanges: async (from, to) => server.getChanges(from, to),
+    commit: async (expectedBase, cp) => {
+      const receipt = server.commit(expectedBase, cp); // the server accepts + linearizes the new version…
+      if (!faulted) {
+        faulted = true; // …then, exactly once, the ack is lost before the client records it (the mid-commit crash).
+        throw new Error("connection dropped after the server committed (ack lost)");
+      }
+      return receipt;
+    },
+  };
+  const actor = { store: memWorkspaceStore(), pendingLog: memPendingLog() };
+  const build = () => workspaceHost({ bundle, store: actor.store, pendingLog: actor.pendingLog, endpoint, projectId: "wa", author: "actor-0" });
+  actor.host = build();
+  await actor.host.open(genesisProject, "v0");
+
+  const op = { op: "attribute", element: "e0", feature: "title", oldValue: { k: "s", v: "e0" }, newValue: { k: "s", v: "committed-once" } };
+  await actor.host.record([op]);
+  let threw = false;
+  try {
+    await actor.host.commit("edit");
+  } catch {
+    threw = true; // the injected ack-loss — the client believes the commit failed
+  }
+  if (!threw) problems.push("the injected mid-commit ack-loss did not surface");
+  if (server.versionCount() !== 2) problems.push(`server should have accepted exactly one commit, has ${server.versionCount() - 1}`);
+  if (!actor.host.hasPending()) problems.push("pending was dropped when the commit ack failed (must stay intact for retry)");
+
+  // Crash: rebuild the host over the SAME durable stores and reopen (recovers the pending at the old base). Then drain.
+  actor.host = build();
+  await actor.host.open();
+  for (let i = 0; i < 16; i++) {
+    await actor.host.update("PreferLocal"); // pulls the server's already-committed version (our own lost commit)
+    if (actor.host.hasPending()) {
+      try {
+        await actor.host.commit("retry");
+      } catch (e) {
+        if (!(e && e.stale)) throw e;
+      }
+    }
+    if (actor.host.baseVersion() === server.head() && !actor.host.hasPending()) break;
+  }
+
+  // Oracle: recovery was idempotent and correct.
+  if (actor.host.hasPending()) problems.push("actor still has pending after recovery");
+  if (actor.host.baseVersion() !== server.head()) problems.push("actor did not reach head after recovery");
+  if (server.versionCount() !== 2) {
+    problems.push(`recovery RE-COMMITTED the already-accepted change — server now has ${server.versionCount() - 1} commits, expected 1 (not idempotent)`);
+  }
+  const head = server.checkoutHead();
+  const title = head.elements.find((e) => e.id === "e0")?.attributes?.title?.v;
+  if (title !== "committed-once") problems.push(`head title is ${JSON.stringify(title)}, expected "committed-once"`);
+  if (!converged(actor.host.project(), head)) problems.push("actor diverged from head after recovery");
+  return { problems };
+}
+
 // ---- replay + shrink (design note step 5: keep shrinking in WA) ----------------------------------------------------
 // A captured failing plan (its `spec` + `steps`) is deterministically replayable, so a failure can be *minimized*: a
 // classic delta-debugger (ddmin) removes steps while the run still fails, converging on a minimal reproducer. Because
@@ -634,12 +705,27 @@ for (const spec of specs) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${spec.name}  (${detail})`);
 }
 
+// Mid-commit crash recovery (deterministic, no seed): the server accepts the commit but the ack is lost, then the
+// client crashes + recovers and must reconcile idempotently (no duplicate commit).
+{
+  let result;
+  try {
+    result = await commitCrashScenario(bundle);
+  } catch (e) {
+    result = { problems: [`threw: ${e.message || e}`] };
+  }
+  const ok = result.problems.length === 0;
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  mid-commit crash (ack lost) → idempotent recovery  (${ok ? "no duplicate commit; converged" : result.problems.join("; ")})`);
+}
+
 if (failures === 0) {
   console.log(
     `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
       "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
       "shared in-memory server that validates every change package server-side (finding #1) — incl. adversarial\n" +
-      "delete-vs-reference / double-delete and mid-edit crash + durable recovery — drained to a single head, every\n" +
+      "delete-vs-reference / double-delete, mid-edit crash + durable recovery, and mid-commit (ack-lost) idempotent\n" +
+      "recovery — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound ✓",
   );
