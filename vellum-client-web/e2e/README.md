@@ -45,6 +45,7 @@ npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
+npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
 ```
 
 (The SPA runners need the SPA's installed deps too — `npm --prefix ../../vellum-example-spa install`.) Each runner can
@@ -140,6 +141,19 @@ the runner turns on the same realtime opt-ins (`VELLUM_EVENTS_ENABLED` + `VELLUM
 
 ```bash
 npm run test:spa:server-ui   # → "server-serves-UI exercise: 4/4 checks pass ✓"
+```
+
+`run-spa-two-client.mjs` proves **live auto-update across two independent clients** (ADR 0015 phase 3/4) — the one thing
+no single-client runner can show. Over the same server-serves-UI origin (with the version-event SSE stream on), Chromium
+opens **two isolated browser contexts** — client A and client B, each its own OPFS + IndexedDB, so both offline engines
+open without contending the single-writer lock. Both open the same project; once B's realtime stream is live (`● open`),
+client A edits and commits through its offline editor, and client B — untouched — must **auto-advance**: its version-event
+stream delivers A's commit, so its detail view re-fetches and its History shows `latest <A's head>` and its Head field
+updates to that version, with no reload. This is the browser-tier counterpart of the RCP AutoUpdater, proven across two
+real clients.
+
+```bash
+npm run test:spa:two-client   # → "two-client live auto-update exercise: 5/5 checks pass ✓"
 ```
 
 ## What it caught

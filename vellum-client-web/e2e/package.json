@@ -11,7 +11,8 @@
     "test:wc": "node run-wc.mjs",
     "test:wc:soak": "node run-wc.mjs --soak",
     "test:spa": "node run-spa-live.mjs",
-    "test:spa:server-ui": "node run-spa-server-ui.mjs"
+    "test:spa:server-ui": "node run-spa-server-ui.mjs",
+    "test:spa:two-client": "node run-spa-two-client.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5",
