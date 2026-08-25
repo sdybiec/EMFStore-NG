@@ -27,6 +27,12 @@ class FakeFacade {
     this.calls.push("edit");
     this.pendingOps.push(...ops);
   }
+  /** Simulate a remote commit landing: the engine's base (and materialized value) advance out of band, as a real
+   *  `checkout`/`update` would move them after another client committed — so a subsequent `refresh()` reads the new state. */
+  advanceRemotely(version: string, title: string): void {
+    this.version = version;
+    this.title = title;
+  }
   async commitWithRebase(_m: string, _p?: string): Promise<{ phase: string; commit: { status: string; version: string } }> {
     this.calls.push("commitWithRebase");
     this.pendingOps = [];
@@ -74,6 +80,25 @@ describe("EditPanel", () => {
     await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
     expect(facade.calls).toContain("commitWithRebase");
     await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
+  });
+
+  it("auto-refreshes the working state when a remote version event arrives", async () => {
+    const facade = new FakeFacade();
+    const event = (version: string) => ({ projectId: "p", branch: "trunk", version });
+    const { rerender } = render(<EditPanel facade={asFacade(facade)} remoteEvent={event("v0")} />);
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("orig");
+
+    // Another client commits: the head advances and the engine's base/value move to it out of band.
+    facade.advanceRemotely("v1", "from-another-client");
+    // The version event for the new head arrives → EditPanel pulls the engine forward (ws.refresh), no reload.
+    rerender(<EditPanel facade={asFacade(facade)} remoteEvent={event("v1")} />);
+
+    await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
+    // The refreshed working state re-seeds the editor with the new server value.
+    await waitFor(() =>
+      expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("from-another-client"),
+    );
   });
 
   it("disables Record when the value is unchanged and Commit when nothing is pending", async () => {
