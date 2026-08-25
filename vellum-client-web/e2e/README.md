@@ -33,8 +33,9 @@ mvn -pl repository-dist -am package                                   # the stan
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
-npm test        # → "real-browser live-server exercise: 12/12 checks pass ✓"
-node run-wb.mjs # Tier WB → "Tier-WB real-browser torture: 12/12 checks pass ✓"
+npm test               # → "real-browser live-server exercise: 12/12 checks pass ✓"
+node run-wb.mjs        # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
+node run-wb.mjs --soak # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
 ```
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
@@ -68,10 +69,17 @@ each exercising something the in-memory Node tier structurally cannot:
   raised in `pending/opfs.ts`, classified by `isExclusiveAccessError`, and its kind is preserved across the worker
   boundary by `connectMergeCoreWorker`; a unit test in `test/mergecore-worker.test.ts` pins both.)
 
-**Deliberately deferred** (the design note's gated soak): scaling to N>2 users and long op streams; and *racing* the two
-live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release handshake C asserts) — an
-inherently non-deterministic soak whose failures shrink back deterministically in Tier WA via the captured seed + plan.
-Tier **WC** (multi-browser) is the remaining tier.
+The **`--soak`** flag adds a gated N-user convergence soak (the design note's analog of `-Dvellum.torture=true`, off the
+fast path): `WB_SOAK_USERS` (default 4) independent users, each in its own isolated context, each owning one attribute of
+a shared element, run `WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-contend against the live server. The
+converged head must carry every user's latest value and all N real-browser replicas must be value-equal — the same
+convergence oracle as check A, scaled up.
+
+**Deliberately deferred**: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean
+hold/refuse/release handshake C asserts) — an inherently non-deterministic scenario (there is no reliable way to
+terminate the worker precisely mid-commit-RPC) whose failures shrink back deterministically in Tier WA via the captured
+seed + plan. Tier **WC** (multi-browser — separate Chromium processes rather than isolated contexts) is the remaining
+tier; it adds process isolation over what the multi-context soak already covers.
 
 ## What it caught
 

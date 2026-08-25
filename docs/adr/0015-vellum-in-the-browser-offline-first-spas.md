@@ -680,8 +680,10 @@ the whole loop additionally exercised in real Chromium against a live server (12
    the second is admitted once it releases. OPFS sync-access handles are exclusive per file per origin, so single-writer
    is enforced at the storage layer; the client now surfaces that as a first-class, catchable contract
    (`pending/opfs.ts` classifies the contention and raises the typed error; its kind survives the worker boundary; a
-   unit test + the WB check pin it). The gated soak (N>2 users; *racing* the two live tabs with a mid-commit reload) and
-   Tier WC (multi-browser) remain the deferred follow-ons, their failures shrinkable back in WA.
+   unit test + the WB check pin it). A **gated N-user soak** (`run-wb.mjs --soak`) scales the multi-user convergence
+   oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). The remaining deferred
+   follow-ons — *racing* the two live tabs with a mid-commit reload (inherently non-deterministic) and Tier WC
+   (multi-browser) — have their failures shrinkable back in WA.
 
 ## References
 

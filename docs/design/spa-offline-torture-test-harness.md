@@ -324,7 +324,13 @@ contention (`isExclusiveAccessError`) and raises the typed `WorkspaceBusyError` 
 kind is preserved across the worker→main handshake so a second tab can catch it and open read-only or wait. A unit test
 pins the classification and the boundary mapping; check C pins the end-to-end behavior in a real browser.
 
-Still deferred, as the design note's gated non-deterministic soak: scaling WB to N>2 users + long op streams; *racing*
-the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release handshake C asserts); and
-Tier **WC** (multi-browser). Any such failure shrinks back deterministically in Tier WA via the replay + shrink path
-above (capture its seed + plan, replay + `ddmin` here).
+A **gated N-user soak** (`run-wb.mjs --soak`, the analog of `-Dvellum.torture=true`) scales check A's convergence oracle:
+`WB_SOAK_USERS` (default 4) users in isolated contexts, each owning one attribute of a shared element, run
+`WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-contend against the live server, and the converged head must
+carry every user's latest value with all N real-browser replicas value-equal — green and stable (19/19 with the soak).
+
+Still deferred: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release
+handshake C asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely mid-commit;
+and Tier **WC** (multi-browser — separate Chromium processes, which adds process isolation over the multi-context soak).
+Any such failure shrinks back deterministically in Tier WA via the replay + shrink path above (capture its seed + plan,
+replay + `ddmin` here).

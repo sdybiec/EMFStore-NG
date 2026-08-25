@@ -33,6 +33,11 @@ const BASE = {
 };
 const attrOp = (feature, k, v, oldV) => ({ op: "attribute", element: "book", feature, oldValue: { k, v: oldV }, newValue: { k, v } });
 
+// Gated soak (the design note's analog of `-Dvellum.torture=true`): out of the always-on fast path.
+const SOAK = process.argv.includes("--soak");
+const SOAK_USERS = Number(process.env.WB_SOAK_USERS ?? 4);
+const SOAK_ROUNDS = Number(process.env.WB_SOAK_ROUNDS ?? 3);
+
 const result = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }],
   async drive({ browser, origin, bundleNames }) {
@@ -144,16 +149,67 @@ const result = await runHarness({
     }
     await ctxC.close();
 
+    // ---- Gated soak: N independent users (N isolated contexts) over R rounds converge over real stores -------------
+    // Each user owns one attribute of a shared element (aN), so their concurrent commits never hard-conflict; every
+    // round each user bumps its own attribute offline then contends, first-wins-rest-rebase, against the live server.
+    // The converged head must carry every user's latest value, and all N real-browser replicas must be value-equal.
+    let S = null;
+    if (SOAK) {
+      const users = SOAK_USERS;
+      const rounds = SOAK_ROUNDS;
+      const feats = Array.from({ length: users }, (_, i) => `a${i}`);
+      const soakBase = {
+        elements: [{ id: "n", type: "N", attributes: Object.fromEntries(feats.map((f) => [f, { k: "i", v: 0 }])), references: {}, maps: {}, featureMaps: {}, multiAttributes: {} }],
+      };
+      const attrN = (feature, v, oldV) => ({ op: "attribute", element: "n", feature, oldValue: { k: "i", v: oldV }, newValue: { k: "i", v } });
+      const PS = "wb-soak";
+      const ctxs = [];
+      const wbs = [];
+      const sids = [];
+      for (let i = 0; i < users; i++) {
+        const c = await browser.newContext();
+        const w = on(await openPage(c));
+        ctxs.push(c);
+        wbs.push(w);
+        sids.push(await w("login", origin, "e2e", "e2epass"));
+      }
+      await wbs[0]("share", PS, "trunk", soakBase);
+      for (let i = 0; i < users; i++) {
+        await wbs[i]("open", `s${i}`, { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PS, sids[i]) });
+        await wbs[i]("checkout", `s${i}`);
+      }
+      const prev = feats.map(() => 0);
+      for (let r = 1; r <= rounds; r++) {
+        for (let i = 0; i < users; i++) {
+          const nv = r * 100 + i + 1;
+          await wbs[i]("edit", `s${i}`, [attrN(feats[i], nv, prev[i])]);
+          prev[i] = nv;
+        }
+        for (let i = 0; i < users; i++) await wbs[i]("commitWithRebase", `s${i}`, `round ${r} user ${i}`);
+      }
+      for (let i = 0; i < users; i++) await wbs[i]("drain", `s${i}`);
+      const projects = [];
+      const heads = [];
+      for (let i = 0; i < users; i++) {
+        projects.push(await wbs[i]("project", `s${i}`));
+        heads.push(await wbs[i]("baseVersion", `s${i}`));
+      }
+      const serverHead = await (await fetch(origin + `/projects/${PS}/head?branch=trunk`, { headers: { "X-Session-Id": sids[0] } })).json();
+      for (const c of ctxs) await c.close();
+      S = { users, rounds, feats, expected: prev, projects, heads, serverHead };
+    }
+
     return {
       A: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
       B: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
       C: { busy, c1Commit, afterRelease, c2Recovered },
+      S,
     };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { A, B, C } = result;
+const { A, B, C, S } = result;
 const titleOf = (p) => p?.elements?.[0]?.attributes?.title?.v;
 const pagesOf = (p) => p?.elements?.[0]?.attributes?.pages?.v;
 const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
@@ -180,6 +236,21 @@ const checks = [
   ["C: after the holder releases, the 2nd tab opens and recovers the shared state", C.afterRelease?.ok === true && titleOf(C.c2Recovered) === "c1-still-writing"],
 ];
 
+// Gated soak assertions (only when --soak): N users × R rounds must all converge to one head carrying every user's
+// latest value, with all N real-browser replicas value-equal.
+if (S) {
+  const attrs = (p) => p?.elements?.[0]?.attributes ?? {};
+  const soakNorm = (p) => JSON.stringify(S.feats.map((f) => attrs(p)[f]?.v));
+  const headCarriesAll = S.feats.every((f, i) => attrs(S.projects[0])[f]?.v === S.expected[i]);
+  const allEqual = S.projects.every((p) => soakNorm(p) === soakNorm(S.projects[0]));
+  const allAtHead = S.heads.every((h) => h === S.serverHead?.version);
+  checks.push(
+    [`SOAK: all ${S.users} users drained to the server head (${S.rounds} rounds)`, allAtHead],
+    ["SOAK: converged head carries every user's latest value", headCarriesAll],
+    [`SOAK: all ${S.users} real-browser replicas are value-equal`, allEqual],
+  );
+}
+
 console.log("\n=== assertions ===");
 let exitCode = 0;
 for (const [name, ok] of checks) {
@@ -194,7 +265,8 @@ console.log(
         "live Vellum server and converged to one head carrying both edits; two tabs of one context handed a shared\n" +
         "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity; and a simultaneous\n" +
         "second live worker on one workspace was refused with the typed single-writer WorkspaceBusyError, then admitted\n" +
-        "once the holder released ✓"
+        "once the holder released ✓" +
+        (S ? `\n(+ soak: ${S.users} users × ${S.rounds} rounds all converged over real stores)` : "")
     : "\nFAILED",
 );
 process.exit(exitCode);
