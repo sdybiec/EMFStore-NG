@@ -52,6 +52,25 @@ mvn package     # build the jar
 > `…emf.emodel`) and **Tessera** (model partitioning, `…emf.partitioning`), both of which
 > Vellum integrates. Brand on top, library underneath.
 
+### Browser tier (TypeScript)
+
+The offline-first web client and its adapters ([ADR 0015](docs/adr/0015-vellum-in-the-browser-offline-first-spas.md))
+build with **Node 20 + npm**, outside the Maven reactor. `@vellum/client` is the base package the others link to
+(`file:` deps → its `dist/`), so build it first:
+
+```bash
+npm --prefix vellum-client-web install
+npm --prefix vellum-client-web run build      # tsc → dist/ (the offline engine, sync, realtime, codecs)
+npm --prefix vellum-client-web test           # vitest
+```
+
+Each adapter / app is its own package — `npm install && npm test` in its directory: `@vellum/react` ·
+`@vellum/svelte` · `@vellum/vue` (framework bindings) · `@vellum/desktop` (the loopback-sidecar desktop host) ·
+`vellum-example-spa` (the reference SPA). The **`web-ci`** workflow runs every package's typecheck + vitest on a PR;
+the opt-in real-browser + live-server exercises (a JDK + the transpiled engine + real Chromium) live in
+[`vellum-client-web/e2e`](vellum-client-web/e2e). The transpiled merge-core bundle is a Maven build
+(`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package`).
+
 ## Status
 
 All **11 phases** of the plan (spec §17) are implemented and tested — **897 tests,
@@ -122,6 +141,12 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `emf` — EMF `Resource` ⇄ `Project` mapper (file-based `.ecore`/`.xmi` loaders; enum ↔ literal-name conversion at the boundary; **feature-map groups** mapped through their derived containment subsets and **external cross-metamodel types** resolved by name via `EmfTypes`, so a model with a `books` `EFeatureMapEntry` group and external `Person` patrons round-trips whole), notification + command-stack recorders (with suspend/resume so applied remote updates don't echo back as local edits), write-through EMF-backed project, EMF Validation constraint. A worked `client` tutorial on the real Gutenberg library model runs on top — see [The worked tutorial](#the-worked-tutorial).
 - `cambium` — Cambium model-evolution adapter over the `ModelUpgrader` seam
 - `tessera` — Tessera partitioning adapter over the `FragmentationPolicy` seam
+
+**Browser tier — offline-first web client** (ADR 0015; separate npm packages, not part of the Maven reactor)
+- `vellum-client-web` (`@vellum/client`) — the TypeScript SDK: the `repository-core` merge engine **transpiled to JS (J2CL)** and driven in a **Web Worker** over IndexedDB / OPFS stores (durable pending log + snapshot), a `fetch` `RepositoryEndpoint` (buffered **and** NDJSON streaming commit, idempotent commit tokens), realtime consumption (**version-event SSE auto-update** + presence), a service-worker read cache, and the typed `WorkspaceFacade` — the whole `WorkspaceSdk` verb surface (share / checkout / edit / commit / **commit-first `commitWithRebase`** / update / merge / history / dir) offline
+- `vellum-react-web` · `vellum-svelte-web` · `vellum-vue-web` (`@vellum/react` · `@vellum/svelte` · `@vellum/vue`) — framework bindings: reactive projects / presence / version-events + the offline-editing binding (`useWorkspace` / `workspaceStore`)
+- `vellum-desktop` (`@vellum/desktop`) — the **web-tech desktop host** (Option D): runs the real Java server as a loopback sidecar serving the SPA same-origin (`VELLUM_UI_DIR`), with a jlink-JRE `electron-builder` packaging recipe
+- `vellum-example-spa` (`@vellum/example-rubric-spa`) — a Rubric-driven reference SPA over the adapters + the offline engine
 
 ## The worked tutorial
 
