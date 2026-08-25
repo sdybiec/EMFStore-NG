@@ -9,20 +9,20 @@ port.
 
 ```bash
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package    # BUILD SUCCESS, ~10s (BUNDLE_JAR, per-class JS)
-node vellum-engine-mergecore/parity/run-parity.mjs                # parity gate (direct): 12/12 agree ✓
-node vellum-engine-mergecore/parity/run-parity-worker.mjs         # parity gate (worker runtime, merge verb): 12/12 ✓
-node vellum-engine-mergecore/parity/run-parity-session.mjs        # parity gate (worker runtime, sync loop): 12/12 ✓
-node vellum-engine-mergecore/parity/run-parity-store.mjs          # parity gate (async stores around the loop): 12/12 ✓
+node vellum-engine-mergecore/parity/run-parity.mjs                # parity gate (direct): 17/17 agree ✓
+node vellum-engine-mergecore/parity/run-parity-worker.mjs         # parity gate (worker runtime, merge verb): 17/17 ✓
+node vellum-engine-mergecore/parity/run-parity-session.mjs        # parity gate (worker runtime, sync loop): 17/17 ✓
+node vellum-engine-mergecore/parity/run-parity-store.mjs          # parity gate (async stores around the loop): 17/17 ✓
 ```
 
 The second line **runs the merge-algebra parity gate against the transpiled engine** (ADR 0015 phase 2.8): it loads the
 J2CL bundle into a Node `vm` and replays every golden fixture under `vellum-client-web/parity/merge/` through the
 transpiled `vellum.MergeCoreBundle.mergeJson`. Because the browser engine runs the *same* `Merger` + `WireCodec` the
-goldens were generated with, agreement is exact — all 12 fixtures pass.
+goldens were generated with, agreement is exact — all 17 fixtures pass.
 
-The third line runs the same 12 fixtures **through the Web Worker runtime** (phase 2.7): it builds the `EngineHost`
+The third line runs the same 17 fixtures **through the Web Worker runtime** (phase 2.7): it builds the `EngineHost`
 adapter over the transpiled bundle and drives every merge across the main↔worker RPC message channel, under the
-per-workspace write lock — exactly as `vellum-client-web/src/runtime` does in the browser. All 12 agree *and* each merge
+per-workspace write lock — exactly as `vellum-client-web/src/runtime` does in the browser. All 17 agree *and* each merge
 ran while holding `vellum:writer:parity`, proving the engine is wired into the runtime, not just callable directly.
 
 The fourth line drives the **broadened sync-loop verbs**: the transpiled `WorkspaceSession` — the real `ProjectSpace`
@@ -146,7 +146,7 @@ The `ADVANCED` link stays valuable as the whole-closure link check; the gate run
 
 The transpiled `MergeCoreBundle.mergeJson(base, local, incoming, policy)` mirrors the Java `MergeParityFixtures.buildFixture`
 step for step (decode → apply local → merge → encode), and the harness feeds it through `vellum-client-web`'s
-`runMergeParity` / `assertParity`. **Result: 12/12 fixtures agree with the Java goldens** — the merge algebra is
+`runMergeParity` / `assertParity`. **Result: 17/17 fixtures agree with the Java goldens** — the merge algebra is
 byte-for-byte identical in the browser engine.
 
 ## Scope achieved, and what's next

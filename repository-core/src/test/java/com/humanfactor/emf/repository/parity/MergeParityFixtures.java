@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.transport.Json;
@@ -96,7 +97,42 @@ class MergeParityFixtures {
                 "PreferIncoming",
                 () -> bookAndAuthor(),
                 () -> List.of(new SingleReferenceOperation(BOOK, "writtenBy", null, AUTHOR)),
-                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true)))
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true))),
+
+            new Scenario("delete-vs-reference-prefer-local",
+                "Local sets a reference to an element the incoming side deletes; PreferLocal keeps the local intent.",
+                "PreferLocal",
+                () -> bookAndAuthor(),
+                () -> List.of(new SingleReferenceOperation(BOOK, "writtenBy", null, AUTHOR)),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true))),
+
+            new Scenario("delete-vs-reference-abort",
+                "Local references an element the incoming side deletes, under AbortOnHardConflict — the hard conflict aborts.",
+                "AbortOnHardConflict",
+                () -> bookAndAuthor(),
+                () -> List.of(new SingleReferenceOperation(BOOK, "writtenBy", null, AUTHOR)),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true))),
+
+            new Scenario("double-delete-converges",
+                "Both sides delete the same element — a concurrent delete converges (the element is gone) with no decision.",
+                "AbortOnHardConflict",
+                () -> bookAndAuthor(),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true)),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(AUTHOR, "Author"), true))),
+
+            new Scenario("attribute-idempotent-convergence",
+                "Both sides set the same attribute to the same new value — an idempotent edit converges, no hard conflict.",
+                "AbortOnHardConflict",
+                () -> book("orig", 100),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "same")),
+                () -> List.of(new AttributeOperation(BOOK, "title", "orig", "same"))),
+
+            new Scenario("multiattribute-concurrent-add-automerge",
+                "Both sides add a distinct value to a unique multi-valued attribute — set-union rides both along, no decision.",
+                "PreferLocal",
+                MergeParityFixtures::listWithItem,
+                () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("urgent"), true)),
+                () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("review"), true)))
         );
     }
 

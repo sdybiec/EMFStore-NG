@@ -3,7 +3,7 @@
 - **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
   desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete and verified end to
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
-  layer** (12/12), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
+  layer** (17/17), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
   IndexedDB, **sharing + checking out** from a live Vellum server (creating a project, then materializing its state),
   committing to it, and recovering across a worker restart (10/10); phase 5's native-packaging
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
@@ -208,7 +208,7 @@ engine (`vellum-engine-mergecore`: 167 real `repository-core` + `repository-clie
 JRE-emulation gap the link surfaced (the KIE JRE emulates neither `java.time.Instant` / `java.util.UUID` /
 `java.util.concurrent.CopyOnWriteArrayList` nor `java.io` streams) is **closed** with `…web.emu` browser emulations
 swapped in by a build-time token replace plus `@GwtIncompatible` on the host-only members (core + client tests still
-green). The **merge-algebra parity gate (2.8) runs the 12 golden fixtures through the transpiled engine and all 12 agree
+green). The **merge-algebra parity gate (2.8) runs the 17 golden fixtures through the transpiled engine and all 17 agree
 with the Java `Merger` byte-for-byte** — via the one-shot `mergeJson`, via the stateful `WorkspaceSession` sync loop
 (`recordAll` → `applyIncoming`), and through the async-store `WorkspaceHost` (`open` → `record` → `update` → `commit`),
 each behind the main↔worker RPC under the per-workspace write lock, with crash-recovery reopen and a byte-identical
@@ -255,7 +255,7 @@ follows.
   `WorkspaceHost` (`open`/`record`/`update`/`commit`) — served over the main↔worker RPC under the per-workspace write
   lock, with a **real browser worker entry** (`mergecore.worker.ts`) over the real `IndexedDbWorkspaceStore` /
   `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. The **merge-algebra parity gate (2.8) is green through every
-  layer** (12/12 fixtures), including crash-recovery reopen and a byte-identical `WireCodec` commit envelope. And the
+  layer** (17/17 fixtures), including crash-recovery reopen and a byte-identical `WireCodec` commit envelope. And the
   loop is now **exercised in real Chromium against a live Vellum server** (`vellum-client-web/e2e/run-live-loop.mjs`):
   the transpiled `WorkspaceHost` runs in a real Web Worker over the real OPFS pending log + IndexedDB snapshot store +
   `fetch` transport, `login`s and `share`s a project, commits an offline edit the live server accepts (head advances to
@@ -305,10 +305,10 @@ follows.
     *optimized* output tree-shakes the unreferenced entry — the runnable gate therefore loads the **`BUNDLE_JAR`** output
     (every class kept; `vellum.MergeCoreBundle` registered as a `goog.module`) into a Node `vm` and calls
     `MergeCoreBundle.mergeJson(base, local, incoming, policy)`, which mirrors `MergeParityFixtures.buildFixture` exactly.
-    **The parity gate now runs and is green (2.8): 12/12 fixtures agree with the Java `Merger`.** The bundle is also
+    **The parity gate now runs and is green (2.8): 17/17 fixtures agree with the Java `Merger`.** The bundle is also
     **wired into the Web Worker runtime (2.7):** `createMergeCoreEngine` adapts it to the host's `EngineHost` and
     `startMergeCoreWorker` serves `merge` over the main↔worker RPC under the write lock — proven by
-    `run-parity-worker.mjs` (all 12 fixtures agree through the RPC boundary).
+    `run-parity-worker.mjs` (all 17 fixtures agree through the RPC boundary).
   - **2.6 (scaffold) — transpiled against the real core; language wall cleared (`vellum-engine-web`, opt-in `web-engine` profile).**
     The J2CL transpile module: pom (KIE `j2cl-maven-plugin`, the `server/*`/`net/*`/`realtime/*` exclusions), the JsInterop
     entry (`VellumEngine`), the three native seam interfaces, and `BridgedPendingLog` (the concrete sync-to-sync bridge).
@@ -331,11 +331,11 @@ follows.
     worker entry: `importScripts('mergecore.js')` → `startMergeCoreWorker({ endpoint: endpointFromWorker(self), bundle:
     resolveMergeCoreBundle(self.goog) })`). Proven both ways: the client-web vitest suite runs the real runtime over a
     faithful fake bundle (`test/engine.test.ts`), and `vellum-engine-mergecore/parity/run-parity-worker.mjs` drives the
-    **real transpiled engine** through the RPC channel under the write lock — 12/12 fixtures agree, each merged while
+    **real transpiled engine** through the RPC channel under the write lock — 17/17 fixtures agree, each merged while
     holding `vellum:writer:parity`. The verb set now spans the offline **edit → reconcile loop**: `MergeCoreBundle.openSession`
     returns a stateful `WorkspaceSession` over the real `ProjectSpace` + `Merger`, exposing `recordAll` → `applyIncoming`
     (+ `project`/`pending`/`baseVersion`/`hasPending`/`revert`); `createWorkspaceSessionEngine` / `startWorkspaceSessionWorker`
-    serve it, workspace-mutating verbs under the write lock. `run-parity-session.mjs` drives all 12 fixtures through the
+    serve it, workspace-mutating verbs under the write lock. `run-parity-session.mjs` drives all 17 fixtures through the
     `recordAll` → `applyIncoming` path (the *same* 4-arg `Merger.merge` the goldens use), reproducing each golden and
     rebasing correctly (base advances on MERGED, holds on ABORTED), every mutation behind the RPC boundary under the lock.
     **The async stores are now driven around the session (the full offline-first loop):** `WorkspaceHost`
@@ -344,7 +344,7 @@ follows.
     `update` / `commit` — persisting at checkpoints, hoisting the network fetch around the synchronous merge, and
     recovering the working state on reopen (the engine's `recover(baseSnapshot, pendingLog)` contract, via the new
     `baseProject` / `changePackageJson` / `markCommitted` session verbs). `run-parity-store.mjs` runs the `open` →
-    `record` → `update` → `commit` loop for all 12 fixtures over in-memory stores, reconciling to the goldens, reopening a
+    `record` → `update` → `commit` loop for all 17 fixtures over in-memory stores, reconciling to the goldens, reopening a
     fresh host to the same working state, *and* checking the commit body. The **commit change-package is the engine's
     exact `WireCodec.encodeChangePackage` envelope** (canonized pending ops + a `LogMessage` with a null client
     timestamp — the server stamps the authoritative version time; the emulated `Instant` does not format ISO-8601),
@@ -372,14 +372,14 @@ follows.
     `runMergeParity` (JS) replays every fixture against an engine under test and reports per-field disagreement. Both
     sides are tested: each Java generator fails if the merger drifts from the committed bytes; the JS harness passes a
     golden fake and catches a corrupting one. **The transpiled engine (2.6) is now wired in and the gate is green:**
-    `vellum-engine-mergecore/parity/run-parity.mjs` loads the J2CL bundle into a Node `vm` and runs all 12 fixtures
-    through the real transpiled `Merger` via `MergeCoreBundle.mergeJson` — 12/12 agree with the Java goldens, so the
+    `vellum-engine-mergecore/parity/run-parity.mjs` loads the J2CL bundle into a Node `vm` and runs all 17 fixtures
+    through the real transpiled `Merger` via `MergeCoreBundle.mergeJson` — 17/17 agree with the Java goldens, so the
     merge algebra is byte-for-byte identical in the browser engine. Phase 2's parity gate has gone green.
 
   *The 2.3/2.4/2.5 browser stores, the 2.7 runtime (transpiled-engine, workspace-session, store-host, and browser-worker
   adapters), the 2.8 parity harness, phase 3's auto-update, phase 4's full `WorkspaceFacade` verb surface, and phase 1's
   service-worker read cache bring `@vellum/client` to **192 vitest cases — all green**; the two Java fixture
-  generators add 4 more tests over a 12-fixture corpus, replayed through the transpiled engine by five Node harnesses
+  generators add 4 more tests over a 17-fixture corpus, replayed through the transpiled engine by five Node harnesses
   (direct merge, worker-runtime merge, worker-runtime sync loop, async-store loop, conflict/resolve inbox); the default `mvn` reactor is
   unaffected by 2.6.*
 - **Phase 3 — consumption layer *and* the auto-update wiring are done.** The browser realtime *transports* landed in phase 1
@@ -513,7 +513,7 @@ The engine transpile is the highest-risk, highest-cost step; it is planned as di
 rather than one leap. **All six slices are done.** Slice 4's language wall is cleared and its bounded JRE-emulation port
 is complete — the real core transpiles Java 17 through the KIE plugin (finding below) and links under Closure `ADVANCED`;
 slice 5's Web-Worker runtime is filled by the transpiled engine (the `mergecore.worker.ts` entry over the real
-OPFS/IndexedDB stores); and **slice 6's merge-algebra parity gate is green through every runtime layer** (12/12), with
+OPFS/IndexedDB stores); and **slice 6's merge-algebra parity gate is green through every runtime layer** (17/17), with
 the whole loop additionally exercised in real Chromium against a live server (10/10). Slice by slice:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
@@ -603,7 +603,7 @@ the whole loop additionally exercised in real Chromium against a live server (10
    is `importScripts('mergecore.js')` → `startMergeCoreWorker({ endpoint: endpointFromWorker(self), bundle:
    resolveMergeCoreBundle(self.goog) })`. This is proven end to end: the client-web vitest suite runs the real runtime
    over a faithful fake bundle, and `vellum-engine-mergecore/parity/run-parity-worker.mjs` drives the **real transpiled
-   engine** through the main↔worker RPC channel under the write lock — all 12 golden fixtures agree, each merged behind
+   engine** through the main↔worker RPC channel under the write lock — all 17 golden fixtures agree, each merged behind
    the boundary while holding `vellum:writer:parity`. The verb set is now the **full stateful sync loop**, not just
    `merge` / `maxSeverity`: `MergeCoreBundle.openSession` returns a `WorkspaceSession` over the real `ProjectSpace` +
    `Merger` (`recordAll`, `applyIncoming` with rebase-on-`MERGED`, `changePackageJson` emitting the `WireCodec` commit
@@ -619,15 +619,19 @@ the whole loop additionally exercised in real Chromium against a live server (10
    emits golden fixtures from the real `Merger` via `WireCodec` (a base set, broadened by `HarvestParityFixtures` from
    the EMFStore harvest catalog), and `runMergeParity` (JS) replays them against an engine under test. **That engine is
    now the J2CL-transpiled merge core:** `vellum-engine-mergecore/parity/run-parity.mjs` loads the transpiled
-   `BUNDLE_JAR` bundle into a Node `vm` and runs all 12 fixtures through `MergeCoreBundle.mergeJson` — **12/12 agree with
+   `BUNDLE_JAR` bundle into a Node `vm` and runs all 17 fixtures through `MergeCoreBundle.mergeJson` — **17/17 agree with
    the Java goldens.** The parity gate now runs green through **every runtime layer**: the bare bundle (`run-parity`),
    the main↔worker RPC boundary under the write lock (`run-parity-worker`), the stateful session verbs
    (`run-parity-session`), and the store-backed host with its `WireCodec` commit envelope and crash-recovery reopen
-   (`run-parity-store`) — all 12/12. And the whole loop is additionally exercised in **real Chromium against a live
+   (`run-parity-store`) — all 17/17. And the whole loop is additionally exercised in **real Chromium against a live
    server** (`vellum-client-web/e2e/run-live-loop.mjs`): the transpiled engine in a real Web Worker over real OPFS +
    IndexedDB commits to the standalone `vellum-server` and recovers an uncommitted edit across a worker restart — 10/10
-   checks, the one proof the Node harnesses cannot give. The corpus can still be broadened further from the randomized
-   torture regressions as needed.
+   checks, the one proof the Node harnesses cannot give. The corpus was **broadened from 12 to 17** with the hard cases
+   the recon/torture work surfaced: concurrent double-delete convergence, delete-vs-reference across all three policy
+   arms (abort / prefer-local / prefer-incoming), an idempotent concurrent edit that must *not* hard-conflict, and the
+   first **multi-valued-attribute** scenario (set-union automerge — a whole op family, `MultiAttributeOperation`, that
+   had no parity coverage before). All 17 agree byte-for-byte through every layer, so the transpiled engine now
+   reproduces those cases too; it can be broadened further from the randomized torture regressions as needed.
 
 ## References
 
