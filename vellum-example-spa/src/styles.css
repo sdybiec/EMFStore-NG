@@ -211,3 +211,57 @@ button.ghost {
 button.ghost:hover {
   color: inherit;
 }
+
+/* offline editor (ProjectEditor / EditPanel): the edit → commit-with-rebase surface. */
+.edit {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.editor h3 {
+  margin: 0 0 0.5rem;
+}
+.badge.dirty {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.edit-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 32rem;
+}
+.edit-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.edit-controls input,
+.edit-controls select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.edit-actions button.primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.edit-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

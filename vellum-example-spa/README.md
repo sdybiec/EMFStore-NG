@@ -1,60 +1,40 @@
-# Vellum · Rubric example SPA
+# Vellum · Rubric SPA (reference example)
 
-A small **Rubric-driven single-page app** on the Vellum browser client (ADR 0015 phase 4) — the reference SPA a third
-party can copy. It's built with Vite + React over [`@vellum/client`](../vellum-client-web) and
-[`@vellum/react`](../vellum-react-web), and demonstrates the online + realtime surface end to end:
-
-- **Connect** to a Vellum server and log in.
-- **Browse** the server project catalog (`useProjects`) and the **local "opened" catalog** — the projects opened on
-  this device (`WorkspaceSdk.list`, via `WorkspaceRegistry` persisted through the browser store), each row
-  re-selectable or forgettable (`WorkspaceSdk.forget`).
-- **Open** a Rubric-model project to see its recorded **Rubric schema** (metamodel) + content-type, its **structure**
-  (the element graph, `WorkspaceSdk.dir` via `WorkspaceDirectory`), its **version history**, and its live
-  **collaborators** ("also here", via `usePresence`).
-- **Auto-update**: a remote commit's version event re-fetches the view (`useVersionEvents`).
-- **Offline reads**: a network-first **service-worker read cache** (`registerReadCache` → `public/sw.js`) keeps the
-  catalog/history/metadata views alive across a network blip, cleared on logout (`clearReadCache`).
-
-The view is read-only: **editing** a Rubric model runs in the offline engine (the J2CL-transpiled client in a Web
-Worker; ADR 0015 phase 2, engine-gated). This app shows everything the online client can do today, and is the shape the
-engine's edit/commit/update verbs slot into.
-
-## Run
+The reference single-page app for `@vellum/client` + `@vellum/react` (ADR 0015 phase 4): a browser workspace over a
+live Vellum server that exercises the whole surface end to end — connect, browse the server and local catalogs, open a
+Rubric project to see its schema/structure/history/collaborators with auto-update, and **edit it offline** through the
+J2CL merge engine in a Web Worker.
 
 ```bash
-npm install     # symlinks ../vellum-client-web and ../vellum-react-web (build them first)
-npm run dev     # Vite dev server
+# 1. Build the transpiled merge engine (a Maven prerequisite for offline editing; git-ignored under target/):
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests
+
+# 2. Run the SPA (from this directory):
+npm install
+npm run dev            # http://localhost:5173 — connect to a running vellum-server
+npm run build          # production build into dist/ (copies the engine bundles into dist/engine/)
+npm test               # component tests (jsdom)
 ```
 
-Point the login screen at a Vellum server that has the phase-0 browser-readiness wiring enabled (CORS allowlist +
-stream tickets — see the [Web SDK reference](../docs/vellum-web-sdk-reference.md)).
+## What it shows
 
-## Develop
+- **Online + realtime** (`@vellum/react`): `useProjects` (server catalog), `useVersionEvents` (auto-update on a remote
+  commit), `usePresence` ("also here"), and the local "opened" catalog via `WorkspaceRegistry`. A service-worker read
+  cache keeps the catalog/history/metadata views alive across a network blip.
+- **Offline editing** (`useWorkspace` over a `WorkspaceFacade`): the `ProjectEditor` opens the offline engine in a Web
+  Worker (`useEngineWorkspace`), checks the project out into the local workspace (OPFS pending log + IndexedDB
+  snapshot), and drives a real edit → commit round-trip. It edits a string attribute picked from the live working state
+  (so the operation's `oldValue` is faithful), records it into the durable pending log, and pushes with the
+  commit-first **`commitWithRebase`** loop — exactly-once-safe on a lost-ack retry (spec §7.1 / §14.3). It auto-refreshes
+  when a remote commit arrives.
 
-```bash
-npm run typecheck   # tsc --noEmit (strict)
-npm test            # vitest (jsdom) + @testing-library/react
-npm run build       # vite build → dist/
-```
+## The engine bundle bridge
 
-The tests render the components against the real client with a scripted `fetch` — no live server or browser needed —
-covering the initial login screen, a successful login handing the client up, a surfaced login error, the catalog list +
-selection, the local "opened" catalog (`WorkspaceSdk.list`) rows + forget, and a project detail rendering its `dir`
-structure tree while registering itself in the local catalog. `npm run build` bundles the whole app (including
-`@vellum/client`), which is the "it compiles and links" check.
+The offline engine is three transpiled `goog` bundles produced by Maven (`vellum-engine-mergecore`), not part of the
+Vite build. The `vellum-engine` Vite plugin (`vite-plugin-vellum-engine.mjs`) locates them under
+`vellum-engine-mergecore/target/…`, orders them (bootstrap → jre → app), and serves them at stable `/engine/*.bundle.js`
+URLs — in memory during `vite dev`, copied into `dist/engine/` on `vite build`. The app hands those URLs to the classic
+engine Web Worker (`worker.format: "iife"` in `vite.config.ts`), which `importScripts` them at startup.
 
-## Layout
-
-```
-public/
-  sw.js                 # network-first read-cache service worker (mirrors @vellum/client's installReadCache)
-src/
-  main.tsx              # mounts <App>; registers the read-cache service worker
-  App.tsx               # login gate → provider → sidebar (server + local catalogs) + detail
-  components/
-    LoginForm.tsx       # server URL + credentials → a logged-in VellumClient
-    ProjectList.tsx     # the server catalog (useProjects)
-    LocalCatalog.tsx    # the local "opened" catalog (WorkspaceSdk.list via WorkspaceRegistry) + forget
-    ProjectDetail.tsx   # Rubric schema + dir structure + history + presence + auto-update
-  styles.css
-```
+If the Maven output is absent the plugin logs a hint and the SPA still runs — read-only, with the editor reporting the
+engine as unavailable — rather than failing the build. Build the bundle (step 1 above) to enable editing.

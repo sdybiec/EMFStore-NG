@@ -69,6 +69,11 @@ export class VellumTransport {
     return this.session;
   }
 
+  /** The server base URL this transport targets (no trailing slash). */
+  target(): string {
+    return this.baseUrl;
+  }
+
   /** Builds an absolute URL for `path` with an optional query string (undefined values are dropped). */
   url(path: string, query?: RequestOptions["query"]): string {
     const search = query

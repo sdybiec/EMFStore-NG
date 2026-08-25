@@ -39,6 +39,11 @@ describe("VellumClient", () => {
     expect(client.session()).toBeNull();
   });
 
+  it("exposes the server base URL (for configuring the offline engine worker)", () => {
+    const client = open(mockFetch({ json: {} }));
+    expect(client.baseUrl()).toBe(BASE);
+  });
+
   it("adopts an externally-restored session without a login round-trip", () => {
     const client = open(mockFetch({ json: {} }));
     client.useSession("restored-1");

@@ -79,6 +79,11 @@ export class VellumClient {
     return this.transport.currentSession();
   }
 
+  /** The server base URL this client targets (no trailing slash) — e.g. to configure the offline engine worker. */
+  baseUrl(): string {
+    return this.transport.target();
+  }
+
   /** Server readiness (`GET /readyz`, unauthenticated). A 503 (not ready / draining) resolves to `{ready:false}`. */
   async readyz(): Promise<Readiness> {
     try {

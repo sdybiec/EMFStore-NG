@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import type { ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory, DirTree } from "@vellum/client";
 import { WorkspaceDirectory as Directory } from "@vellum/client";
 import { useVellumClient, usePresence, useVersionEvents } from "@vellum/react";
+import { ProjectEditor } from "./ProjectEditor";
 
 /**
  * A Rubric project's detail view: its recorded metamodel (the Rubric schema id) and content-type, its version history,
  * its **structure** (the element graph, via `WorkspaceSdk.dir`), and the live collaborators. It **auto-updates** — a
  * remote commit's version event re-fetches — shows the "also here" presence, and records the project in the local
- * "opened" catalog (`WorkspaceSdk.list`). Model editing is the offline engine's job (a Web Worker); this view is
- * read-only.
+ * "opened" catalog (`WorkspaceSdk.list`). Model editing runs in the offline engine (a Web Worker) via the embedded
+ * {@link ProjectEditor}.
  */
 export function ProjectDetail({
   projectId,
@@ -131,9 +132,17 @@ export function ProjectDetail({
         </ol>
       </div>
 
-      <p className="muted note">
-        Read-only: editing this Rubric model runs in the offline engine (a Web Worker; ADR 0015 phase 2).
-      </p>
+      {details ? (
+        <div className="edit">
+          <ProjectEditor
+            client={client}
+            projectId={projectId}
+            branch={details.branches[0] ?? "main"}
+            remoteEvent={event}
+            onCommitted={load}
+          />
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -1,0 +1,85 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WorkspaceFacade } from "@vellum/client";
+import { EditPanel } from "../src/components/EditPanel";
+
+/** An in-memory stand-in for the offline `WorkspaceFacade`: a one-element project with a string `title` attribute. */
+class FakeFacade {
+  private pendingOps: unknown[] = [];
+  version = "v0";
+  private title = "orig";
+  calls: string[] = [];
+  async project<T = unknown>(): Promise<T> {
+    return {
+      elements: [{ id: "book", type: "Book", attributes: { title: { k: "s", v: this.title } } }],
+    } as T;
+  }
+  async pending<T = unknown>(): Promise<T[]> {
+    return this.pendingOps.slice() as T[];
+  }
+  async hasPending(): Promise<boolean> {
+    return this.pendingOps.length > 0;
+  }
+  async baseVersion(): Promise<string> {
+    return this.version;
+  }
+  async edit(ops: unknown[]): Promise<void> {
+    this.calls.push("edit");
+    this.pendingOps.push(...ops);
+  }
+  async commitWithRebase(_m: string, _p?: string): Promise<{ phase: string; commit: { status: string; version: string } }> {
+    this.calls.push("commitWithRebase");
+    this.pendingOps = [];
+    this.version = "v1";
+    return { phase: "commit", commit: { status: "COMMITTED", version: "v1" } };
+  }
+  // Unused by EditPanel but part of the facade surface.
+  async update(): Promise<unknown> {
+    return { status: "UP_TO_DATE", version: this.version };
+  }
+  async commit(): Promise<unknown> {
+    return { status: "NOTHING_TO_COMMIT", version: this.version };
+  }
+  async sync(): Promise<unknown> {
+    return { phase: "commit" };
+  }
+}
+const asFacade = (f: FakeFacade) => f as unknown as WorkspaceFacade;
+
+afterEach(() => cleanup());
+
+describe("EditPanel", () => {
+  it("shows the base version and the derived string-attribute target", async () => {
+    render(<EditPanel facade={asFacade(new FakeFacade())} />);
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    expect(screen.getByRole("option", { name: /book · title/ })).toBeDefined();
+    // The input seeds with the current value.
+    expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("orig");
+  });
+
+  it("records an edit into pending, then commits with commitWithRebase", async () => {
+    const facade = new FakeFacade();
+    const onCommitted = vi.fn();
+    render(<EditPanel facade={asFacade(facade)} onCommitted={onCommitted} />);
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+
+    // Change the value and record — Record is enabled only when the value differs from current.
+    fireEvent.change(screen.getByLabelText(/New value/), { target: { value: "edited" } });
+    fireEvent.click(screen.getByRole("button", { name: /record edit/i }));
+    await waitFor(() => expect(screen.getByText(/1 pending/)).toBeDefined());
+    expect(facade.calls).toContain("edit");
+
+    // Commit pushes via commitWithRebase and reports the committed version up.
+    fireEvent.click(screen.getByRole("button", { name: /commit \(rebase\)/i }));
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledTimes(1));
+    expect(facade.calls).toContain("commitWithRebase");
+    await waitFor(() => expect(screen.getByText(/base v1/)).toBeDefined());
+  });
+
+  it("disables Record when the value is unchanged and Commit when nothing is pending", async () => {
+    render(<EditPanel facade={asFacade(new FakeFacade())} />);
+    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    expect((screen.getByRole("button", { name: /record edit/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /commit \(rebase\)/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
