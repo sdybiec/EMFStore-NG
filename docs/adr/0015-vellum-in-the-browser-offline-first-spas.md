@@ -402,12 +402,17 @@ follows.
   [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
   equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` surface.
   The **Rubric-driven example SPA** (`vellum-example-spa/`, `@vellum/example-rubric-spa`) is done too: a Vite + React
-  reference app over `@vellum/client` + `@vellum/react` that logs in, browses the project catalog (`useProjects`), and
-  opens a Rubric-model project to show its recorded Rubric schema (metamodel) + content-type, its version history, and
-  its live "also here" collaborators (`usePresence`), auto-updating on a remote commit's version event
-  (`useVersionEvents`). It's the copy-me shape a third party starts from; the read-only view is exactly where the
-  engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
-  app; the read-only view is where the façade's edit/commit/update verbs now slot in. **The typed engine façade is
+  reference app over `@vellum/client` + `@vellum/react` that logs in, browses the server project catalog (`useProjects`)
+  **and the local "opened" catalog** (`WorkspaceSdk.list` via `WorkspaceRegistry`, persisted through the browser store —
+  each row re-selectable or forgettable, `WorkspaceSdk.forget`), and opens a Rubric-model project to show its recorded
+  Rubric schema (metamodel) + content-type, **its structure** (the element graph, `WorkspaceSdk.dir` via
+  `WorkspaceDirectory` over a `GET /checkout`), its version history, and its live "also here" collaborators
+  (`usePresence`), auto-updating on a remote commit's version event (`useVersionEvents`). So the `list` and `dir` verbs
+  are now exercised by the reference SPA, not just the unit/parity suites. It's the copy-me shape a third party starts
+  from; the read-only view is exactly where the engine's edit/commit/update verbs slot in. 7 tests (jsdom + scripted
+  `fetch`) green — including the local catalog's rows/forget and a project detail rendering its `dir` tree while
+  registering itself in the local catalog — and `vite build` bundles the whole app; the read-only view is where the
+  façade's edit/commit/update verbs now slot in. **The typed engine façade is
   delivered** (`vellum-client-web/src/runtime/facade.ts`): `WorkspaceFacade` mirrors the `WorkspaceSdk` verbs over the
   worker RPC — `open` (use) / `edit` / `update` / `commit` and the compound `sync` (update-then-commit, which stops
   before committing if the update surfaces a conflict), plus the `project`/`pending`/`baseVersion`/`hasPending` reads —

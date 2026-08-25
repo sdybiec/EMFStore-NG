@@ -5,9 +5,12 @@ party can copy. It's built with Vite + React over [`@vellum/client`](../vellum-c
 [`@vellum/react`](../vellum-react-web), and demonstrates the online + realtime surface end to end:
 
 - **Connect** to a Vellum server and log in.
-- **Browse** the project catalog (`useProjects`).
-- **Open** a Rubric-model project to see its recorded **Rubric schema** (metamodel) + content-type, its **version
-  history**, and its live **collaborators** ("also here", via `usePresence`).
+- **Browse** the server project catalog (`useProjects`) and the **local "opened" catalog** — the projects opened on
+  this device (`WorkspaceSdk.list`, via `WorkspaceRegistry` persisted through the browser store), each row
+  re-selectable or forgettable (`WorkspaceSdk.forget`).
+- **Open** a Rubric-model project to see its recorded **Rubric schema** (metamodel) + content-type, its **structure**
+  (the element graph, `WorkspaceSdk.dir` via `WorkspaceDirectory`), its **version history**, and its live
+  **collaborators** ("also here", via `usePresence`).
 - **Auto-update**: a remote commit's version event re-fetches the view (`useVersionEvents`).
 
 The view is read-only: **editing** a Rubric model runs in the offline engine (the J2CL-transpiled client in a Web
@@ -33,19 +36,21 @@ npm run build       # vite build → dist/
 ```
 
 The tests render the components against the real client with a scripted `fetch` — no live server or browser needed —
-covering the initial login screen, a successful login handing the client up, a surfaced login error, and the catalog
-list + selection. `npm run build` bundles the whole app (including `@vellum/client`), which is the "it compiles and
-links" check.
+covering the initial login screen, a successful login handing the client up, a surfaced login error, the catalog list +
+selection, the local "opened" catalog (`WorkspaceSdk.list`) rows + forget, and a project detail rendering its `dir`
+structure tree while registering itself in the local catalog. `npm run build` bundles the whole app (including
+`@vellum/client`), which is the "it compiles and links" check.
 
 ## Layout
 
 ```
 src/
   main.tsx              # mounts <App>
-  App.tsx               # login gate → provider → list + detail
+  App.tsx               # login gate → provider → sidebar (server + local catalogs) + detail
   components/
     LoginForm.tsx       # server URL + credentials → a logged-in VellumClient
-    ProjectList.tsx     # the catalog (useProjects)
-    ProjectDetail.tsx   # Rubric schema + history + presence + auto-update
+    ProjectList.tsx     # the server catalog (useProjects)
+    LocalCatalog.tsx    # the local "opened" catalog (WorkspaceSdk.list via WorkspaceRegistry) + forget
+    ProjectDetail.tsx   # Rubric schema + dir structure + history + presence + auto-update
   styles.css
 ```

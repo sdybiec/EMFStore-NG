@@ -1,38 +1,61 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ProjectDetails, VersionSummary } from "@vellum/client";
+import type { ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory, DirTree } from "@vellum/client";
+import { WorkspaceDirectory as Directory } from "@vellum/client";
 import { useVellumClient, usePresence, useVersionEvents } from "@vellum/react";
 
 /**
  * A Rubric project's detail view: its recorded metamodel (the Rubric schema id) and content-type, its version history,
- * and the live collaborators. It **auto-updates** — a remote commit's version event re-fetches — and shows the "also
- * here" presence. Editing the model is the offline engine's job (engine-gated); this view is read-only.
+ * its **structure** (the element graph, via `WorkspaceSdk.dir`), and the live collaborators. It **auto-updates** — a
+ * remote commit's version event re-fetches — shows the "also here" presence, and records the project in the local
+ * "opened" catalog (`WorkspaceSdk.list`). Model editing is the offline engine's job (a Web Worker); this view is
+ * read-only.
  */
-export function ProjectDetail({ projectId }: { projectId: string }) {
+export function ProjectDetail({
+  projectId,
+  registry,
+  onRegistered,
+}: {
+  projectId: string;
+  registry: WorkspaceRegistry | null;
+  onRegistered: () => void;
+}) {
   const client = useVellumClient();
   const [details, setDetails] = useState<ProjectDetails | null>(null);
   const [history, setHistory] = useState<VersionSummary[]>([]);
+  const [dir, setDir] = useState<WorkspaceDirectory | null>(null);
+  const [dirUnavailable, setDirUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
+    setDir(null);
+    setDirUnavailable(false);
     Promise.all([client.projects.details(projectId), client.history.history(projectId)]).then(
       ([d, h]) => {
         setDetails(d);
         setHistory(h);
         setLoading(false);
+        const branch = d.branches[0] ?? "main";
+        // Record it in the local "opened" catalog (WorkspaceSdk.list), refreshing baseVersion to head.
+        void registry?.register({ projectId, branch, baseVersion: d.head, name: projectId }).then(onRegistered);
+        // dir: materialize the project (GET /checkout) and wrap it in a WorkspaceDirectory to show its structure.
+        client.endpoint.checkout(projectId, branch).then(
+          (co) => setDir(Directory.of(co.project)),
+          () => setDirUnavailable(true),
+        );
       },
       (err) => {
         setError(err);
         setLoading(false);
       },
     );
-  }, [client, projectId]);
+  }, [client, projectId, registry, onRegistered]);
 
   useEffect(() => load(), [load]);
 
-  // Auto-update: a remote commit re-fetches the details + history.
+  // Auto-update: a remote commit re-fetches the details + history + structure.
   const { event, status } = useVersionEvents(projectId, () => load());
   // "Also here": who else is editing.
   const { peers } = usePresence(projectId);
@@ -61,6 +84,24 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           <dd>{details.branches.join(", ")}</dd>
         </dl>
       ) : null}
+
+      <div className="structure">
+        <h3>Structure{dir ? <span className="muted"> · {dir.all().length} elements</span> : null}</h3>
+        {dirUnavailable ? (
+          <p className="muted">Structure unavailable for this project.</p>
+        ) : !dir ? (
+          <p className="muted">Loading…</p>
+        ) : dir.roots().length === 0 ? (
+          <p className="muted">No elements.</p>
+        ) : (
+          <ul className="tree" aria-label="Project structure">
+            {dir.roots().map((id) => {
+              const tree = dir.subtree(id);
+              return tree ? <DirTreeView key={id} tree={tree} /> : null;
+            })}
+          </ul>
+        )}
+      </div>
 
       <div className="alsohere">
         <h3>Also here ({peers.length})</h3>
@@ -94,5 +135,26 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         Read-only: editing this Rubric model runs in the offline engine (a Web Worker; ADR 0015 phase 2).
       </p>
     </section>
+  );
+}
+
+/** Renders one node of the `dir` reference tree; a `truncated` node (a cycle/shared element) is marked, not expanded. */
+function DirTreeView({ tree }: { tree: DirTree }) {
+  return (
+    <li>
+      <span className="mono">{tree.id}</span>
+      <span className="muted">
+        {" · "}
+        {tree.type}
+        {tree.truncated ? " ↩" : ""}
+      </span>
+      {tree.children.length > 0 ? (
+        <ul>
+          {tree.children.map((child, i) => (
+            <DirTreeView key={`${child.id}-${i}`} tree={child} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
   );
 }

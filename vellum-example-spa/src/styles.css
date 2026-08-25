@@ -168,3 +168,46 @@ button:disabled {
   padding: 0.15rem 0;
   border-bottom: 1px dashed var(--line);
 }
+
+/* Sidebar stacks the server catalog + the local "opened" catalog. */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* dir: the project structure tree. */
+.structure .tree,
+.structure .tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 1rem;
+}
+.structure .tree {
+  padding-left: 0;
+  font-size: 0.9rem;
+}
+.structure .tree li {
+  margin: 0.15rem 0;
+}
+
+/* list: a row in the local catalog, with a forget button. */
+.catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.catalog-row > button:first-child {
+  flex: 1;
+  text-align: left;
+}
+button.ghost {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 0.3rem;
+}
+button.ghost:hover {
+  color: inherit;
+}
