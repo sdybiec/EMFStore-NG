@@ -191,7 +191,9 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
-phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, the example SPA, and the typed `WorkspaceFacade`), and phase 5
+phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, the
+example SPA, and the typed `WorkspaceFacade` — the **entire `WorkspaceSdk` verb surface** is now in the browser, share
+through `dir`, with `list` and `dir` also exercised by the reference SPA), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
 AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
 real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
