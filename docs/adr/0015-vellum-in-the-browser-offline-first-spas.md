@@ -220,7 +220,8 @@ each behind the main↔worker RPC under the per-workspace write lock, with crash
 `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. That loop is now **exercised in real
 Chromium against a live Vellum server** (`vellum-client-web/e2e/`): the transpiled `WorkspaceHost` runs in a real Web
 Worker over the real OPFS + IndexedDB stores, commits to the live server (the byte-identical `WireCodec` envelope the
-server accepts), and recovers its uncommitted work across a worker restart — 12/12 checks (and the exercise caught two
+server accepts — both the buffered body **and** a forced NDJSON `commit-stream`), and recovers its uncommitted work
+across a worker restart — 12/12 checks (and the exercise caught two
 worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). For phase 5, **the
 native-packaging toolchain has now been run on Linux**: `electron-builder` produces an AppImage + `.deb` that bundle a
 trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resources/{jre,server,ui}`, and the bundled
