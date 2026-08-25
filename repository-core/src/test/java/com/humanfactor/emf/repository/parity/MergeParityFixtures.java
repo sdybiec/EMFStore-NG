@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -13,6 +14,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -48,6 +50,8 @@ class MergeParityFixtures {
     private static final ModelElementId AUTHOR = ModelElementId.fromString("author");
     private static final ModelElementId LIST = ModelElementId.fromString("list");
     private static final ModelElementId ITEM = ModelElementId.fromString("item");
+    private static final ModelElementId LIB = ModelElementId.fromString("lib");
+    private static final ModelElementId B1 = ModelElementId.fromString("b1");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -132,7 +136,21 @@ class MergeParityFixtures {
                 "PreferLocal",
                 MergeParityFixtures::listWithItem,
                 () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("urgent"), true)),
-                () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("review"), true)))
+                () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("review"), true))),
+
+            new Scenario("featuremap-concurrent-add-datatype",
+                "Both sides add a distinct datatype entry to the same feature map — the merger reconciles the two adds.",
+                "PreferLocal",
+                MergeParityFixtures::library,
+                () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.datatype("note", "a"))),
+                () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.datatype("note", "b")))),
+
+            new Scenario("featuremap-add-ref-vs-delete-target-abort",
+                "Local adds a feature-map entry referencing an element the incoming side deletes — a hard conflict aborts.",
+                "AbortOnHardConflict",
+                MergeParityFixtures::libraryAndBook,
+                () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.ref("borrowed", B1))),
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true)))
         );
     }
 
@@ -160,6 +178,19 @@ class MergeParityFixtures {
         b.setAttribute("title", "orig");
         p.addElement(b);
         p.addElement(ModelElement.create(AUTHOR, "Author"));
+        return p;
+    }
+
+    private static Project library() {
+        InMemoryProject p = new InMemoryProject();
+        p.addElement(ModelElement.create(LIB, "Library"));
+        return p;
+    }
+
+    private static Project libraryAndBook() {
+        InMemoryProject p = new InMemoryProject();
+        p.addElement(ModelElement.create(LIB, "Library"));
+        p.addElement(ModelElement.create(B1, "Book"));
         return p;
     }
 
