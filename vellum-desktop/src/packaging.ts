@@ -84,6 +84,12 @@ export interface DesktopConfigOptions {
   readonly jvmArgs?: readonly string[];
   /** Extra `VELLUM_*` env for the sidecar. */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The shell main process's PID (`process.pid`), threaded to the sidecar as `VELLUM_PARENT_PID` so the bundled Java
+   * node self-terminates if the desktop app dies without a clean shutdown — no orphaned server. The Electron main
+   * supplies this; omit it and the sidecar runs without the parent-death watchdog.
+   */
+  readonly parentPid?: number;
 }
 
 /**
@@ -116,6 +122,8 @@ export function desktopConfigFromResources(
       VELLUM_EVENTS_ENABLED: "true",
       VELLUM_PRESENCE_ENABLED: "true",
     },
+    // Reap the sidecar if the shell dies without a clean stop() (a hard crash) — no orphaned server on the port.
+    ...(options.parentPid !== undefined ? { parentPid: options.parentPid } : {}),
   };
   return { sidecar }; // no uiUrl: the shell loads the UI from the server's own origin
 }

@@ -30,6 +30,9 @@ const resources = resolveBundledResources({
 const config = desktopConfigFromResources(resources, {
   // A per-launch loopback-only dev credential — 128 bits of entropy, never persisted.
   credentials: devCredentials(() => randomBytes(16).toString("hex")),
+  // This Electron main is the sidecar's parent: pass our PID so the Java node self-exits if we die without a clean
+  // shutdown (a hard crash), rather than orphaning a server that holds the loopback port and file locks.
+  parentPid: process.pid,
 });
 
 void runDesktopApp(config, electronHost(electron));

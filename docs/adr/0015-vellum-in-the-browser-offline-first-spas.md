@@ -490,9 +490,11 @@ follows.
   the SPA's absolute asset paths and its offline-engine Web Worker's secure context (OPFS) work: a `file://` load
   resolves absolute `/assets` + `/engine` paths against the filesystem root and denies the worker a secure context, so
   it could not boot the engine at all. (A dev shell can still point at a Vite dev server cross-origin via an explicit
-  `uiUrl` + the `?vellumBase=…` handoff + `VELLUM_ALLOWED_ORIGINS`.) Every seam (port scan, process spawn, readiness
-  probe, shell host) is injectable, so 30 vitest cases (all fakes; no real server or Electron) are green — typecheck
-  clean, `tsc` build produces `dist/`. The **native-packaging recipe is in place and has been run on Linux**:
+  `uiUrl` + the `?vellumBase=…` handoff + `VELLUM_ALLOWED_ORIGINS`.) The sidecar is also reaped on a hard shell crash:
+  it is launched with `VELLUM_PARENT_PID` = the shell main's PID, so the Java node's parent-death watchdog self-exits if
+  the shell dies without a clean `stop()`, never orphaning a server on the loopback port. Every seam (port scan, process
+  spawn, readiness probe, shell host) is injectable, so 32 vitest cases (all fakes; no real server or Electron) are green
+  — typecheck clean, `tsc` build produces `dist/`. The **native-packaging recipe is in place and has been run on Linux**:
   `packaging.ts` resolves the bundled JRE / server dist / SPA under `process.resourcesPath` (`resources/{jre,server,ui}`)
   and assembles the runner config — launching the bundled JRE against the dist's `lib/*` classpath (`ServerLauncher`, no
   shell) with `VELLUM_UI_DIR` pointed at the bundled `ui/` so the server serves the SPA at `/`, and the shell loads it

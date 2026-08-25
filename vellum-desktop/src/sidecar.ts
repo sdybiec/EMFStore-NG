@@ -27,6 +27,13 @@ export interface SidecarConfig {
   readonly allowedOrigins?: readonly string[];
   /** Extra environment passed through to the server process (any `VELLUM_*` config). */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The PID whose death should terminate this sidecar — the shell's own main process (`process.pid`). Passed as
+   * `VELLUM_PARENT_PID` so the Java node runs its parent-death watchdog and self-exits if the shell dies *without* a
+   * clean {@link LocalVellumServer.stop} (a hard crash / SIGKILL of the Electron main), instead of orphaning a server
+   * that keeps the loopback port and file locks. Omit for a manually run server (no watchdog).
+   */
+  readonly parentPid?: number;
   /** Readiness-probe tuning. */
   readonly readyProbe?: ReadyProbeOptions;
 }
@@ -154,6 +161,9 @@ export class LocalVellumServer {
     };
     if (this.config.allowedOrigins !== undefined && this.config.allowedOrigins.length > 0) {
       env.VELLUM_ALLOWED_ORIGINS = this.config.allowedOrigins.join(",");
+    }
+    if (this.config.parentPid !== undefined) {
+      env.VELLUM_PARENT_PID = String(this.config.parentPid);
     }
     return env;
   }

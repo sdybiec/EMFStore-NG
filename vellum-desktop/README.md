@@ -36,6 +36,10 @@ at runtime.
 - `VELLUM_EVENTS_ENABLED` / `VELLUM_PRESENCE_ENABLED` — turn on the realtime features the SPA consumes: the version
   -event SSE stream (auto-update) and the "also here" presence WebSocket (which needs the auto-selected Jetty provider,
   bundled in the dist). The standalone server leaves both off by default; `desktopConfigFromResources` enables them.
+- `VELLUM_PARENT_PID` — the shell main process's PID (`process.pid`). The Java node runs a parent-death watchdog and
+  self-exits if that process dies **without** a clean `stop()` (a hard crash / SIGKILL of the Electron main), so a
+  crash never orphans a server that holds the loopback port and file locks. `desktopConfigFromResources` +
+  `electron-main` set it; a manually run server omits it (no watchdog).
 - `VELLUM_ALLOWED_ORIGINS` — needed only for a **cross-origin dev** UI (e.g. Vite on `http://localhost:5173`). The
   packaged app serves the UI same-origin, so it needs none.
 
@@ -88,7 +92,7 @@ which then needs the `?vellumBase=` handoff and `VELLUM_ALLOWED_ORIGINS`.)
 ```bash
 npm install     # symlinks ../vellum-client-web (build it first)
 npm run typecheck
-npm test        # vitest (node) — 30 tests, all fakes; no real server or Electron needed
+npm test        # vitest (node) — 32 tests, all fakes; no real server or Electron needed
 npm run build
 ```
 

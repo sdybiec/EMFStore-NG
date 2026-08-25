@@ -58,6 +58,16 @@ describe("LocalVellumServer", () => {
     expect(launcher.launched[0]!.env.VELLUM_ALLOWED_ORIGINS).toBeUndefined();
   });
 
+  it("passes VELLUM_PARENT_PID for parent-death reaping when parentPid is set, else omits it", async () => {
+    const withPid = deps();
+    await new LocalVellumServer({ ...CONFIG, parentPid: 4242 }, withPid.deps).start();
+    expect(withPid.launcher.launched[0]!.env.VELLUM_PARENT_PID).toBe("4242");
+
+    const without = deps();
+    await new LocalVellumServer({ ...CONFIG, parentPid: undefined }, without.deps).start();
+    expect(without.launcher.launched[0]!.env.VELLUM_PARENT_PID).toBeUndefined();
+  });
+
   it("rejects with ServerExitedError when the process crashes before it is ready", async () => {
     const { deps: d, launcher } = deps({ probe: () => new Promise<void>(() => {}) /* never ready */ });
     const server = new LocalVellumServer(CONFIG, d);

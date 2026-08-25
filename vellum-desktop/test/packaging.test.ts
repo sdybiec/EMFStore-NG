@@ -88,6 +88,17 @@ describe("desktopConfigFromResources", () => {
       VELLUM_PRESENCE_ENABLED: "true",
     });
   });
+
+  it("threads parentPid onto the sidecar for parent-death reaping (and omits it when absent)", () => {
+    const withPid = desktopConfigFromResources(resources, {
+      credentials: { username: "u", password: "p" },
+      parentPid: 9931,
+    });
+    expect(withPid.sidecar.parentPid).toBe(9931);
+
+    const without = desktopConfigFromResources(resources, { credentials: { username: "u", password: "p" } });
+    expect(without.sidecar.parentPid).toBeUndefined();
+  });
 });
 
 describe("devCredentials", () => {
