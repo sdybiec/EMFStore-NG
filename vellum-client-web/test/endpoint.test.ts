@@ -32,6 +32,58 @@ describe("RepositoryEndpoint", () => {
     expect(mf.last().headers["X-Idempotency-Key"]).toBe("tok-9");
   });
 
+  it("keeps a small change package on the buffered path", async () => {
+    const mf = mockFetch({ json: { version: "v5", branch: "main", sequence: 4 } });
+    await endpoint(mf).commit("p", "main", "v4", { operations: [{ t: 1 }, { t: 2 }] }, { author: "a" });
+    expect(mf.last().url).toBe(`${BASE}/projects/p/commit?branch=main`);
+  });
+
+  it("auto-routes a large change package to the NDJSON commit-stream endpoint", async () => {
+    const mf = mockFetch({ json: { version: "v9", branch: "main", sequence: 8 } });
+    const operations = Array.from({ length: 3 }, (_, i) => ({ t: i }));
+    const receipt = await endpoint(mf).commit(
+      "p",
+      "main",
+      "v4",
+      { operations, logMessage: { author: "a" } },
+      { author: "a" },
+      { streamThreshold: 3, idempotencyKey: "tok-1" },
+    );
+    const call = mf.last();
+    expect(call.method).toBe("POST");
+    expect(call.url).toBe(`${BASE}/projects/p/commit-stream?branch=main`);
+    expect(call.headers["Content-Type"]).toBe("application/x-ndjson");
+    expect(call.headers["X-Idempotency-Key"]).toBe("tok-1");
+    // NDJSON: a header line, then one operation per line, trailing newline.
+    expect(call.rawBody).toBe(
+      [
+        JSON.stringify({ expectedBase: "v4", log: { author: "a" } }),
+        JSON.stringify({ t: 0 }),
+        JSON.stringify({ t: 1 }),
+        JSON.stringify({ t: 2 }),
+      ].join("\n") + "\n",
+    );
+    expect(receipt).toEqual({ version: "v9", branch: "main", sequence: 8 });
+  });
+
+  it("forces the stream path regardless of size, and never streams a package with no operations array", async () => {
+    const mf = mockFetch({ json: { version: "v2", branch: "main", sequence: 1 } });
+    await endpoint(mf).commit("p", "main", "v1", { operations: [{ t: 0 }] }, { author: "a" }, { forceStream: true });
+    expect(mf.last().url).toBe(`${BASE}/projects/p/commit-stream?branch=main`);
+
+    // A very large threshold and an opaque package (no operations array) stay buffered.
+    await endpoint(mf).commit("p", "main", "v1", { blob: "opaque" }, { author: "a" }, { streamThreshold: 1 });
+    expect(mf.last().url).toBe(`${BASE}/projects/p/commit?branch=main`);
+  });
+
+  it("maps a stale-base streaming commit (409) to ConflictError", async () => {
+    const mf = mockFetch({ status: 409, json: { error: "stale base" } });
+    await expect(
+      endpoint(mf).commitStream("p", "main", "v4", [{ t: 0 }], { author: "a" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(mf.last().url).toBe(`${BASE}/projects/p/commit-stream?branch=main`);
+  });
+
   it("URL-encodes the project id in the path", async () => {
     const mf = mockFetch({ json: { version: "v1", branch: "b", sequence: 0 } });
     await endpoint(mf).commit("team/app", "b", "v0", {}, {});

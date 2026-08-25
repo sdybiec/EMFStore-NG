@@ -538,8 +538,15 @@ the whole loop additionally exercised in real Chromium against a live server (10
    `vellum-client-web`, on `client.endpoint`) over the phase-1 `VellumTransport`/`fetch`, speaking the same JSON/HTTP
    contract as `RepositoryHttpClient`: commit / headOf / getChanges / acquireLock / releaseLock, with the sync error
    statuses (409/422/423/413) mapped to typed errors. Operation-bearing payloads are opaque `WireCodec` wire values the
-   transpiled engine produces/consumes. The buffered commit path is done; NDJSON streaming of very large packages is a
-   later optimization.
+   transpiled engine produces/consumes. **Both commit encodings are now done**: the buffered single-JSON-body path
+   (`POST /commit`), and the **NDJSON streaming path** (`POST /commit-stream`) that `commit()` auto-selects at or above
+   `DEFAULT_STREAM_THRESHOLD` (1024) operations — one header line (`{ expectedBase, log }`) then one operation per line,
+   `Content-Type: application/x-ndjson`, **byte-identical to the desktop `RepositoryHttpClient`'s stream** — so the
+   server parses a large change package incrementally under its op cap instead of holding it as one tree. It rides the
+   full stack for free: `WorkspaceHost.commit` passes the engine's change package to `endpoint.commit`, which routes by
+   the operation count. (A new `VellumTransport.requestRaw` sends the pre-encoded NDJSON body reusing the same
+   session/correlation/idempotency headers + typed-error mapping.) 5 endpoint tests (auto-route by size, exact NDJSON
+   body, `forceStream`, opaque-package fallback, 409→`ConflictError`) green.
 4. **Toolchain. (done via exit (a); the bounded emulation port is complete in `vellum-engine-mergecore`, 2.6)** The `vellum-engine-web` module is **scaffolded**: its
    pom configures the transpile of `repository-core` + the browser-relevant subset of
    `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding `server/*`/`net/*`/`realtime/*`),

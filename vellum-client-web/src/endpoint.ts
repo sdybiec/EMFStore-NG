@@ -46,7 +46,19 @@ export interface CommitOptions {
   idempotencyKey?: string;
   /** Advisory lock-owner identity; superseded server-side by the authenticated session, so it is not sent. */
   owner?: string;
+  /**
+   * Operation-count threshold at or above which {@link RepositoryEndpoint.commit} auto-routes to the NDJSON
+   * streaming endpoint (`/commit-stream`) instead of one buffered JSON body, so the server parses the change package
+   * incrementally under its op cap rather than holding it as a single tree. Defaults to {@link DEFAULT_STREAM_THRESHOLD}
+   * (matching the desktop client). A change package with an unknown/absent operations array always takes the buffered path.
+   */
+  streamThreshold?: number;
+  /** Forces the NDJSON streaming path regardless of size (spec §3.2). */
+  forceStream?: boolean;
 }
+
+/** Default op-count threshold above which a commit auto-streams as NDJSON (mirrors the desktop `RepositoryHttpClient`). */
+export const DEFAULT_STREAM_THRESHOLD = 1024;
 
 /**
  * The browser realization of the Java `RepositoryEndpoint` seam (ADR 0015 phase 2): the five server operations the
@@ -59,9 +71,10 @@ export interface CommitOptions {
  * **opaque wire values** the transpiled engine produces and consumes via `WireCodec`; this client forwards them and
  * only handles the HTTP mechanics, so it needs no knowledge of an operation's structure.
  *
- * <p>This is the buffered (single-body) commit path, protocol-correct for any size. The desktop client additionally
- * streams very large change packages as NDJSON to bound memory; that is a later optimization here — the buffered path
- * behaves identically on the wire for typical sizes.
+ * <p>Two commit encodings, both protocol-correct: the buffered single-JSON-body path (`/commit`) for typical sizes,
+ * and the NDJSON streaming path (`/commit-stream`) that {@link RepositoryEndpoint.commit} auto-selects above
+ * {@link DEFAULT_STREAM_THRESHOLD} operations (or on `forceStream`) so the server parses a large change package
+ * incrementally under its op cap. The NDJSON body is byte-identical to the desktop `RepositoryHttpClient`'s stream.
  */
 export class RepositoryEndpoint {
   constructor(private readonly transport: VellumTransport) {}
@@ -78,9 +91,38 @@ export class RepositoryEndpoint {
     log: WireLogMessage,
     options: CommitOptions = {},
   ): Promise<CommitReceipt> {
+    const ops = (changePackage as { operations?: unknown } | null)?.operations;
+    const threshold = options.streamThreshold ?? DEFAULT_STREAM_THRESHOLD;
+    if (options.forceStream || (Array.isArray(ops) && ops.length >= threshold)) {
+      return this.commitStream(projectId, branch, expectedBase, ops as unknown[], log, options);
+    }
     return this.transport.request<CommitReceipt>("POST", `/projects/${seg(projectId)}/commit`, {
       query: { branch },
       body: { expectedBase, changePackage, log },
+      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    });
+  }
+
+  /**
+   * The **streaming** commit (`POST /projects/{id}/commit-stream`, spec §3.2): the body is NDJSON — one header line
+   * (`{ expectedBase, log }`), then one operation per line — byte-identical to the desktop `RepositoryHttpClient`'s
+   * stream, so the server parses it incrementally under its per-commit op cap rather than as one buffered tree. Returns
+   * the same {@link CommitReceipt} as the buffered {@link commit}. Callers normally let {@link commit} auto-route by
+   * size; this is the explicit entry (and what `forceStream` reaches).
+   */
+  async commitStream(
+    projectId: string,
+    branch: string,
+    expectedBase: string,
+    operations: readonly unknown[],
+    log: WireLogMessage,
+    options: CommitOptions = {},
+  ): Promise<CommitReceipt> {
+    const lines = [JSON.stringify({ expectedBase, log }), ...operations.map((op) => JSON.stringify(op))];
+    return this.transport.requestRaw<CommitReceipt>("POST", `/projects/${seg(projectId)}/commit-stream`, {
+      query: { branch },
+      body: lines.join("\n") + "\n",
+      contentType: "application/x-ndjson",
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     });
   }

@@ -111,6 +111,47 @@ export class VellumTransport {
     }
     return parsed as T;
   }
+
+  /**
+   * Sends a request with a **pre-encoded raw body** and an explicit `Content-Type` — the escape hatch the JSON
+   * {@link request} isn't (it JSON-encodes its body). Used for the NDJSON streaming-commit path, whose body is one
+   * header line plus one operation per line, not a single JSON document. Session/correlation/idempotency headers and
+   * the typed-error mapping are applied identically to {@link request}; only the body encoding differs.
+   */
+  async requestRaw<T>(
+    method: string,
+    path: string,
+    raw: { body: string; contentType: string; query?: RequestOptions["query"]; idempotencyKey?: string; signal?: AbortSignal },
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      "X-Correlation-Id": this.correlationId(),
+      "Content-Type": raw.contentType,
+    };
+    if (this.session) {
+      headers[SESSION_HEADER] = this.session;
+    }
+    if (raw.idempotencyKey) {
+      headers["X-Idempotency-Key"] = raw.idempotencyKey;
+    }
+    const init: RequestInit = { method, headers, body: raw.body };
+    if (raw.signal) {
+      init.signal = raw.signal;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path, raw.query), init);
+    } catch (cause) {
+      throw new NetworkError(`request to ${path} failed (offline, TLS, or CORS)`, cause);
+    }
+
+    const text = await response.text();
+    const parsed = text ? safeJson(text) : undefined;
+    if (!response.ok) {
+      throw toError(response, parsed);
+    }
+    return parsed as T;
+  }
 }
 
 function safeJson(text: string): unknown {

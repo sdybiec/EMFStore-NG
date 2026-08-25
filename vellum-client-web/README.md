@@ -258,6 +258,12 @@ await vellum.endpoint.releaseLock("my-project", lock);
 
 The operation-bearing payloads (change package, log, returned operations, lock token) are **opaque wire values** the
 transpiled engine produces and consumes via `WireCodec`; this client forwards them and handles only the HTTP mechanics.
+
+`commit` has two wire encodings, chosen by size: the buffered single-JSON-body path (`POST /commit`), and an **NDJSON
+streaming path** (`POST /commit-stream`) it auto-selects at or above `DEFAULT_STREAM_THRESHOLD` (1024) operations — a
+header line then one operation per line, `Content-Type: application/x-ndjson`, byte-identical to the desktop
+`RepositoryHttpClient`'s stream — so the server parses a large change package incrementally under its op cap. Tune it
+with `options.streamThreshold`, force it with `options.forceStream`, or call `endpoint.commitStream(...)` directly.
 Sync failures map to typed errors: `ConflictError` (409, stale base), `LockUnavailableError` (423, lock held),
 `ValidationError` (422, invalid model), `PayloadTooLargeError` (413). This is the buffered commit path; NDJSON
 streaming for very large change packages is a later optimization (the wire is identical for typical sizes).

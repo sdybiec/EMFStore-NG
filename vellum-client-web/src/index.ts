@@ -3,7 +3,7 @@ export type { VellumClientOptions, Readiness } from "./client.js";
 export { VellumTransport } from "./transport.js";
 export type { FetchLike, TransportOptions, RequestOptions } from "./transport.js";
 export { RepositoryGateway, AclGateway, HistoryGateway } from "./gateways.js";
-export { RepositoryEndpoint } from "./endpoint.js";
+export { RepositoryEndpoint, DEFAULT_STREAM_THRESHOLD } from "./endpoint.js";
 export type {
   CommitReceipt,
   CommitOptions,

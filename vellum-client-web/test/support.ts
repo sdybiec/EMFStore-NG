@@ -5,7 +5,10 @@ export interface Captured {
   method: string;
   url: string;
   headers: Record<string, string>;
+  /** The request body parsed as JSON, or undefined if there was none or it was not JSON (e.g. an NDJSON stream). */
   body: unknown;
+  /** The raw request body string, verbatim — for asserting on non-JSON bodies like the NDJSON commit stream. */
+  rawBody?: string;
 }
 
 /** A canned server reply for {@link mockFetch}. */
@@ -38,7 +41,8 @@ export function mockFetch(replyOrFn: Reply | ((call: Captured, index: number) =>
       method: init?.method ?? "GET",
       url: input,
       headers,
-      body: bodyText ? JSON.parse(bodyText) : undefined,
+      body: bodyText ? tryJson(bodyText) : undefined,
+      ...(bodyText !== undefined ? { rawBody: bodyText } : {}),
     };
     calls.push(captured);
     const reply = typeof replyOrFn === "function" ? replyOrFn(captured, calls.length - 1) : replyOrFn;
@@ -59,6 +63,15 @@ export function mockFetch(replyOrFn: Reply | ((call: Captured, index: number) =>
       return call;
     },
   };
+}
+
+/** Parses `text` as JSON, or returns undefined if it is not a single JSON document (e.g. an NDJSON stream body). */
+function tryJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A fixed correlation id so header assertions are deterministic. */

@@ -131,11 +131,16 @@ verbs (`commit`/`update`/`sync`) on top of these.
 
 | Method | Signature |
 | --- | --- |
-| `commit` | `(projectId, branch, expectedBase, changePackage, log, options?) => Promise<CommitReceipt>` — `options.idempotencyKey` de-dupes a retried commit; the operation payloads are opaque `WireCodec` values |
+| `commit` | `(projectId, branch, expectedBase, changePackage, log, options?) => Promise<CommitReceipt>` — `options.idempotencyKey` de-dupes a retried commit; auto-routes to the NDJSON stream at/above `options.streamThreshold` ops (default `DEFAULT_STREAM_THRESHOLD` = 1024), or on `options.forceStream`; payloads are opaque `WireCodec` values |
+| `commitStream` | `(projectId, branch, expectedBase, operations, log, options?) => Promise<CommitReceipt>` — the explicit NDJSON streaming commit (`POST /commit-stream`): a header line then one op per line, byte-identical to the desktop client |
 | `headOf` | `(projectId, branch) => Promise<string>` |
 | `getChanges` | `(projectId, from, to) => Promise<WireOperations>` |
 | `acquireLock` | `(projectId) => Promise<WireLockToken>` |
 | `releaseLock` | `(projectId, token) => Promise<void>` |
+
+For a very large change package the streaming path lets the server parse operations incrementally under its op cap
+instead of buffering the whole tree. It rides the full stack automatically: the offline engine's `commit`/`sync` verbs
+go through `endpoint.commit`, which routes by operation count.
 
 ## `client.realtime` + consumers — auto-update & presence (✅ now)
 
