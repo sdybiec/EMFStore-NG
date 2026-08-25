@@ -222,7 +222,8 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `conflicts` | `() => Promise<WorkspaceConflict[]>` | The unresolved-conflict inbox from the last aborted `update` — each entry `{ local, incoming }`. |
 | `resolve` | `(policy?) => Promise<UpdateOutcome>` | Re-merge the inbox under `policy` (`PreferLocal` / `PreferIncoming`); rebases on a clean merge. |
 | `checkoutVersion` | `(version) => Promise<{ version }>` | Open a fresh local workspace at a past version (fails if one already exists locally). |
-| `forget` | `() => Promise<void>` | Drop the local workspace — snapshot + pending log + session — leaving no local trace. |
+| `revert` | `() => Promise<void>` | Discard the uncommitted local edits and clear any in-flight commit token, **keeping the checkout** at its base version (ADR 0016). The data-loss-free "undo my local changes" — unlike `forget`, the workspace stays open. Idempotent on a clean workspace. |
+| `forget` | `() => Promise<void>` | Drop the local workspace — snapshot + pending log + session — leaving no local trace. **Atomic** when the façade was built with a `WorkspaceContext` (`workspaceFacade(rpc, { registry, projectId })`): it also removes the project's `WorkspaceRegistry` entry, so the catalog never outlives the workspace. |
 | `dir` | `() => Promise<WorkspaceDirectory>` | Fetch the working project once and wrap it in a read-only element-graph navigator. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
 
@@ -234,7 +235,10 @@ browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWor
 **`WorkspaceRegistry`** is the cross-project catalog beside the per-project `WorkspaceFacade` — `WorkspaceSdk.list()`.
 Backed by the `WorkspaceStore` registry blob, it records which projects are checked out locally
 (`register` / `list` / `get` / `remove`, each `{ projectId, branch, baseVersion, name? }`), so an app can render a
-"your projects" view and, with `WorkspaceFacade.forget()`, drop one completely.
+"your projects" view and, with a registry-aware `WorkspaceFacade.forget()`, drop one completely — catalog entry and
+all — in a single call. To wipe every workspace, `forgetAllWorkspaces(registry, forgetOne)` walks the catalog and
+forgets each (the caller supplies `forgetOne(projectId)` — how to reach that project's worker — since each runs in its
+own worker); the first phase of the [ADR 0016](adr/0016-workspace-admin-facade.md) `WorkspaceAdmin` surface.
 
 **`WorkspaceDirectory`** is the read-only navigator over a working project's element graph — `WorkspaceSdk.dir()`.
 `WorkspaceFacade.dir()` fetches `project()` once and wraps it; the navigator lists elements (`all`), inspects a node

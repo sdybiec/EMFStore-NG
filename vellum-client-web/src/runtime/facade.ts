@@ -1,5 +1,6 @@
 import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome } from "./workspace-host.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
+import type { WorkspaceRegistry } from "../workspace/registry.js";
 
 /**
  * The typed browser workspace façade (ADR 0015 phase 4) — the main-thread mirror of the Java
@@ -39,8 +40,24 @@ function reconciled(update: UpdateOutcome): boolean {
   return update.status === "UP_TO_DATE" || update.status === "MERGED";
 }
 
+/**
+ * Optional main-thread context that makes a {@link WorkspaceFacade} registry-aware (ADR 0016). When both are supplied,
+ * {@link WorkspaceFacade.forget} becomes **atomic** — it drops the worker-side workspace *and* removes this project's
+ * {@link WorkspaceRegistry} entry in one call, closing the "forget the host but leak the registry row" footgun. Omit it
+ * (the default) for the worker-only behaviour, where the caller manages the registry itself.
+ */
+export interface WorkspaceContext {
+  /** The cross-project registry to keep in step with this workspace's lifecycle. */
+  registry?: WorkspaceRegistry;
+  /** This workspace's project id — required to address its {@link registry} entry. */
+  projectId?: string;
+}
+
 export class WorkspaceFacade {
-  constructor(private readonly rpc: WorkspaceRpc) {}
+  constructor(
+    private readonly rpc: WorkspaceRpc,
+    private readonly context: WorkspaceContext = {},
+  ) {}
 
   /**
    * Opens the workspace (`WorkspaceSdk.use`): recovers from the persisted snapshot + pending log if present, else
@@ -81,11 +98,27 @@ export class WorkspaceFacade {
   }
 
   /**
-   * Drops the project's local workspace (`WorkspaceSdk.forget`): clears the pending log, deletes the snapshot, and
-   * releases the session — no local trace remains. A later {@link checkout} re-fetches it from the server.
+   * Discards the uncommitted local edits (`WorkspaceAdmin.revert`, ADR 0016) and restores the workspace to its base
+   * version, **keeping the checkout**. The data-loss-free counterpart to {@link forget}: use it for "undo my local
+   * changes" (a discard button, or backing out of an edit session), where {@link forget} would drop the whole
+   * workspace. Idempotent on a clean workspace.
    */
-  forget(): Promise<void> {
-    return this.rpc.call<void>("forget");
+  revert(): Promise<void> {
+    return this.rpc.call<void>("revert");
+  }
+
+  /**
+   * Drops the project's local workspace (`WorkspaceSdk.forget`): clears the pending log, deletes the snapshot, and
+   * releases the session — no local trace remains. A later {@link checkout} re-fetches it from the server. When this
+   * façade was constructed with a {@link WorkspaceContext} (a registry + this project id), the forget is **atomic**: it
+   * also removes the project's {@link WorkspaceRegistry} entry, so the catalog never outlives the workspace it names.
+   */
+  async forget(): Promise<void> {
+    await this.rpc.call<void>("forget");
+    const { registry, projectId } = this.context;
+    if (registry && projectId !== undefined) {
+      await registry.remove(projectId);
+    }
   }
 
   /** Records local edits into the pending log (`WorkspaceSdk.edit` → `ApiChangeRecorder`). */
@@ -184,7 +217,30 @@ export class WorkspaceFacade {
   }
 }
 
-/** Wraps a worker-RPC channel ({@link WorkspaceClient}) in the typed {@link WorkspaceFacade}. */
-export function workspaceFacade(rpc: WorkspaceRpc): WorkspaceFacade {
-  return new WorkspaceFacade(rpc);
+/**
+ * Wraps a worker-RPC channel ({@link WorkspaceClient}) in the typed {@link WorkspaceFacade}. Pass a
+ * {@link WorkspaceContext} (a registry + this project's id) to make {@link WorkspaceFacade.forget} atomic — dropping the
+ * workspace and its registry entry together.
+ */
+export function workspaceFacade(rpc: WorkspaceRpc, context: WorkspaceContext = {}): WorkspaceFacade {
+  return new WorkspaceFacade(rpc, context);
+}
+
+/**
+ * Forgets **every** locally checked-out workspace (`WorkspaceAdmin.forgetAll`, ADR 0016). Because each project runs in
+ * its own worker, the caller supplies `forgetWorkspace(projectId)` — how to reach one project's worker and drop it
+ * (typically that project's `WorkspaceFacade.forget()`); this walks the {@link WorkspaceRegistry}, forgets each, and
+ * sweeps its catalog entry (idempotent even if `forgetWorkspace` already removed it). Returns the ids it forgot. A
+ * `forgetWorkspace` that throws aborts the sweep, leaving the remaining entries intact so the caller can retry.
+ */
+export async function forgetAllWorkspaces(
+  registry: WorkspaceRegistry,
+  forgetWorkspace: (projectId: string) => Promise<void>,
+): Promise<string[]> {
+  const entries = await registry.list();
+  for (const entry of entries) {
+    await forgetWorkspace(entry.projectId);
+    await registry.remove(entry.projectId);
+  }
+  return entries.map((e) => e.projectId);
 }

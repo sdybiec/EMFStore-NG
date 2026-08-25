@@ -186,6 +186,57 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(reopened.endpoint.checkouts).toBe(1);
   });
 
+  it("revert discards pending edits, keeps the checkout, and clears the durable log + token", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const { host } = makeHost(store, log);
+    await host.open({ elements: ["seed"] }, "v0");
+    await host.record([{ op: "edit1" }, { op: "edit2" }]);
+    expect(host.hasPending()).toBe(true);
+
+    await host.revert();
+
+    expect(host.hasPending()).toBe(false); // in-memory edits gone
+    expect(host.baseVersion()).toBe("v0"); // still checked out at the same base (unlike forget)
+    expect(host.project()).toEqual({ base: { elements: ["seed"] }, pending: [] });
+    expect(log.readAll()).toEqual([]); // durable pending log cleared
+    expect(log.readHeader()).toEqual({ projectId: "proj", baseVersion: "v0", commitToken: null });
+
+    // survives a reload: a fresh host over the same stores recovers a clean workspace.
+    const reopened = makeHost(store, log);
+    await reopened.host.open();
+    expect(reopened.host.pending()).toEqual([]);
+    expect(reopened.host.baseVersion()).toBe("v0");
+  });
+
+  it("revert clears an in-flight commit token, so the next batch mints a fresh one", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const { host, endpoint } = makeHost(store, log, new FakeEndpoint(), tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "a" }]);
+    endpoint.failNext = 1;
+    await expect(host.commit("m")).rejects.toThrow("stale base"); // tok-1 is now durable in the header
+    expect(log.readHeader()?.commitToken).toBe("tok-1");
+
+    await host.revert(); // discards the edits AND the stuck token
+
+    expect(host.hasPending()).toBe(false);
+    expect(log.readHeader()?.commitToken).toBeNull();
+    // the next batch commits under a FRESH token, not the reverted tok-1
+    await host.record([{ op: "b" }]);
+    await host.commit("m2");
+    expect(endpoint.keys).toEqual(["tok-1", "tok-2"]);
+  });
+
+  it("revert is a no-op on a clean workspace", async () => {
+    const { host } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.revert();
+    expect(host.hasPending()).toBe(false);
+    expect(host.baseVersion()).toBe("v0");
+  });
+
   it("checkout recovers an existing local workspace instead of re-fetching (no clobber)", async () => {
     const store = new MemoryWorkspaceStore();
     const log = new MemoryPendingLogStore();

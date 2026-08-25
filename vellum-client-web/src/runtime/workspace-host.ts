@@ -224,6 +224,21 @@ export class WorkspaceHost {
     this.commitToken = null;
   }
 
+  /**
+   * Discards the uncommitted local edits (`WorkspaceAdmin.revert`, ADR 0016), restoring the workspace to its base
+   * version: reverts the in-memory session, clears any in-flight commit token, and rewrites the durable pending log
+   * empty (via {@link flush}, at the unchanged base version) so the discard survives a reload. Unlike {@link forget} it
+   * keeps the checkout — same base snapshot, its local changes gone — so it is the **data-loss-free** answer to "undo my
+   * local changes". Idempotent: a no-op on a clean workspace with no token in flight.
+   */
+  async revert(): Promise<void> {
+    const session = this.require();
+    if (!session.hasPending() && this.commitToken === null) return;
+    session.revert();
+    this.commitToken = null;
+    await this.flush(session.baseVersion());
+  }
+
   /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
   async record(ops: unknown[]): Promise<void> {
     const session = this.require();
@@ -414,12 +429,12 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "forget"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "forget"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
  * dispatches to — `open` / `share` / `checkout` / `checkoutVersion` / `record` / `update` / `resolve` / `commit` /
- * `forget` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `previewUpdate` /
+ * `revert` / `forget` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `previewUpdate` /
  * `conflicts` / `project` / `pending` / `baseVersion` / `hasPending` reads (`previewUpdate` fetches but never mutates,
  * so it stays lock-free). This is the surface the main thread's `WorkspaceClient` calls; the host drives the async
  * stores + transport behind each verb.
@@ -432,6 +447,7 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
       host.share(initial, message === undefined ? undefined : String(message)),
     checkout: (): Promise<void> => host.checkout(),
     checkoutVersion: (version: unknown): Promise<{ version: string }> => host.checkoutVersion(String(version)),
+    revert: (): Promise<void> => host.revert(),
     forget: (): Promise<void> => host.forget(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),

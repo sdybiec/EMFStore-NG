@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { WorkspaceFacade, workspaceFacade, type WorkspaceRpc } from "../src/runtime/facade.js";
+import { WorkspaceFacade, workspaceFacade, forgetAllWorkspaces, type WorkspaceRpc } from "../src/runtime/facade.js";
 import type { UpdateOutcome, CommitOutcome } from "../src/runtime/workspace-host.js";
+import { WorkspaceRegistry } from "../src/workspace/registry.js";
+import { MemoryWorkspaceStore } from "../src/workspace/store.js";
 
 /** Records each RPC call and replies from a per-method script. */
 class FakeRpc implements WorkspaceRpc {
@@ -178,5 +180,61 @@ describe("WorkspaceFacade", () => {
     const ws = workspaceFacade(rpc);
     expect(ws).toBeInstanceOf(WorkspaceFacade);
     expect(await ws.baseVersion()).toBe("v0");
+  });
+
+  describe("admin — revert / atomic forget (ADR 0016)", () => {
+    it("revert delegates to the engine's revert verb", async () => {
+      const rpc = new FakeRpc({ revert: undefined });
+      await new WorkspaceFacade(rpc).revert();
+      expect(rpc.calls).toEqual([{ method: "revert", args: [] }]);
+    });
+
+    it("forget is worker-only without a context (unchanged behaviour)", async () => {
+      const rpc = new FakeRpc({ forget: undefined });
+      await new WorkspaceFacade(rpc).forget();
+      expect(rpc.calls).toEqual([{ method: "forget", args: [] }]);
+    });
+
+    it("atomic forget also removes the project's registry entry, leaving the others", async () => {
+      const rpc = new FakeRpc({ forget: undefined });
+      const registry = new WorkspaceRegistry(new MemoryWorkspaceStore());
+      await registry.register({ projectId: "p", baseVersion: "v1" });
+      await registry.register({ projectId: "q", baseVersion: "v2" });
+
+      await new WorkspaceFacade(rpc, { registry, projectId: "p" }).forget();
+
+      expect(rpc.calls).toEqual([{ method: "forget", args: [] }]); // the worker forget still ran
+      expect((await registry.list()).map((e) => e.projectId)).toEqual(["q"]); // p swept, q untouched
+    });
+
+    it("forgetAllWorkspaces forgets each project and clears the catalog", async () => {
+      const registry = new WorkspaceRegistry(new MemoryWorkspaceStore());
+      await registry.register({ projectId: "p", baseVersion: "v1" });
+      await registry.register({ projectId: "q", baseVersion: "v2" });
+
+      const forgotten: string[] = [];
+      const ids = await forgetAllWorkspaces(registry, async (projectId) => {
+        forgotten.push(projectId);
+      });
+
+      expect(ids).toEqual(["p", "q"]);
+      expect(forgotten).toEqual(["p", "q"]);
+      expect(await registry.list()).toEqual([]);
+    });
+
+    it("forgetAllWorkspaces aborts the sweep on a failed forget, leaving the rest to retry", async () => {
+      const registry = new WorkspaceRegistry(new MemoryWorkspaceStore());
+      await registry.register({ projectId: "p", baseVersion: "v1" });
+      await registry.register({ projectId: "q", baseVersion: "v2" });
+
+      await expect(
+        forgetAllWorkspaces(registry, async (projectId) => {
+          if (projectId === "q") throw new Error("worker gone");
+        }),
+      ).rejects.toThrow("worker gone");
+
+      // p was forgotten before q failed; q remains for a retry.
+      expect((await registry.list()).map((e) => e.projectId)).toEqual(["q"]);
+    });
   });
 });

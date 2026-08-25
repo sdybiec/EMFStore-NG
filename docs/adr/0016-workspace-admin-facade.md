@@ -1,6 +1,7 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed
+- **Status:** Proposed — phasing step 1 implemented (web kit `WorkspaceFacade.revert()`, atomic registry-aware
+  `forget()`, and `forgetAllWorkspaces()`, with unit tests; typecheck + the 220-test suite green)
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -219,7 +220,10 @@ the hood.
   in `LocalServerController`/`LocalServerRegistry`, and `WorkspaceAdmin` only references it.
 
 **Follow-on / phasing** (each a shippable slice, web-first where the gaps bite)
-1. Web `revert()` + atomic `forget()`/`forgetAll()` — the highest-value, data-loss-free levers.
+1. ~~Web `revert()` + atomic `forget()`/`forgetAll()`~~ — **done**: `WorkspaceHost.revert()` (discard pending + clear
+   the in-flight commit token, keep the checkout) wired through the worker verb table and `WorkspaceFacade.revert()`; a
+   registry-aware `WorkspaceFacade.forget()` that drops the workspace and its `WorkspaceRegistry` entry atomically; and
+   `forgetAllWorkspaces()` sweeping the catalog. The highest-value, data-loss-free levers.
 2. Web `reset()` (IndexedDB `deleteDatabase` + OPFS drop) and `usage()`.
 3. Web persisted `ConflictPolicyStore` + `settings` (parity with Java).
 4. Web connectivity signal + opt-in credential/session persistence seam.

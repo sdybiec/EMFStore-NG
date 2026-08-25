@@ -69,7 +69,11 @@ export class WorkspaceRegistry {
     await this.write({ version: 1, entries: [...others, next] });
   }
 
-  /** Removes `projectId` from the catalog (call alongside {@link WorkspaceHost.forget}). A missing id is a no-op. */
+  /**
+   * Removes `projectId` from the catalog. A missing id is a no-op. A registry-aware {@link WorkspaceFacade} (one given a
+   * `WorkspaceContext`) calls this for you as part of an atomic `forget`; call it directly only when managing the
+   * registry by hand.
+   */
   async remove(projectId: string): Promise<void> {
     const blob = await this.read();
     const entries = blob.entries.filter((e) => e.projectId !== projectId);
