@@ -280,7 +280,14 @@ back-to-front, lands on genesis — cleanly invertible, merge commits included);
 contiguous / single-parent / strictly increasing); the **algebra axiom** `(o⁻¹)⁻¹ == o` per committed op; and
 **detector self-agreement** (`conflictSeverity` is symmetric over a seed-fixed prefix of the committed ops).
 
-19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred: a
-**rejecting server** modelling finding-#1 change-package validation (the oracle's head referential-integrity check
-stands in for now); replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC**
-(multi-browser).
+…and a **rejecting server** enforcing finding-#1 **change-package validation** on every commit. The shared server no
+longer only rejects a stale base: it materializes what each package would produce at head (`applyOps`) and refuses to
+linearize it if that state would dangle a reference or duplicate a target. That promotes referential integrity from a
+*head-only* check to a *commit-time* server-enforced invariant, and makes the guard non-vacuous in the strongest way —
+a rejection is a distinct, seed-reproducible oracle failure pinpointing the exact commit whose package was invalid,
+which a well-behaved client (well-formed delete scrub + finding-#3 well-formed merge re-record) must never produce. A
+negative probe confirms the validator has teeth: a deliberately dangling package (add an edge, then delete its target
+without scrubbing) is rejected, while the well-formed scrub-then-delete package is accepted.
+
+19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred:
+replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).

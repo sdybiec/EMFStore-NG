@@ -20,8 +20,11 @@ WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, du
   commit-with-rebase), mirroring `src/runtime/workspace-host.ts` as `run-parity-store.mjs` does, over an in-memory
   `WorkspaceStore` + `PendingLogStore`, driving the **real J2CL-transpiled `MergeCoreBundle`**. They sync against one
   shared in-memory server with genuine optimistic-commit / linear-version semantics (`headOf` / `getChanges` / a
-  stale-base-rejecting `commit`), whose head is materialized by serial-replaying the accepted commits through the same
-  engine.
+  `commit` that rejects both a **stale base** *and* a **server-invalid change package** — finding #1), whose head is
+  materialized by serial-replaying the accepted commits through the same engine. The package validation is a commit-time
+  oracle: the server materializes what a package would produce at head and refuses it if that state would dangle a
+  reference or duplicate a target, so a rejection means the *client* produced an invalid package — a well-behaved client
+  (well-formed delete scrub + finding-#3 well-formed merge re-record) never does.
 - **Seeded logical scheduler.** A `mulberry32` PRNG (never `Math.random` / `Date`; fixed element ids; the transpiled
   engine keeps the Java `LinkedHashMap` order) produces a plan that, each round, **diverges** the actors (each records
   a seeded burst of edits offline) then **contends** their commits (first wins; the rest rebase and retry —
@@ -78,8 +81,9 @@ reference uniqueness + serial-replay + reverse-cancellation + INV-1 + algebra ax
 spine *seed → schedule → N actors over a shared server → layered oracle*, driving the real browser host loop and
 transpiled engine, all deterministic. The three engine primitives the algebra/detector layers need
 (`applyOps` / `reverseOps` / `conflictSeverity`) are exposed on the `@JsType` `MergeCoreBundle`, so those checks run the
-*same* server-validated operation algebra and conflict detector, transpiled to JS.
+*same* server-validated operation algebra and conflict detector, transpiled to JS. The **rejecting server** enforces
+finding-#1 change-package validation on every commit, so the referential-integrity guarantee holds *at each commit*, not
+only at the converged head.
 
-Deliberately deferred (the design note's build order): a **rejecting server** modelling finding-#1 change-package
-validation (here the oracle's referential-integrity check at head is the guard instead); replay/shrink on failure; and
-the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
+Deliberately deferred (the design note's build order): replay/shrink on failure; and the real-browser tiers **WB**
+(OPFS / IndexedDB / worker) and **WC** (multi-browser).

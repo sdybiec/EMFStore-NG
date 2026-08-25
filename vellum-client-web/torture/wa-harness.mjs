@@ -60,6 +60,9 @@ function makeServer(bundle, genesisProject) {
   // versions[0] is the genesis (no ops); each accepted commit appends { id, ops }.
   const versions = [{ id: "v0", ops: [] }];
   const indexOf = (id) => versions.findIndex((v) => v.id === id);
+  // The authoritative head state, maintained incrementally so the server can validate each change package before
+  // accepting it (finding #1). Always referentially consistent by the invariant `commit` enforces below.
+  let headState = JSON.stringify(genesisProject);
   return {
     head: () => versions[versions.length - 1].id,
     versionCount: () => versions.length,
@@ -73,11 +76,23 @@ function makeServer(bundle, genesisProject) {
       for (let i = lo + 1; i <= hi; i++) ops.push(...versions[i].ops);
       return ops;
     },
-    /** Optimistic commit: reject a stale base (someone committed first), else linearize a new version. */
+    /** Optimistic commit with **server-side change-package validation** (finding #1): reject a stale base (someone
+     *  committed first); then materialize what the package would produce at head and reject it if that state is not
+     *  referentially consistent / reference-unique — the server never accepts a commit that would dangle a reference or
+     *  duplicate a target. A rejection here is an oracle failure: a well-behaved client (well-formed delete scrub +
+     *  finding-#3 well-formed merge re-record) must always produce a server-valid package. Only on both checks passing
+     *  is a new version linearized and the authoritative head advanced. */
     commit(expectedBase, changePackage) {
       if (expectedBase !== this.head()) {
         throw { stale: true, expectedBase, head: this.head() };
       }
+      const candidate = bundle.applyOps(headState, JSON.stringify(changePackage.operations));
+      const parsed = JSON.parse(candidate);
+      const invalid = referentialIntegrity(parsed) || referenceUniqueness(parsed);
+      if (invalid) {
+        throw { rejected: true, reason: invalid, expectedBase };
+      }
+      headState = candidate;
       const id = `v${versions.length}`;
       versions.push({ id, ops: changePackage.operations });
       return { version: id, branch: "main", sequence: versions.length - 1 };
@@ -188,6 +203,9 @@ async function commitWithRebase(host) {
         await host.update("PreferLocal");
         continue;
       }
+      // A validation rejection is not retryable — it means the client produced a server-invalid change package
+      // (finding #1). Surface it as a distinct, seed-reproducible oracle failure rather than looping.
+      if (e && e.rejected) throw new Error(`server rejected an invalid change package (${e.reason})`);
       throw e;
     }
   }
@@ -519,9 +537,10 @@ if (failures === 0) {
   console.log(
     `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
       "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
-      "shared in-memory server (incl. adversarial delete-vs-reference / double-delete and mid-edit crash + durable\n" +
-      "recovery), drained to a single head, every replica equal (semantic value equality) to the serial-replay head,\n" +
-      "referentially consistent, references unique ✓",
+      "shared in-memory server that validates every change package server-side (finding #1) — incl. adversarial\n" +
+      "delete-vs-reference / double-delete and mid-edit crash + durable recovery — drained to a single head, every\n" +
+      "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
+      "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound ✓",
   );
 } else {
   console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);
