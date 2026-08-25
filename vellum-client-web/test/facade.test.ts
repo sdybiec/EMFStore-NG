@@ -84,6 +84,22 @@ describe("WorkspaceFacade", () => {
     expect(rpc.calls[0]).toEqual({ method: "update", args: ["PreferIncoming"] });
   });
 
+  it("conflicts reads the inbox, and resolve passes the policy (default PreferLocal)", async () => {
+    const rpc = new FakeRpc({
+      conflicts: [{ local: [{ op: "l" }], incoming: [{ op: "i" }] }],
+      resolve: { status: "MERGED", version: "v2", decisionCount: 1, mergedProject: {}, mergedPending: [] },
+    });
+    const ws = new WorkspaceFacade(rpc);
+    expect(await ws.conflicts()).toEqual([{ local: [{ op: "l" }], incoming: [{ op: "i" }] }]);
+    expect(await ws.resolve()).toMatchObject({ status: "MERGED", version: "v2" });
+    await ws.resolve("PreferIncoming");
+    expect(rpc.calls.map((c) => [c.method, ...c.args])).toEqual([
+      ["conflicts"],
+      ["resolve", "PreferLocal"], // default
+      ["resolve", "PreferIncoming"],
+    ]);
+  });
+
   describe("sync (update-then-commit)", () => {
     it("commits after a clean update (UP_TO_DATE)", async () => {
       const rpc = new FakeRpc({

@@ -41,6 +41,10 @@ export interface WorkspaceSession {
   recordAll(opsJson: string): void;
   /** Reconcile a server-fetched incoming span against local pending edits; returns the merge-result JSON. */
   applyIncoming(incomingJson: string, policy: string, headVersion: string): string;
+  /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */
+  conflicts(): string;
+  /** Resolve the pending conflicts by re-merging the remembered incoming span under `policy`; returns the merge-result JSON. */
+  resolve(policy: string): string;
   /** The current workspace project, in WireCodec JSON. */
   project(): string;
   /** The current pending (uncommitted local) operations, in WireCodec JSON. */
@@ -71,7 +75,7 @@ export const MERGE_CORE_NAMESPACE = "vellum.MergeCoreBundle";
 export const MERGE_CORE_MUTATING_METHODS: readonly string[] = ["merge"];
 
 /** The session verbs that mutate the workspace and must run under its exclusive write lock (see {@link createWorkspaceSessionEngine}). */
-export const WORKSPACE_SESSION_MUTATING_METHODS: readonly string[] = ["recordAll", "applyIncoming", "revert"];
+export const WORKSPACE_SESSION_MUTATING_METHODS: readonly string[] = ["recordAll", "applyIncoming", "resolve", "revert"];
 
 /**
  * Fetches the transpiled `MergeCoreBundle` from a loaded Closure runtime. In a real Web Worker the bundle is brought in
@@ -146,6 +150,8 @@ export function createWorkspaceSessionEngine(session: WorkspaceSession): EngineH
     recordAll: (ops: unknown): void => session.recordAll(JSON.stringify(ops)),
     applyIncoming: (incoming: unknown, policy: unknown, headVersion: unknown): MergeOutput =>
       JSON.parse(session.applyIncoming(JSON.stringify(incoming), String(policy), String(headVersion))) as MergeOutput,
+    conflicts: (): unknown => JSON.parse(session.conflicts()),
+    resolve: (policy: unknown): MergeOutput => JSON.parse(session.resolve(String(policy))) as MergeOutput,
     project: (): unknown => JSON.parse(session.project()),
     pending: (): unknown => JSON.parse(session.pending()),
     baseVersion: (): string => session.baseVersion(),

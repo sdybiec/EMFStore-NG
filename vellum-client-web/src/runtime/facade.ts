@@ -24,6 +24,15 @@ export type SyncOutcome =
   | { phase: "update"; update: UpdateOutcome }
   | { phase: "commit"; update: UpdateOutcome; commit: CommitOutcome };
 
+/**
+ * One entry of the conflict inbox (spec §9.1): a cluster of mutually-conflicting local vs incoming operations from the
+ * last update that aborted on a hard conflict. `local`/`incoming` are opaque `WireCodec` operation arrays.
+ */
+export interface WorkspaceConflict {
+  local: unknown[];
+  incoming: unknown[];
+}
+
 /** An update reconciled cleanly (safe to commit on top) when it is up to date or a clean merge. */
 function reconciled(update: UpdateOutcome): boolean {
   return update.status === "UP_TO_DATE" || update.status === "MERGED";
@@ -89,6 +98,24 @@ export class WorkspaceFacade {
     }
     const commit = await this.commit(message);
     return { phase: "commit", update, commit };
+  }
+
+  /**
+   * The unresolved-conflict inbox from the last {@link update} that aborted on a hard conflict (`WorkspaceSdk.conflicts`
+   * → `ConflictInbox`): each entry clusters the conflicting local vs incoming operations. Empty when the last update
+   * merged cleanly.
+   */
+  conflicts(): Promise<WorkspaceConflict[]> {
+    return this.rpc.call<WorkspaceConflict[]>("conflicts");
+  }
+
+  /**
+   * Resolves the pending conflicts (`WorkspaceSdk.resolve`) by re-merging under `policy` — `PreferLocal` keeps the
+   * local side, `PreferIncoming` the server side. On success the workspace rebases; returns the same shape as
+   * {@link update}.
+   */
+  resolve(policy = "PreferLocal"): Promise<UpdateOutcome> {
+    return this.rpc.call<UpdateOutcome>("resolve", policy);
   }
 
   /** The current working project (base snapshot + pending applied). */

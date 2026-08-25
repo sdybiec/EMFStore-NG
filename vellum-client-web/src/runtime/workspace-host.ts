@@ -188,6 +188,26 @@ export class WorkspaceHost {
     return { version: head, ...out };
   }
 
+  /** The unresolved-conflict inbox from the last aborted {@link update} (`[{ local, incoming }]`); empty otherwise. */
+  conflicts(): unknown {
+    return JSON.parse(this.require().conflicts());
+  }
+
+  /**
+   * Resolves the pending conflicts (spec §9.2) by re-merging the remembered incoming span under `policy`
+   * (`PreferLocal` keeps the local side, `PreferIncoming` the server side). On a clean merge the workspace rebases and
+   * the new base snapshot + rebased log are flushed; otherwise the inbox stands. Returns the same outcome as
+   * {@link update}.
+   */
+  async resolve(policy: string): Promise<UpdateOutcome> {
+    const session = this.require();
+    const out = JSON.parse(session.resolve(policy)) as MergeOutput;
+    if (out.status === "MERGED") {
+      await this.flush(session.baseVersion());
+    }
+    return { version: session.baseVersion(), ...out };
+  }
+
   /**
    * Sends the pending edits to the server and, on success, confirms the commit locally (spec §7.1): advances the base
    * version, clears the pending log, and flushes the new snapshot. Returns `NOTHING_TO_COMMIT` when the workspace is
@@ -255,13 +275,14 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "record", "update", "commit"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "record", "update", "resolve", "commit"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
- * dispatches to — `open` / `share` / `checkout` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS},
- * run under the per-workspace write lock) plus the `project` / `pending` / `baseVersion` / `hasPending` reads. This is the
- * surface the main thread's `WorkspaceClient` calls; the host drives the async stores + transport behind each verb.
+ * dispatches to — `open` / `share` / `checkout` / `record` / `update` / `resolve` / `commit` (mutating,
+ * {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `conflicts` / `project` /
+ * `pending` / `baseVersion` / `hasPending` reads. This is the surface the main thread's `WorkspaceClient` calls; the host
+ * drives the async stores + transport behind each verb.
  */
 export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
   return {
@@ -272,6 +293,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     checkout: (): Promise<void> => host.checkout(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
+    conflicts: (): unknown => host.conflicts(),
+    resolve: (policy: unknown): Promise<UpdateOutcome> => host.resolve(String(policy)),
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
     project: (): unknown => host.project(),
     pending: (): unknown => host.pending(),

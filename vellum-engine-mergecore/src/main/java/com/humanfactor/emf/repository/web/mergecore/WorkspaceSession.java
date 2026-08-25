@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.web.mergecore;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.model.Project;
@@ -12,6 +13,7 @@ import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import jsinterop.annotations.JsType;
@@ -34,6 +36,13 @@ public final class WorkspaceSession {
 
   private final ProjectSpace projectSpace;
   private final Merger merger = new Merger();
+
+  // The unresolved-conflict inbox (spec §9): when a reconcile ABORTs on a hard conflict, the incoming span, the head it
+  // rebases onto, and the conflict decisions are remembered here so {@link #conflicts} can surface them and
+  // {@link #resolve} can re-merge the *same* span under a resolving policy. Cleared once a reconcile MERGEs.
+  private List<AbstractOperation> pendingIncoming = null;
+  private String pendingHead = null;
+  private List<Decision> lastDecisions = new ArrayList<>();
 
   WorkspaceSession(ProjectSpace projectSpace) {
     this.projectSpace = projectSpace;
@@ -65,9 +74,52 @@ public final class WorkspaceSession {
    * @param headVersion  the server head version the merge rebases onto (used only on {@code MERGED})
    */
   public String applyIncoming(String incomingJson, String policy, String headVersion) {
+    List<AbstractOperation> incoming = WireCodec.decodeOps(Json.parse(incomingJson));
+    return reconcile(incoming, policy, headVersion);
+  }
+
+  /**
+   * The conflict inbox from the last reconcile that ABORTed (spec §9.1), in JSON: an array of decisions, each a cluster
+   * of mutually-conflicting {@code local} vs {@code incoming} operations (WireCodec-encoded). Empty when the last
+   * reconcile merged cleanly or none has run. A UI presents these and the user picks a side; {@link #resolve} applies
+   * the choice as a policy.
+   */
+  public String conflicts() {
+    List<Object> out = new ArrayList<>();
+    for (Decision d : lastDecisions) {
+      out.add(Json.obj(
+          "local", WireCodec.encodeOps(d.localOperations()),
+          "incoming", WireCodec.encodeOps(d.incomingOperations())));
+    }
+    return Json.write(out);
+  }
+
+  /**
+   * Resolves the pending conflicts (spec §9.2) by re-merging the <em>same</em> incoming span (remembered from the
+   * aborted reconcile) against the current local edits under {@code policy} — {@code PreferLocal} keeps the local side,
+   * {@code PreferIncoming} the server side. On a clean merge the workspace rebases onto the remembered head exactly as
+   * {@link #applyIncoming} does, and the inbox clears. A no-op (returns {@code UP_TO_DATE}) when there is nothing to
+   * resolve. Returns the reconcile result in the same merge JSON shape.
+   */
+  public String resolve(String policy) {
+    if (pendingIncoming == null) {
+      return Json.write(Json.obj(
+          "status", "UP_TO_DATE",
+          "decisionCount", 0,
+          "mergedProject", WireCodec.encodeProject(projectSpace.project()),
+          "mergedPending", WireCodec.encodeOps(projectSpace.pendingOperations())));
+    }
+    return reconcile(pendingIncoming, policy, pendingHead);
+  }
+
+  /**
+   * The shared reconcile step (spec §7.2/§9): merge the incoming span against local under the policy, and either rebase
+   * onto {@code headVersion} (on MERGED, clearing the inbox) or remember the span + head + decisions as the conflict
+   * inbox (on ABORTED). Returns the merge result JSON ({@code status, decisionCount, mergedProject, mergedPending}).
+   */
+  private String reconcile(List<AbstractOperation> incoming, String policy, String headVersion) {
     Project workspace = projectSpace.project();
     List<AbstractOperation> local = projectSpace.pendingOperations();
-    List<AbstractOperation> incoming = WireCodec.decodeOps(Json.parse(incomingJson));
     MergeResult result = merger.merge(workspace, local, incoming, MergeCoreBundle.policyFor(policy));
     String out = Json.write(Json.obj(
         "status", result.status().name(),
@@ -80,6 +132,13 @@ public final class WorkspaceSession {
         projectSpace.record(op); // log only — the workspace already holds the merged state
       }
       projectSpace.setBaseVersion(VersionId.of(headVersion));
+      pendingIncoming = null; // inbox cleared — the decisions were auto-resolved, not left pending
+      pendingHead = null;
+      lastDecisions = new ArrayList<>();
+    } else {
+      pendingIncoming = incoming; // remember for resolve()
+      pendingHead = headVersion;
+      lastDecisions = result.decisions(); // the unresolved conflict inbox
     }
     return out;
   }
@@ -146,8 +205,11 @@ public final class WorkspaceSession {
     return projectSpace.hasPendingOperations();
   }
 
-  /** Discards uncommitted edits, restoring the workspace to its base version (spec §5.3). */
+  /** Discards uncommitted edits, restoring the workspace to its base version (spec §5.3), and clears the conflict inbox. */
   public void revert() {
     projectSpace.revert();
+    pendingIncoming = null;
+    pendingHead = null;
+    lastDecisions = new ArrayList<>();
   }
 }

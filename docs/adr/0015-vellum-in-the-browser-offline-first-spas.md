@@ -366,8 +366,8 @@ follows.
   *The 2.3/2.4/2.5 browser stores, the 2.7 runtime (transpiled-engine, workspace-session, store-host, and browser-worker
   adapters), and the 2.8 parity harness bring `@vellum/client` to 120 vitest cases (129 with phase 3's auto-update — all
   green); the two Java fixture
-  generators add 4 more tests over a 12-fixture corpus, replayed through the transpiled engine by four Node harnesses
-  (direct merge, worker-runtime merge, worker-runtime sync loop, async-store loop); the default `mvn` reactor is
+  generators add 4 more tests over a 12-fixture corpus, replayed through the transpiled engine by five Node harnesses
+  (direct merge, worker-runtime merge, worker-runtime sync loop, async-store loop, conflict/resolve inbox); the default `mvn` reactor is
   unaffected by 2.6.*
 - **Phase 3 — consumption layer *and* the auto-update wiring are done.** The browser realtime *transports* landed in phase 1
   (`@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket,
@@ -422,8 +422,13 @@ follows.
   workspace — 10/10 in real Chromium against the live server. **`share` is wired too** (`RepositoryEndpoint.share` +
   `WorkspaceHost.share` — create the project on the server from an initial state, then open it locally, refusing if a
   local copy already exists — + `WorkspaceFacade.share`); the real-browser exercise creates its project through
-  `RepositoryEndpoint.share`. What remains are the verbs that need a *new* server or engine op: `checkoutVersion`
-  (checkout at a past version), and `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
+  `RepositoryEndpoint.share`. **`conflicts` / `resolve` are wired** — the one pair that needed a *new engine verb*: the
+  transpiled `WorkspaceSession` now remembers the incoming span + decisions when a reconcile ABORTs on a hard conflict,
+  so `conflicts()` surfaces the unresolved local-vs-incoming clusters and `resolve(policy)` re-merges that same span
+  under a resolving policy (rebasing on a clean merge), threaded through `WorkspaceHost` and `WorkspaceFacade`. It is
+  proven against the real transpiled engine by `parity/run-parity-conflicts.mjs` (12/12: abort → inbox → resolve →
+  cleared). What remains are the verbs still needing a new server/engine op: `checkoutVersion` (checkout at a past
+  version), and `previewUpdate`/`dir`/`forget`/`list`.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the

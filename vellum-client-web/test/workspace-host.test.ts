@@ -174,6 +174,36 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(log.readHeader()?.baseVersion).toBe("v1");
   });
 
+  it("surfaces the conflict inbox on an aborted update, then resolves it", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    const aborted = await host.update("AbortOnHardConflict");
+    expect(aborted).toMatchObject({ status: "ABORTED", version: "v1" });
+    expect(host.baseVersion()).toBe("v0"); // not rebased
+
+    const inbox = host.conflicts() as Array<{ local: unknown[]; incoming: unknown[] }>;
+    expect(inbox).toEqual([{ local: [{ op: "local" }], incoming: [{ op: "remote" }] }]);
+
+    const resolved = await host.resolve("PreferIncoming");
+    expect(resolved).toMatchObject({ status: "MERGED", version: "v1" });
+    expect(host.baseVersion()).toBe("v1"); // rebased on resolve
+    expect(host.conflicts()).toEqual([]); // inbox cleared
+    // the resolve flushed the new base snapshot + rebased pending log
+    expect(log.readHeader()?.baseVersion).toBe("v1");
+    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ head: "v1", from: { elements: [] } }));
+  });
+
+  it("conflicts is empty and resolve is UP_TO_DATE when nothing is pending", async () => {
+    const { host } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    expect(host.conflicts()).toEqual([]);
+    expect(await host.resolve("PreferLocal")).toMatchObject({ status: "UP_TO_DATE", version: "v0" });
+  });
+
   it("update short-circuits when already at head (no fetch, no flush)", async () => {
     const { host, endpoint } = makeHost();
     await host.open({ elements: [] }, "v0");

@@ -20,6 +20,8 @@ export class FakeBundle implements MergeCoreBundle {
 
 export class FakeSession implements WorkspaceSession {
   private pendingOps: unknown[] = [];
+  private abortedIncoming: unknown[] | null = null;
+  private abortedHead: string | null = null;
   constructor(
     private baseState: unknown,
     private version: string,
@@ -28,14 +30,29 @@ export class FakeSession implements WorkspaceSession {
     this.pendingOps.push(...(JSON.parse(opsJson) as unknown[]));
   }
   applyIncoming(incomingJson: string, policy: string, headVersion: string): string {
-    const incoming = JSON.parse(incomingJson) as unknown[];
+    return this.reconcile(JSON.parse(incomingJson) as unknown[], policy, headVersion);
+  }
+  private reconcile(incoming: unknown[], policy: string, headVersion: string): string {
     if (policy !== "AbortOnHardConflict") {
       this.baseState = { head: headVersion, from: this.baseState }; // stand-in for base + incoming
       this.pendingOps = incoming; // rebased local
       this.version = headVersion;
+      this.abortedIncoming = null;
+      this.abortedHead = null;
       return JSON.stringify({ status: "MERGED", decisionCount: incoming.length, mergedProject: this.project0(), mergedPending: this.pendingOps });
     }
+    this.abortedIncoming = incoming; // remember for resolve()
+    this.abortedHead = headVersion;
     return JSON.stringify({ status: "ABORTED", decisionCount: incoming.length, mergedProject: this.project0(), mergedPending: this.pendingOps });
+  }
+  conflicts(): string {
+    return JSON.stringify(this.abortedIncoming ? [{ local: this.pendingOps, incoming: this.abortedIncoming }] : []);
+  }
+  resolve(policy: string): string {
+    if (this.abortedIncoming === null) {
+      return JSON.stringify({ status: "UP_TO_DATE", decisionCount: 0, mergedProject: this.project0(), mergedPending: this.pendingOps });
+    }
+    return this.reconcile(this.abortedIncoming, policy, this.abortedHead!);
   }
   private project0(): unknown {
     return { base: this.baseState, pending: this.pendingOps };
@@ -64,5 +81,7 @@ export class FakeSession implements WorkspaceSession {
   }
   revert(): void {
     this.pendingOps = [];
+    this.abortedIncoming = null;
+    this.abortedHead = null;
   }
 }

@@ -34,7 +34,7 @@ export type { WorkspaceStore } from "./workspace/store.js";
 export { IndexedDbWorkspaceStore, indexedDbSupported } from "./workspace/indexeddb.js";
 export { WorkspaceClient } from "./runtime/client.js";
 export { WorkspaceFacade, workspaceFacade } from "./runtime/facade.js";
-export type { WorkspaceRpc, SyncOutcome } from "./runtime/facade.js";
+export type { WorkspaceRpc, SyncOutcome, WorkspaceConflict } from "./runtime/facade.js";
 export { serveEngine } from "./runtime/host.js";
 export type { EngineHost, HostOptions } from "./runtime/host.js";
 export { endpointFromWorker, loopback } from "./runtime/protocol.js";

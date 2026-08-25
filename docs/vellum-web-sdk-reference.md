@@ -59,8 +59,8 @@ VellumClient.open(baseUrl)          // open + addServer
 | `commit(localName, message)` | `ws.commit(message)` → drives `endpoint.commit` under the hood | ✅ engine |
 | `update(localName, policy)` | `ws.update(policy)` (fetch changes + merge) | ✅ engine |
 | `sync(localName, message[, policy])` | `ws.sync(message, policy)` (update then commit) | ✅ engine |
-| `resolve(localName, policy)` | `engine.resolve(...)` | ⚙️ engine |
-| `conflicts(localName)` → `ConflictInbox` | `engine.conflicts(...)` | ⚙️ engine |
+| `resolve(localName, policy)` | `ws.resolve(policy)` — re-merge the conflict inbox under a policy | ✅ engine |
+| `conflicts(localName)` → `ConflictInbox` | `ws.conflicts()` — the unresolved local-vs-incoming clusters | ✅ engine |
 | `previewUpdate(localName, policy)` → `MergePreview` | `engine.previewUpdate(...)` | ⚙️ engine |
 | `dir(localName)` → `DirectoryFacade` | `engine.dir(...)` | ⚙️ engine |
 | `forget(localName, purge)` | `engine.forget(...)` (drops the workspace handle + local state) | ⚙️ engine |
@@ -182,6 +182,8 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `update` | `(policy?) => Promise<UpdateOutcome>` | Fetch + reconcile the server's changes; `policy` defaults to `"PreferLocal"`. |
 | `commit` | `(message: string) => Promise<CommitOutcome>` | Send pending edits; `COMMITTED` or `NOTHING_TO_COMMIT`. |
 | `sync` | `(message, policy?) => Promise<SyncOutcome>` | Update-then-commit; stops at `phase: "update"` if the update did not reconcile (conflict/abort). |
+| `conflicts` | `() => Promise<WorkspaceConflict[]>` | The unresolved-conflict inbox from the last aborted `update` — each entry `{ local, incoming }`. |
+| `resolve` | `(policy?) => Promise<UpdateOutcome>` | Re-merge the inbox under `policy` (`PreferLocal` / `PreferIncoming`); rebases on a clean merge. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
 
 The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
@@ -190,7 +192,7 @@ browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWor
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
 Still on the façade's to-do list (⚙️ engine): `checkoutVersion` (checkout at a past version), and
-`resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
+`previewUpdate`/`dir`/`forget`/`list`.
 
 ## `@vellum/react` — hooks (✅ now)
 
