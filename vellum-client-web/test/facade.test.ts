@@ -67,6 +67,17 @@ describe("WorkspaceFacade", () => {
     expect(rpc.calls).toEqual([{ method: "checkout", args: [] }]);
   });
 
+  it("checkoutVersion and forget delegate to the engine verbs", async () => {
+    const rpc = new FakeRpc({ checkoutVersion: { version: "v3" }, forget: undefined });
+    const ws = new WorkspaceFacade(rpc);
+    expect(await ws.checkoutVersion("v3")).toEqual({ version: "v3" });
+    await ws.forget();
+    expect(rpc.calls).toEqual([
+      { method: "checkoutVersion", args: ["v3"] },
+      { method: "forget", args: [] },
+    ]);
+  });
+
   it("share passes the initial state, and the message only when given", async () => {
     const rpc = new FakeRpc({ share: { version: "v1" } });
     const ws = new WorkspaceFacade(rpc);

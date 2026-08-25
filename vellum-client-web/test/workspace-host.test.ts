@@ -36,6 +36,11 @@ class FakeEndpoint implements SyncEndpoint {
     this.checkouts += 1;
     return this.checkoutState;
   }
+  checkoutVersionArgs: string | null = null;
+  async checkoutVersion(_projectId: string, version: string): Promise<{ project: unknown; version: string }> {
+    this.checkoutVersionArgs = version;
+    return { project: { elements: ["old"] }, version };
+  }
   shared: { initial: unknown; log: WireLog } | null = null;
   async share(_projectId: string, _branch: string, initial: unknown, log: WireLog): Promise<{ version: string }> {
     this.shared = { initial, log };
@@ -118,6 +123,42 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(
       JSON.stringify({ elements: ["book"] }),
     );
+  });
+
+  it("checkoutVersion opens the project at a past version", async () => {
+    const { host, endpoint } = makeHost();
+    const out = await host.checkoutVersion("v3");
+    expect(endpoint.checkoutVersionArgs).toBe("v3");
+    expect(out).toEqual({ version: "v3" });
+    expect(host.baseVersion()).toBe("v3");
+    expect(host.project()).toEqual({ base: { elements: ["old"] }, pending: [] });
+  });
+
+  it("checkoutVersion refuses when a workspace already exists locally", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const first = makeHost(store, log);
+    await first.host.open({ elements: [] }, "v0");
+    const second = makeHost(store, log);
+    await expect(second.host.checkoutVersion("v1")).rejects.toThrow(/already exists locally/);
+  });
+
+  it("forget clears the pending log, deletes the snapshot, and drops the session", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const { host } = makeHost(store, log);
+    await host.open({ elements: ["seed"] }, "v0");
+    await host.record([{ op: "edit" }]);
+
+    await host.forget();
+    expect(await store.readSnapshot(store.projectSlot("proj"))).toBeNull(); // snapshot dropped
+    expect(log.readAll()).toEqual([]); // pending log cleared
+    expect(() => host.hasPending()).toThrow(/not opened/); // session dropped
+
+    // a fresh host over the same stores finds nothing local — checkout re-fetches from the server.
+    const reopened = makeHost(store, log);
+    await reopened.host.checkout();
+    expect(reopened.endpoint.checkouts).toBe(1);
   });
 
   it("checkout recovers an existing local workspace instead of re-fetching (no clobber)", async () => {

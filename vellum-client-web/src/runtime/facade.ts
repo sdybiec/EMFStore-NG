@@ -71,6 +71,22 @@ export class WorkspaceFacade {
     return this.rpc.call<void>("checkout");
   }
 
+  /**
+   * Checks out the project at a specific past `version` (`WorkspaceSdk.checkoutVersion`): materializes the state as it
+   * was then and opens the local workspace from it. Fails if a workspace already exists locally.
+   */
+  checkoutVersion(version: string): Promise<{ version: string }> {
+    return this.rpc.call<{ version: string }>("checkoutVersion", version);
+  }
+
+  /**
+   * Drops the project's local workspace (`WorkspaceSdk.forget`): clears the pending log, deletes the snapshot, and
+   * releases the session — no local trace remains. A later {@link checkout} re-fetches it from the server.
+   */
+  forget(): Promise<void> {
+    return this.rpc.call<void>("forget");
+  }
+
   /** Records local edits into the pending log (`WorkspaceSdk.edit` → `ApiChangeRecorder`). */
   edit(ops: unknown[]): Promise<void> {
     return this.rpc.call<void>("record", ops);

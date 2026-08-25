@@ -32,6 +32,8 @@ export { encodeRecord, decodeAll } from "./pending/records.js";
 export { MemoryWorkspaceStore } from "./workspace/store.js";
 export type { WorkspaceStore } from "./workspace/store.js";
 export { IndexedDbWorkspaceStore, indexedDbSupported } from "./workspace/indexeddb.js";
+export { WorkspaceRegistry } from "./workspace/registry.js";
+export type { WorkspaceEntry, RegistryStore } from "./workspace/registry.js";
 export { WorkspaceClient } from "./runtime/client.js";
 export { WorkspaceFacade, workspaceFacade } from "./runtime/facade.js";
 export type { WorkspaceRpc, SyncOutcome, WorkspaceConflict } from "./runtime/facade.js";

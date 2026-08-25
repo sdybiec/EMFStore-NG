@@ -50,10 +50,10 @@ VellumClient.open(baseUrl)          // open + addServer
 | `login(serverId, user, pass, remember)` | `client.login(user, pass)` → session id | ✅ now |
 | `logout(serverId)` | `client.logout()` | ✅ now |
 | `servers()` | — (one server per client) | 🚫 n/a |
-| `list()` | local checked-out handles — engine workspace registry | ⚙️ engine |
+| `list()` | `WorkspaceRegistry.list()` — the local checked-out catalog | ✅ now |
 | `share(serverId, projectId, localName, initial)` | `ws.share(initial, message?)` — creates the project, opens it locally | ✅ engine |
 | `checkout(serverId, projectId, localName)` | `ws.checkout()` — materializes the server's state into a local workspace | ✅ engine |
-| `checkoutVersion(localName, version)` | `engine.checkoutVersion(...)` | ⚙️ engine |
+| `checkoutVersion(localName, version)` | `ws.checkoutVersion(version)` — open a fresh workspace at a past version | ✅ engine |
 | `project(localName)` / `use(localName)` | `ws.open(...)` (recovers/opens the local workspace) | ✅ engine |
 | `edit(localName)` → `ApiChangeRecorder` | `ws.edit(ops)` (records operations into the pending log) | ✅ engine |
 | `commit(localName, message)` | `ws.commit(message)` → drives `endpoint.commit` under the hood | ✅ engine |
@@ -63,7 +63,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `conflicts(localName)` → `ConflictInbox` | `ws.conflicts()` — the unresolved local-vs-incoming clusters | ✅ engine |
 | `previewUpdate(localName, policy)` → `MergePreview` | `ws.previewUpdate(policy)` — dry-run reconcile, no mutation | ✅ engine |
 | `dir(localName)` → `DirectoryFacade` | `engine.dir(...)` | ⚙️ engine |
-| `forget(localName, purge)` | `engine.forget(...)` (drops the workspace handle + local state) | ⚙️ engine |
+| `forget(localName, purge)` | `ws.forget()` (drops the snapshot + pending log + session) | ✅ engine |
 | `export(Path)` / `importBundle(Path, …)` | browser download/upload of a bundle (future) | 🚫 n/a |
 | `close()` | `client.logout()` + close streams + worker teardown | ✅ now |
 | — (browser addition) | `client.readyz()` — server readiness | ✅ now |
@@ -185,6 +185,8 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `sync` | `(message, policy?) => Promise<SyncOutcome>` | Update-then-commit; stops at `phase: "update"` if the update did not reconcile (conflict/abort). |
 | `conflicts` | `() => Promise<WorkspaceConflict[]>` | The unresolved-conflict inbox from the last aborted `update` — each entry `{ local, incoming }`. |
 | `resolve` | `(policy?) => Promise<UpdateOutcome>` | Re-merge the inbox under `policy` (`PreferLocal` / `PreferIncoming`); rebases on a clean merge. |
+| `checkoutVersion` | `(version) => Promise<{ version }>` | Open a fresh local workspace at a past version (fails if one already exists locally). |
+| `forget` | `() => Promise<void>` | Drop the local workspace — snapshot + pending log + session — leaving no local trace. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
 
 The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
@@ -192,8 +194,13 @@ gated by the merge-algebra fixture suite, and exercised in real Chromium against
 browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWorkspaceStore` (snapshots), and
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
-Still on the façade's to-do list (⚙️ engine): `checkoutVersion` (checkout at a past version), and
-`dir`/`forget`/`list` (workspace-registry surfaces).
+**`WorkspaceRegistry`** is the cross-project catalog beside the per-project `WorkspaceFacade` — `WorkspaceSdk.list()`.
+Backed by the `WorkspaceStore` registry blob, it records which projects are checked out locally
+(`register` / `list` / `get` / `remove`, each `{ projectId, branch, baseVersion, name? }`), so an app can render a
+"your projects" view and, with `WorkspaceFacade.forget()`, drop one completely.
+
+Still on the façade's to-do list (⚙️ engine): `dir(localName) → DirectoryFacade` — a containment-tree view over one
+project's structure (a read/query surface, distinct from the write path).
 
 ## `@vellum/react` — hooks (✅ now)
 

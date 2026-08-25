@@ -49,6 +49,8 @@ export interface SyncEndpoint {
   getChanges(projectId: string, from: string, to: string): Promise<unknown>;
   /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
   checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
+  /** Materializes the full project state at a specific past `version` — `{ project, version }`. */
+  checkoutVersion(projectId: string, version: string): Promise<{ project: unknown; version: string }>;
   /** Creates a new project from an initial state — returns its first `{ version }`. */
   share(projectId: string, branch: string, initial: unknown, log: WireLog): Promise<{ version: string }>;
   commit(
@@ -168,6 +170,32 @@ export class WorkspaceHost {
     }
     const result = await this.deps.endpoint.checkout(this.deps.projectId, this.branch);
     await this.open(result.project, result.version);
+  }
+
+  /**
+   * Checks out the project at a specific past `version` (`WorkspaceSdk.checkoutVersion`): materializes the state as it
+   * was at that version and opens the local workspace from it. Refuses if a workspace already exists locally (forget it
+   * first) — a browser slot holds one version of a project. Returns the version opened.
+   */
+  async checkoutVersion(version: string): Promise<{ version: string }> {
+    if (this.session) throw new Error(`workspace ${this.deps.projectId} is already open — forget it before checking out another version`);
+    if (await this.deps.store.readSnapshot(this.slot)) {
+      throw new Error(`project ${this.deps.projectId} already exists locally — forget it before checking out version ${version}`);
+    }
+    const result = await this.deps.endpoint.checkoutVersion(this.deps.projectId, version);
+    await this.open(result.project, result.version);
+    return { version: result.version };
+  }
+
+  /**
+   * Drops the project's local workspace (`WorkspaceSdk.forget`): clears the durable pending log, deletes the base-state
+   * snapshot, and releases the in-memory session — leaving no local trace. A subsequent {@link checkout} re-fetches it
+   * fresh from the server. Idempotent.
+   */
+  async forget(): Promise<void> {
+    this.deps.pendingLog.clear();
+    await this.deps.store.deleteProject(this.slot);
+    this.session = null;
   }
 
   /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
@@ -308,12 +336,12 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "record", "update", "resolve", "commit"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "forget"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
- * dispatches to — `open` / `share` / `checkout` / `record` / `update` / `resolve` / `commit` (mutating,
- * {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `previewUpdate` /
+ * dispatches to — `open` / `share` / `checkout` / `checkoutVersion` / `record` / `update` / `resolve` / `commit` /
+ * `forget` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `previewUpdate` /
  * `conflicts` / `project` / `pending` / `baseVersion` / `hasPending` reads (`previewUpdate` fetches but never mutates,
  * so it stays lock-free). This is the surface the main thread's `WorkspaceClient` calls; the host drives the async
  * stores + transport behind each verb.
@@ -325,6 +353,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     share: (initial: unknown, message?: unknown): Promise<{ version: string }> =>
       host.share(initial, message === undefined ? undefined : String(message)),
     checkout: (): Promise<void> => host.checkout(),
+    checkoutVersion: (version: unknown): Promise<{ version: string }> => host.checkoutVersion(String(version)),
+    forget: (): Promise<void> => host.forget(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
     previewUpdate: (policy: unknown): Promise<PreviewOutcome> => host.previewUpdate(String(policy)),

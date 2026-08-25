@@ -116,6 +116,16 @@ export class RepositoryEndpoint {
     return this.transport.request<CheckoutResult>("GET", `/projects/${seg(projectId)}/checkout`, { query: { branch } });
   }
 
+  /**
+   * Materializes the project's state at a specific past `version` (`GET /projects/{id}/checkoutVersion`): the full
+   * `WireCodec` project as it was at that version. Like {@link checkout} but pinned to a version rather than head.
+   */
+  async checkoutVersion(projectId: string, version: string): Promise<CheckoutResult> {
+    return this.transport.request<CheckoutResult>("GET", `/projects/${seg(projectId)}/checkoutVersion`, {
+      query: { version },
+    });
+  }
+
   /** The current head version id of `branch` (`GET /projects/{id}/head`). */
   async headOf(projectId: string, branch: string): Promise<string> {
     const resp = await this.transport.request<{ version: string }>("GET", `/projects/${seg(projectId)}/head`, {
