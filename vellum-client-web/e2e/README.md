@@ -29,7 +29,7 @@ mvn -pl repository-dist -am package                                   # the stan
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
-npm test        # → "real-browser live-server exercise: 10/10 checks pass ✓"
+npm test        # → "real-browser live-server exercise: 12/12 checks pass ✓"
 ```
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing

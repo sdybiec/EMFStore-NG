@@ -11,7 +11,9 @@ import { connectMergeCoreWorker, workspaceFacade, VellumTransport, RepositoryEnd
  *
  * The workspace is opened with **`checkout`** (not a hand-fed base): the engine fetches the server's materialized state
  * via `GET /projects/{id}/checkout`, so the whole loop — checkout → edit → commit → update, and a checkout-recover
- * across a worker restart — runs against the live server with the browser never being handed the base out of band.
+ * across a worker restart — runs against the live server with the browser never being handed the base out of band. A
+ * final step forces the **NDJSON streaming-commit** path (`POST /commit-stream`) against the live server, proving it
+ * accepts the browser's raw newline-delimited commit body (the one thing a fake-fetch unit test cannot).
  */
 
 const BASE = {
@@ -64,7 +66,8 @@ async function get(url: string, session: string): Promise<any> {
   const { sessionId } = await post(cfg.serverUrl + "/login", { username: cfg.username, password: cfg.password });
   const transport = new VellumTransport({ baseUrl: cfg.serverUrl });
   transport.setSession(sessionId);
-  const share = await new RepositoryEndpoint(transport).share(cfg.projectId, cfg.branch, BASE, {
+  const endpoint = new RepositoryEndpoint(transport);
+  const share = await endpoint.share(cfg.projectId, cfg.branch, BASE, {
     author: "e2e",
     timestamp: null,
     message: "init",
@@ -105,5 +108,29 @@ async function get(url: string, session: string): Promise<any> {
   const projectAfter = await ws2.project();
   worker2.terminate();
 
-  return { baseVersion, checkoutVersion, checkoutProject, commit, head, update, pendingBefore, pendingAfter, baseAfter, projectAfter };
+  // 5. Belt-and-braces: force the NDJSON streaming-commit path against the LIVE server. `commitStream` POSTs
+  //    `/commit-stream` with a header line then one operation per line (Content-Type application/x-ndjson) — the exact
+  //    body the desktop client streams — so this proves the real server accepts the browser's raw NDJSON commit, which
+  //    a fake-fetch unit test cannot. It commits onto the head the worker's buffered commit produced (title "edited").
+  const streamedOp = {
+    op: "attribute",
+    element: "book",
+    feature: "title",
+    oldValue: { k: "s", v: "edited" },
+    newValue: { k: "s", v: "streamed" },
+  };
+  const streamCommit = await endpoint.commitStream(
+    cfg.projectId,
+    cfg.branch,
+    head.version,
+    [streamedOp],
+    { author: "e2e", timestamp: null, message: "streamed commit" },
+    { forceStream: true },
+  );
+  const headAfterStream = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
+
+  return {
+    baseVersion, checkoutVersion, checkoutProject, commit, head, update,
+    pendingBefore, pendingAfter, baseAfter, projectAfter, streamCommit, headAfterStream,
+  };
 };

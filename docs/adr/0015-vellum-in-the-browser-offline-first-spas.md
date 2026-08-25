@@ -5,7 +5,8 @@
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
   layer** (19/19), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
   IndexedDB, **sharing + checking out** from a live Vellum server (creating a project, then materializing its state),
-  committing to it, and recovering across a worker restart (10/10); phase 5's native-packaging
+  committing to it (buffered **and** a forced NDJSON `commit-stream` the server accepts), and recovering across a worker
+  restart (12/12); phase 5's native-packaging
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
   JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout — and
   the **signed macOS/Windows builds are wired** as a per-OS CI workflow with signing/notarization driven by secrets, so
@@ -219,7 +220,7 @@ each behind the main↔worker RPC under the per-workspace write lock, with crash
 `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. That loop is now **exercised in real
 Chromium against a live Vellum server** (`vellum-client-web/e2e/`): the transpiled `WorkspaceHost` runs in a real Web
 Worker over the real OPFS + IndexedDB stores, commits to the live server (the byte-identical `WireCodec` envelope the
-server accepts), and recovers its uncommitted work across a worker restart — 10/10 checks (and the exercise caught two
+server accepts), and recovers its uncommitted work across a worker restart — 12/12 checks (and the exercise caught two
 worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). For phase 5, **the
 native-packaging toolchain has now been run on Linux**: `electron-builder` produces an AppImage + `.deb` that bundle a
 trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resources/{jre,server,ui}`, and the bundled
@@ -262,7 +263,7 @@ follows.
   loop is now **exercised in real Chromium against a live Vellum server** (`vellum-client-web/e2e/run-live-loop.mjs`):
   the transpiled `WorkspaceHost` runs in a real Web Worker over the real OPFS pending log + IndexedDB snapshot store +
   `fetch` transport, `login`s and `share`s a project, commits an offline edit the live server accepts (head advances to
-  the committed version), and recovers an uncommitted edit across a worker restart — 10/10 checks. Standing up the real
+  the committed version), and recovers an uncommitted edit across a worker restart — 12/12 checks. Standing up the real
   loop caught two worker-only bugs the in-memory Node harnesses could not, now fixed: `VellumTransport` called the
   global `fetch` unbound (a `WorkerGlobalScope` rejects that as *"Illegal invocation"*), and `defaultWorkerEnv` did not
   set Closure's `CLOSURE_EVAL_PREFILTER` before `importScripts`. Nothing in phase 2 remains.
@@ -362,7 +363,7 @@ follows.
     merge/sync core in the worker, over OPFS/IndexedDB persistence, against the live server. And it is **verified in a
     real browser against a live server**: `vellum-client-web/e2e/run-live-loop.mjs` drives real Chromium through this
     worker entry over real OPFS + IndexedDB, committing to the standalone `vellum-server` and recovering an uncommitted
-    edit across a worker restart — 10/10 checks (the exercise the Node harnesses cannot do). Standing up that real loop
+    edit across a worker restart — 12/12 checks (the exercise the Node harnesses cannot do). Standing up that real loop
     caught two worker-only bugs now fixed in `@vellum/client` (an unbound global `fetch` a `WorkerGlobalScope` rejects,
     and a missing `CLOSURE_EVAL_PREFILTER` the goog bootstrap needs before `importScripts`).
   - **2.8 — corpus + harness done (the parity gate).** The golden fixtures under `vellum-client-web/parity/merge/` are
@@ -452,7 +453,7 @@ follows.
   (fetch-then-open, or recover the local copy without clobbering pending edits) + `WorkspaceFacade.checkout` complete the
   fresh-open path with no server change. It is **proven live**: the real-browser exercise now opens the workspace with
   `checkout` (the engine is never handed the base) and, on the worker restart, `checkout` *recovers* the local
-  workspace — 10/10 in real Chromium against the live server. **`share` is wired too** (`RepositoryEndpoint.share` +
+  workspace — 12/12 in real Chromium against the live server. **`share` is wired too** (`RepositoryEndpoint.share` +
   `WorkspaceHost.share` — create the project on the server from an initial state, then open it locally, refusing if a
   local copy already exists — + `WorkspaceFacade.share`); the real-browser exercise creates its project through
   `RepositoryEndpoint.share`. **`conflicts` / `resolve` are wired** — the one pair that needed a *new engine verb*: the
@@ -517,7 +518,7 @@ rather than one leap. **All six slices are done.** Slice 4's language wall is cl
 is complete — the real core transpiles Java 17 through the KIE plugin (finding below) and links under Closure `ADVANCED`;
 slice 5's Web-Worker runtime is filled by the transpiled engine (the `mergecore.worker.ts` entry over the real
 OPFS/IndexedDB stores); and **slice 6's merge-algebra parity gate is green through every runtime layer** (19/19), with
-the whole loop additionally exercised in real Chromium against a live server (10/10). Slice by slice:
+the whole loop additionally exercised in real Chromium against a live server (12/12). Slice by slice:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
@@ -548,7 +549,8 @@ the whole loop additionally exercised in real Chromium against a live server (10
    full stack for free: `WorkspaceHost.commit` passes the engine's change package to `endpoint.commit`, which routes by
    the operation count. (A new `VellumTransport.requestRaw` sends the pre-encoded NDJSON body reusing the same
    session/correlation/idempotency headers + typed-error mapping.) 5 endpoint tests (auto-route by size, exact NDJSON
-   body, `forceStream`, opaque-package fallback, 409→`ConflictError`) green.
+   body, `forceStream`, opaque-package fallback, 409→`ConflictError`) green, and the real-browser live-server exercise
+   now forces one `commit-stream` against the running server (a proof a fake `fetch` cannot give).
 4. **Toolchain. (done via exit (a); the bounded emulation port is complete in `vellum-engine-mergecore`, 2.6)** The `vellum-engine-web` module is **scaffolded**: its
    pom configures the transpile of `repository-core` + the browser-relevant subset of
    `repository-client`/`repository-clientkit` + `repository-clientkit-jsonld` (excluding `server/*`/`net/*`/`realtime/*`),
@@ -635,8 +637,9 @@ the whole loop additionally exercised in real Chromium against a live server (10
    (`run-parity-session`), and the store-backed host with its `WireCodec` commit envelope and crash-recovery reopen
    (`run-parity-store`) — all 19/19. And the whole loop is additionally exercised in **real Chromium against a live
    server** (`vellum-client-web/e2e/run-live-loop.mjs`): the transpiled engine in a real Web Worker over real OPFS +
-   IndexedDB commits to the standalone `vellum-server` and recovers an uncommitted edit across a worker restart — 10/10
-   checks, the one proof the Node harnesses cannot give. The corpus was **broadened from 12 to 19** with the hard cases
+   IndexedDB commits to the standalone `vellum-server` (buffered **and** a forced NDJSON `commit-stream` the live server
+   accepts) and recovers an uncommitted edit across a worker restart — 12/12 checks, the one proof the Node harnesses
+   cannot give. The corpus was **broadened from 12 to 19** with the hard cases
    the recon/torture work surfaced: concurrent double-delete convergence, delete-vs-reference across all three policy
    arms (abort / prefer-local / prefer-incoming), an idempotent concurrent edit that must *not* hard-conflict, plus the
    two op families that previously had **no parity coverage** — `MultiAttributeOperation` (multi-valued attribute:

@@ -173,6 +173,8 @@ try {
     ["checkout-recover preserved the uncommitted edit across the restart", eq(result.pendingAfter, result.pendingBefore) && Array.isArray(result.pendingAfter) && result.pendingAfter.length === 1],
     ["recovered base == the committed version", result.baseAfter === result.commit?.version],
     ["recovered working state has the uncommitted edit", JSON.stringify(result.projectAfter).includes("uncommitted")],
+    ["forced NDJSON streaming commit (POST /commit-stream) accepted by the live server", typeof result.streamCommit?.version === "string" && result.streamCommit.version.length > 0 && result.streamCommit.version !== result.head?.version],
+    ["streaming commit advanced the live server head", result.headAfterStream?.version === result.streamCommit?.version],
   ];
   console.log("\n=== assertions ===");
   for (const [name, ok] of checks) {
@@ -182,9 +184,10 @@ try {
   if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
   console.log(
     exitCode === 0
-      ? "\nreal-browser live-server exercise: 10/10 checks pass — the transpiled engine ran in Chromium over real\n" +
-          "OPFS + IndexedDB, shared + checked out from the live Vellum server, committed to it, and recovered its\n" +
-          "uncommitted work across a restart (checkout-recover, no clobber) ✓"
+      ? "\nreal-browser live-server exercise: 12/12 checks pass — the transpiled engine ran in Chromium over real\n" +
+          "OPFS + IndexedDB, shared + checked out from the live Vellum server, committed to it (buffered), recovered its\n" +
+          "uncommitted work across a restart (checkout-recover, no clobber), and streamed an NDJSON commit the live\n" +
+          "server accepted ✓"
       : "\nFAILED",
   );
 } catch (e) {
