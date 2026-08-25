@@ -46,7 +46,21 @@ class FakeEndpoint implements SyncEndpoint {
     this.shared = { initial, log };
     return { version: "v1" };
   }
-  async commit(_projectId: string, branch: string, expectedBase: string, changePackage: ChangePackageBody, log: WireLog): Promise<{ version: string; branch: string; sequence: number }> {
+  keys: Array<string | undefined> = [];
+  failNext = 0; // throw a stale-base-like rejection on the next N commits (the ack never records anything server-side)
+  async commit(
+    _projectId: string,
+    branch: string,
+    expectedBase: string,
+    changePackage: ChangePackageBody,
+    log: WireLog,
+    options?: { idempotencyKey?: string },
+  ): Promise<{ version: string; branch: string; sequence: number }> {
+    this.keys.push(options?.idempotencyKey);
+    if (this.failNext > 0) {
+      this.failNext -= 1;
+      throw new Error("stale base");
+    }
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
   }
@@ -70,9 +84,15 @@ class SerializingLocks implements LockManagerLike {
   }
 }
 
-function makeHost(store = new MemoryWorkspaceStore(), log = new MemoryPendingLogStore(), endpoint = new FakeEndpoint()) {
-  const host = new WorkspaceHost({ bundle: new FakeBundle(), store, pendingLog: log, endpoint, projectId: "proj" });
+function makeHost(store = new MemoryWorkspaceStore(), log = new MemoryPendingLogStore(), endpoint = new FakeEndpoint(), newCommitToken?: () => string) {
+  const host = new WorkspaceHost({ bundle: new FakeBundle(), store, pendingLog: log, endpoint, projectId: "proj", ...(newCommitToken ? { newCommitToken } : {}) });
   return { host, store, log, endpoint };
+}
+
+/** A deterministic token minter for the idempotency-token lifecycle tests: tok-1, tok-2, … */
+function tokenSequence() {
+  let n = 0;
+  return () => `tok-${++n}`;
 }
 
 describe("WorkspaceHost — async stores around the session", () => {
@@ -306,6 +326,71 @@ describe("WorkspaceHost — async stores around the session", () => {
     await host.open({ elements: [] }, "v0");
     expect(await host.commit("x")).toEqual({ status: "NOTHING_TO_COMMIT", version: "v0" });
     expect(endpoint.committed).toBeNull();
+  });
+});
+
+describe("WorkspaceHost — commit idempotency token (spec §14.3)", () => {
+  it("mints a token, persists it write-ahead, sends it as the idempotency key, and clears it on success", async () => {
+    const { host, log, endpoint } = makeHost(undefined, undefined, undefined, tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "a" }]);
+    await host.commit("m");
+    expect(endpoint.keys).toEqual(["tok-1"]); // the durable token rode along as X-Idempotency-Key
+    expect(log.readHeader()?.commitToken).toBeNull(); // cleared on the confirmed commit
+  });
+
+  it("reuses the SAME token across a rejected retry (the server never recorded a rejected commit)", async () => {
+    const { host, endpoint } = makeHost(undefined, undefined, undefined, tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "a" }]);
+    endpoint.failNext = 1;
+    await expect(host.commit("m")).rejects.toThrow("stale base"); // first attempt fails — token kept
+    await host.commit("m"); // retry
+    expect(endpoint.keys).toEqual(["tok-1", "tok-1"]); // exactly-once: the retry dedups to the same key
+  });
+
+  it("mints a FRESH token for the next batch after a confirmed commit", async () => {
+    const { host, endpoint } = makeHost(undefined, undefined, undefined, tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "a" }]);
+    await host.commit("first");
+    await host.record([{ op: "b" }]);
+    await host.commit("second");
+    expect(endpoint.keys).toEqual(["tok-1", "tok-2"]);
+  });
+
+  it("recovers the durable token across a restart and reuses it (no re-mint)", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const first = makeHost(store, log, new FakeEndpoint(), tokenSequence());
+    await first.host.open({ elements: [] }, "v0");
+    await first.host.record([{ op: "a" }]);
+    first.endpoint.failNext = 1;
+    await expect(first.host.commit("m")).rejects.toThrow(); // token tok-1 is now durable in the header
+    expect(log.readHeader()?.commitToken).toBe("tok-1");
+
+    // A fresh host over the SAME durable stores (a reload after the lost ack) must reuse the recovered token, not mint.
+    const second = makeHost(store, log, new FakeEndpoint(), () => "tok-FRESH");
+    await second.host.open();
+    await second.host.commit("m");
+    expect(second.endpoint.keys).toEqual(["tok-1"]); // the recovered token, NOT "tok-FRESH"
+  });
+
+  it("normalizes away a lingering token over empty pending on recovery (crash between clearing pending and token)", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const first = makeHost(store, log, new FakeEndpoint(), tokenSequence());
+    await first.host.open({ elements: [] }, "v0");
+    await first.host.record([{ op: "a" }]);
+    await first.host.commit("m"); // pending cleared, token cleared, snapshot persisted
+    // Simulate a crash between clearing the pending log and clearing the token: an empty log with a lingering token.
+    log.writeHeader({ projectId: "proj", baseVersion: "v2", commitToken: "stale" });
+
+    const second = makeHost(store, log, new FakeEndpoint(), () => "tok-FRESH");
+    await second.host.open(); // empty pending + a token → normalize the token to null
+    await second.host.record([{ op: "b" }]);
+    await second.host.commit("m");
+    expect(second.endpoint.keys).toEqual(["tok-FRESH"]); // a fresh token, not the stale "stale"
   });
 });
 

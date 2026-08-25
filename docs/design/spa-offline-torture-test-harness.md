@@ -354,9 +354,12 @@ Still deferred: *racing* the two live tabs' commits with a mid-commit reload (ra
 handshake WB check C asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
 mid-commit; its failures shrink back deterministically in Tier WA via the replay + shrink path above.
 
-**Known gap surfaced by the mid-commit scenario:** full **exactly-once** commit recovery for *non-idempotent* ops (a
-non-unique multi-valued add re-committed after an ack-loss) needs the client idempotency token (`CommitToken`, spec
-§14.3), which exists at the in-process `RepositoryService` level but is **not yet plumbed through the HTTP transport, the
-standalone server, or the browser client** (the WorkspaceHost sends `commitToken: null`). The mid-commit-crash scenario
-is idempotent today only for the *no-op-elidable* cases the merge normalizer handles (the fix above); closing the general
-case is a server-protocol + client change tracked separately.
+**Exactly-once commit recovery — now wired end-to-end.** The mid-commit scenario originally surfaced a gap: full
+exactly-once recovery for *non-idempotent* ops (a non-unique multi-valued add re-committed after an ack-loss) needs the
+client idempotency token (`CommitToken`, spec §14.3). The server-side dedup (`RepositoryService` +
+`InMemoryCommitTokenStore`) and the HTTP `X-Idempotency-Key` header were already in place; the **browser `WorkspaceHost`**
+was the only unwired client (it sent `commitToken: null`). It now mints a durable token per commit batch — write-ahead in
+the pending-log header, reused across retries and restarts, cleared on a confirmed commit, normalized away when a lingering
+token survives over empty pending — mirroring the desktop `ProjectSpace` / `SynchronizationController`. The live E2E
+(`run-live-loop.mjs`) proves it against the real server: a retry with the same key de-duplicates to the same version
+without advancing the head. So exactly-once now holds for *all* op types, not just the no-op-elidable ones.

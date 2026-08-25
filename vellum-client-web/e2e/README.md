@@ -21,9 +21,11 @@ real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-tort
    `fetch` `RepositoryEndpoint` — **`checkout` from the live server** (materialize its state; the engine is *not* handed
    the base) → `edit` → **commit to the live server** → `update`, then a worker restart where `checkout` **recovers**
    the local workspace;
-5. asserts 10 checks: `share` created the project; `checkout` materialized the shared version + the server's state; the
-   commit is accepted and advances the server head; `update` is up-to-date; and an *uncommitted* edit survives the
-   worker restart over the same OPFS + IndexedDB (checkout-recover, no clobber), with the base version persisted.
+5. asserts 15 checks: `share` created the project; `checkout` materialized the shared version + the server's state; the
+   commit is accepted and advances the server head; `update` is up-to-date; an *uncommitted* edit survives the worker
+   restart over the same OPFS + IndexedDB (checkout-recover, no clobber), with the base version persisted; an NDJSON
+   streaming commit is accepted; and a commit retried with the same `X-Idempotency-Key` de-duplicates to the same
+   version without advancing the head (exactly-once, spec §14.3).
 
 ## Run
 
@@ -33,7 +35,7 @@ mvn -pl repository-dist -am package                                   # the stan
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
-npm test               # → "real-browser live-server exercise: 12/12 checks pass ✓"
+npm test               # → "real-browser live-server exercise: 15/15 checks pass ✓"
 node run-wb.mjs        # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
 node run-wb.mjs --soak # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
 node run-wc.mjs        # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
@@ -92,12 +94,14 @@ hold/refuse/release handshake WB check C asserts) — an inherently non-determin
 terminate the worker precisely mid-commit-RPC) whose failures shrink back deterministically in Tier WA via the captured
 seed + plan.
 
-**Known gap (not a tier):** full **exactly-once commit recovery** for *non-idempotent* operations (e.g. a non-unique
-multi-valued add re-committed after a mid-commit ack-loss) needs the client idempotency token (`CommitToken`, spec §14.3)
-— which exists at the in-process `RepositoryService` level but is **not yet plumbed through the HTTP transport, the
-standalone server, or the browser client** (the WorkspaceHost sends `commitToken: null`). Tier WA's mid-commit-crash
-scenario is idempotent today only because the merge normalizer elides the *no-op-elidable* cases; closing the general
-case is a server-protocol + client change tracked separately.
+**Exactly-once commit recovery (now wired end-to-end).** `run-live-loop.mjs` proves the idempotency-token path against
+the live server (spec §14.3): a commit retried with the same `X-Idempotency-Key` returns the already-committed version
+and does **not** advance the head — so a commit whose ack was lost is de-duplicated, exactly-once, even for
+*non-idempotent* operations that merge-elision cannot handle. The server-side dedup (`RepositoryService` +
+`InMemoryCommitTokenStore`) and the HTTP header were already in place; the browser **`WorkspaceHost`** now mints a
+durable token per commit batch (write-ahead in the pending-log header), reuses it across retries and restarts, and
+clears it on a confirmed commit — mirroring the desktop `ProjectSpace` / `SynchronizationController` lifecycle. Its
+five-part token lifecycle is unit-tested in `test/workspace-host.test.ts`.
 
 ## What it caught
 

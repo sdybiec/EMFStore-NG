@@ -50,6 +50,9 @@ const checks = [
   ["recovered working state has the uncommitted edit", JSON.stringify(result.projectAfter).includes("uncommitted")],
   ["forced NDJSON streaming commit (POST /commit-stream) accepted by the live server", typeof result.streamCommit?.version === "string" && result.streamCommit.version.length > 0 && result.streamCommit.version !== result.head?.version],
   ["streaming commit advanced the live server head", result.headAfterStream?.version === result.streamCommit?.version],
+  ["idempotent commit (X-Idempotency-Key) created a new version the first time", typeof result.idem1?.version === "string" && result.idem1.version !== result.headAfterStream?.version && result.headAfterIdem1?.version === result.idem1?.version],
+  ["retry with the SAME idempotency key returned the SAME version (server de-duplicated, spec §14.3)", result.idem2?.version === result.idem1?.version],
+  ["the duplicate commit did NOT advance the live server head (exactly-once)", result.headAfterIdem2?.version === result.idem1?.version],
 ];
 console.log("\n=== assertions ===");
 let exitCode = 0;
@@ -60,10 +63,11 @@ for (const [name, ok] of checks) {
 if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
 console.log(
   exitCode === 0
-    ? "\nreal-browser live-server exercise: 12/12 checks pass — the transpiled engine ran in Chromium over real\n" +
+    ? `\nreal-browser live-server exercise: ${checks.length}/${checks.length} checks pass — the transpiled engine ran in Chromium over real\n` +
         "OPFS + IndexedDB, shared + checked out from the live Vellum server, committed to it (buffered), recovered its\n" +
-        "uncommitted work across a restart (checkout-recover, no clobber), and streamed an NDJSON commit the live\n" +
-        "server accepted ✓"
+        "uncommitted work across a restart (checkout-recover, no clobber), streamed an NDJSON commit the live server\n" +
+        "accepted, and proved exactly-once commit recovery — a retry with the same X-Idempotency-Key de-duplicated to\n" +
+        "the same version (spec §14.3) ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);

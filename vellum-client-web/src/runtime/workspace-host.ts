@@ -59,6 +59,10 @@ export interface SyncEndpoint {
     expectedBase: string,
     changePackage: ChangePackageBody,
     log: WireLog,
+    /** A durable idempotency token (`X-Idempotency-Key`, spec §14.3): a retry carrying the same key is de-duplicated
+     *  server-side, so a commit whose acknowledgement was lost returns the already-committed version instead of a
+     *  duplicate. `RepositoryEndpoint.commit` reads `options.idempotencyKey`. */
+    options?: { idempotencyKey?: string },
   ): Promise<CommitReceipt>;
 }
 
@@ -91,6 +95,8 @@ export interface WorkspaceHostDeps {
   pendingLog: PendingLogStore;
   endpoint: SyncEndpoint;
   projectId: string;
+  /** Mints an opaque idempotency token for a commit batch; defaults to `crypto.randomUUID()`. Injectable for tests. */
+  newCommitToken?: () => string;
   /** Defaults to `"main"`. */
   branch?: string;
   /** Commit-log author identity; defaults to `"browser"`. */
@@ -104,12 +110,17 @@ export class WorkspaceHost {
   private readonly branch: string;
   private readonly author: string;
   private readonly slot: string;
+  private readonly mintToken: () => string;
   private session: WorkspaceSession | null = null;
+  /** The durable idempotency token for the current uncommitted batch (spec §14.3), or `null` when none is in flight —
+   *  created write-ahead on the first commit attempt, reused across retries + restarts, cleared on a confirmed commit. */
+  private commitToken: string | null = null;
 
   constructor(private readonly deps: WorkspaceHostDeps) {
     this.branch = deps.branch ?? "main";
     this.author = deps.author ?? "browser";
     this.slot = deps.store.projectSlot(deps.projectId);
+    this.mintToken = deps.newCommitToken ?? (() => (globalThis as { crypto: { randomUUID(): string } }).crypto.randomUUID());
   }
 
   /**
@@ -129,6 +140,10 @@ export class WorkspaceHost {
         const ops = records.map((r) => JSON.parse(decoder.decode(r)) as unknown);
         session.recordAll(JSON.stringify(ops)); // replay: apply + re-log onto the base snapshot
       }
+      // Recover the in-flight idempotency token — but normalize away a lingering token over *empty* pending: that is a
+      // crash between clearing the pending log and clearing the token on a confirmed commit, and reusing it for the next
+      // batch would have that batch deduped to the already-committed version (mirrors the desktop `ProjectSpace.restore`).
+      this.commitToken = records.length === 0 ? null : (header?.commitToken ?? null);
       this.session = session;
     } else {
       if (initialBase === undefined) {
@@ -196,6 +211,7 @@ export class WorkspaceHost {
     this.deps.pendingLog.clear();
     await this.deps.store.deleteProject(this.slot);
     this.session = null;
+    this.commitToken = null;
   }
 
   /** Records local edits: applies + logs them in the engine, then appends each durably to the pending log. */
@@ -282,16 +298,37 @@ export class WorkspaceHost {
     }
     // The engine builds the exact WireCodec envelope (canonized ops + log); the top-level `log` mirrors its logMessage.
     const changePackage = JSON.parse(session.changePackageJson(this.author, message)) as ChangePackageBody;
+    // A durable idempotency token for this batch (spec §14.3), created write-ahead (persisted before the RPC) and reused
+    // across retries — even after a crash/restart — so a commit whose ack was lost is de-duplicated by the server rather
+    // than appended twice. On a thrown rejection (stale base) the token is *kept*: the server never recorded it, so the
+    // post-`update` retry reuses it safely (it commits fresh, or dedups if that ack is then lost).
+    const idempotencyKey = this.currentCommitToken(base);
     const receipt = await this.deps.endpoint.commit(
       this.deps.projectId,
       this.branch,
       base,
       changePackage,
       changePackage.logMessage,
+      { idempotencyKey },
     );
     session.markCommitted(receipt.version);
+    // Confirmed: drop the token (a fresh batch mints a new one), then flush the advanced snapshot + cleared pending log.
+    this.commitToken = null;
     await this.flush(receipt.version);
     return { status: "COMMITTED", version: receipt.version };
+  }
+
+  /**
+   * The durable idempotency token for the current pending batch, minting + write-ahead-persisting one on first use so it
+   * is durable before the commit RPC (spec §14.3). Reused across retries and restarts; {@link commit} clears it on a
+   * confirmed commit, so the next batch gets a fresh token.
+   */
+  private currentCommitToken(baseVersion: string): string {
+    if (this.commitToken === null) {
+      this.commitToken = this.mintToken();
+      this.deps.pendingLog.writeHeader(this.header(baseVersion)); // write-ahead: durable before the RPC
+    }
+    return this.commitToken;
   }
 
   /** The current working project (base snapshot + pending applied), as a structured value. */
@@ -326,7 +363,7 @@ export class WorkspaceHost {
   }
 
   private header(baseVersion: string): PendingLogHeader {
-    return { projectId: this.deps.projectId, baseVersion, commitToken: null };
+    return { projectId: this.deps.projectId, baseVersion, commitToken: this.commitToken };
   }
 
   private require(): WorkspaceSession {

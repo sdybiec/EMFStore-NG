@@ -129,8 +129,25 @@ async function get(url: string, session: string): Promise<any> {
   );
   const headAfterStream = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
 
+  // 6. Idempotency (spec §14.3): a commit retried with the SAME `X-Idempotency-Key` returns the already-committed
+  //    version instead of appending a duplicate — proving the token plumbing end-to-end against the LIVE server. The
+  //    retry carries the same (now-stale) base on purpose: the server checks the token BEFORE the base, so the duplicate
+  //    is de-duplicated rather than rejected as stale.
+  const idemKey = "e2e-idem-" + headAfterStream.version;
+  const idemBase = headAfterStream.version;
+  const idemLog = { author: "e2e", timestamp: null, message: "idempotent commit" };
+  const idemPackage = {
+    operations: [{ op: "attribute", element: "book", feature: "title", oldValue: { k: "s", v: "streamed" }, newValue: { k: "s", v: "idempotent" } }],
+    logMessage: idemLog,
+  };
+  const idem1 = await endpoint.commit(cfg.projectId, cfg.branch, idemBase, idemPackage, idemLog, { idempotencyKey: idemKey });
+  const headAfterIdem1 = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
+  const idem2 = await endpoint.commit(cfg.projectId, cfg.branch, idemBase, idemPackage, idemLog, { idempotencyKey: idemKey });
+  const headAfterIdem2 = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
+
   return {
     baseVersion, checkoutVersion, checkoutProject, commit, head, update,
     pendingBefore, pendingAfter, baseAfter, projectAfter, streamCommit, headAfterStream,
+    idem1, idem2, headAfterIdem1, headAfterIdem2,
   };
 };
