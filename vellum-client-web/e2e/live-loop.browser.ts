@@ -13,7 +13,10 @@ import { connectMergeCoreWorker, workspaceFacade, VellumTransport, RepositoryEnd
  * via `GET /projects/{id}/checkout`, so the whole loop — checkout → edit → commit → update, and a checkout-recover
  * across a worker restart — runs against the live server with the browser never being handed the base out of band. A
  * final step forces the **NDJSON streaming-commit** path (`POST /commit-stream`) against the live server, proving it
- * accepts the browser's raw newline-delimited commit body (the one thing a fake-fetch unit test cannot).
+ * accepts the browser's raw newline-delimited commit body (the one thing a fake-fetch unit test cannot). Two closing
+ * steps prove exactly-once recovery against the live server: an idempotency-key retry the server de-duplicates, and the
+ * **commit-first `commitWithRebase`** loop driven from a genuinely stale base through a real HTTP 409 → reconcile →
+ * retry (spec §7.1) — the live counterpart to the deterministic Tier-WA proof.
  */
 
 const BASE = {
@@ -145,9 +148,28 @@ async function get(url: string, session: string): Promise<any> {
   const idem2 = await endpoint.commit(cfg.projectId, cfg.branch, idemBase, idemPackage, idemLog, { idempotencyKey: idemKey });
   const headAfterIdem2 = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
 
+  // 7. Commit-first optimistic push over the LIVE server (spec §7.1, `WorkspaceFacade.commitWithRebase`). The worker's
+  //    durable local workspace still sits at the buffered `commit.version` with the "uncommitted" edit pending — but the
+  //    steps above advanced the server head out of band (stream + idempotent commits) to `headAfterIdem2`, so that base
+  //    is now genuinely STALE. A fresh worker recovers that local state and calls `commitWithRebase`: its first commit
+  //    hits a real HTTP 409 → `ConflictError`, the loop reconciles the server's span (PreferLocal: the concurrent
+  //    same-attribute edit is re-recorded against the new base), and retries the commit — landing `phase: "commit"`
+  //    COMMITTED on top of the live head. This exercises the production commit-first recovery path end to end against the
+  //    real server's optimistic-concurrency + real merge engine (the counterpart to the deterministic Tier-WA proof).
+  const worker3 = new Worker(cfg.workerUrl);
+  const ws3 = workspaceFacade(await connectMergeCoreWorker(worker3, workerCfg));
+  await ws3.checkout(); // recovers the local workspace (stale base + the pending "uncommitted" edit)
+  const rebaseBaseBefore = await ws3.baseVersion(); // == commit.version — behind the live head
+  const rebase = await ws3.commitWithRebase("commit-first recover"); // 409 → update(PreferLocal) → retry → COMMITTED
+  const rebaseBaseAfter = await ws3.baseVersion();
+  const rebasePending = await ws3.pending(); // committed → empty
+  const headAfterRebase = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
+  worker3.terminate();
+
   return {
     baseVersion, checkoutVersion, checkoutProject, commit, head, update,
     pendingBefore, pendingAfter, baseAfter, projectAfter, streamCommit, headAfterStream,
     idem1, idem2, headAfterIdem1, headAfterIdem2,
+    rebaseBaseBefore, rebase, rebaseBaseAfter, rebasePending, headAfterRebase, headAfterIdem2Version: headAfterIdem2.version,
   };
 };

@@ -53,6 +53,10 @@ const checks = [
   ["idempotent commit (X-Idempotency-Key) created a new version the first time", typeof result.idem1?.version === "string" && result.idem1.version !== result.headAfterStream?.version && result.headAfterIdem1?.version === result.idem1?.version],
   ["retry with the SAME idempotency key returned the SAME version (server de-duplicated, spec §14.3)", result.idem2?.version === result.idem1?.version],
   ["the duplicate commit did NOT advance the live server head (exactly-once)", result.headAfterIdem2?.version === result.idem1?.version],
+  ["commitWithRebase started from a STALE base (behind the live head)", result.rebaseBaseBefore === result.commit?.version && result.rebaseBaseBefore !== result.headAfterIdem2Version],
+  ["commitWithRebase committed after the rebase (phase=commit, COMMITTED)", result.rebase?.phase === "commit" && result.rebase?.commit?.status === "COMMITTED"],
+  ["commitWithRebase advanced the live server head past the stale base", result.headAfterRebase?.version === result.rebase?.commit?.version && result.headAfterRebase?.version !== result.rebaseBaseBefore],
+  ["commitWithRebase rebased the local base onto the committed head and cleared pending", result.rebaseBaseAfter === result.rebase?.commit?.version && Array.isArray(result.rebasePending) && result.rebasePending.length === 0],
 ];
 console.log("\n=== assertions ===");
 let exitCode = 0;
@@ -66,8 +70,9 @@ console.log(
     ? `\nreal-browser live-server exercise: ${checks.length}/${checks.length} checks pass — the transpiled engine ran in Chromium over real\n` +
         "OPFS + IndexedDB, shared + checked out from the live Vellum server, committed to it (buffered), recovered its\n" +
         "uncommitted work across a restart (checkout-recover, no clobber), streamed an NDJSON commit the live server\n" +
-        "accepted, and proved exactly-once commit recovery — a retry with the same X-Idempotency-Key de-duplicated to\n" +
-        "the same version (spec §14.3) ✓"
+        "accepted, proved exactly-once commit recovery — a retry with the same X-Idempotency-Key de-duplicated to\n" +
+        "the same version (spec §14.3) — and drove the commit-first commitWithRebase recovery path from a stale base\n" +
+        "through a real HTTP 409 → reconcile → retry, landing COMMITTED on the live head (spec §7.1) ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);

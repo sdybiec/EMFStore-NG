@@ -21,11 +21,13 @@ real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-tort
    `fetch` `RepositoryEndpoint` — **`checkout` from the live server** (materialize its state; the engine is *not* handed
    the base) → `edit` → **commit to the live server** → `update`, then a worker restart where `checkout` **recovers**
    the local workspace;
-5. asserts 15 checks: `share` created the project; `checkout` materialized the shared version + the server's state; the
+5. asserts 19 checks: `share` created the project; `checkout` materialized the shared version + the server's state; the
    commit is accepted and advances the server head; `update` is up-to-date; an *uncommitted* edit survives the worker
    restart over the same OPFS + IndexedDB (checkout-recover, no clobber), with the base version persisted; an NDJSON
-   streaming commit is accepted; and a commit retried with the same `X-Idempotency-Key` de-duplicates to the same
-   version without advancing the head (exactly-once, spec §14.3).
+   streaming commit is accepted; a commit retried with the same `X-Idempotency-Key` de-duplicates to the same
+   version without advancing the head (exactly-once, spec §14.3); and the commit-first **`commitWithRebase`** loop,
+   driven from a genuinely stale base (the head advanced out of band), rides a real HTTP 409 → reconcile (PreferLocal) →
+   retry to land `phase: "commit"` COMMITTED on the live head, rebasing the local base and clearing pending (spec §7.1).
 
 ## Run
 
@@ -35,7 +37,7 @@ mvn -pl repository-dist -am package                                   # the stan
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
-npm test               # → "real-browser live-server exercise: 15/15 checks pass ✓"
+npm test               # → "real-browser live-server exercise: 19/19 checks pass ✓"
 node run-wb.mjs        # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
 node run-wb.mjs --soak # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
 node run-wc.mjs        # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
@@ -101,7 +103,11 @@ and does **not** advance the head — so a commit whose ack was lost is de-dupli
 `InMemoryCommitTokenStore`) and the HTTP header were already in place; the browser **`WorkspaceHost`** now mints a
 durable token per commit batch (write-ahead in the pending-log header), reuses it across retries and restarts, and
 clears it on a confirmed commit — mirroring the desktop `ProjectSpace` / `SynchronizationController` lifecycle. Its
-five-part token lifecycle is unit-tested in `test/workspace-host.test.ts`.
+five-part token lifecycle is unit-tested in `test/workspace-host.test.ts`. The same live exercise also drives the
+**commit-first `commitWithRebase`** recovery loop (spec §7.1) from a genuinely stale base through a real HTTP 409 →
+reconcile → retry: committing *before* reconciling is what makes the token dedup our own already-committed change before
+an update could re-merge and double-apply a non-idempotent op — the ordering the desktop push path uses and the one the
+Tier-WA torture harness proved is required.
 
 ## What it caught
 
