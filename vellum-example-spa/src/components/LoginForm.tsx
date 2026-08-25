@@ -20,7 +20,7 @@ function defaultServer(): string {
 }
 
 /** The connect screen: a server URL + credentials; on success it hands the logged-in {@link VellumClient} up. */
-export function LoginForm({ onConnected, connect = defaultConnect }: { onConnected: (client: VellumClient) => void; connect?: Connect }) {
+export function LoginForm({ onConnected, connect = defaultConnect }: { onConnected: (client: VellumClient, username: string) => void; connect?: Connect }) {
   const [baseUrl, setBaseUrl] = useState(defaultServer);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +34,7 @@ export function LoginForm({ onConnected, connect = defaultConnect }: { onConnect
     const client = connect(baseUrl);
     try {
       await client.login(username, password);
-      onConnected(client);
+      onConnected(client, username);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);

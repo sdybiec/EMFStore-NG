@@ -56,6 +56,7 @@ npm run test:spa            # SPA offline editor through its UI (proxy) → "exa
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
 npm run test:spa:conflict   # two clients, same-attribute conflict → "two-client conflict exercise: 5/5 ✓"
+npm run test:spa:presence   # two DIFFERENT users, "also here" peer visibility → "two-user presence exercise: 4/4 ✓"
 npm run test:adapters         # Svelte + Vue OFFLINE bindings vs the real engine → "framework-adapter live exercise: 10/10 ✓"
 npm run test:adapters:online  # Svelte + Vue ONLINE bindings (catalog/SSE/presence) → "framework-adapter online exercise: 6/6 ✓"
 ```
@@ -209,6 +210,16 @@ stream and sees a real commit arrive as a version event, and opens the presence 
 
 ```bash
 npm run test:adapters:online   # → "framework-adapter online exercise: 6/6 checks pass ✓"
+```
+
+`run-spa-presence.mjs` proves the **"also here" feature browser-to-browser** — the one presence behavior no other runner
+covers. Two *different* users (`VELLUM_USERS=e2e,ada`; `ada` granted READ, since presence is READ-gated) open the same
+project in the SPA. The SPA now **announces** an editing position — the server only lists announced connections, so
+without this "Also here" was always empty — and **self-excludes** the local user (the server snapshot is self-inclusive).
+Each user then sees exactly the *other* over the real presence WebSocket (and not themselves).
+
+```bash
+npm run test:spa:presence   # → "two-user presence exercise: 4/4 checks pass ✓"
 ```
 
 ## What it caught

@@ -22,6 +22,7 @@ import { ProjectDetail } from "./components/ProjectDetail";
  */
 export function App() {
   const [client, setClient] = useState<VellumClient | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [registry, setRegistry] = useState<WorkspaceRegistryType | null>(null);
   const [recent, setRecent] = useState<WorkspaceEntry[]>([]);
@@ -55,12 +56,13 @@ export function App() {
   );
 
   if (!client) {
-    return <LoginForm onConnected={setClient} />;
+    return <LoginForm onConnected={(c, user) => { setClient(c); setUsername(user); }} />;
   }
 
   async function disconnect() {
     setSelected(null);
     setClient(null);
+    setUsername(null);
     await client?.logout();
     // Drop the offline read cache so a signed-out browser can't serve the previous session's reads.
     await clearReadCache().catch(() => undefined);
@@ -80,7 +82,7 @@ export function App() {
           <LocalCatalog entries={recent} selected={selected} onSelect={setSelected} onForget={forget} />
         </div>
         {selected ? (
-          <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} />
+          <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} me={username} />
         ) : (
           <section className="panel empty">
             Select a project to see its Rubric schema, structure, history, and collaborators.

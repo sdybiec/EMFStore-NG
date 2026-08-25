@@ -14,6 +14,7 @@
     "test:spa:server-ui": "node run-spa-server-ui.mjs",
     "test:spa:two-client": "node run-spa-two-client.mjs",
     "test:spa:conflict": "node run-spa-conflict.mjs",
+    "test:spa:presence": "node run-spa-presence.mjs",
     "test:adapters": "node run-adapters-live.mjs",
     "test:adapters:online": "node run-adapters-online.mjs"
   },

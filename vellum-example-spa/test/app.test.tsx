@@ -157,7 +157,7 @@ describe("ProjectDetail", () => {
     const onRegistered = vi.fn();
     render(
       <VellumProvider client={detailClient()}>
-        <ProjectDetail projectId="p" registry={registry} onRegistered={onRegistered} />
+        <ProjectDetail projectId="p" registry={registry} onRegistered={onRegistered} me="tester" />
       </VellumProvider>,
     );
 

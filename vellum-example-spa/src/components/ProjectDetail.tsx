@@ -15,10 +15,13 @@ export function ProjectDetail({
   projectId,
   registry,
   onRegistered,
+  me,
 }: {
   projectId: string;
   registry: WorkspaceRegistry | null;
   onRegistered: () => void;
+  /** The logged-in username, so "Also here" can exclude this session (the server snapshot is self-inclusive). */
+  me: string | null;
 }) {
   const client = useVellumClient();
   const [details, setDetails] = useState<ProjectDetails | null>(null);
@@ -58,8 +61,15 @@ export function ProjectDetail({
 
   // Auto-update: a remote commit re-fetches the details + history + structure.
   const { event, status } = useVersionEvents(projectId, () => load());
-  // "Also here": who else is editing.
-  const { peers } = usePresence(projectId);
+  // "Also here": who else is editing. Announce a position (the project's primary element) once the structure loads, so
+  // this session becomes a visible peer for others — the server only lists *announced* connections. Peers exclude this
+  // user, since the server's snapshot is self-inclusive.
+  const { peers, announce } = usePresence(projectId);
+  useEffect(() => {
+    const here = dir?.roots()[0];
+    if (here) announce(here);
+  }, [dir, announce]);
+  const others = me ? peers.filter((peer) => peer.user !== me) : peers;
 
   return (
     <section className="panel detail">
@@ -105,12 +115,12 @@ export function ProjectDetail({
       </div>
 
       <div className="alsohere">
-        <h3>Also here ({peers.length})</h3>
-        {peers.length === 0 ? (
+        <h3>Also here ({others.length})</h3>
+        {others.length === 0 ? (
           <p className="muted">No other collaborators.</p>
         ) : (
           <ul>
-            {peers.map((peer) => (
+            {others.map((peer) => (
               <li key={`${peer.user}:${peer.node}`}>
                 <strong>{peer.user}</strong> at <span className="mono">{peer.node}</span>
               </li>
