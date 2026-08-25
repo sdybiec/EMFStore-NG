@@ -107,6 +107,31 @@ phases 0.2–0.4). Each `open*` call mints a fresh ticket and connects with `?ti
 out of URLs and logs. This is transparent — you call `openVersionEvents` / `openPresence` and the ticket dance happens
 underneath.
 
+## Service-worker read cache (`installReadCache`)
+
+A **network-first** service-worker cache over the safe, idempotent `GET` reads (catalog,
+`head`/`branches`/`contentType`/`metamodel`, `history`, `checkout`/`checkoutVersion`, `changes`, project-scoped `acl`),
+so the SPA keeps rendering the last-known catalog/history/metadata across a network blip or an offline reload. Fresh
+always wins — each matched request hits the network first and a successful response is both returned and cached; only a
+genuine network failure serves the cached copy. Mutations, auth, the SSE version-event stream, and the presence socket
+are never intercepted.
+
+```ts
+// sw.js (the worker script)
+import { installReadCache } from "@vellum/client";
+installReadCache(self);
+
+// in the app
+import { registerReadCache, clearReadCache } from "@vellum/client";
+await registerReadCache("/sw.js"); // null (no-op) where service workers are unavailable
+// …drop it on logout:
+await clearReadCache();
+```
+
+An unbundled worker served as a static file can't `import` a bare specifier; it inlines the same network-first strategy
+over the exported `READ_ENDPOINT_PATTERNS` allowlist. The predicate (`isCacheableReadRequest`), the strategy
+(`readCacheRespond`), and the install wiring are exported and injectable, so they unit-test in Node against fakes.
+
 ## Server requirements
 
 The server must have the phase-0 browser-readiness wiring enabled:

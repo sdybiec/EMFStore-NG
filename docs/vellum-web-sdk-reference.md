@@ -155,6 +155,34 @@ presence.announce("structure-node-id");
 Both reconnect with capped exponential backoff, minting a **fresh ticket** each time (native auto-reconnect can't reuse
 a single-use ticket). `client.realtime` also exposes the lower-level `mintTicket`, `openVersionEvents`, `openPresence`.
 
+## Service-worker read cache — offline reads (✅ now)
+
+A **network-first** service-worker cache over the safe, idempotent `GET` reads (the catalog, `head`/`branches`/
+`contentType`/`metamodel`, `history`, `checkout`/`checkoutVersion`, `changes`, and the project-scoped `acl`), so an SPA
+keeps rendering the last-known catalog / history / metadata across a network blip or an offline reload. Fresh always
+wins — each matched request goes to the network first and a successful response is both returned and cached; only a
+genuine network failure triggers the cached fallback. Mutations, auth (`/login`, `/stream-tickets`), the SSE
+version-event stream, and the presence socket are never intercepted, so writes and realtime always hit the live server.
+
+The worker script calls `installReadCache(self)`; the page registers it and drops it on logout:
+
+```ts
+// sw.js (the service-worker script)
+import { installReadCache } from "@vellum/client";
+installReadCache(self); // network-first over the read allowlist; clears on a postMessage
+
+// in the app
+import { registerReadCache, clearReadCache } from "@vellum/client";
+await registerReadCache("/sw.js"); // null (no-op) where service workers are unavailable
+// …on logout:
+await clearReadCache(); // asks the worker to drop its cache, and purges local buckets
+```
+
+A service worker served as a static file (unbundled) can't `import` a bare specifier; such a worker inlines the same
+network-first strategy over the exported `READ_ENDPOINT_PATTERNS` allowlist (see the example SPA's `public/sw.js`). The
+predicate (`isCacheableReadRequest`), the strategy (`readCacheRespond`), and the install wiring are all exported and
+injectable, so they unit-test in Node against fakes.
+
 ## Offline engine surface — `WorkspaceFacade` (✅ engine)
 
 The `WorkspaceSdk` verbs that touch a local workspace are provided by the **offline engine**: the J2CL transpile of the

@@ -12,6 +12,8 @@ party can copy. It's built with Vite + React over [`@vellum/client`](../vellum-c
   (the element graph, `WorkspaceSdk.dir` via `WorkspaceDirectory`), its **version history**, and its live
   **collaborators** ("also here", via `usePresence`).
 - **Auto-update**: a remote commit's version event re-fetches the view (`useVersionEvents`).
+- **Offline reads**: a network-first **service-worker read cache** (`registerReadCache` → `public/sw.js`) keeps the
+  catalog/history/metadata views alive across a network blip, cleared on logout (`clearReadCache`).
 
 The view is read-only: **editing** a Rubric model runs in the offline engine (the J2CL-transpiled client in a Web
 Worker; ADR 0015 phase 2, engine-gated). This app shows everything the online client can do today, and is the shape the
@@ -44,8 +46,10 @@ structure tree while registering itself in the local catalog. `npm run build` bu
 ## Layout
 
 ```
+public/
+  sw.js                 # network-first read-cache service worker (mirrors @vellum/client's installReadCache)
 src/
-  main.tsx              # mounts <App>
+  main.tsx              # mounts <App>; registers the read-cache service worker
   App.tsx               # login gate → provider → sidebar (server + local catalogs) + detail
   components/
     LoginForm.tsx       # server URL + credentials → a logged-in VellumClient

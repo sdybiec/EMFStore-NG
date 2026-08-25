@@ -190,7 +190,8 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 ## Phase progress
 
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
-phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
+phases 0–1 (server browser-readiness + the online `@vellum/client`, including its network-first **service-worker read
+cache** for offline catalog/history/metadata reads), phase 2 (the offline-first engine — see below),
 phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, the
 example SPA, and the typed `WorkspaceFacade` — the **entire `WorkspaceSdk` verb surface** is now in the browser, share
 through `dir`, with `list` and `dir` also exercised by the reference SPA), and phase 5
@@ -233,7 +234,16 @@ follows.
 - **Phase 1 — done.** `@vellum/client` (`vellum-client-web/`), a framework-neutral TypeScript client over the
   dependency-free JSON HTTP surface: transport (session/correlation headers, typed error hierarchy), the TCK gateway
   contracts (repository/ACL/history), realtime (ticket-authenticated SSE + presence), and the `VellumClient` façade
-  mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts.
+  mirroring `WorkspaceSdk`. Tests are the JS translation of the TCK gateway contracts. The **service-worker read cache**
+  is done too (`src/sw/read-cache.ts`): a **network-first** cache over the safe, idempotent `GET` reads (catalog,
+  `head`/`branches`/`contentType`/`metamodel`, `history`, `checkout`/`checkoutVersion`, `changes`, project-scoped `acl`)
+  so an SPA keeps rendering the last-known catalog/history/metadata across a network blip or an offline reload — fresh
+  always wins (network first; a successful response is returned *and* cached), and only a genuine network failure serves
+  the cached copy. Mutations, auth (`/login`, `/stream-tickets`), the SSE version-event stream, and the presence socket
+  are never intercepted. The predicate (`isCacheableReadRequest`), the strategy (`readCacheRespond`), and the install
+  wiring (`installReadCache(self)`) are exported and injectable — 22 unit tests green in Node against fakes — with page
+  helpers `registerReadCache` / `clearReadCache` (drop on logout). The example SPA registers it via a static
+  `public/sw.js` that inlines the same allowlist.
 - **Phase 2 — the offline-first client loop is complete and verified end to end (headless *and* real-browser).** The two `java.nio.file.Path`
   seams are portable, all three browser stores are green in Node, and the transpile is **done**: adopting the KIE
   `org.kie.j2cl.tools` plugin (`0.23.8`) resolved the `-source 8` language wall (the Java-17 core transpiles with no

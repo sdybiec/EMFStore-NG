@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { VellumClient, WorkspaceRegistry as WorkspaceRegistryType, WorkspaceEntry } from "@vellum/client";
-import { WorkspaceRegistry, IndexedDbWorkspaceStore, MemoryWorkspaceStore, indexedDbSupported } from "@vellum/client";
+import {
+  WorkspaceRegistry,
+  IndexedDbWorkspaceStore,
+  MemoryWorkspaceStore,
+  indexedDbSupported,
+  clearReadCache,
+} from "@vellum/client";
 import { VellumProvider } from "@vellum/react";
 import { LoginForm } from "./components/LoginForm";
 import { ProjectList } from "./components/ProjectList";
@@ -56,6 +62,8 @@ export function App() {
     setSelected(null);
     setClient(null);
     await client?.logout();
+    // Drop the offline read cache so a signed-out browser can't serve the previous session's reads.
+    await clearReadCache().catch(() => undefined);
   }
 
   return (

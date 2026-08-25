@@ -88,6 +88,33 @@ export type {
   MergeEngineUnderTest,
   ParityResult,
 } from "./parity/runner.js";
+export {
+  READ_CACHE_NAME,
+  READ_CACHE_PREFIX,
+  READ_CACHE_CLEAR_MESSAGE,
+  READ_ENDPOINT_PATTERNS,
+  isCacheableReadRequest,
+  readCacheRespond,
+  purgeSupersededCaches,
+  installReadCache,
+  serviceWorkerSupported,
+  registerReadCache,
+  clearReadCache,
+} from "./sw/read-cache.js";
+export type {
+  RequestLike,
+  ResponseLike,
+  CacheLike,
+  CacheStorageLike,
+  ReadCacheFetch,
+  ReadCacheDeps,
+  ReadCacheOptions,
+  FetchEventLike,
+  ExtendableEventLike,
+  ServiceWorkerScopeLike,
+  ServiceWorkerContainerLike,
+  NavigatorLike,
+} from "./sw/read-cache.js";
 export type { RemoteRole, Grants, ProjectDetails, VersionSummary, StreamTicket } from "./types.js";
 export {
   VellumError,
