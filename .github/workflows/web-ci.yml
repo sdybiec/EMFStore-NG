@@ -1,0 +1,93 @@
+# Browser-tier (TypeScript) build + unit tests (ADR 0015).
+#
+# The Java reactor is built and tested in CI by the `supply-chain` workflow (`mvn verify`), but the whole
+# web/TypeScript tier — the offline-first `@vellum/client`, the React/Svelte/Vue framework adapters, the
+# `@vellum/desktop` sidecar host, and the example SPA — had no CI at all. This workflow is that gate: it
+# typechecks and runs the vitest suites for every web package on a PR (and on a push to the default branch),
+# so a regression in the browser tier fails a check instead of only a developer's local run.
+#
+# What it does NOT run: the opt-in real-browser + live-server E2E exercises under `vellum-client-web/e2e`
+# (they need a JDK, the server dist, the transpiled J2CL engine bundle, and a real Chromium — minutes per run,
+# see that directory's README) and the native installer build (`desktop-installers`, manual dispatch). This
+# job is the fast unit-level gate: Node + vitest only, no Java, no browser download.
+
+name: web-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The desktop package devDepends on electron, whose postinstall fetches a ~100 MB binary the unit tests never
+# launch (they run entirely on fakes). Skip that download so the install stays fast.
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            vellum-client-web/package-lock.json
+            vellum-react-web/package-lock.json
+            vellum-svelte-web/package-lock.json
+            vellum-vue-web/package-lock.json
+            vellum-desktop/package-lock.json
+            vellum-example-spa/package-lock.json
+
+      # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
+      # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
+      - name: '@vellum/client — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web run build
+          npm --prefix vellum-client-web run typecheck
+          npm --prefix vellum-client-web test
+
+      # @vellum/react's dist is linked by the example SPA, so build it before that package below.
+      - name: '@vellum/react — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-react-web ci
+          npm --prefix vellum-react-web run build
+          npm --prefix vellum-react-web run typecheck
+          npm --prefix vellum-react-web test
+
+      - name: '@vellum/svelte — install, typecheck, test'
+        run: |
+          npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-svelte-web run typecheck
+          npm --prefix vellum-svelte-web test
+
+      - name: '@vellum/vue — install, typecheck, test'
+        run: |
+          npm --prefix vellum-vue-web ci
+          npm --prefix vellum-vue-web run typecheck
+          npm --prefix vellum-vue-web test
+
+      - name: '@vellum/desktop — install, typecheck, test'
+        run: |
+          npm --prefix vellum-desktop ci
+          npm --prefix vellum-desktop run typecheck
+          npm --prefix vellum-desktop test
+
+      - name: '@vellum/example-rubric-spa — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa ci
+          npm --prefix vellum-example-spa run typecheck
+          npm --prefix vellum-example-spa test
