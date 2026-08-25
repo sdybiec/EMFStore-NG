@@ -17,7 +17,8 @@ import org.eclipse.jetty.ee10.websocket.server.JettyWebSocketServletFactory;
  * <p>The session comes from the {@code X-Session-Id} header (RCP/CLI clients) or, when that is absent, a {@code ?ticket=}
  * query parameter redeemed through {@link StreamTicketResolver} — because a browser {@code WebSocket} cannot set request
  * headers (ADR 0015 phase 0.4). Cross-site WebSocket hijacking is refused at the handshake: a browser always sends an
- * {@code Origin}, and when present it must be in the allowlist; a header-less (non-browser) client is unaffected.
+ * {@code Origin}, and when present it must be same-origin (targets this server) or in the cross-origin allowlist; a
+ * header-less (non-browser) client is unaffected.
  *
  * <p>Registered on the Jetty host beside the JSON servlet (a longer path-prefix, so it wins for {@code /presence/*});
  * the JDK-default {@code com.sun.net.httpserver} host has no WebSocket, so presence is a Jetty-only capability.
@@ -41,8 +42,9 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
     }
 
     /**
-     * @param allowedOrigins browser {@code Origin}s permitted to upgrade (empty ⇒ browsers refused; header-less
-     *                       non-browser clients are always allowed).
+     * @param allowedOrigins <em>cross-origin</em> browser {@code Origin}s permitted to upgrade (empty ⇒ only same-origin
+     *                       browsers, which target this server, may upgrade; header-less non-browser clients are always
+     *                       allowed).
      * @param ticketResolver redeems a {@code ?ticket=} to a session id when no {@code X-Session-Id} header is sent.
      */
     public PresenceWebSocketServlet(PresenceHub hub, PresenceAuthorizer authorizer, Duration idleTimeout,
@@ -62,10 +64,12 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
             if (projectId == null) {
                 return null; // not a /presence/{id} path
             }
-            // Anti-CSWSH: a browser always sends Origin on a WS upgrade; when present it must be allow-listed. A
-            // header-less client (RCP/CLI over java.net.http) sends no Origin and is unaffected.
+            // Anti-CSWSH: a browser always sends Origin on a WS upgrade. A same-origin upgrade (Origin targets this very
+            // server) is inherently safe and always allowed — including the desktop / server-serves-UI case, where the
+            // server serves the SPA at its own origin with no cross-origin allowlist. A cross-origin Origin must be
+            // allow-listed. A header-less client (RCP/CLI over java.net.http) sends no Origin and is unaffected.
             String origin = request.getHeader("Origin");
-            if (origin != null && !allowedOrigins.contains(origin)) {
+            if (origin != null && !isSameOrigin(origin, request.getHeader("Host")) && !allowedOrigins.contains(origin)) {
                 response.sendForbidden("origin not allowed for presence"); // 403 — cross-site upgrade refused
                 return null;
             }
@@ -95,6 +99,20 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
                     return null;
             }
         });
+    }
+
+    /**
+     * True when {@code origin} targets this very server — its authority (host:port) equals the request {@code Host}.
+     * A same-origin WebSocket upgrade cannot be a cross-site forgery, so it is allowed even with an empty cross-origin
+     * allowlist (the desktop / server-serves-UI case: the server serves the SPA at its own origin, so the browser's
+     * {@code Origin} is that origin). Cross-origin upgrades still require an explicit allowlist entry.
+     */
+    private static boolean isSameOrigin(String origin, String host) {
+        if (host == null || origin == null) {
+            return false;
+        }
+        int schemeEnd = origin.indexOf("://");
+        return schemeEnd >= 0 && origin.substring(schemeEnd + 3).equals(host);
     }
 
     /** The project id in {@code /presence/{projectId}}, or {@code null} if the path is not that shape. */

@@ -94,6 +94,11 @@ export interface DesktopConfigOptions {
  * server's own origin ({@link runDesktopApp}). Same-origin means the SPA's absolute asset paths and its offline-engine
  * Web Worker's secure context (OPFS) work — neither of which a `file://` load allows — with no CORS and no cross-origin
  * handoff.
+ *
+ * It also opts the sidecar into the **realtime features** the SPA already consumes: `VELLUM_EVENTS_ENABLED` (the version
+ * -event SSE stream, so a commit in one tab auto-updates the others) and `VELLUM_PRESENCE_ENABLED` (the "also here"
+ * presence WebSocket). Presence requires the embedded-Jetty HTTP provider, which the bundled dist selects automatically
+ * (its jars are on the classpath); the standalone server leaves both off by default.
  */
 export function desktopConfigFromResources(
   resources: BundledResources,
@@ -103,8 +108,14 @@ export function desktopConfigFromResources(
     command: resources.javaBin,
     args: [...(options.jvmArgs ?? []), "-cp", join(resources.serverLib, "*"), SERVER_MAIN_CLASS],
     credentials: options.credentials,
-    // The built UI dir (parent of index.html) — the server serves it at "/". Merged after any caller env so this wins.
-    env: { ...(options.env ?? {}), VELLUM_UI_DIR: dirname(resources.uiIndex) },
+    // Caller env first, then the desktop defaults (so these win): serve the bundled UI at "/", and turn on the realtime
+    // features (auto-update + "also here" presence — presence needs the auto-selected Jetty provider).
+    env: {
+      ...(options.env ?? {}),
+      VELLUM_UI_DIR: dirname(resources.uiIndex),
+      VELLUM_EVENTS_ENABLED: "true",
+      VELLUM_PRESENCE_ENABLED: "true",
+    },
   };
   return { sidecar }; // no uiUrl: the shell loads the UI from the server's own origin
 }

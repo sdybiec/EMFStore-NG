@@ -74,6 +74,15 @@ class PresenceTicketAndOriginJettyTest {
     }
 
     @Test
+    void aSameOriginBrowserUpgradeIsAllowedWithoutBeingAllowlisted() {
+        // The desktop / server-serves-UI case (ADR 0015 phase 5): the SPA is served by this very server, so its Origin
+        // targets the server's own host:port — not in the cross-origin allowlist, but inherently CSWSH-safe, so allowed.
+        String sameOrigin = "http://localhost:" + server.port();
+        WebSocket socket = connect("P", "ana-token", null, sameOrigin);
+        socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye");
+    }
+
+    @Test
     void aHeaderlessNonBrowserClientIsUnaffectedByTheAllowlist() {
         WebSocket socket = connect("P", "ana-token", null, null); // no Origin ⇒ not a browser ⇒ allowlist not applied
         socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye");

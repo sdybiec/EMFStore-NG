@@ -68,9 +68,12 @@ describe("desktopConfigFromResources", () => {
     // The server serves the SPA: no file:// uiUrl (the shell loads the server origin), and VELLUM_UI_DIR points at ui/.
     expect(config.uiUrl).toBeUndefined();
     expect(config.sidecar.env?.VELLUM_UI_DIR).toBe(join(ROOT, "ui"));
+    // The realtime features the SPA consumes are turned on (presence needs the auto-selected Jetty provider).
+    expect(config.sidecar.env?.VELLUM_EVENTS_ENABLED).toBe("true");
+    expect(config.sidecar.env?.VELLUM_PRESENCE_ENABLED).toBe("true");
   });
 
-  it("prepends JVM args and merges VELLUM_UI_DIR after caller env", () => {
+  it("prepends JVM args and merges the desktop env after caller env", () => {
     const config = desktopConfigFromResources(resources, {
       credentials: { username: "u", password: "p" },
       jvmArgs: ["-Xmx512m"],
@@ -78,7 +81,12 @@ describe("desktopConfigFromResources", () => {
     });
     expect(config.sidecar.args?.[0]).toBe("-Xmx512m");
     expect(config.sidecar.args?.slice(1, 3)).toEqual(["-cp", join(ROOT, "server", "lib", "*")]);
-    expect(config.sidecar.env).toEqual({ VELLUM_DB_URL: "jdbc:h2:mem:test", VELLUM_UI_DIR: join(ROOT, "ui") });
+    expect(config.sidecar.env).toEqual({
+      VELLUM_DB_URL: "jdbc:h2:mem:test",
+      VELLUM_UI_DIR: join(ROOT, "ui"),
+      VELLUM_EVENTS_ENABLED: "true",
+      VELLUM_PRESENCE_ENABLED: "true",
+    });
   });
 });
 

@@ -64,8 +64,14 @@ const BASE = {
 const PROJECT = "spa-server-ui";
 const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
 
-// The server itself serves the built SPA at "/" (VELLUM_UI_DIR) — the packaged-desktop model, one origin for UI + API.
-const server = await startServer({ VELLUM_UI_DIR: SPA_DIST });
+// The server serves the built SPA at "/" (VELLUM_UI_DIR) and turns on the realtime features the desktop enables:
+// version-event SSE (auto-update) + the "also here" presence WebSocket (which needs the auto-selected Jetty provider).
+// This mirrors `desktopConfigFromResources` — the packaged-desktop model, one origin for UI + API.
+const server = await startServer({
+  VELLUM_UI_DIR: SPA_DIST,
+  VELLUM_EVENTS_ENABLED: "true",
+  VELLUM_PRESENCE_ENABLED: "true",
+});
 const seed = VellumClient.open(server.serverUrl);
 await seed.login("e2e", "e2epass");
 const shared = await seed.endpoint.share(PROJECT, BRANCH, BASE, { author: "e2e", timestamp: null, message: "init" });
@@ -87,7 +93,14 @@ const browser = await chromium.launch({ executablePath: headShell(), args: ["--n
 const result = {};
 try {
   const page = await browser.newPage();
-  page.on("console", (m) => console.log("[page]", m.text()));
+  // Capture any presence-WebSocket handshake failure — a 400 means the presence endpoint isn't wired (Jetty + the
+  // presence opt-in). With both enabled it must connect cleanly.
+  const presenceFailures = [];
+  page.on("console", (m) => {
+    const t = m.text();
+    if (t.toLowerCase().includes("presence") && (t.includes("400") || t.includes("failed"))) presenceFailures.push(t);
+    console.log("[page]", t);
+  });
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
 
   // Load the SPA from the SERVER's own origin — the server serves index.html + assets + engine bundles at "/".
@@ -119,6 +132,7 @@ try {
   result.sharedVersion = shared.version;
   result.head = head;
   result.title = ((checkout.project?.elements ?? []).find((e) => e.id === "book")?.attributes?.title ?? {}).v;
+  result.presenceFailures = presenceFailures;
 } finally {
   await browser.close();
   server.kill();
@@ -128,6 +142,8 @@ const checks = [
   ["the SPA loaded and logged in from the server's own origin (same-origin serving)", result.head !== undefined],
   ["the live server head advanced past the seeded version", result.head && result.head !== result.sharedVersion],
   ["the committed head carries the SPA's edited value", result.title === "edited-via-server-ui"],
+  ["the 'also here' presence WebSocket connected (Jetty + presence enabled — no handshake failure)",
+    Array.isArray(result.presenceFailures) && result.presenceFailures.length === 0],
 ];
 console.log("\n=== assertions ===");
 let exitCode = 0;
@@ -139,8 +155,9 @@ if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2),
 console.log(
   exitCode === 0
     ? `\nserver-serves-UI exercise: ${checks.length}/${checks.length} checks pass — the real Vellum server served the built\n` +
-        "SPA (index + assets + engine bundles) at / off its own origin, and the app booted the offline engine same-origin\n" +
-        "and drove a real edit → commit that advanced the live head — the packaged-desktop model, without file:// ✓"
+        "SPA (index + assets + engine bundles) at / off its own origin, the app booted the offline engine same-origin and\n" +
+        "drove a real edit → commit that advanced the live head, and the 'also here' presence WebSocket connected (Jetty)\n" +
+        "— the packaged-desktop model, without file:// ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);
