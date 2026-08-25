@@ -41,23 +41,19 @@ function shuffle(rng, arr) {
   return a;
 }
 
-// ---- the seed model: N elements, each with title (string) + count (int) + a `link` single-ref + `refs` multi-ref ----
-function genesis(nElements) {
+// ---- the seed model: N elements, each with title (string) + count (int) + a `link` single-ref + `refs` multi-ref;
+//      plus, in adversarial mode, a pool of deletable `victim-*` elements that actors both reference and delete -------
+function newElement(id) {
+  return { id, type: "Node", attributes: { title: { k: "s", v: id }, count: { k: "i", v: 0 } }, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} };
+}
+function genesis(spec) {
   const elements = [];
-  for (let i = 0; i < nElements; i++) {
-    elements.push({
-      id: `e${i}`,
-      type: "Node",
-      attributes: { title: { k: "s", v: `e${i}` }, count: { k: "i", v: 0 } },
-      references: {},
-      maps: {},
-      featureMaps: {},
-      multiAttributes: {},
-    });
-  }
+  for (let i = 0; i < spec.elements; i++) elements.push(newElement(`e${i}`));
+  for (let i = 0; i < (spec.victims ?? 0); i++) elements.push(newElement(`victim-${i}`));
   return { elements };
 }
-const elementIds = (n) => Array.from({ length: n }, (_, i) => `e${i}`);
+const elementIds = (spec) => Array.from({ length: spec.elements }, (_, i) => `e${i}`);
+const victimIds = (spec) => Array.from({ length: spec.victims ?? 0 }, (_, i) => `victim-${i}`);
 
 // ---- the shared in-memory server: a linear version chain, optimistic commit, on-demand head materialization ---------
 function makeServer(bundle, genesisProject) {
@@ -198,8 +194,18 @@ async function commitWithRebase(host) {
 
 // ---- the seeded workload: abstract edit intents, realized against each actor's live state --------------------------
 function genIntent(rng, spec, counters) {
-  const ids = elementIds(spec.elements);
+  const ids = elementIds(spec);
   const element = pick(rng, ids);
+  if (spec.victims) {
+    // Adversarial: reference and delete a shared pool of victims, so concurrent runs collide on delete-vs-reference
+    // and double-delete on every sync.
+    const roll = rng();
+    if (roll < 0.25) return { kind: "refVictim", element, target: pick(rng, victimIds(spec)) };
+    if (roll < 0.45) return { kind: "deleteVictim", target: pick(rng, victimIds(spec)) };
+    if (roll < 0.7) return { kind: "title", element, value: `t${counters.title++}` };
+    if (roll < 0.85) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+    return { kind: "link", element, target: pick(rng, ids) };
+  }
   const roll = rng();
   if (roll < 0.4) return { kind: "title", element, value: `t${counters.title++}` };
   if (roll < 0.7) return { kind: "count", element, value: Math.floor(rng() * 1000) };
@@ -207,27 +213,55 @@ function genIntent(rng, spec, counters) {
   return { kind: "addRef", element, target: pick(rng, ids) };
 }
 
-/** Realize an intent as a neutral wire op against the actor's *current* state (so oldValue / index are faithful).
- *  Returns null when the intent is a no-op (e.g. a unique-reference add of an already-present target — the producer
- *  skip that mirrors ApiChangeRecorder / EMF's unique EList). */
+/** Realize an intent as a neutral wire op **list** against the actor's *current* state (so oldValue / index / the
+ *  well-behaved-delete scrub are faithful). Returns `[]` for a no-op (e.g. a unique-reference add of an already-present
+ *  target, or deleting an element the actor no longer has — the producer skips that mirror ApiChangeRecorder). */
 function realize(host, intent) {
-  const el = host.project().elements.find((e) => e.id === intent.element);
-  if (!el) return null;
+  const project = host.project();
+  const el = intent.element != null ? project.elements.find((e) => e.id === intent.element) : null;
+  if (intent.element != null && !el) return [];
   if (intent.kind === "title") {
-    return { op: "attribute", element: el.id, feature: "title", oldValue: el.attributes.title ?? null, newValue: { k: "s", v: intent.value } };
+    return [{ op: "attribute", element: el.id, feature: "title", oldValue: el.attributes.title ?? null, newValue: { k: "s", v: intent.value } }];
   }
   if (intent.kind === "count") {
-    return { op: "attribute", element: el.id, feature: "count", oldValue: el.attributes.count ?? null, newValue: { k: "i", v: intent.value } };
+    return [{ op: "attribute", element: el.id, feature: "count", oldValue: el.attributes.count ?? null, newValue: { k: "i", v: intent.value } }];
   }
   if (intent.kind === "link") {
     const old = (el.references.link && el.references.link[0]) ?? null;
-    if (old === intent.target) return null;
-    return { op: "singleRef", element: el.id, feature: "link", bidirectional: false, opposite: null, oldValue: old, newValue: intent.target };
+    if (old === intent.target) return [];
+    return [{ op: "singleRef", element: el.id, feature: "link", bidirectional: false, opposite: null, oldValue: old, newValue: intent.target }];
   }
-  // addRef: append a target the element does not already reference (unique).
-  const refs = el.references.refs ?? [];
-  if (refs.includes(intent.target)) return null;
-  return { op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: [intent.target], unique: true };
+  if (intent.kind === "addRef" || intent.kind === "refVictim") {
+    const refs = el.references.refs ?? [];
+    if (refs.includes(intent.target)) return [];
+    if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
+    return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: [intent.target], unique: true }];
+  }
+  if (intent.kind === "deleteVictim") {
+    const victim = project.elements.find((e) => e.id === intent.target);
+    if (!victim) return []; // already gone locally
+    // A well-behaved delete (EcoreUtil.delete / ApiChangeRecorder.delete): scrub every inbound reference the actor can
+    // see, then remove the element — so the committed change package is dangling-free. The concurrent cases
+    // (delete-vs-reference where another actor added the edge, and double-delete) are the Merger's job.
+    const ops = [];
+    for (const src of project.elements) {
+      if (src.id === victim.id) continue;
+      for (const [feature, targets] of Object.entries(src.references ?? {})) {
+        if (feature === "link") {
+          if (targets[0] === victim.id) ops.push({ op: "singleRef", element: src.id, feature, bidirectional: false, opposite: null, oldValue: victim.id, newValue: null });
+        } else {
+          let idx;
+          while ((idx = (src.references[feature] ?? targets).indexOf(victim.id)) >= 0 && !ops.some((o) => o.element === src.id && o.feature === feature && o.index === idx)) {
+            ops.push({ op: "multiRef", element: src.id, feature, bidirectional: false, opposite: null, isAdd: false, index: idx, values: [victim.id], unique: true });
+            break; // one occurrence (references are unique)
+          }
+        }
+      }
+    }
+    ops.push({ op: "createDelete", isDelete: true, elements: [victim] });
+    return ops;
+  }
+  return [];
 }
 
 // ---- the logical scheduler: a seeded plan of actor steps (diverge, then contend) -----------------------------------
@@ -237,7 +271,11 @@ function plan(spec, rng, counters) {
     const order = shuffle(rng, Array.from({ length: spec.actors }, (_, i) => i));
     for (const a of order) {
       const n = 1 + Math.floor(rng() * spec.editsMax);
-      for (let k = 0; k < n; k++) steps.push({ actor: a, kind: "edit", intent: genIntent(rng, spec, counters) });
+      for (let k = 0; k < n; k++) {
+        steps.push({ actor: a, kind: "edit", intent: genIntent(rng, spec, counters) });
+        // Crash mid-edit (before committing) so the durable pending log must be replayed on reopen.
+        if (spec.crashProbability && rng() < spec.crashProbability) steps.push({ actor: a, kind: "crash" });
+      }
     }
     for (const a of order) steps.push({ actor: a, kind: "commit" });
   }
@@ -283,59 +321,69 @@ function referenceUniqueness(project) {
   return null;
 }
 
+const normalizePending = (ops) => JSON.stringify(ops.map(canonicalKeys));
+
 async function runScenario(bundle, spec) {
   const rng = rngFor(spec.seed);
   const counters = { title: 0 };
-  const seedModel = genesis(spec.elements);
+  const seedModel = genesis(spec);
   const server = makeServer(bundle, seedModel);
-  const endpointFor = () => ({
+  const endpoint = {
     headOf: async () => server.head(),
     getChanges: async (from, to) => server.getChanges(from, to),
     commit: async (expectedBase, cp) => server.commit(expectedBase, cp),
-  });
+  };
+  const problems = [];
 
+  // An actor keeps its durable stores so its host can be rebuilt (a crash) from them; `.host` is the live host.
   const actors = [];
+  const buildHost = (a) =>
+    workspaceHost({ bundle, store: a.store, pendingLog: a.pendingLog, endpoint, projectId: spec.projectId, author: `actor-${a.i}` });
   for (let i = 0; i < spec.actors; i++) {
-    const host = workspaceHost({
-      bundle,
-      store: memWorkspaceStore(),
-      pendingLog: memPendingLog(),
-      endpoint: endpointFor(),
-      projectId: spec.projectId,
-      author: `actor-${i}`,
-    });
-    await host.open(seedModel, "v0");
-    actors.push(host);
+    const a = { i, store: memWorkspaceStore(), pendingLog: memPendingLog() };
+    a.host = buildHost(a);
+    await a.host.open(seedModel, "v0");
+    actors.push(a);
+  }
+
+  // Simulate a crash: capture the durable state, discard the host, rebuild it over the SAME stores, and reopen (which
+  // replays the pending log onto the snapshot). The recovered pending must equal what was durable pre-crash.
+  async function crash(a) {
+    const before = normalizePending(a.host.pending());
+    a.host = buildHost(a);
+    await a.host.open(); // no initialBase → recover from snapshot + pending log
+    if (normalizePending(a.host.pending()) !== before) problems.push(`actor-${a.i} lost pending across a crash`);
   }
 
   // Run the seeded plan.
   for (const step of plan(spec, rng, counters)) {
-    const host = actors[step.actor];
+    const a = actors[step.actor];
     if (step.kind === "edit") {
-      const op = realize(host, step.intent);
-      if (op) await host.record([op]);
+      const ops = realize(a.host, step.intent);
+      if (ops.length) await a.host.record(ops);
+    } else if (step.kind === "crash") {
+      await crash(a);
     } else {
-      await commitWithRebase(host);
+      await commitWithRebase(a.host);
     }
   }
 
   // Drain everyone to one head with no pending (bounded fixed-point).
   let drained = false;
   for (let iter = 0; iter < 100 && !drained; iter++) {
-    for (const host of actors) {
-      await host.update("PreferLocal");
-      if (host.hasPending()) await commitWithRebase(host);
+    for (const a of actors) {
+      await a.host.update("PreferLocal");
+      if (a.host.hasPending()) await commitWithRebase(a.host);
     }
-    for (const host of actors) await host.update("PreferLocal");
-    drained = actors.every((h) => h.baseVersion() === server.head() && !h.hasPending());
+    for (const a of actors) await a.host.update("PreferLocal");
+    drained = actors.every((a) => a.host.baseVersion() === server.head() && !a.host.hasPending());
   }
 
   // Oracle.
-  const problems = [];
   if (!drained) problems.push("did not drain to a common head");
   const head = server.checkoutHead();
   for (let i = 0; i < actors.length; i++) {
-    if (!converged(actors[i].project(), head)) problems.push(`actor-${i} diverged from head`);
+    if (!converged(actors[i].host.project(), head)) problems.push(`actor-${i} diverged from head`);
   }
   const ri = referentialIntegrity(head);
   if (ri) problems.push(`referential integrity: ${ri}`);
@@ -343,15 +391,14 @@ async function runScenario(bundle, spec) {
   if (ru) problems.push(`reference uniqueness: ${ru}`);
 
   if (problems.length && process.env.WA_DEBUG) {
-    const a0 = JSON.stringify(actors[0].project());
-    const mutuallyEqual = actors.every((h) => JSON.stringify(h.project()) === a0);
-    console.error(`  [debug] actors mutually equal: ${mutuallyEqual}; actor-0 == replay: ${a0 === JSON.stringify(head)}`);
+    const a0 = normalizeProject(actors[0].host.project());
+    const mutuallyEqual = actors.every((a) => normalizeProject(a.host.project()) === a0);
+    console.error(`  [debug] actors mutually equal: ${mutuallyEqual}; actor-0 == replay: ${a0 === normalizeProject(head)}`);
     for (let i = 0; i < actors.length; i++) {
-      const p = actors[i].project();
-      for (const el of p.elements) {
-        const helRaw = head.elements.find((e) => e.id === el.id);
-        if (JSON.stringify(el) !== JSON.stringify(helRaw)) {
-          console.error(`  [debug] actor-${i} el ${el.id}:\n     actor : ${JSON.stringify(el)}\n     replay: ${JSON.stringify(helRaw)}`);
+      for (const el of actors[i].host.project().elements) {
+        const other = head.elements.find((e) => e.id === el.id);
+        if (JSON.stringify(canonicalKeys(el)) !== JSON.stringify(canonicalKeys(other))) {
+          console.error(`  [debug] actor-${i} el ${el.id}:\n     actor : ${JSON.stringify(el)}\n     replay: ${JSON.stringify(other)}`);
         }
       }
     }
@@ -362,12 +409,22 @@ async function runScenario(bundle, spec) {
 // ---- runner --------------------------------------------------------------------------------------------------------
 const soak = process.argv.includes("--soak");
 const specs = [];
-const base = { projectId: "wa", actors: 3, rounds: 4, editsMax: 3, elements: 5 };
+const base = { projectId: "wa", actors: 3, rounds: 4, editsMax: 3, elements: 5, victims: 0, crashProbability: 0 };
+// Clean convergence.
 for (let seed = 1; seed <= 6; seed++) specs.push({ ...base, seed, name: `convergence seed=${seed}` });
 specs.push({ ...base, actors: 4, rounds: 6, editsMax: 5, elements: 6, seed: 42, name: "deep-divergence seed=42" });
 specs.push({ ...base, actors: 5, rounds: 5, editsMax: 4, elements: 4, seed: 99, name: "high-contention seed=99" });
+// Adversarial: a shared victim pool that actors reference and delete → delete-vs-reference + double-delete on sync.
+const adv = { ...base, actors: 4, rounds: 5, editsMax: 4, elements: 4, victims: 3 };
+for (let seed = 1; seed <= 4; seed++) specs.push({ ...adv, seed, name: `adversarial seed=${seed}` });
+// Crash / restart: actors crash mid-edit and recover from their durable pending log, then must still converge.
+const crashy = { ...base, actors: 4, rounds: 5, editsMax: 4, elements: 5, crashProbability: 0.3 };
+for (let seed = 1; seed <= 4; seed++) specs.push({ ...crashy, seed, name: `crash seed=${seed}` });
+// Combined: adversarial + crash.
+for (let seed = 1; seed <= 3; seed++) specs.push({ ...adv, crashProbability: 0.3, seed, name: `adversarial+crash seed=${seed}` });
 if (soak) {
-  for (let seed = 1000; seed < 1030; seed++) specs.push({ ...base, actors: 5, rounds: 8, editsMax: 5, elements: 6, seed, name: `soak seed=${seed}` });
+  for (let seed = 1000; seed < 1020; seed++) specs.push({ ...base, actors: 5, rounds: 8, editsMax: 5, elements: 6, seed, name: `soak seed=${seed}` });
+  for (let seed = 2000; seed < 2020; seed++) specs.push({ ...adv, crashProbability: 0.3, actors: 5, rounds: 8, editsMax: 5, seed, name: `soak-adversarial+crash seed=${seed}` });
 }
 
 const bundle = loadMergeCoreBundle();
@@ -391,8 +448,9 @@ if (failures === 0) {
   console.log(
     `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
       "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
-      "shared in-memory server, drained to a single head, every replica equal (semantic value equality) to the " +
-      "serial-replay head, referentially consistent, references unique ✓",
+      "shared in-memory server (incl. adversarial delete-vs-reference / double-delete and mid-edit crash + durable\n" +
+      "recovery), drained to a single head, every replica equal (semantic value equality) to the serial-replay head,\n" +
+      "referentially consistent, references unique ✓",
   );
 } else {
   console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);

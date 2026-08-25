@@ -252,7 +252,18 @@ grows.
 
 What this locks in is the WA spine — *seed → schedule → N host actors over a shared in-memory server → convergence
 oracle*, driving the real browser host loop and the transpiled engine under concurrent divergence + rebase, all
-deterministic and fast. What is deliberately still deferred (the design's build order): create/delete + the adversarial
-delete-vs-reference corpus (needs server-side change-package validation), crash/restart with durable recovery, the extra
-oracle layers (reverse-cancellation, INV-1, algebra axiom, detector agreement), replay/shrink, and the real-browser
-tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
+deterministic and fast — now with **two chaos axes added**:
+
+- **Adversarial delete-vs-reference + double-delete.** A shared pool of `victim-*` elements that actors both reference
+  and delete; a delete is **well-behaved** (scrub every inbound reference the actor can see, then remove the element —
+  `EcoreUtil.delete` / `ApiChangeRecorder.delete`), so its own change package is dangling-free, while the concurrent
+  cases (another actor added the edge; both deleted) are the Merger's job on sync. The oracle's referential-integrity
+  check at head is the non-vacuous guard — a missed reconciliation shows as a dangling reference.
+- **Crash / restart with durable recovery.** `crashProbability` discards an actor's `WorkspaceHost` mid-edit and rebuilds
+  it over the *same* durable stores (reopen replays the pending log onto the snapshot); the recovered pending must equal
+  the pre-crash pending, and the actor must still converge.
+
+19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred: a
+**rejecting server** modelling finding-#1 change-package validation (the oracle's head referential-integrity check
+stands in for now); the extra oracle layers (reverse-cancellation, INV-1, algebra axiom, detector agreement);
+replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).

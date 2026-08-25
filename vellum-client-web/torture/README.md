@@ -26,14 +26,24 @@ WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, du
   engine keeps the Java `LinkedHashMap` order) produces a plan that, each round, **diverges** the actors (each records
   a seeded burst of edits offline) then **contends** their commits (first wins; the rest rebase and retry —
   `PreferLocalPolicy`). A bounded drain loop then reconciles everyone to one head.
-- **Edit generator.** Abstract edit intents (set `title`, bump `count`, set the `link` single-reference, add to the
-  `refs` multi-reference) realized against each actor's *live* state, so `oldValue` / index / uniqueness are faithful —
-  a unique-reference add of an already-present target is a no-op, mirroring the producer skip.
+- **Edit generator.** Abstract edit intents realized against each actor's *live* state, so `oldValue` / index /
+  uniqueness are faithful: set `title`, bump `count`, set the `link` single-reference, add to the `refs`
+  multi-reference (a unique add of an already-present target is a no-op, mirroring the producer skip), and — in
+  **adversarial** mode — reference and delete a shared pool of `victim-*` elements. A delete is **well-behaved**
+  (`EcoreUtil.delete` / `ApiChangeRecorder.delete`): it scrubs every inbound reference the actor can see, then removes
+  the element, so its own change package is dangling-free; the *concurrent* delete-vs-reference (another actor added the
+  edge) and double-delete cases are the Merger's job on the next sync.
+- **Chaos axes.** `crashProbability` fires a **crash mid-edit**: the actor's `WorkspaceHost` is discarded and rebuilt
+  over the *same* durable stores, then reopened (replaying the pending log onto the snapshot); the recovered pending
+  must equal what was durable pre-crash, and the actor must still converge. `victims > 0` turns on the adversarial pool.
 - **Oracle.** After draining: every actor's project **converges** to the serial-replay head, with **referential
-  integrity** (no reference names an absent element) and **reference uniqueness** (no multi-reference names a target
-  twice).
+  integrity** (no reference names an absent element — the non-vacuous guard on the adversarial delete-vs-reference
+  reconciliation) and **reference uniqueness** (no multi-reference names a target twice), plus the per-crash pending
+  preservation.
 
-Fully deterministic: a given seed produces identical output across runs, so a failure reproduces from its seed.
+Fully deterministic: a given seed produces identical output across runs, so a failure reproduces from its seed. Runs 19
+default scenarios (clean convergence, deep divergence, high contention, adversarial, crash, adversarial+crash) plus a
+`--soak` (clean + adversarial+crash at 5×8×5 scale).
 
 ## A note on the convergence check — semantic, not byte, equality
 
@@ -48,9 +58,12 @@ parity gate, which *does* compare bytes, only holds because its fixtures don't e
 
 ## Scope and what's next
 
-This first tier covers the clean op families (attribute, single-reference, unique multi-reference) that always apply and
-converge — the spine: *seed → schedule → N actors over a shared server → convergence oracle*, driving the real browser
-host loop and transpiled engine. Deliberately deferred (see the design note's build order): create/delete + the
-adversarial delete-vs-reference corpus (needs server-side change-package validation to force client reconciliation),
-crash/restart with durable recovery, the extra oracle layers (reverse-cancellation, INV-1, algebra axiom, detector
-agreement), replay/shrink, and then the real-browser tiers **WB** (OPFS/IndexedDB/worker) and **WC** (multi-browser).
+Covered: the clean op families (attribute, single-reference, unique multi-reference), the **adversarial**
+delete-vs-reference + double-delete corpus (well-behaved scrub-then-delete + the Merger's concurrent reconciliation),
+and **crash/restart with durable recovery** — the spine *seed → schedule → N actors over a shared server → convergence
+oracle*, driving the real browser host loop and transpiled engine, all deterministic.
+
+Deliberately deferred (the design note's build order): a **rejecting server** modelling finding-#1 change-package
+validation (here the oracle's referential-integrity check at head is the guard instead); the extra oracle layers
+(reverse-cancellation, INV-1, algebra axiom, detector self-agreement); replay/shrink on failure; and the real-browser
+tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
