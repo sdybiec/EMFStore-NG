@@ -5,10 +5,18 @@ JS engine**, over **real browser storage** (an OPFS sync-access pending log + an
 full loop against a **real Vellum server** — including a commit the server actually accepts. This is the end-to-end proof
 that closes ADR 0015 phase 2.
 
-Two runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
-Chromium): `run-live-loop.mjs` (the single-actor exercise, below) and `run-wb.mjs` (**Tier WB** — the multi-actor
-real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-torture)). A third, `run-spa-live.mjs`,
-drives the whole [example SPA](#spa-offline-editor-run-spa-livemjs) through its UI.
+All the runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
+Chromium), in three families:
+
+- **Engine-direct** — drive the transpiled `WorkspaceHost`/facade straight: `run-live-loop.mjs` (the single-actor
+  exercise, below), `run-wb.mjs` (**Tier WB** — multi-actor over OPFS/IndexedDB/workers, see
+  [Tier WB](#tier-wb--multi-actor-real-browser-torture)), and `run-wc.mjs` (**Tier WC** — separate Chromium processes).
+- **Example SPA (through its UI)** — `run-spa-live.mjs` (proxy) and `run-spa-server-ui.mjs` (server-serves-UI), plus the
+  multi-client `run-spa-two-client.mjs` (live auto-update) and `run-spa-conflict.mjs` (same-attribute conflict).
+- **Framework adapters** — `run-adapters-live.mjs` drives the Svelte `workspaceStore` + Vue `useWorkspace` bindings
+  against the real engine ([below](#framework-adapters-run-adapters-livemjs)).
+
+Every runner has a named npm script (see [Run](#run)).
 
 `run-live-loop.mjs`:
 
