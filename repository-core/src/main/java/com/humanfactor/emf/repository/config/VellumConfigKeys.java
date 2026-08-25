@@ -32,6 +32,8 @@ public final class VellumConfigKeys {
     public static final String PRESENCE_RELAY = "vellum.presence.relay";
     /** Comma-separated browser Origins allowed cross-origin (SPA/CORS, ADR 0015); empty ⇒ same-origin only. */
     public static final String ALLOWED_ORIGINS = "vellum.allowed.origins";
+    /** Directory of a built SPA the server serves at {@code /} off its own origin (ADR 0015 phase 5); absent ⇒ API-only. */
+    public static final String UI_DIR = "vellum.ui.dir";
     public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
     public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";
@@ -101,6 +103,8 @@ public final class VellumConfigKeys {
             ConfigKey.optional(EVENTS_ENABLED, "false", "Opt in to publishing version-event notifications over the GET /projects/{id}/events SSE stream so clients auto-update on commit (best-effort; node-local in a fleet). Off by default: the stream is heartbeat-only until enabled."),
             ConfigKey.optional(PRESENCE_ENABLED, "false", "Opt in to the ephemeral presence WebSocket at GET /presence/{id} so clients see who else is editing a project (advisory; READ-gated; node-local; requires the jetty http provider). Off by default."),
             ConfigKey.optional(PRESENCE_RELAY, "none", "Cross-node presence fan-out: none (node-local, default) or jdbc (fleet-wide over the shared DB, so a user on one node is visible to peers on another). jdbc requires a configured datasource; it is best-effort and adds no durability."),
+            ConfigKey.optional(ALLOWED_ORIGINS, null, "Comma-separated browser Origins allowed cross-origin for the SPA client (CORS, ADR 0015), e.g. https://app.example.com. Empty (default) ⇒ same-origin only; a same-origin browser needs no entry."),
+            ConfigKey.optional(UI_DIR, null, "Directory of a built single-page app the server serves at / off its own origin (ADR 0015 phase 5 — the web-tech desktop host points this at its bundled UI so the SPA's absolute asset paths and the offline engine's secure context work same-origin). Absent (default) ⇒ the server is API-only."),
             ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
             ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),

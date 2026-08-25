@@ -192,7 +192,7 @@ public final class ServerLauncher {
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
-                             List<String> allowedOrigins) {
+                             List<String> allowedOrigins, String uiDir) {
 
             public Tuning {
                 allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
@@ -206,7 +206,7 @@ public final class ServerLauncher {
              */
             public static Tuning none() {
                 return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
-                        List.of());
+                        List.of(), null);
             }
         }
 
@@ -414,9 +414,10 @@ public final class ServerLauncher {
                             .filter(o -> !o.isEmpty())
                             .toList())
                     .orElse(List.of());
+            String uiDir = cfg.find(VellumConfigKeys.UI_DIR).filter(s -> !s.isBlank()).orElse(null);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
-                    presenceRelay, allowedOrigins);
+                    presenceRelay, allowedOrigins, uiDir);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -741,12 +742,11 @@ public final class ServerLauncher {
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
-        // Serve a built SPA at "/" off the same origin as the API when VELLUM_UI_DIR points at its build dir (ADR 0015
-        // phase 5). The web-tech desktop host sets this so its bundled UI's absolute asset paths + the engine worker's
-        // secure context (OPFS) work — unlike a file:// load. Off by default: the standalone server stays API-only.
-        String uiDir = System.getenv("VELLUM_UI_DIR");
-        if (uiDir != null && !uiDir.isBlank()) {
-            repository.withStaticUi(Path.of(uiDir));
+        // Serve a built SPA at "/" off the same origin as the API when vellum.ui.dir (env VELLUM_UI_DIR) points at its
+        // build dir (ADR 0015 phase 5). The web-tech desktop host sets this so its bundled UI's absolute asset paths +
+        // the engine worker's secure context (OPFS) work — unlike a file:// load. Off by default: the server stays API-only.
+        if (config.tuning().uiDir() != null) {
+            repository.withStaticUi(Path.of(config.tuning().uiDir()));
         }
         // One shared stream-ticket store (ADR 0015 phases 0.2-0.4): the SSE endpoint and the presence WebSocket both
         // redeem browser tickets from it, so a ticket minted at POST /stream-tickets works for either stream.
