@@ -428,12 +428,14 @@ follows.
   and cleans up on unmount. So **all three frameworks the ADR names (React, Svelte, Vue) now ride the one
   framework-neutral core unchanged** — hooks, stores, and composables — the concrete proof of the framework-neutral
   design. 8 composable tests (Node — each run in a Vue `effectScope` so `watch` cleanup fires on stop — over the same
-  fake-`EventSource`/`WebSocket` + scripted-`fetch` harness). And the **offline-editing bindings of all three are now
-  proven in a real browser against the real J2CL engine**, not just the fake harness: the React binding rides the example
-  SPA (and its `run-spa-*` exercises), while `vellum-client-web/e2e/run-adapters-live.mjs` drives the Svelte
-  `workspaceStore` and the Vue `useWorkspace` through their own reactive surface (subscribe / refs) over a real
-  `WorkspaceHost` in a Web Worker against a live server — a checkout → edit → `commitWithRebase` that advances the live
-  head (10/10). The **reference docs** are done too:
+  fake-`EventSource`/`WebSocket` + scripted-`fetch` harness). And **every binding of all three frameworks — offline *and*
+  online — is now proven in a real browser against the real server**, not just the fake harness: the React bindings ride
+  the example SPA (and its `run-spa-*` exercises), and for Svelte + Vue two `vellum-client-web/e2e` runners drive the
+  bindings through their own reactive surface (subscribe / refs). `run-adapters-live.mjs` drives the offline
+  `workspaceStore` / `useWorkspace` over a real `WorkspaceHost` in a Web Worker — a checkout → edit → `commitWithRebase`
+  that advances the live head (10/10); `run-adapters-online.mjs` drives the online `projectsStore` / `versionEventsStore`
+  / `presenceStore` (and the Vue trio) against the real server same-origin — listing the catalog, seeing a live commit
+  arrive over the version-event SSE, and opening the presence WebSocket (6/6). The **reference docs** are done too:
   [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
   equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` +
   `@vellum/svelte` + `@vellum/vue` surface.
