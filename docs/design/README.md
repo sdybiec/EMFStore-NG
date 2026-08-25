@@ -244,3 +244,12 @@ The reference Tier A frontend. This family has its own sub-index:
   correctness bugs (delete-vs-reference integrity, value-vs-index fidelity, merge-commit invertibility, reference
   uniqueness, and a torn in-process read) — each at its source, with no OT and no CRDT.
   · [rendered one-page version](rendered/offline-torture-test-harness.html) · [live ↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573)
+- **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
+  note). How to apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).
+  The reframing fact: the SPA's merge engine **is** the Java engine transpiled by J2CL (parity-proven byte-for-byte), so
+  the goal is not re-deriving merge correctness in the browser but torturing what wraps it — the async **IndexedDB** /
+  **OPFS** stores, the **Web Worker** / **Web Locks** boundary, `WorkspaceHost` crash-recovery, and the `fetch`
+  transport. Options along the same axes (four browser substrate tiers W0/WA/WB/WC, the neutral edit-intent driver, the
+  logical scheduler + **multi-tab** contention, the reusable oracle deployed as a **Java-vs-browser differential**, and
+  the stricter browser determinism discipline), with a shared-workload recommendation (emit the Java `ScenarioSpec` plan
+  as JSON and replay it through the browser substrate) and a WA-first build order.

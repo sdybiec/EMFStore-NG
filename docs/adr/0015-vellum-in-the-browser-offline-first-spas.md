@@ -648,7 +648,10 @@ the whole loop additionally exercised in real Chromium against a live server (12
    whose target is concurrently deleted aborts as a hard conflict). **Every operation family the merge core defines —
    attribute, single-reference, multi-reference, create/delete, multi-attribute, and feature-map — now has
    transpile-parity coverage.** All 19 agree byte-for-byte through every layer, so the transpiled engine reproduces
-   these cases too; the corpus can be broadened further from the randomized torture regressions as needed.
+   these cases too; the corpus can be broadened further from the randomized torture regressions as needed. Applying the
+   Java offline **torture harness** to the browser tier — the substrate tiers, the shared-workload differential oracle,
+   and the browser-specific determinism/concurrency considerations — is worked through in the design note
+   [`spa-offline-torture-test-harness.md`](../design/spa-offline-torture-test-harness.md).
 
 ## References
 
