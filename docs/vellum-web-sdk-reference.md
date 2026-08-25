@@ -7,7 +7,9 @@ so the mental model transfers between the two. Two packages:
 - **`@vellum/client`** ([`vellum-client-web`](../vellum-client-web)) — the framework-neutral core: transport, the
   gateway contracts, the sync endpoint, realtime consumption, the browser storage seams, and the offline engine runtime
   (the J2CL transpile has landed) with the typed `WorkspaceFacade` over it.
-- **`@vellum/react`** ([`vellum-react-web`](../vellum-react-web)) — thin React hooks over the core.
+- **`@vellum/react`** ([`vellum-react-web`](../vellum-react-web)) — thin React hooks over the core;
+  **`@vellum/svelte`** ([`vellum-svelte-web`](../vellum-svelte-web)) — Svelte stores; **`@vellum/vue`**
+  ([`vellum-vue-web`](../vellum-vue-web)) — Vue composables. The same surface, three reactivity models.
 
 A runnable **example SPA** ([`vellum-example-spa`](../vellum-example-spa)) wires both packages together — login →
 catalog → a Rubric project's schema/history/presence with auto-update — as the copy-me starting point for a new app.
@@ -253,8 +255,8 @@ import { VellumProvider, useProjects, useVersionEvents, usePresence } from "@vel
 
 ## `@vellum/svelte` — stores (✅ now)
 
-The same surface as `@vellum/react`, as Svelte stores — the proof the client is genuinely framework-neutral (one core,
-two adapters). Each store opens its work lazily (fetch/SSE/WebSocket on the first subscriber) and closes it when the
+The same surface as `@vellum/react`, as Svelte stores — one of three adapters over the one framework-neutral core (React
+hooks, Svelte stores, Vue composables). Each store opens its work lazily (fetch/SSE/WebSocket on the first subscriber) and closes it when the
 last subscriber leaves, which Svelte's `$store` auto-subscription drives on component mount/teardown.
 
 ```svelte
