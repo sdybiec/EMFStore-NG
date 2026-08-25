@@ -63,6 +63,20 @@ export class IndexedDbWorkspaceStore implements WorkspaceStore {
     return projectId; // the opaque slot key; snapshots are keyed by it (mirrors ProjectSpaceHandle.stateKey)
   }
 
+  async reset(): Promise<void> {
+    // Clear both object stores in one transaction — the database (and this open connection) stays valid, so a factory
+    // reset leaves the store immediately reusable without a reopen. Cheaper and less fragile than deleteDatabase, which
+    // would also have to contend with other tabs' open connections.
+    await new Promise<void>((resolve, reject) => {
+      const tx = this.db.transaction([REGISTRY_STORE, SNAPSHOT_STORE], "readwrite");
+      tx.objectStore(REGISTRY_STORE).clear();
+      tx.objectStore(SNAPSHOT_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("workspace store reset failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("workspace store reset aborted"));
+    });
+  }
+
   close(): void {
     this.db.close();
   }

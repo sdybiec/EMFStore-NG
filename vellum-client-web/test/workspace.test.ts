@@ -49,6 +49,23 @@ function workspaceStoreContract(name: string, openStore: () => Promise<Workspace
       expect(arr(await store.loadRegistry())).toEqual([1, 2, 3]);
       store.close();
     });
+
+    it("reset wipes the registry and every snapshot, leaving the store usable", async () => {
+      const store = await openStore();
+      await store.saveRegistry(bytes(9, 9));
+      await store.writeSnapshot(store.projectSlot("a"), bytes(1));
+      await store.writeSnapshot(store.projectSlot("b"), bytes(2, 2));
+
+      await store.reset();
+
+      expect(await store.loadRegistry()).toBeNull();
+      expect(await store.readSnapshot(store.projectSlot("a"))).toBeNull();
+      expect(await store.readSnapshot(store.projectSlot("b"))).toBeNull();
+      // still usable after the wipe
+      await store.saveRegistry(bytes(3));
+      expect(arr(await store.loadRegistry())).toEqual([3]);
+      store.close();
+    });
   });
 }
 

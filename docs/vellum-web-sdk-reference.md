@@ -226,6 +226,7 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `forget` | `() => Promise<void>` | Drop the local workspace — snapshot + pending log + session — leaving no local trace. **Atomic** when the façade was built with a `WorkspaceContext` (`workspaceFacade(rpc, { registry, projectId })`): it also removes the project's `WorkspaceRegistry` entry, so the catalog never outlives the workspace. |
 | `dir` | `() => Promise<WorkspaceDirectory>` | Fetch the working project once and wrap it in a read-only element-graph navigator. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
+| `usage` | `() => Promise<WorkspaceUsage>` | Local-storage accounting for this workspace (ADR 0016): pending-op count + byte footprint and the snapshot size. A read — no write lock — cheap to poll for a "N unsynced edits, M KB local" indicator. |
 
 The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
 gated by the merge-algebra fixture suite, and exercised in real Chromium against a live server). It persists through the
@@ -238,7 +239,17 @@ Backed by the `WorkspaceStore` registry blob, it records which projects are chec
 "your projects" view and, with a registry-aware `WorkspaceFacade.forget()`, drop one completely — catalog entry and
 all — in a single call. To wipe every workspace, `forgetAllWorkspaces(registry, forgetOne)` walks the catalog and
 forgets each (the caller supplies `forgetOne(projectId)` — how to reach that project's worker — since each runs in its
-own worker); the first phase of the [ADR 0016](adr/0016-workspace-admin-facade.md) `WorkspaceAdmin` surface.
+own worker). The [ADR 0016](adr/0016-workspace-admin-facade.md) `WorkspaceAdmin` surface builds up from these:
+
+- **`workspaceUsage(registry, store, { estimate? })`** → `StorageReport` — a whole-workspace storage report:
+  per-project snapshot bytes + the registry-blob size (main-thread-visible state), plus the origin's
+  `navigator.storage.estimate()` when available (per-project *pending* bytes come from each worker via
+  `WorkspaceFacade.usage()`).
+- **`resetWorkspaces(registry, store, forgetOne, { clearCaches? })`** — the factory reset: forget every project, then
+  `store.reset()` (wipes the registry blob + residual snapshots; `IndexedDbWorkspaceStore.reset()` clears both object
+  stores, `MemoryWorkspaceStore.reset()` empties its maps), then an optional `clearCaches` hook (e.g. `clearReadCache`).
+  **Destructive** — it drops uncommitted local edits along with everything else, so gate it behind a "has unsynced
+  work?" confirmation.
 
 **`WorkspaceDirectory`** is the read-only navigator over a working project's element graph — `WorkspaceSdk.dir()`.
 `WorkspaceFacade.dir()` fetches `project()` once and wraps it; the navigator lists elements (`all`), inspects a node

@@ -84,6 +84,21 @@ export type PreviewOutcome =
       mergedPending: unknown;
     };
 
+/** The local-storage accounting for one workspace ({@link WorkspaceHost.usage}, ADR 0016 `WorkspaceAdmin.usage`). */
+export interface WorkspaceUsage {
+  projectId: string;
+  /** The base version the workspace is anchored at. */
+  baseVersion: string;
+  /** The number of uncommitted local operations in the durable pending log. */
+  pendingOps: number;
+  /** The durable footprint of those pending operations, in bytes (the sum of the log record payloads). */
+  pendingBytes: number;
+  /** The persisted base-state snapshot's size, in bytes (0 if none is written yet). */
+  snapshotBytes: number;
+  /** Whether the workspace has uncommitted local edits. */
+  hasPending: boolean;
+}
+
 /** The result of an {@link WorkspaceHost.commit}. */
 export type CommitOutcome =
   | { status: "NOTHING_TO_COMMIT"; version: string }
@@ -407,6 +422,26 @@ export class WorkspaceHost {
     return this.require().hasPending();
   }
 
+  /**
+   * The local-storage accounting for this workspace (`WorkspaceAdmin.usage`, ADR 0016): pending-op count and byte
+   * footprint (from the durable pending log) and the persisted snapshot size. A read — it takes no write lock — so an
+   * app can surface "N unsynced edits, M KB local" without disturbing the sync loop.
+   */
+  async usage(): Promise<WorkspaceUsage> {
+    const session = this.require();
+    const records = this.deps.pendingLog.readAll();
+    const pendingBytes = records.reduce((sum, r) => sum + r.byteLength, 0);
+    const snapshot = await this.deps.store.readSnapshot(this.slot);
+    return {
+      projectId: this.deps.projectId,
+      baseVersion: session.baseVersion(),
+      pendingOps: records.length,
+      pendingBytes,
+      snapshotBytes: snapshot?.byteLength ?? 0,
+      hasPending: session.hasPending(),
+    };
+  }
+
   /** Flushes the base-state snapshot and rewrites the pending log to the session's current pending edits. */
   private async flush(baseVersion: string): Promise<void> {
     const session = this.require();
@@ -461,5 +496,6 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     pending: (): unknown => host.pending(),
     baseVersion: (): string => host.baseVersion(),
     hasPending: (): boolean => host.hasPending(),
+    usage: (): Promise<WorkspaceUsage> => host.usage(),
   };
 }

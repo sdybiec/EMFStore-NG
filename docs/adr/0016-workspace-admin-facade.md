@@ -1,7 +1,9 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed — phasing step 1 implemented (web kit `WorkspaceFacade.revert()`, atomic registry-aware
-  `forget()`, and `forgetAllWorkspaces()`, with unit tests; typecheck + the 220-test suite green)
+- **Status:** Proposed — phasing steps 1–2 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
+  registry-aware `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB),
+  `WorkspaceHost.usage()` / `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()`
+  helpers. Unit-tested; typecheck + the 227-test suite + build green.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -224,7 +226,12 @@ the hood.
    the in-flight commit token, keep the checkout) wired through the worker verb table and `WorkspaceFacade.revert()`; a
    registry-aware `WorkspaceFacade.forget()` that drops the workspace and its `WorkspaceRegistry` entry atomically; and
    `forgetAllWorkspaces()` sweeping the catalog. The highest-value, data-loss-free levers.
-2. Web `reset()` (IndexedDB `deleteDatabase` + OPFS drop) and `usage()`.
+2. ~~Web `reset()` and `usage()`~~ — **done**: `WorkspaceStore.reset()` wipes the store (IndexedDB clears both object
+   stores; Memory empties its maps) and `resetWorkspaces()` composes it with `forgetAll` + an optional cache clear for
+   a full factory reset; `WorkspaceHost.usage()` / `WorkspaceFacade.usage()` give per-workspace pending + snapshot
+   accounting, and `workspaceUsage()` aggregates a `StorageReport` (per-project snapshot bytes, registry bytes, and the
+   `navigator.storage.estimate()` quota where available). The OPFS pending logs are dropped by the per-project forgets
+   that `resetWorkspaces` runs first.
 3. Web persisted `ConflictPolicyStore` + `settings` (parity with Java).
 4. Web connectivity signal + opt-in credential/session persistence seam.
 5. Cache bounds + eviction + `usage()` in **both** kits; the Java `WorkspaceAdmin` aggregator over the existing

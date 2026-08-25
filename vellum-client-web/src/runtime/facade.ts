@@ -1,6 +1,7 @@
-import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome } from "./workspace-host.js";
+import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome, WorkspaceUsage } from "./workspace-host.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
 import type { WorkspaceRegistry } from "../workspace/registry.js";
+import type { WorkspaceStore } from "../workspace/store.js";
 
 /**
  * The typed browser workspace façade (ADR 0015 phase 4) — the main-thread mirror of the Java
@@ -215,6 +216,15 @@ export class WorkspaceFacade {
   hasPending(): Promise<boolean> {
     return this.rpc.call<boolean>("hasPending");
   }
+
+  /**
+   * The local-storage accounting for this workspace (`WorkspaceAdmin.usage`, ADR 0016): pending-op count + byte
+   * footprint and the persisted snapshot size. A read — no write lock — so it is cheap to poll for a "N unsynced edits,
+   * M KB local" indicator.
+   */
+  usage(): Promise<WorkspaceUsage> {
+    return this.rpc.call<WorkspaceUsage>("usage");
+  }
 }
 
 /**
@@ -243,4 +253,83 @@ export async function forgetAllWorkspaces(
     await registry.remove(entry.projectId);
   }
   return entries.map((e) => e.projectId);
+}
+
+/** A whole-workspace storage report ({@link workspaceUsage}, ADR 0016 `WorkspaceAdmin.usage`). */
+export interface StorageReport {
+  /** The number of locally checked-out projects. */
+  projectCount: number;
+  /** The persisted base-snapshot size per project, in bytes. */
+  projects: Array<{ projectId: string; snapshotBytes: number }>;
+  /** The total base-snapshot bytes across every project. */
+  snapshotBytes: number;
+  /** The persisted registry blob's size, in bytes. */
+  registryBytes: number;
+  /** The browser's overall origin storage estimate, when available (`navigator.storage.estimate()`). */
+  estimate?: { usage?: number; quota?: number };
+}
+
+/** The store slice {@link workspaceUsage} reads — the registry blob, snapshots, and the slot mapping. */
+type UsageStore = Pick<WorkspaceStore, "loadRegistry" | "readSnapshot" | "projectSlot">;
+
+/**
+ * A main-thread storage report over the whole workspace (ADR 0016 `WorkspaceAdmin.usage`): per-project snapshot bytes
+ * (from the `WorkspaceStore`), the registry-blob size, and — when the environment offers it — the origin's overall
+ * `navigator.storage.estimate()`. It reads only main-thread-visible state (snapshots + registry); a project's pending
+ * bytes live in its worker, available per-project via {@link WorkspaceFacade.usage}. Pass `estimate` to inject the quota
+ * probe (defaults to `navigator.storage.estimate()` where present, omitted otherwise).
+ */
+export async function workspaceUsage(
+  registry: WorkspaceRegistry,
+  store: UsageStore,
+  options: { estimate?: () => Promise<{ usage?: number; quota?: number }> } = {},
+): Promise<StorageReport> {
+  const entries = await registry.list();
+  const projects = await Promise.all(
+    entries.map(async (entry) => {
+      const snapshot = await store.readSnapshot(store.projectSlot(entry.projectId));
+      return { projectId: entry.projectId, snapshotBytes: snapshot?.byteLength ?? 0 };
+    }),
+  );
+  const registryBlob = await store.loadRegistry();
+  const report: StorageReport = {
+    projectCount: entries.length,
+    projects,
+    snapshotBytes: projects.reduce((sum, p) => sum + p.snapshotBytes, 0),
+    registryBytes: registryBlob?.byteLength ?? 0,
+  };
+  const estimate = options.estimate ?? ambientStorageEstimate();
+  if (estimate) {
+    report.estimate = await estimate();
+  }
+  return report;
+}
+
+/** The ambient `navigator.storage.estimate` bound to `navigator.storage`, or null where the Storage API is absent. */
+function ambientStorageEstimate(): (() => Promise<{ usage?: number; quota?: number }>) | null {
+  const storage = (globalThis as { navigator?: { storage?: { estimate?: () => Promise<StorageEstimate> } } }).navigator
+    ?.storage;
+  return storage?.estimate ? () => storage.estimate!() : null;
+}
+
+/**
+ * Factory-resets the local workspace (ADR 0016 `WorkspaceAdmin.reset`): forgets every checked-out project (via
+ * {@link forgetAllWorkspaces} — the caller supplies `forgetWorkspace`, how to drop one project's worker state), then
+ * wipes the {@link WorkspaceStore} (`store.reset()` — registry blob + any residual snapshots), then runs the optional
+ * `clearCaches` hook (e.g. `clearReadCache`). The destructive whole-workspace lever: it drops **uncommitted local
+ * edits** along with everything else, so a caller should gate it behind a "has unsynced work?" confirmation. Returns the
+ * project ids it forgot.
+ */
+export async function resetWorkspaces(
+  registry: WorkspaceRegistry,
+  store: Pick<WorkspaceStore, "reset">,
+  forgetWorkspace: (projectId: string) => Promise<void>,
+  options: { clearCaches?: () => Promise<void> } = {},
+): Promise<string[]> {
+  const forgotten = await forgetAllWorkspaces(registry, forgetWorkspace);
+  await store.reset();
+  if (options.clearCaches) {
+    await options.clearCaches();
+  }
+  return forgotten;
 }

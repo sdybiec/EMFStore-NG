@@ -28,6 +28,13 @@ export interface WorkspaceStore {
   deleteProject(stateKey: string): Promise<void>;
   /** The opaque slot key for a project — what {@link ProjectSpaceHandle}.stateKey carries and snapshots are keyed by. */
   projectSlot(projectId: string): string;
+  /**
+   * Wipes the **entire** store — the registry blob and every project snapshot — leaving it empty but still usable (a
+   * fresh workspace). The whole-store counterpart to per-project {@link deleteProject}; the store side of
+   * `WorkspaceAdmin.reset` (ADR 0016). The durable pending logs live in a separate store (OPFS) and are dropped by the
+   * caller's per-project forgets, so a full factory reset composes this with those (see `resetWorkspaces`).
+   */
+  reset(): Promise<void>;
   /** Releases the store's resources. Idempotent for callers. */
   close(): void;
 }
@@ -66,6 +73,12 @@ export class MemoryWorkspaceStore implements WorkspaceStore {
 
   projectSlot(projectId: string): string {
     return projectId;
+  }
+
+  async reset(): Promise<void> {
+    this.requireOpen();
+    this.snapshots.clear();
+    this.registry = null;
   }
 
   close(): void {

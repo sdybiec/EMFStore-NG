@@ -237,6 +237,32 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(host.baseVersion()).toBe("v0");
   });
 
+  it("usage reports pending op count/bytes and the snapshot size", async () => {
+    const { host, log } = makeHost();
+    await host.open({ elements: ["seed"] }, "v0");
+    await host.record([{ op: "a" }, { op: "bb" }]);
+
+    const usage = await host.usage();
+    expect(usage.projectId).toBe("proj");
+    expect(usage.baseVersion).toBe("v0");
+    expect(usage.pendingOps).toBe(2);
+    expect(usage.hasPending).toBe(true);
+    // pendingBytes is the sum of the durable log record payloads (the raw op bytes).
+    const expectedPendingBytes = log.readAll().reduce((n, r) => n + r.byteLength, 0);
+    expect(usage.pendingBytes).toBe(expectedPendingBytes);
+    expect(usage.pendingBytes).toBeGreaterThan(0);
+    // snapshotBytes matches the persisted base snapshot.
+    expect(usage.snapshotBytes).toBe(new TextEncoder().encode(JSON.stringify({ elements: ["seed"] })).byteLength);
+
+    // after a revert the pending accounting is zero; the snapshot remains.
+    await host.revert();
+    const clean = await host.usage();
+    expect(clean.pendingOps).toBe(0);
+    expect(clean.pendingBytes).toBe(0);
+    expect(clean.hasPending).toBe(false);
+    expect(clean.snapshotBytes).toBeGreaterThan(0);
+  });
+
   it("checkout recovers an existing local workspace instead of re-fetching (no clobber)", async () => {
     const store = new MemoryWorkspaceStore();
     const log = new MemoryPendingLogStore();

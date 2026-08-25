@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { WorkspaceFacade, workspaceFacade, forgetAllWorkspaces, type WorkspaceRpc } from "../src/runtime/facade.js";
+import {
+  WorkspaceFacade,
+  workspaceFacade,
+  forgetAllWorkspaces,
+  workspaceUsage,
+  resetWorkspaces,
+  type WorkspaceRpc,
+} from "../src/runtime/facade.js";
 import type { UpdateOutcome, CommitOutcome } from "../src/runtime/workspace-host.js";
 import { WorkspaceRegistry } from "../src/workspace/registry.js";
 import { MemoryWorkspaceStore } from "../src/workspace/store.js";
@@ -235,6 +242,74 @@ describe("WorkspaceFacade", () => {
 
       // p was forgotten before q failed; q remains for a retry.
       expect((await registry.list()).map((e) => e.projectId)).toEqual(["q"]);
+    });
+  });
+
+  describe("admin — usage / reset (ADR 0016 phase 2)", () => {
+    it("usage delegates to the engine's usage verb", async () => {
+      const usage = { projectId: "p", baseVersion: "v3", pendingOps: 2, pendingBytes: 40, snapshotBytes: 128, hasPending: true };
+      const rpc = new FakeRpc({ usage });
+      expect(await new WorkspaceFacade(rpc).usage()).toEqual(usage);
+      expect(rpc.calls).toEqual([{ method: "usage", args: [] }]);
+    });
+
+    it("workspaceUsage aggregates per-project snapshot bytes + registry bytes, plus an injected estimate", async () => {
+      const store = new MemoryWorkspaceStore();
+      const registry = new WorkspaceRegistry(store);
+      await store.writeSnapshot(store.projectSlot("p"), Uint8Array.from([1, 2, 3])); // 3 bytes
+      await store.writeSnapshot(store.projectSlot("q"), Uint8Array.from([9])); // 1 byte
+      await registry.register({ projectId: "p", baseVersion: "v1" });
+      await registry.register({ projectId: "q", baseVersion: "v2" });
+
+      const report = await workspaceUsage(registry, store, {
+        estimate: async () => ({ usage: 500, quota: 10_000 }),
+      });
+
+      expect(report.projectCount).toBe(2);
+      expect(report.projects).toEqual([
+        { projectId: "p", snapshotBytes: 3 },
+        { projectId: "q", snapshotBytes: 1 },
+      ]);
+      expect(report.snapshotBytes).toBe(4);
+      expect(report.registryBytes).toBeGreaterThan(0); // the persisted catalog blob
+      expect(report.estimate).toEqual({ usage: 500, quota: 10_000 });
+    });
+
+    it("workspaceUsage omits the estimate when none is available", async () => {
+      const store = new MemoryWorkspaceStore();
+      const registry = new WorkspaceRegistry(store);
+      const report = await workspaceUsage(registry, store, { estimate: undefined });
+      // no ambient navigator.storage in the test env, and none injected → estimate omitted
+      expect(report).not.toHaveProperty("estimate");
+      expect(report.projectCount).toBe(0);
+    });
+
+    it("resetWorkspaces forgets every project, wipes the store, and runs clearCaches in order", async () => {
+      const store = new MemoryWorkspaceStore();
+      const registry = new WorkspaceRegistry(store);
+      await store.writeSnapshot(store.projectSlot("p"), Uint8Array.from([1]));
+      await store.writeSnapshot(store.projectSlot("q"), Uint8Array.from([2]));
+      await registry.register({ projectId: "p", baseVersion: "v1" });
+      await registry.register({ projectId: "q", baseVersion: "v2" });
+
+      const order: string[] = [];
+      const forgotten = await resetWorkspaces(
+        registry,
+        store,
+        async (projectId) => {
+          order.push(`forget:${projectId}`);
+          await store.deleteProject(store.projectSlot(projectId));
+        },
+        { clearCaches: async () => void order.push("clearCaches") },
+      );
+
+      expect(forgotten).toEqual(["p", "q"]);
+      // each project forgotten, then caches cleared last
+      expect(order).toEqual(["forget:p", "forget:q", "clearCaches"]);
+      // the store is wiped and the catalog empty
+      expect(await store.loadRegistry()).toBeNull();
+      expect(await store.readSnapshot(store.projectSlot("p"))).toBeNull();
+      expect(await registry.list()).toEqual([]);
     });
   });
 });
