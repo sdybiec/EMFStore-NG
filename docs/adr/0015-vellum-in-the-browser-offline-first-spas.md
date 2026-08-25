@@ -4,7 +4,8 @@
   desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete and verified end to
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
   layer** (12/12), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
-  IndexedDB, committing to a live Vellum server and recovering across a worker restart (7/7); phase 5's native-packaging
+  IndexedDB, **checking out** from a live Vellum server (materializing its state), committing to it, and recovering
+  across a worker restart (9/9); phase 5's native-packaging
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
   JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout — and
   the **signed macOS/Windows builds are wired** as a per-OS CI workflow with signing/notarization driven by secrets, so
@@ -211,7 +212,7 @@ each behind the main↔worker RPC under the per-workspace write lock, with crash
 `IndexedDbWorkspaceStore` / `OpfsPendingLogStore` / `fetch` `RepositoryEndpoint`. That loop is now **exercised in real
 Chromium against a live Vellum server** (`vellum-client-web/e2e/`): the transpiled `WorkspaceHost` runs in a real Web
 Worker over the real OPFS + IndexedDB stores, commits to the live server (the byte-identical `WireCodec` envelope the
-server accepts), and recovers its uncommitted work across a worker restart — 7/7 checks (and the exercise caught two
+server accepts), and recovers its uncommitted work across a worker restart — 9/9 checks (and the exercise caught two
 worker-only bugs, now fixed: an unbound `fetch` and a missing Closure eval-prefilter). For phase 5, **the
 native-packaging toolchain has now been run on Linux**: `electron-builder` produces an AppImage + `.deb` that bundle a
 trimmed `jlink` JRE (~58 MB), the `vellum-server` dist, and the SPA under `resources/{jre,server,ui}`, and the bundled
@@ -245,7 +246,7 @@ follows.
   loop is now **exercised in real Chromium against a live Vellum server** (`vellum-client-web/e2e/run-live-loop.mjs`):
   the transpiled `WorkspaceHost` runs in a real Web Worker over the real OPFS pending log + IndexedDB snapshot store +
   `fetch` transport, `login`s and `share`s a project, commits an offline edit the live server accepts (head advances to
-  the committed version), and recovers an uncommitted edit across a worker restart — 7/7 checks. Standing up the real
+  the committed version), and recovers an uncommitted edit across a worker restart — 9/9 checks. Standing up the real
   loop caught two worker-only bugs the in-memory Node harnesses could not, now fixed: `VellumTransport` called the
   global `fetch` unbound (a `WorkerGlobalScope` rejects that as *"Illegal invocation"*), and `defaultWorkerEnv` did not
   set Closure's `CLOSURE_EVAL_PREFILTER` before `importScripts`. Nothing in phase 2 remains.
@@ -345,7 +346,7 @@ follows.
     merge/sync core in the worker, over OPFS/IndexedDB persistence, against the live server. And it is **verified in a
     real browser against a live server**: `vellum-client-web/e2e/run-live-loop.mjs` drives real Chromium through this
     worker entry over real OPFS + IndexedDB, committing to the standalone `vellum-server` and recovering an uncommitted
-    edit across a worker restart — 7/7 checks (the exercise the Node harnesses cannot do). Standing up that real loop
+    edit across a worker restart — 9/9 checks (the exercise the Node harnesses cannot do). Standing up that real loop
     caught two worker-only bugs now fixed in `@vellum/client` (an unbound global `fetch` a `WorkerGlobalScope` rejects,
     and a missing `CLOSURE_EVAL_PREFILTER` the goog bootstrap needs before `importScripts`).
   - **2.8 — corpus + harness done (the parity gate).** The golden fixtures under `vellum-client-web/parity/merge/` are
@@ -416,7 +417,10 @@ follows.
   those rows delivered. **`checkout` is wired too**: the server already materializes full project state
   (`GET /projects/{id}/checkout` → `{ project, version }`), so `RepositoryEndpoint.checkout` + `WorkspaceHost.checkout`
   (fetch-then-open, or recover the local copy without clobbering pending edits) + `WorkspaceFacade.checkout` complete the
-  fresh-open path with no server change. What remains are the compositions that need a *new* server or engine verb:
+  fresh-open path with no server change. It is **proven live**: the real-browser exercise now opens the workspace with
+  `checkout` (the engine is never handed the base) and, on the worker restart, `checkout` *recovers* the local
+  workspace — 9/9 in real Chromium against the live server. What remains are the compositions that need a *new* server
+  or engine verb:
   `share` (a create-project verb), `checkoutVersion` (checkout at a past version), and
   `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
@@ -463,7 +467,7 @@ rather than one leap. **All six slices are done.** Slice 4's language wall is cl
 is complete — the real core transpiles Java 17 through the KIE plugin (finding below) and links under Closure `ADVANCED`;
 slice 5's Web-Worker runtime is filled by the transpiled engine (the `mergecore.worker.ts` entry over the real
 OPFS/IndexedDB stores); and **slice 6's merge-algebra parity gate is green through every runtime layer** (12/12), with
-the whole loop additionally exercised in real Chromium against a live server (7/7). Slice by slice:
+the whole loop additionally exercised in real Chromium against a live server (9/9). Slice by slice:
 
 1. **The second seam — `ProjectSpace` durability. (done, 2.2 + 2.3)** `ProjectSpace` persists its crash-recoverable
    pending-op log through the portable `PendingLog` interface (with a `PendingLogHeader` value); `FilePendingLog`
@@ -574,7 +578,7 @@ the whole loop additionally exercised in real Chromium against a live server (7/
    (`run-parity-session`), and the store-backed host with its `WireCodec` commit envelope and crash-recovery reopen
    (`run-parity-store`) — all 12/12. And the whole loop is additionally exercised in **real Chromium against a live
    server** (`vellum-client-web/e2e/run-live-loop.mjs`): the transpiled engine in a real Web Worker over real OPFS +
-   IndexedDB commits to the standalone `vellum-server` and recovers an uncommitted edit across a worker restart — 7/7
+   IndexedDB commits to the standalone `vellum-server` and recovers an uncommitted edit across a worker restart — 9/9
    checks, the one proof the Node harnesses cannot give. The corpus can still be broadened further from the randomized
    torture regressions as needed.
 

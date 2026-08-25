@@ -163,11 +163,13 @@ try {
 
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const checks = [
+    ["checkout materialized the shared base version from the server", result.checkoutVersion === result.baseVersion],
+    ["checkout returned the server's state (title=orig)", JSON.stringify(result.checkoutProject).includes("orig")],
     ["commit accepted by the live server (COMMITTED)", result.commit?.status === "COMMITTED"],
     ["commit advanced the base version", result.commit?.version && result.commit.version !== result.baseVersion],
     ["server head == the committed version", result.head?.version === result.commit?.version],
     ["update is UP_TO_DATE after commit", result.update?.status === "UP_TO_DATE"],
-    ["crash recovery preserved the uncommitted edit", eq(result.pendingAfter, result.pendingBefore) && Array.isArray(result.pendingAfter) && result.pendingAfter.length === 1],
+    ["checkout-recover preserved the uncommitted edit across the restart", eq(result.pendingAfter, result.pendingBefore) && Array.isArray(result.pendingAfter) && result.pendingAfter.length === 1],
     ["recovered base == the committed version", result.baseAfter === result.commit?.version],
     ["recovered working state has the uncommitted edit", JSON.stringify(result.projectAfter).includes("uncommitted")],
   ];
@@ -179,8 +181,9 @@ try {
   if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
   console.log(
     exitCode === 0
-      ? "\nreal-browser live-server exercise: 7/7 checks pass — the transpiled engine ran in Chromium over real\n" +
-          "OPFS + IndexedDB, committed to the live Vellum server, and recovered its uncommitted work across a restart ✓"
+      ? "\nreal-browser live-server exercise: 9/9 checks pass — the transpiled engine ran in Chromium over real\n" +
+          "OPFS + IndexedDB, checked out from the live Vellum server, committed to it, and recovered its uncommitted\n" +
+          "work across a restart (checkout-recover, no clobber) ✓"
       : "\nFAILED",
   );
 } catch (e) {

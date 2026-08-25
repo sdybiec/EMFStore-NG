@@ -1,12 +1,17 @@
-import { connectMergeCoreWorker } from "../dist/index.js";
+import { connectMergeCoreWorker, workspaceFacade } from "../dist/index.js";
 
 /**
  * The browser side of the real-browser + live-server exercise (ADR 0015 phase 2). It runs inside real Chromium,
  * bundled to an IIFE and served from the harness's single origin. It drives the full offline-first loop against the
- * *real* Vellum server — login + share over `fetch`, then a J2CL-transpiled `WorkspaceHost` in a real Web Worker over
- * the real `OpfsPendingLogStore` (an OPFS sync handle, worker-only) + `IndexedDbWorkspaceStore` + `fetch`
- * `RepositoryEndpoint` — and returns the results for the harness to assert. This is the one exercise the Node harnesses
- * can't do: the transpiled engine in a browser JS engine, over real browser storage, committing to a live server.
+ * *real* Vellum server through the typed `WorkspaceFacade` — login + share over `fetch`, then a J2CL-transpiled
+ * `WorkspaceHost` in a real Web Worker over the real `OpfsPendingLogStore` (an OPFS sync handle, worker-only) +
+ * `IndexedDbWorkspaceStore` + `fetch` `RepositoryEndpoint` — and returns the results for the harness to assert. This is
+ * the one exercise the Node harnesses can't do: the transpiled engine in a browser JS engine, over real browser
+ * storage, checking out + committing to a live server.
+ *
+ * The workspace is opened with **`checkout`** (not a hand-fed base): the engine fetches the server's materialized state
+ * via `GET /projects/{id}/checkout`, so the whole loop — checkout → edit → commit → update, and a checkout-recover
+ * across a worker restart — runs against the live server with the browser never being handed the base out of band.
  */
 
 const BASE = {
@@ -72,27 +77,30 @@ async function get(url: string, session: string): Promise<any> {
     branch: cfg.branch,
   };
   const worker = new Worker(cfg.workerUrl);
-  const client = await connectMergeCoreWorker(worker, workerCfg);
+  const ws = workspaceFacade(await connectMergeCoreWorker(worker, workerCfg));
 
-  // 3. Offline edit → commit to the live server (the transpiled WireCodec envelope the server accepts).
-  await client.call("open", BASE, baseVersion);
-  await client.call("record", [titleOp("edited")]);
-  const commit = await client.call("commit", "offline edit");
+  // 3. Checkout from the live server (materialize its state — the engine is NOT handed the base), then edit → commit.
+  await ws.checkout();
+  const checkoutVersion = await ws.baseVersion(); // should equal the shared version
+  const checkoutProject = await ws.project(); // should be the server's state (title "orig")
+  await ws.edit([titleOp("edited")]);
+  const commit = await ws.commit("offline edit");
   const head = await get(cfg.serverUrl + `/projects/${cfg.projectId}/head?branch=${cfg.branch}`, sessionId);
-  const update = await client.call("update", "PreferLocal"); // at head now → UP_TO_DATE
+  const update = await ws.update("PreferLocal"); // at head now → UP_TO_DATE
 
-  // 4. Crash recovery: an uncommitted edit must survive a worker restart over the same OPFS + IndexedDB.
-  await client.call("record", [titleOp("uncommitted")]);
-  const pendingBefore = await client.call("pending");
+  // 4. Crash recovery: an uncommitted edit must survive a worker restart, and `checkout` on the restarted worker must
+  //    RECOVER the local workspace (its snapshot + pending log) rather than re-fetch — never clobbering the edit.
+  await ws.edit([titleOp("uncommitted")]);
+  const pendingBefore = await ws.pending();
   worker.terminate();
 
   const worker2 = new Worker(cfg.workerUrl);
-  const client2 = await connectMergeCoreWorker(worker2, workerCfg);
-  await client2.call("open"); // recover from the persisted snapshot + pending log
-  const pendingAfter = await client2.call("pending");
-  const baseAfter = await client2.call("baseVersion");
-  const projectAfter = await client2.call("project");
+  const ws2 = workspaceFacade(await connectMergeCoreWorker(worker2, workerCfg));
+  await ws2.checkout(); // already checked out locally → recovers from the persisted snapshot + pending log
+  const pendingAfter = await ws2.pending();
+  const baseAfter = await ws2.baseVersion();
+  const projectAfter = await ws2.project();
   worker2.terminate();
 
-  return { baseVersion, commit, head, update, pendingBefore, pendingAfter, baseAfter, projectAfter };
+  return { baseVersion, checkoutVersion, checkoutProject, commit, head, update, pendingBefore, pendingAfter, baseAfter, projectAfter };
 };
