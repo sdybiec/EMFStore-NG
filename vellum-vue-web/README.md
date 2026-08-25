@@ -68,13 +68,20 @@ component's effect scope). A null `projectId` subscribes to nothing.
 | `useProjects(client)` | `{ projects, loading, error, reload }` (refs) |
 | `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` (refs + verbs) |
 
 `provideVellumClient(client)` / `useVellumClient()` pass the client through Vue's provide/inject (the equivalent of
 React's `<VellumProvider>`); the composables also take the client explicitly, so that is a convenience, not a
 requirement.
 
-Editing a model runs in the offline engine (a Web Worker; ADR 0015 phase 2) via `@vellum/client`'s `WorkspaceFacade` —
-these composables cover the online + realtime read surface, the same scope as `@vellum/react` and `@vellum/svelte`.
+`useWorkspace` binds the **offline engine** (a `WorkspaceFacade`, running in a Web Worker) to Vue refs — the working
+reads plus the SDK edit verbs, each of which runs the facade call and then re-reads the working state so the refs
+update. `facade` is reactive (a ref/getter), so the refs reset and reload when it changes (e.g. null → an opened
+facade). It does not open the workspace (the app calls `facade.open()` / `checkout()`); a null facade holds an inert
+binding whose verbs reject. Wire auto-update by calling `refresh` (or `update`) from a `useVersionEvents` handler.
+Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
+token before an update could double-apply a non-idempotent edit. With this, the offline-editing binding is at parity
+across `@vellum/react`, `@vellum/svelte`, and `@vellum/vue`.
 
 ## Develop
 

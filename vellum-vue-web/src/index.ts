@@ -5,3 +5,5 @@ export { useVersionEvents } from "./useVersionEvents.js";
 export type { UseVersionEvents } from "./useVersionEvents.js";
 export { usePresence } from "./usePresence.js";
 export type { UsePresence } from "./usePresence.js";
+export { useWorkspace } from "./useWorkspace.js";
+export type { UseWorkspace } from "./useWorkspace.js";

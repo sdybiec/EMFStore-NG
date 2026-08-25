@@ -260,8 +260,9 @@ import { VellumProvider, useProjects, useVersionEvents, usePresence, useWorkspac
 | `usePresence(projectId)` | `{ peers, announce, status }` — the "also here" list |
 | `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — reactive binding over the offline `WorkspaceFacade`: the working reads plus the edit verbs, each of which mutates then re-reads. Pass `null` for an inert binding; call `refresh` (or `update`) from a `useVersionEvents` handler to auto-update. |
 
-The offline-editing binding (`useWorkspace` / `workspaceStore`) is available for React and Svelte; the `@vellum/vue`
-composable equivalent follows, as the online hooks did. The online (client-driven) rows below are at parity across all three.
+The offline-editing binding is at parity across all three adapters: `useWorkspace` (React hook / Vue composable) and
+`workspaceStore` (Svelte store), each binding a `WorkspaceFacade`'s working reads + edit verbs to that framework's
+reactivity model.
 
 ## `@vellum/svelte` — stores (✅ now)
 
@@ -306,6 +307,7 @@ const { projects } = useProjects(useVellumClient());
 | `useProjects(client)` | `{ projects, loading, error, reload }` |
 | `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — the offline `WorkspaceFacade` binding; `facade` is reactive (a ref/getter), so the refs reset + reload when it changes |
 
 `provideVellumClient` / `useVellumClient` pass the client through Vue's provide/inject; the composables also take the
 client explicitly, so that is a convenience.
