@@ -2,6 +2,10 @@ package com.humanfactor.emf.repository.config;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Properties;
@@ -10,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The layered configuration facade (PROD-06): precedence across sources, typed fail-fast accessors, secrets
@@ -138,5 +143,23 @@ class ConfigTest {
             assertTrue(md.contains(k.key()), "config reference is missing " + k.key());
         }
         assertTrue(md.contains("Secret")); // the reference flags which keys are secrets
+    }
+
+    /**
+     * The committed reference must carry the *current* generated table verbatim, so the docs cannot silently drift
+     * from the schema (which is exactly what happened when several browser/presence keys were added to the schema but
+     * the reference was never regenerated). The doc wraps the generated `toMarkdown()` block in hand-written prose, so
+     * we assert containment of the exact block rather than whole-file equality. Skips (rather than fails) only when the
+     * doc isn't reachable from the module — e.g. an unusual build layout — so the normal reactor build still enforces it.
+     */
+    @Test
+    void theCommittedReferenceMatchesTheGeneratedTable() throws IOException {
+        Path doc = Path.of(System.getProperty("user.dir"), "..", "docs", "config-reference.md").normalize();
+        assumeTrue(Files.exists(doc), "config-reference.md not found at " + doc + " (build layout); skipping drift pin");
+        String committed = Files.readString(doc, StandardCharsets.UTF_8);
+        String generated = VellumConfigKeys.SCHEMA.toMarkdown();
+        assertTrue(committed.contains(generated),
+                "docs/config-reference.md has drifted from the schema — regenerate its key table from "
+                        + "VellumConfigKeys.SCHEMA.toMarkdown()");
     }
 }

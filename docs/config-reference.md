@@ -84,7 +84,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.admin.tls.password` | no | — | yes | no | Admin-port TLS keystore password |
 | `vellum.hessian.tls.keystore` | no | — | no | no | Hessian-port TLS keystore (PKCS#12); omit for plaintext |
 | `vellum.hessian.tls.password` | no | — | yes | no | Hessian-port TLS keystore password |
-| `vellum.auth.provider` | no | `memory` | no | no | Authentication provider: memory (the vellum.users map), ldap (bind against a directory), oidc (verify OIDC/JWT bearer tokens), or local (Vellum's own hashed username/password store) |
+| `vellum.auth.provider` | no | `memory` | no | no | Authentication provider(s): memory (the vellum.users map), ldap (bind against a directory), oidc (verify OIDC/JWT bearer tokens), or local (Vellum's own hashed username/password store). A comma-separated list is an ordered fallback chain tried first-to-last — e.g. ldap,local makes the local store a break-glass admin path that still works when the directory rejects an account or is unreachable |
 | `vellum.auth.ldap.url` | no | — | no | no | LDAP(S) provider URL, required when vellum.auth.provider=ldap (e.g. ldaps://ldap.example.com:636) |
 | `vellum.auth.ldap.dn-pattern` | no | — | no | no | LDAP bind-DN pattern with {0} for the username, required when vellum.auth.provider=ldap (e.g. uid={0},ou=people,dc=example,dc=com) |
 | `vellum.auth.oidc.issuer` | no | — | no | no | OIDC issuer (iss) URL, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/realms/vellum) |
@@ -92,10 +92,10 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.auth.oidc.jwks-uri` | no | — | no | no | JWKS URI whose RSA/EC/Ed25519 keys verify token signatures, required when vellum.auth.provider=oidc (e.g. https://idp.example.com/.../certs) |
 | `vellum.auth.oidc.username-claim` | no | `preferred_username` | no | no | Token claim used as the principal under the oidc provider (falls back to sub) |
 | `vellum.auth.local.pbkdf2-iterations` | no | `600000` | no | no | PBKDF2 iteration count (work factor) for the local provider's password hashing |
-| `vellum.auth.local.pepper` | no | — | no | no | Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore |
+| `vellum.auth.local.pepper` | no | — | no | no | Optional server-wide pepper HMAC'd into local password hashes (prefer VELLUM_SECRET_*); kept out of the datastore. Rotating it (or adding/removing it) invalidates every existing local verifier — a reset migration, not a hot swap (see authentication-and-access-control.md) |
 | `vellum.auth.local.bootstrap-username` | no | — | no | no | If set with a bootstrap password, seeds this admin user into the local store once when absent |
 | `vellum.auth.local.bootstrap-password` | no | — | no | no | Bootstrap admin password for the local provider (prefer VELLUM_SECRET_*); used only to seed a missing bootstrap user |
-| `vellum.auth.local.max-login-failures` | no | `0` | no | no | Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout |
+| `vellum.auth.local.max-login-failures` | no | `5` | no | no | Consecutive failed logins before the local provider locks an account with exponential backoff; 0 disables lockout |
 | `vellum.auth.local.lockout-seconds` | no | `60` | no | no | Base lockout window (seconds) for the local provider's failed-login backoff; doubles per further failure up to a cap |
 | `vellum.auth.local.min-password-length` | no | `0` | no | no | Minimum length the local provider requires of new passwords; 0 disables the length check |
 | `vellum.auth.local.password-denylist` | no | — | no | no | Comma-separated passwords the local provider rejects (breached/common); matched case-insensitively |
