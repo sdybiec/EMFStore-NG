@@ -376,8 +376,8 @@ follows.
     merge algebra is byte-for-byte identical in the browser engine. Phase 2's parity gate has gone green.
 
   *The 2.3/2.4/2.5 browser stores, the 2.7 runtime (transpiled-engine, workspace-session, store-host, and browser-worker
-  adapters), and the 2.8 parity harness bring `@vellum/client` to 120 vitest cases (129 with phase 3's auto-update — all
-  green); the two Java fixture
+  adapters), the 2.8 parity harness, phase 3's auto-update, phase 4's full `WorkspaceFacade` verb surface, and phase 1's
+  service-worker read cache bring `@vellum/client` to **192 vitest cases — all green**; the two Java fixture
   generators add 4 more tests over a 12-fixture corpus, replayed through the transpiled engine by five Node harnesses
   (direct merge, worker-runtime merge, worker-runtime sync loop, async-store loop, conflict/resolve inbox); the default `mvn` reactor is
   unaffected by 2.6.*
