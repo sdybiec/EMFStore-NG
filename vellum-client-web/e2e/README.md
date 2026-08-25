@@ -7,7 +7,8 @@ that closes ADR 0015 phase 2.
 
 Two runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
 Chromium): `run-live-loop.mjs` (the single-actor exercise, below) and `run-wb.mjs` (**Tier WB** — the multi-actor
-real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-torture)).
+real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-torture)). A third, `run-spa-live.mjs`,
+drives the whole [example SPA](#spa-offline-editor-run-spa-livemjs) through its UI.
 
 `run-live-loop.mjs`:
 
@@ -109,9 +110,29 @@ reconcile → retry: committing *before* reconciling is what makes the token ded
 an update could re-merge and double-apply a non-idempotent op — the ordering the desktop push path uses and the one the
 Tier-WA torture harness proved is required.
 
+## SPA offline editor (`run-spa-live.mjs`)
+
+Where `run-live-loop.mjs` drives the engine directly, this drives the actual [`vellum-example-spa`](../../vellum-example-spa)
+**through its UI**. It `vite build`s the SPA (which stages the transpiled engine bundles into `dist/engine/` via the
+`vellum-engine` plugin), serves the built app from one origin that reverse-proxies the API to a live server, seeds a
+Rubric project, then — in real Chromium — logs in, opens the project, edits a string attribute, and commits, asserting
+the **live server head advanced with the edited value**. This is the end-to-end proof for the SPA's whole offline-editing
+path: the Vite engine-bundle plugin, the classic engine Web Worker, `useEngineWorkspace` / `useWorkspace`, and the
+commit-first `commitWithRebase` push. Same prerequisites as `run-live-loop.mjs`, plus the SPA's installed deps
+(`npm --prefix vellum-example-spa install`); it self-skips (exit 0) if any are absent.
+
+```bash
+node vellum-client-web/e2e/run-spa-live.mjs   # → "example-SPA offline-editor exercise: 2/2 checks pass ✓"
+```
+
 ## What it caught
 
-Standing up the real loop surfaced two bugs the in-memory Node harnesses could not, now fixed in `@vellum/client`:
+Standing up the SPA exercise surfaced a client/server **default-branch mismatch**: the read gateways defaulted to a
+branch named `"default"`, but the server's default branch is `Branch.DEFAULT = "trunk"` (what a freshly-shared project
+lands on) — so `details` / `history` / `head` with no explicit branch 404'd, and the SPA could not open *any* project it
+had shared. Fixed by aligning `DEFAULT_BRANCH` in `gateways.ts` to `"trunk"`.
+
+Standing up the real loop earlier surfaced two more bugs the in-memory Node harnesses could not, now fixed in `@vellum/client`:
 
 - **`VellumTransport` unbound `fetch`** — the global `fetch` was called as a bare method reference, which a
   `WorkerGlobalScope` rejects with *"Illegal invocation"* (a `window` tolerates it). Now bound to `globalThis`.

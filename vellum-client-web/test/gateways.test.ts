@@ -118,7 +118,7 @@ describe("HistoryGateway", () => {
       },
     });
     const rows = await new HistoryGateway(transport(mf)).history("p");
-    expect(mf.last().url).toBe(`${BASE}/projects/p/history?branch=default`);
+    expect(mf.last().url).toBe(`${BASE}/projects/p/history?branch=trunk`); // the server's default branch (Branch.DEFAULT)
     expect(rows[0]).toEqual({
       id: "v2",
       branch: "default",

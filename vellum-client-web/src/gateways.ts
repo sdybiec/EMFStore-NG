@@ -1,7 +1,9 @@
 import type { VellumTransport } from "./transport.js";
 import type { Grants, ProjectDetails, RemoteRole, VersionSummary } from "./types.js";
 
-const DEFAULT_BRANCH = "default";
+// The server's default branch (`Branch.DEFAULT` in repository-core) — what head/history/details resolve against when no
+// branch is named. Must match the server, else a read of a freshly-shared project (which lands on this branch) 404s.
+const DEFAULT_BRANCH = "trunk";
 
 /**
  * The project catalog and per-project metadata (the `RepositoryGateway` contract of the conformance TCK, over HTTP).
