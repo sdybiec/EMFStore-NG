@@ -31,7 +31,13 @@ at runtime.
 
 - `VELLUM_REPOSITORY_PORT` — the allocated loopback port.
 - `VELLUM_USERS` — the local dev credential (`user:password`); on a single-user desktop this is generated, not a secret.
-- `VELLUM_ALLOWED_ORIGINS` — set only when the UI is served from an `http://` dev origin; a bundled `file://` UI needs none.
+- `VELLUM_UI_DIR` — the built SPA directory; the sidecar serves it at `/` off the **same origin** as the API, so the
+  packaged renderer loads the UI from the server's own origin (no proxy, no CORS, no `file://`).
+- `VELLUM_EVENTS_ENABLED` / `VELLUM_PRESENCE_ENABLED` — turn on the realtime features the SPA consumes: the version
+  -event SSE stream (auto-update) and the "also here" presence WebSocket (which needs the auto-selected Jetty provider,
+  bundled in the dist). The standalone server leaves both off by default; `desktopConfigFromResources` enables them.
+- `VELLUM_ALLOWED_ORIGINS` — needed only for a **cross-origin dev** UI (e.g. Vite on `http://localhost:5173`). The
+  packaged app serves the UI same-origin, so it needs none.
 
 Readiness is "the port answers HTTP", not "a request succeeded" — a `401`/`404` still proves the server bound its
 socket and is routing, which is all the supervisor needs before handing the base URL to the client (the client then
@@ -62,23 +68,27 @@ runDesktopApp(
     sidecar: {
       command: `${process.resourcesPath}/vellum-server/bin/vellum-server`,
       credentials: { username: "desktop", password: crypto.randomUUID() },
+      // Serve the bundled SPA (e.g. ../vellum-example-spa built for production) at "/" off the server's own origin.
+      env: { VELLUM_UI_DIR: `${process.resourcesPath}/ui` },
     },
-    uiUrl: `file://${__dirname}/ui/index.html`, // the bundled SPA (e.g. ../vellum-example-spa built for production)
+    // No uiUrl: with the server serving the UI, the shell loads the renderer from the server's own origin.
   },
   electronHost(electron),
 );
 ```
 
-`runDesktopApp` waits for the shell, starts the sidecar, hands its base URL to the UI as a `?vellumBase=…` query
-parameter (the renderer reads it and logs in itself — the session is never passed through the URL), opens the window,
-and stops the sidecar on quit.
+`runDesktopApp` waits for the shell, starts the sidecar, and — with no `uiUrl` — opens the window on the **server's own
+origin** (the sidecar serves the SPA at `/` from `VELLUM_UI_DIR`), so UI and API share one origin with no proxy, no
+CORS, and no `file://`. The renderer logs in itself against that same origin; the session is never passed through the
+URL. On quit the sidecar is stopped. (Set `uiUrl` only for a cross-origin dev server such as `http://localhost:5173`,
+which then needs the `?vellumBase=` handoff and `VELLUM_ALLOWED_ORIGINS`.)
 
 ## Develop
 
 ```bash
 npm install     # symlinks ../vellum-client-web (build it first)
 npm run typecheck
-npm test        # vitest (node) — 29 tests, all fakes; no real server or Electron needed
+npm test        # vitest (node) — 30 tests, all fakes; no real server or Electron needed
 npm run build
 ```
 
@@ -92,9 +102,11 @@ below). The desktop bundles three payloads alongside the shell — a **JRE**, th
 - **`src/packaging.ts`** — the runtime seam (pure, unit-tested). `resolveBundledResources()` finds the bundled
   `jre/bin/java`, `server/lib`, and `ui/index.html` under `process.resourcesPath` (failing loudly if any is missing);
   `desktopConfigFromResources()` assembles the `runDesktopApp` config — launching the bundled JRE against the dist's
-  `lib/*` classpath wildcard (`com.humanfactor.emf.repository.launch.ServerLauncher`, no shell needed) and opening the
-  SPA from a `file://` URL (so a packaged shell needs no `VELLUM_ALLOWED_ORIGINS`). `devCredentials()` mints a
-  per-launch, loopback-only credential.
+  `lib/*` classpath wildcard (`com.humanfactor.emf.repository.launch.ServerLauncher`, no shell needed), pointing the
+  sidecar at the built SPA via `VELLUM_UI_DIR` so it **serves the UI at `/` off its own origin**, and enabling the
+  realtime opt-ins (`VELLUM_EVENTS_ENABLED` + `VELLUM_PRESENCE_ENABLED`). It omits `uiUrl`, so the shell loads the
+  renderer same-origin — no CORS, no cross-origin handoff, and no `file://` (which would deny the offline engine's
+  secure-context OPFS). `devCredentials()` mints a per-launch, loopback-only credential.
 - **`src/electron-main.ts`** — the Electron main the installer launches: resolves the resources, builds the config, and
   drives the shell through `electronHost`. `electron` is loaded via `createRequire` so `@vellum/desktop` stays
   dependency-free and typechecks without it installed.
