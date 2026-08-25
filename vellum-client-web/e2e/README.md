@@ -47,7 +47,11 @@ npm run test:spa            # SPA offline editor through its UI (proxy) → "exa
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
 npm run test:spa:conflict   # two clients, same-attribute conflict → "two-client conflict exercise: 5/5 ✓"
+npm run test:adapters       # Svelte + Vue offline bindings vs the real engine → "framework-adapter live exercise: 10/10 ✓"
 ```
+
+(`test:adapters` also needs the two adapter packages' installed deps — `npm --prefix ../../vellum-svelte-web install` and
+`npm --prefix ../../vellum-vue-web install`; it self-skips if `svelte` / `vue` are absent.)
 
 (The SPA runners need the SPA's installed deps too — `npm --prefix ../../vellum-example-spa install`.) Each runner can
 still be invoked directly as `node <runner>.mjs`; the scripts above just make them discoverable via `npm run`.
@@ -167,6 +171,22 @@ resolving a real conflict across two browser UIs, the live counterpart of the Ti
 
 ```bash
 npm run test:spa:conflict   # → "two-client conflict exercise: 5/5 checks pass ✓"
+```
+
+## Framework adapters (`run-adapters-live.mjs`)
+
+The example SPA proves `@vellum/react`'s offline-editing binding in a real browser; this closes the same gap for the
+**Svelte** (`workspaceStore`) and **Vue** (`useWorkspace`) bindings — the other two the ADR names. `adapters-live.browser.ts`
+imports each binding from its package **source** (so `svelte/store` / `vue` resolve from each adapter's own
+`node_modules` — no framework dep is added here, and the *published* binding logic is what runs), opens the real J2CL
+`WorkspaceHost` in a Web Worker (real OPFS + IndexedDB + `fetch`) against the live server, and drives a checkout → edit →
+`commitWithRebase` **through the binding's own reactive surface** — Svelte via `subscribe`, Vue via the returned refs'
+`.value`. It asserts, per binding (10 checks total), that the reactive state tracked the checkout, surfaced the pending
+edit, cleared it on commit and advanced its base, and that the live server head advanced with the edited value. The
+reactive primitives run **headlessly** — no component/template compilation, just the stores/refs a component would read.
+
+```bash
+npm run test:adapters   # → "framework-adapter live exercise: 10/10 checks pass ✓"
 ```
 
 ## What it caught

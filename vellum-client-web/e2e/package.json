@@ -13,7 +13,8 @@
     "test:spa": "node run-spa-live.mjs",
     "test:spa:server-ui": "node run-spa-server-ui.mjs",
     "test:spa:two-client": "node run-spa-two-client.mjs",
-    "test:spa:conflict": "node run-spa-conflict.mjs"
+    "test:spa:conflict": "node run-spa-conflict.mjs",
+    "test:adapters": "node run-adapters-live.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5",
