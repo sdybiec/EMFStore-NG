@@ -12,7 +12,8 @@ Chromium), in three families:
   exercise, below), `run-wb.mjs` (**Tier WB** — multi-actor over OPFS/IndexedDB/workers, see
   [Tier WB](#tier-wb--multi-actor-real-browser-torture)), and `run-wc.mjs` (**Tier WC** — separate Chromium processes).
 - **Example SPA (through its UI)** — `run-spa-live.mjs` (proxy) and `run-spa-server-ui.mjs` (server-serves-UI), plus the
-  multi-client `run-spa-two-client.mjs` (live auto-update) and `run-spa-conflict.mjs` (same-attribute conflict).
+  multi-client `run-spa-two-client.mjs` (live auto-update), `run-spa-conflict.mjs` (same-attribute conflict), and
+  `run-spa-presence.mjs` (two-user "also here" peer visibility).
 - **Framework adapters** — `run-adapters-live.mjs` drives the Svelte + Vue **offline** bindings against the real engine,
   and `run-adapters-online.mjs` the **online** ones (catalog / SSE / presence) against the real server
   ([below](#framework-adapters-run-adapters-livemjs)).

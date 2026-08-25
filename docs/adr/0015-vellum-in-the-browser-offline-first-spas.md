@@ -409,7 +409,13 @@ follows.
   spec §10 — defer while the user is mid-edit). `startAutoUpdate` opens a `VersionEventStream` wired to an `AutoUpdater`
   in one call. 9 unit tests (filter, skip-duplicate, coalescing, admission-defer, error-recovery, stream wiring) green.
   The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4). (The phase-4
-  façade surface those verbs plug into is now complete — see phase 4 below.)
+  façade surface those verbs plug into is now complete — see phase 4 below.) The **"also here" decoration is functional
+  and proven browser-to-browser**: the example SPA announces an editing position (the server lists only *announced*
+  connections) and self-excludes the local user (the server snapshot is self-inclusive by design), and
+  `vellum-client-web/e2e/run-spa-presence.mjs` drives **two different users** (the second granted READ, since presence is
+  READ-gated) into the same project in real Chromium — each sees exactly the other over the real presence WebSocket, with
+  itself excluded (4/4). This is phase 3's exit criterion ("a second browser client auto-updates and shows presence
+  live") met end to end, alongside the auto-update proof in `run-spa-two-client.mjs`.
 - **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** Three framework
   adapters (React, Svelte, *and* Vue), the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
