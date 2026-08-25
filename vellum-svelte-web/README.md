@@ -1,0 +1,85 @@
+# @vellum/svelte
+
+Thin **Svelte bindings** for the Vellum browser client (ADR 0015 phase 4) — Svelte stores over the framework-neutral
+[`@vellum/client`](../vellum-client-web). The client holds all the logic; these are just the Svelte glue (a context
+helper + [readable stores](https://svelte.dev/docs/svelte-store) whose start/stop lifecycle opens and closes the
+underlying streams), mirroring the RCP "headless kit + thin UI" split — and the sibling [`@vellum/react`](../vellum-react-web)
+adapter. It's the proof the phase-1 client is genuinely framework-neutral: the same core drives React hooks and Svelte
+stores unchanged.
+
+## Install
+
+```bash
+npm install @vellum/svelte @vellum/client svelte
+```
+
+`svelte` is a peer dependency (4 or 5); `@vellum/client` is the core. For the full API surface, see the
+[Web SDK reference](../docs/vellum-web-sdk-reference.md).
+
+## Usage
+
+```svelte
+<!-- App.svelte -->
+<script lang="ts">
+  import { VellumClient } from "@vellum/client";
+  import { setVellumClient } from "@vellum/svelte";
+
+  const client = VellumClient.open("https://vellum.example");
+  setVellumClient(client); // descendants read it with getVellumClient()
+</script>
+
+<Workspace projectId="my-project" />
+```
+
+```svelte
+<!-- Workspace.svelte -->
+<script lang="ts">
+  import { getVellumClient, projectsStore, versionEventsStore, presenceStore } from "@vellum/svelte";
+  export let projectId: string;
+
+  const client = getVellumClient();
+  const projects = projectsStore(client);                    // { projects, loading, error } + reload()
+  const events = versionEventsStore(client, projectId);      // { event, status } — the auto-update trigger
+  const presence = presenceStore(client, projectId);         // { peers, status } + announce()
+</script>
+
+<button on:click={projects.reload}>Refresh</button>
+<ul>{#each $projects.projects as id}<li>{id}</li>{/each}</ul>
+
+<p>Latest version: {$events.event?.version ?? "—"} ({$events.status})</p>
+
+<h3>Also here ({$presence.peers.length})</h3>
+<ul>{#each $presence.peers as p}<li>{p.user} @ {p.node}</li>{/each}</ul>
+```
+
+Each store opens its underlying work **lazily** — `projectsStore` fetches only once something subscribes (`$projects`
+or an explicit `.subscribe`), and `versionEventsStore` / `presenceStore` open the SSE / WebSocket on the first
+subscriber and close it when the last one leaves (Svelte auto-unsubscribes `$store` refs on component teardown). A null
+`projectId` subscribes to nothing.
+
+## Stores
+
+| Store | Value | Extra |
+| --- | --- | --- |
+| `projectsStore(client)` | `{ projects, loading, error }` | `reload()` |
+| `versionEventsStore(client, projectId, onEvent?)` | `{ event, status }` | — (each event also calls `onEvent`) |
+| `presenceStore(client, projectId)` | `{ peers, status }` | `announce(node)` |
+
+`setVellumClient(client)` / `getVellumClient()` pass the client through Svelte context (the equivalent of React's
+`<VellumProvider>`); the stores also accept the client explicitly, so context is a convenience, not a requirement.
+
+Editing a model runs in the offline engine (a Web Worker; ADR 0015 phase 2) via `@vellum/client`'s `WorkspaceFacade` —
+these stores cover the online + realtime read surface, the same scope as `@vellum/react`.
+
+## Develop
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # vitest — subscribes to the stores against the real client with fake SSE/WebSocket + scripted fetch
+npm run build       # tsc → dist/
+```
+
+The tests need no Svelte compiler or DOM: a Svelte store is just an object with a `subscribe` method, so they drive the
+stores directly (`store.subscribe` / `get(store)`) against a real `VellumClient` wired to a scripted `fetch` and fake
+`EventSource`/`WebSocket` — the same harness the `@vellum/react` hook tests use.

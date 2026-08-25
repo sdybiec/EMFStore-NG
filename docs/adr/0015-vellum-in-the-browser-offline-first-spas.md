@@ -192,9 +192,9 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`, including its network-first **service-worker read
 cache** for offline catalog/history/metadata reads), phase 2 (the offline-first engine — see below),
-phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, the
-example SPA, and the typed `WorkspaceFacade` — the **entire `WorkspaceSdk` verb surface** is now in the browser, share
-through `dir`, with `list` and `dir` also exercised by the reference SPA), and phase 5
+phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` **and** `@vellum/svelte` adapters,
+reference docs, the example SPA, and the typed `WorkspaceFacade` — the **entire `WorkspaceSdk` verb surface** is now in
+the browser, share through `dir`, with `list` and `dir` also exercised by the reference SPA), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
 AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
 real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
@@ -410,9 +410,17 @@ follows.
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
   `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
   mirroring the RCP "headless kit + thin UI" split. 7 hook tests (jsdom + `@testing-library/react`, fake
-  `EventSource`/`WebSocket`) green. The **reference docs** are done too:
+  `EventSource`/`WebSocket`) green. The ADR's parenthetical *"(and/or Vue/Svelte)"* second adapter is **also delivered**:
+  `@vellum/svelte` (`vellum-svelte-web/`) exposes the same surface as Svelte stores — `setVellumClient`/`getVellumClient`
+  (context), `projectsStore`, `versionEventsStore`, `presenceStore` — each a readable store whose start/stop lifecycle
+  opens and closes the underlying fetch/SSE/WebSocket on subscribe/unsubscribe (Svelte's `$store` auto-subscription
+  drives it on mount/teardown). It's the proof the phase-1 client is genuinely framework-neutral: the same core drives
+  React hooks and Svelte stores unchanged. 8 store tests (Node — a Svelte store is just a `subscribe` object, so no
+  compiler/DOM needed — over the same fake-`EventSource`/`WebSocket` + scripted-`fetch` harness as the React hooks)
+  green. The **reference docs** are done too:
   [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
-  equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` surface.
+  equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` +
+  `@vellum/svelte` surface.
   The **Rubric-driven example SPA** (`vellum-example-spa/`, `@vellum/example-rubric-spa`) is done too: a Vite + React
   reference app over `@vellum/client` + `@vellum/react` that logs in, browses the server project catalog (`useProjects`)
   **and the local "opened" catalog** (`WorkspaceSdk.list` via `WorkspaceRegistry`, persisted through the browser store —

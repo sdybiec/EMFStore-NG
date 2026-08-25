@@ -251,6 +251,30 @@ import { VellumProvider, useProjects, useVersionEvents, usePresence } from "@vel
 | `useVersionEvents(projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(projectId)` | `{ peers, announce, status }` — the "also here" list |
 
+## `@vellum/svelte` — stores (✅ now)
+
+The same surface as `@vellum/react`, as Svelte stores — the proof the client is genuinely framework-neutral (one core,
+two adapters). Each store opens its work lazily (fetch/SSE/WebSocket on the first subscriber) and closes it when the
+last subscriber leaves, which Svelte's `$store` auto-subscription drives on component mount/teardown.
+
+```svelte
+<script lang="ts">
+  import { setVellumClient, getVellumClient, projectsStore, versionEventsStore, presenceStore } from "@vellum/svelte";
+  // setVellumClient(client) in a parent; then:
+  const projects = projectsStore(getVellumClient());
+</script>
+{#each $projects.projects as id}<li>{id}</li>{/each}
+```
+
+| Store | Value | Extra |
+| --- | --- | --- |
+| `projectsStore(client)` | `{ projects, loading, error }` | `reload()` |
+| `versionEventsStore(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger | each event also calls `onEvent` |
+| `presenceStore(client, projectId)` | `{ peers, status }` — the "also here" list | `announce(node)` |
+
+`setVellumClient` / `getVellumClient` pass the client through Svelte context (the equivalent of `<VellumProvider>`); the
+stores also take the client explicitly, so context is a convenience.
+
 ## Errors
 
 Every rejection is a typed `VellumError` subclass, so callers branch on the failure kind:
