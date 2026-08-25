@@ -106,5 +106,43 @@ That last point is the wiring: every CFIA prediction names a game-day whose ID r
 scenario, hypothesis, and pass criterion in the
 [game-day catalog](chaos-and-replicas.md#game-day-catalog). Detection signals per component live in
 [slos-and-alerting.md](slos-and-alerting.md); recovery targets (RTO/RPO) in
-[backup-restore-dr.md](backup-restore-dr.md). A pairwise pass (which two simultaneous failures compound)
-and quantified RTO/RPO per SPOF are the natural next iterations.
+[backup-restore-dr.md](backup-restore-dr.md).
+
+### Pairwise pass — where two failures compound
+
+Single-component CFIA scores each failure in isolation. The pairwise pass asks the harder question: which
+*two* simultaneous failures produce an impact worse than the sum of their parts? Most pairs don't — two
+unrelated degradations stay two degradations, and the full N×N grid is mostly empty. The dangerous cells
+cluster around three mechanisms, and each is a specific coupling to design out:
+
+1. **The mitigation *is* the second component.** A single-component score quietly assumes the countermeasure
+   is available — but the countermeasure is itself a component that can be down. Losing the datastore is
+   "recoverable" only if the replica is caught up and the backup restores; losing the HSM is "survivable"
+   only while the data-key cache hasn't expired; losing a node is "a capacity dip" only while the redundancy
+   it leans on still exists.
+2. **Common mode — the pair isn't independent.** Two components can share one root cause and fail together,
+   so the availability math must **not** multiply their probabilities as if independent. The
+   `JdbcSessionStore` shares the primary datastore, so one DB outage is simultaneously a data outage *and* a
+   mass logout. The HSM sits on every tenant's crypto path, so its loss is every tenant at once. A defective
+   `VersioningEngine` deploy is one bug across every node.
+3. **Cascade — the first failure's load tips the second over.** A degradation that is harmless alone becomes
+   a trigger under reduced capacity: an SSE drop sends every client to polling *exactly* when a lost node has
+   cut read capacity; a wedged commit coordinator plus aggressive client retries amplifies load; a node loss
+   with the shedder failed open is the classic metastable collapse.
+
+| Pair | Single-component view | Compounded impact | Coupling to break |
+| --- | --- | --- | --- |
+| **Datastore × replica-lag / stale backup** | Datastore outage is "recoverable" | Failover has no healthy target — recovery becomes **unbounded** | Monitor replication lag + backup freshness as first-class SLOs; prove restore (**GD-RESTORE**), so the recovery path's own health is watched, not assumed |
+| **HSM × data-key-cache expiry** | HSM blip ridden out by cached keys | Cache lapses mid-outage → hard **fail-closed crypto stop** on commit + checkout | Size the key-cache TTL above the realistic HSM MTTR; alert on cache age approaching TTL |
+| **Server node × LB / second node** | One node lost = capacity dip behind replicas | Redundancy exhausted → **total outage** | N+2 capacity across AZ/fault domains; cap concurrent drains during deploys so a rollout never spends the last spare |
+| **External IdP × `JdbcSessionStore`** | IdP out = new logins fail (degraded) | Existing sessions gone *and* no new logins → **all-auth outage** | The `ldap,local` break-glass chain is the floor; keep session storage in a failure domain separate from IdP availability |
+| **HSM × key custodian** | HSM recovery is a runbook step | The recovery ceremony needs a custodian who is also unavailable → **unbounded** | M-of-N custody (quorum / split key) so recovery never waits on one person |
+| **Node loss × rate-limiter fail-open** | Node loss handled by retry-elsewhere | Half capacity with **no shedding** → metastable overload, whole-fleet collapse | The shedder must fail **closed** and shed *before* headroom is gone; test the fail-open path explicitly (**GD-RL-STORM**) |
+| **SSE drop × reduced capacity** | SSE drop = clients poll (best-effort) | Every client polls head just as capacity is short → self-inflicted read storm | Cap poll fan-out with jittered backoff; serve head from read replicas so the fallback load lands off the primary |
+
+Two forces cross-cut every pair. The **offline-first tier** is a reducer — a connected-then-disconnected
+client rides out several of these write-path compounds on its local OPFS queue — and the **human multiplier**
+is an amplifier: slow on-call turns any bounded compound into an SLO breach, which is why on-call latency is
+itself a scored component. The pairwise game-days that exercise the sharpest of these couplings live in the
+[game-day catalog](chaos-and-replicas.md#pairwise-game-days); quantified RTO/RPO per SPOF is the natural
+next iteration.

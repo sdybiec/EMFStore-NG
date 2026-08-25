@@ -119,3 +119,25 @@ sustained outage), and `ReadReplicaRoutingTest` stands up the promotion topology
 GD-HSM-OUT extends the same decorator pattern to `TenantKeyring`. The process- and network-level scenarios
 (GD-NODE-KILL, GD-LB-FAILOVER, GD-IDP-OUT, GD-RL-STORM) run in a staging chaos harness, not JUnit, but assert
 the same three things: correct degradation, no corruption, fail-closed crypto.
+
+### Pairwise game-days
+
+The single-component scenarios above assume each countermeasure is available when its component fails. The
+[pairwise pass](resilience.md#pairwise-pass--where-two-failures-compound) shows that assumption is exactly
+where availability leaks: the dangerous cases are the pairs where a failure lands *together with the failure
+of its own mitigation*, where two components share one root cause, or where the first failure's load tips the
+second over. These game-days inject the sharpest of those couplings — each fires **two** faults at once and
+asserts the compound stays bounded.
+
+| Game-day | Pair | Hypothesis | Injection | Pass criterion |
+| --- | --- | --- | --- | --- |
+| **GD-PAIR-NOFAILOVER** | Datastore × failover path | Killing the primary is only recoverable if the replica/backup is healthy | Kill the primary while the replica is artificially lagged **and** the latest backup is marked stale | The failover path's *own* failure is detected and paged — recovery is never silently assumed; the operator is driven to the tested restore (GD-RESTORE), not a dead replica |
+| **GD-PAIR-IDP-SESS** | External IdP × `JdbcSessionStore` | IdP-out is survivable only because existing sessions live on — remove both and all auth is gone | Black-hole the IdP **and** flush the session table together | The `ldap,local` break-glass chain is reachable and admits a local operator — the auth floor holds when both the IdP and live sessions are gone |
+| **GD-PAIR-CAP-SHED** | Node loss × shedder fail-open | Reduced capacity with no load-shedding is a metastable collapse, not a dip | `SIGKILL` a node under load **with the shedder forced fail-open** | The system does **not** enter metastable collapse — either the shedder is proven to fail *closed*, or the drill demonstrates why fail-open is unacceptable; the admin port stays reachable throughout |
+| **GD-PAIR-HSM-CUSTODY** | HSM × key custodian | HSM recovery that needs a ceremony stalls if the custodian is also unavailable | Run GD-HSM-OUT recovery **without** the primary custodian (composes with GD-KEY-CEREMONY) | M-of-N custody completes the recovery ceremony; the crypto stop is bounded by the quorum's response, not one person's availability |
+
+These compose the single-component injections rather than introducing new machinery: GD-PAIR-NOFAILOVER
+layers a lag/stale-backup condition onto GD-DS-FAILOVER, GD-PAIR-CAP-SHED runs GD-NODE-KILL with GD-RL-STORM's
+shedder forced open, and GD-PAIR-HSM-CUSTODY runs GD-HSM-OUT recovery under GD-KEY-CEREMONY's
+custodian-absent condition. The compound pass criterion is always the same shape as the single-component one
+— bounded blast, no corruption, fail-closed crypto — held under *two* simultaneous faults instead of one.
