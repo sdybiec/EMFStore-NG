@@ -129,18 +129,19 @@ export class RepositoryEndpoint {
 
   /**
    * Creates a new project on the server from an initial state (`POST /projects/{id}/share`): the opaque `WireCodec`
-   * `initial` project and its `log` become the project's first version. Returns that version's {@link CommitReceipt}.
-   * `options.metamodel` / `options.contentType` record the project's metamodel id (ADR 0008) / content-type (ADR 0014).
+   * `initial` project and its `log` become the project's first version, on the server's default branch. Returns that
+   * version's {@link CommitReceipt} — whose `branch` field reports the branch the project was actually created on (a
+   * new project always starts on the server default; there is no client-chosen initial branch, matching the Java
+   * `RepositoryHttpClient.share`). `options.metamodel` / `options.contentType` record the project's metamodel id
+   * (ADR 0008) / content-type (ADR 0014).
    */
   async share(
     projectId: string,
-    branch: string,
     initial: unknown,
     log: WireLogMessage,
     options: ShareOptions = {},
   ): Promise<CommitReceipt> {
     return this.transport.request<CommitReceipt>("POST", `/projects/${seg(projectId)}/share`, {
-      query: { branch },
       body: {
         initial,
         log,

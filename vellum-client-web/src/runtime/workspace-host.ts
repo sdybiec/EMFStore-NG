@@ -53,7 +53,7 @@ export interface SyncEndpoint {
   /** Materializes the full project state at a specific past `version` — `{ project, version }`. */
   checkoutVersion(projectId: string, version: string): Promise<{ project: unknown; version: string }>;
   /** Creates a new project from an initial state — returns its first `{ version }`. */
-  share(projectId: string, branch: string, initial: unknown, log: WireLog): Promise<{ version: string }>;
+  share(projectId: string, initial: unknown, log: WireLog): Promise<{ version: string }>;
   commit(
     projectId: string,
     branch: string,
@@ -176,7 +176,7 @@ export class WorkspaceHost {
       throw new Error(`project ${this.deps.projectId} already exists locally — checkout/open instead of share`);
     }
     const log: WireLog = { author: this.author, timestamp: null, message };
-    const receipt = await this.deps.endpoint.share(this.deps.projectId, this.branch, initial, log);
+    const receipt = await this.deps.endpoint.share(this.deps.projectId, initial, log);
     await this.open(initial, receipt.version);
     return { version: receipt.version };
   }

@@ -52,7 +52,7 @@ W.wb = {
 
   /** Create the project on the live server (main thread, so the browser stores stay clean for the worker checkout). */
   async share(projectId: string, branch: string, base: unknown) {
-    const s = await endpoint!.share(projectId, branch, base, { author: "wb", timestamp: null, message: "init" });
+    const s = await endpoint!.share(projectId, base, { author: "wb", timestamp: null, message: "init" });
     return s.version;
   },
 

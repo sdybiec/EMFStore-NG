@@ -70,7 +70,7 @@ async function get(url: string, session: string): Promise<any> {
   const transport = new VellumTransport({ baseUrl: cfg.serverUrl });
   transport.setSession(sessionId);
   const endpoint = new RepositoryEndpoint(transport);
-  const share = await endpoint.share(cfg.projectId, cfg.branch, BASE, {
+  const share = await endpoint.share(cfg.projectId, BASE, {
     author: "e2e",
     timestamp: null,
     message: "init",

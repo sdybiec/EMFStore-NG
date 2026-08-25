@@ -74,7 +74,7 @@ const server = await startServer({
 });
 const seed = VellumClient.open(server.serverUrl);
 await seed.login("e2e", "e2epass");
-const shared = await seed.endpoint.share(PROJECT, BRANCH, BASE, { author: "e2e", timestamp: null, message: "init" });
+const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
 console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
 
 const headShell = () => {

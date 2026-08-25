@@ -46,7 +46,7 @@ class FakeEndpoint implements SyncEndpoint {
     return { project: { elements: ["old"] }, version };
   }
   shared: { initial: unknown; log: WireLog } | null = null;
-  async share(_projectId: string, _branch: string, initial: unknown, log: WireLog): Promise<{ version: string }> {
+  async share(_projectId: string, initial: unknown, log: WireLog): Promise<{ version: string }> {
     this.shared = { initial, log };
     return { version: "v1" };
   }

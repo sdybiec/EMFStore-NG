@@ -143,7 +143,7 @@ const BRANCH = "trunk";
 const server = await startServer();
 const seed = VellumClient.open(server.serverUrl);
 await seed.login("e2e", "e2epass");
-const shared = await seed.endpoint.share(PROJECT, BRANCH, BASE, { author: "e2e", timestamp: null, message: "init" });
+const shared = await seed.endpoint.share(PROJECT, BASE, { author: "e2e", timestamp: null, message: "init" });
 const proxy = await serveSpa(server.serverUrl);
 console.log(`origin ${proxy.origin}  → server ${server.serverUrl}\nseeded ${PROJECT}@${shared.version}`);
 

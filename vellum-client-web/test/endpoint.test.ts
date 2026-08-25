@@ -100,16 +100,17 @@ describe("RepositoryEndpoint", () => {
     const initial = { elements: [{ id: "book" }] };
     const log = { author: "browser", timestamp: null, message: "init" };
     const mf = mockFetch({ json: { version: "v1", branch: "trunk", sequence: 0 } });
-    const receipt = await endpoint(mf).share("p", "trunk", initial, log);
+    const receipt = await endpoint(mf).share("p", initial, log);
     expect(mf.last().method).toBe("POST");
-    expect(mf.last().url).toBe(`${BASE}/projects/p/share?branch=trunk`);
+    // No client-chosen branch: a new project starts on the server default, reported back in the receipt's `branch`.
+    expect(mf.last().url).toBe(`${BASE}/projects/p/share`);
     expect(mf.last().body).toEqual({ initial, log });
     expect(receipt).toEqual({ version: "v1", branch: "trunk", sequence: 0 });
   });
 
   it("share carries the optional metamodel + contentType when given", async () => {
-    const mf = mockFetch({ json: { version: "v1", branch: "main", sequence: 0 } });
-    await endpoint(mf).share("p", "main", { elements: [] }, { author: "a", timestamp: null, message: "m" }, {
+    const mf = mockFetch({ json: { version: "v1", branch: "trunk", sequence: 0 } });
+    await endpoint(mf).share("p", { elements: [] }, { author: "a", timestamp: null, message: "m" }, {
       metamodel: "rubric:book",
       contentType: "application/vnd.book+json",
     });
