@@ -65,3 +65,57 @@ everything else tolerates the lag.
 - Writes do **not** scale with replicas; they are bounded by the per-project commit ceiling
   ([capacity.md](capacity.md)). Replicas relieve the primary of read load so it can spend its capacity on
   commits.
+
+## Game-day catalog
+
+The [Component Failure Impact Analysis](resilience.md#component-failure-impact-analysis-cfia) predicts, for every component, how each vital
+service degrades when it fails. A prediction is only worth as much as the exercise that confirms it, so each
+CFIA row names a **game-day** — a repeatable fault-injection scenario with a hypothesis and a pass
+criterion. The stable IDs below are the referents for the `GD-*` chips in that matrix; grep this file for an
+ID to find the scenario it points at.
+
+Each scenario states its **hypothesis** (the CFIA-predicted impact it is confirming), its **injection**
+(how the fault is armed — the in-process harness above, a keyring/HSM wrap, or a staging process/network
+fault), and its **pass criterion** (what "degraded correctly, no corruption" means for that component).
+The detection signal each scenario should also confirm fires is listed per component in
+[slos-and-alerting.md](slos-and-alerting.md).
+
+### Infrastructure
+
+| Game-day | Target | Hypothesis | Injection | Pass criterion |
+| --- | --- | --- | --- | --- |
+| **GD-DS-FAILOVER** | Shared JDBC datastore | Global outage on commit + read; connected clients queue locally | Kill the primary mid-commit, then promote the replica (the topology above) | Head does not move on the failed commit (no partial state); reads resume on the promoted replica within the RTO target; measured RPO ≤ target ([backup-restore-dr.md](backup-restore-dr.md)); opened offline clients keep committing to OPFS and sync after promotion |
+| **GD-BLOB-OUT** | Blob store | Scoped degrade — model commits/reads succeed, blob content unavailable | Mount the blob backend read-only (or wrap it to throw on write) | Metadata-only commits succeed; blob checkout returns metadata without content; no history corruption; blob write-error alert fires |
+| **GD-HSM-OUT** | HSM / key service | Global common-mode outage on encrypt (commit) + decrypt (checkout); auth unaffected | Wrap `TenantKeyring` to throw on wrap/unwrap (the decorator pattern noted above) | Crypto **fails closed** — no plaintext is written or served — and the codec decrypt-failure alert fires; nothing fails open; recovery on HSM return needs no data repair |
+| **GD-IDP-OUT** | External IdP (LDAP/OIDC) | New logins fail (degraded); existing sessions keep working | Black-hole the IdP endpoint in staging | Sessions in `JdbcSessionStore` keep committing/reading; the `ldap,local` break-glass chain admits a local operator; login error-rate alert fires |
+| **GD-NODE-KILL** | Server node / process | Total outage single-node; degraded capacity behind replicas | `SIGKILL` a node under load in staging | Behind a load balancer, in-flight requests retry and succeed elsewhere while the node drains; no request is served partial state; capacity dip recovers within SLO |
+| **GD-LB-FAILOVER** | Load balancer / ingress | Global outage — nothing reaches the fleet | Drop the active LB / ingress in staging | Health-checked failover (or DNS backstop) restores external reachability within the probe-recovery target; the synthetic external probe catches the gap |
+
+### Logical services
+
+| Game-day | Target | Hypothesis | Injection | Pass criterion |
+| --- | --- | --- | --- | --- |
+| **GD-COORD-WEDGE** | Commit coordinator | One project's writes serialize and time out; other projects unaffected | Hold a project's advisory lock / stall its critical section | Blast stays scoped to the one project; callers time out cleanly (no indefinite hang); the watchdog breaks the abandoned lock; other projects commit normally; lock-wait alert fires |
+| **GD-SESS-FLUSH** | `JdbcSessionStore` | Mass logout — authenticated requests 401 until re-auth | Invalidate / flush the session table | Re-auth is graceful and bounded (not a hard wall); no history is touched; the "401 on valid credentials" alert fires |
+| **GD-CONTRACT** | RepositoryService facade | Any request path can surface a fault; an authz regression is a security blast | Ship a seeded authz/contract regression to a canary | Contract tests and the authz-decision audit catch it before fleet rollout; rollback restores correct behavior; no over-broad grant reaches production |
+| **GD-CANARY** | VersioningEngine | A merge/versioning defect ships to every node (common-mode by code) | Deploy a canary carrying a divergence and run it against the merge-parity oracle | The divergence oracle flags the bad version before fleet-wide rollout; append-only history makes the affected versions recoverable; rollback is fast |
+| **GD-RL-STORM** | Rate limiter / load shedder | Degrade under load; a fail-open removes protection, a fail-closed manufactures an outage | Drive a traffic storm past the configured limit | The system **sheds** load rather than collapsing; the admin port stays reachable (isolation holds); both fail-open and fail-closed paths behave as configured; shed-rate alert fires |
+| **GD-CACHE-COLD** | SnapshotCache | Performance-only degrade — checkout replays from the store | Evict / cold-start the cache under read load | Checkout stays correct, only slower; latency degrades within SLO and never errors; DB read-amplification alert bounds the blast |
+| **GD-SSE-DROP** | SseCommitNotifier | Live updates stop; edits continue (best-effort realtime) | Drop the version-event SSE stream | Clients fall back to polling head and keep editing; no data lost; the reconnect-storm alert does not trip a cascade |
+| **GD-PRESENCE-DROP** | PresenceHub | "Also here"/cursors vanish; core edit loop untouched | Kill the presence WebSocket hub / stall the relay | Commit, checkout, and auth are unaffected; the UI degrades to no-presence cleanly; presence never blocks editing |
+
+### Human & process
+
+| Game-day | Target | Hypothesis | Injection | Pass criterion |
+| --- | --- | --- | --- | --- |
+| **GD-KEY-CEREMONY** | Key custodian | A key event can't proceed without the custodian (latent human SPOF) | Run a rotation/recovery drill **without** the primary custodian present | M-of-N custody (quorum / split key) completes the ceremony; no single person is required; expiry alerting gave lead time |
+| **GD-RESTORE** | Backup / restore readiness | Without a proven restore, the datastore SPOF has no bounded recovery | Timed point-in-time restore into a clean environment | Restore succeeds and publishes a **measured RTO/RPO** ([backup-restore-dr.md](backup-restore-dr.md)); backup freshness monitoring confirmed current |
+| **GD-GAMEDAY** | On-call / operator | On-call latency multiplies every component's MTTR | Unannounced game-day firing one scenario above | Detection-to-mitigation meets the MTTR target; primary/secondary paging both engage; the runbook for that scenario is current |
+
+The datastore-level scenarios run today against the in-process harness: `ChaosFaultInjectionTest` already
+exercises the GD-DS-FAILOVER **partial-state** assertion (a failed commit does not move the head) and the
+transient-blip **recovery** assertions (`Retry` rides two failures, the `CircuitBreaker` trips under a
+sustained outage), and `ReadReplicaRoutingTest` stands up the promotion topology GD-DS-FAILOVER depends on.
+GD-HSM-OUT extends the same decorator pattern to `TenantKeyring`. The process- and network-level scenarios
+(GD-NODE-KILL, GD-LB-FAILOVER, GD-IDP-OUT, GD-RL-STORM) run in a staging chaos harness, not JUnit, but assert
+the same three things: correct degradation, no corruption, fail-closed crypto.

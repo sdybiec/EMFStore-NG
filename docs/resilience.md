@@ -76,3 +76,35 @@ deployer choice (HikariCP is the usual pick). Guidance:
 - **Keyring / HSM** — wrap reachability in `Retry` + `CircuitBreaker`, **excluding** key-denial from
   `retryOn`; surface breaker-open as a `keyring` readiness failure. Fail-closed throughout.
 - **TLS** — `ReloadableSslContext` for zero-downtime cert rotation.
+
+## Component Failure Impact Analysis (CFIA)
+
+The retry/breaker/pool patterns above harden individual dependencies; **CFIA** is the structured pass that
+asks, component by component, *what breaks and how badly* — and whether each countermeasure is actually
+earned. It is single-component availability analysis: assume one component fails in isolation and score its
+impact on each **vital service** — commit/sync, checkout/read, auth/login, realtime, admin/ops.
+
+The three things it buys us:
+
+- **Map the blast radius.** For every component, which vital services go to **outage**, which merely
+  **degrade**, and which are untouched. The offline-first browser tier ([ADR 0015](adr/0015-vellum-in-the-browser-offline-first-spas.md))
+  is a severity reducer here — for a connected-then-disconnected client it turns several write-path outages
+  into a local OPFS queue — but it introduces its own *per-user* single points (the OPFS single-writer lock,
+  the desktop loopback sidecar).
+- **Identify single points of failure.** The hard SPOFs the analysis surfaces are the shared **JDBC
+  datastore** (the deepest point — history, sessions, and user records behind one seam), the **HSM / key
+  service** (a global common-mode dependency for encrypt-at-rest), the **load balancer** and a single
+  **server node**, and two *human* SPOFs — a sole **key custodian** and an unrehearsed **restore**. Scoped
+  or correlated single points include the per-project **commit coordinator** (a stuck advisory lock blocks
+  one project's writes) and the **`JdbcSessionStore`**, which shares the datastore and so can fail with it.
+- **Justify countermeasures.** Each SPOF earns a specific mitigation — replica promotion + tested PITR for
+  the datastore, an HA HSM that fails closed with a loud alert, replicas behind a health-checked LB,
+  M-of-N key custody, decoupled session storage — and each mitigation is only credible once a **game-day**
+  has confirmed it.
+
+That last point is the wiring: every CFIA prediction names a game-day whose ID resolves to a concrete
+scenario, hypothesis, and pass criterion in the
+[game-day catalog](chaos-and-replicas.md#game-day-catalog). Detection signals per component live in
+[slos-and-alerting.md](slos-and-alerting.md); recovery targets (RTO/RPO) in
+[backup-restore-dr.md](backup-restore-dr.md). A pairwise pass (which two simultaneous failures compound)
+and quantified RTO/RPO per SPOF are the natural next iterations.
