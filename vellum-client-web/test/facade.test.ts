@@ -67,6 +67,17 @@ describe("WorkspaceFacade", () => {
     expect(rpc.calls).toEqual([{ method: "checkout", args: [] }]);
   });
 
+  it("share passes the initial state, and the message only when given", async () => {
+    const rpc = new FakeRpc({ share: { version: "v1" } });
+    const ws = new WorkspaceFacade(rpc);
+    expect(await ws.share({ elements: [] })).toEqual({ version: "v1" });
+    await ws.share({ elements: [] }, "seed it");
+    expect(rpc.calls).toEqual([
+      { method: "share", args: [{ elements: [] }] }, // no message → not passed (engine defaults it)
+      { method: "share", args: [{ elements: [] }, "seed it"] },
+    ]);
+  });
+
   it("update passes an explicit policy through", async () => {
     const rpc = new FakeRpc({ update: { status: "UP_TO_DATE", version: "v1" } });
     await new WorkspaceFacade(rpc).update("PreferIncoming");

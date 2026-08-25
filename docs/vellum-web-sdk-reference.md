@@ -51,7 +51,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `logout(serverId)` | `client.logout()` | ✅ now |
 | `servers()` | — (one server per client) | 🚫 n/a |
 | `list()` | local checked-out handles — engine workspace registry | ⚙️ engine |
-| `share(serverId, projectId, localName, initial)` | `engine.share(...)` (worker RPC) | ⚙️ engine |
+| `share(serverId, projectId, localName, initial)` | `ws.share(initial, message?)` — creates the project, opens it locally | ✅ engine |
 | `checkout(serverId, projectId, localName)` | `ws.checkout()` — materializes the server's state into a local workspace | ✅ engine |
 | `checkoutVersion(localName, version)` | `engine.checkoutVersion(...)` | ⚙️ engine |
 | `project(localName)` / `use(localName)` | `ws.open(...)` (recovers/opens the local workspace) | ✅ engine |
@@ -175,6 +175,7 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 
 | `WorkspaceFacade` | Signature | Notes |
 | --- | --- | --- |
+| `share` | `(initial: unknown, message?) => Promise<{ version }>` | Creates a new project on the server from `initial` (`POST /share`) and opens it locally; fails if a local workspace already exists for it. |
 | `open` | `(initialBase?, initialVersion?) => Promise<void>` | No args reopens/recovers from the persisted snapshot + pending log. |
 | `checkout` | `() => Promise<void>` | Materializes the server's project state into a fresh local workspace (`GET /checkout`); recovers the local copy if already checked out (never clobbers local edits). |
 | `edit` | `(ops: unknown[]) => Promise<void>` | Records operations into the durable pending log. |
@@ -188,8 +189,8 @@ gated by the merge-algebra fixture suite, and exercised in real Chromium against
 browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWorkspaceStore` (snapshots), and
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
-Still on the façade's to-do list (⚙️ engine): `share` (needs a create-project verb), `checkoutVersion` (checkout at a
-past version), and `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
+Still on the façade's to-do list (⚙️ engine): `checkoutVersion` (checkout at a past version), and
+`resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
 
 ## `@vellum/react` — hooks (✅ now)
 

@@ -36,6 +36,11 @@ class FakeEndpoint implements SyncEndpoint {
     this.checkouts += 1;
     return this.checkoutState;
   }
+  shared: { initial: unknown; log: WireLog } | null = null;
+  async share(_projectId: string, _branch: string, initial: unknown, log: WireLog): Promise<{ version: string }> {
+    this.shared = { initial, log };
+    return { version: "v1" };
+  }
   async commit(_projectId: string, branch: string, expectedBase: string, changePackage: ChangePackageBody, log: WireLog): Promise<{ version: string; branch: string; sequence: number }> {
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
@@ -72,6 +77,33 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(JSON.stringify({ elements: [] }));
     expect(log.readHeader()).toEqual({ projectId: "proj", baseVersion: "v0", commitToken: null });
     expect(host.baseVersion()).toBe("v0");
+  });
+
+  it("share creates the project on the server and opens the local workspace at its first version", async () => {
+    const { host, store, endpoint } = makeHost();
+    const out = await host.share({ elements: ["seed"] }, "first commit");
+    expect(out).toEqual({ version: "v1" });
+    // sent the initial state + a null-timestamp log (the server stamps the time)
+    expect(endpoint.shared).toEqual({
+      initial: { elements: ["seed"] },
+      log: { author: "browser", timestamp: null, message: "first commit" },
+    });
+    expect(host.baseVersion()).toBe("v1");
+    expect(host.project()).toEqual({ base: { elements: ["seed"] }, pending: [] });
+    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(
+      JSON.stringify({ elements: ["seed"] }),
+    );
+  });
+
+  it("share refuses when a workspace already exists locally", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const first = makeHost(store, log);
+    await first.host.open({ elements: [] }, "v0");
+
+    const second = makeHost(store, log);
+    await expect(second.host.share({ elements: [] })).rejects.toThrow(/already exists locally/);
+    expect(second.endpoint.shared).toBeNull(); // never hit the server
   });
 
   it("checkout materializes server state into a fresh workspace", async () => {

@@ -44,6 +44,26 @@ describe("RepositoryEndpoint", () => {
     expect(mf.last().url).toBe(`${BASE}/projects/p/head?branch=feature`);
   });
 
+  it("shares a new project from an initial state and returns the first version", async () => {
+    const initial = { elements: [{ id: "book" }] };
+    const log = { author: "browser", timestamp: null, message: "init" };
+    const mf = mockFetch({ json: { version: "v1", branch: "trunk", sequence: 0 } });
+    const receipt = await endpoint(mf).share("p", "trunk", initial, log);
+    expect(mf.last().method).toBe("POST");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/share?branch=trunk`);
+    expect(mf.last().body).toEqual({ initial, log });
+    expect(receipt).toEqual({ version: "v1", branch: "trunk", sequence: 0 });
+  });
+
+  it("share carries the optional metamodel + contentType when given", async () => {
+    const mf = mockFetch({ json: { version: "v1", branch: "main", sequence: 0 } });
+    await endpoint(mf).share("p", "main", { elements: [] }, { author: "a", timestamp: null, message: "m" }, {
+      metamodel: "rubric:book",
+      contentType: "application/vnd.book+json",
+    });
+    expect(mf.last().body).toMatchObject({ metamodel: "rubric:book", contentType: "application/vnd.book+json" });
+  });
+
   it("materializes a checkout (project state + version at head)", async () => {
     const project = { elements: [{ id: "book", attributes: { title: { k: "s", v: "orig" } } }] };
     const mf = mockFetch({ json: { project, version: "v9", branch: "trunk" } });

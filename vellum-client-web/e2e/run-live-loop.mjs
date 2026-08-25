@@ -163,6 +163,7 @@ try {
 
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const checks = [
+    ["share (RepositoryEndpoint) created the project on the live server", typeof result.baseVersion === "string" && result.baseVersion.length > 0],
     ["checkout materialized the shared base version from the server", result.checkoutVersion === result.baseVersion],
     ["checkout returned the server's state (title=orig)", JSON.stringify(result.checkoutProject).includes("orig")],
     ["commit accepted by the live server (COMMITTED)", result.commit?.status === "COMMITTED"],
@@ -181,9 +182,9 @@ try {
   if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
   console.log(
     exitCode === 0
-      ? "\nreal-browser live-server exercise: 9/9 checks pass — the transpiled engine ran in Chromium over real\n" +
-          "OPFS + IndexedDB, checked out from the live Vellum server, committed to it, and recovered its uncommitted\n" +
-          "work across a restart (checkout-recover, no clobber) ✓"
+      ? "\nreal-browser live-server exercise: 10/10 checks pass — the transpiled engine ran in Chromium over real\n" +
+          "OPFS + IndexedDB, shared + checked out from the live Vellum server, committed to it, and recovered its\n" +
+          "uncommitted work across a restart (checkout-recover, no clobber) ✓"
       : "\nFAILED",
   );
 } catch (e) {

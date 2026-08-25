@@ -29,6 +29,14 @@ export interface CheckoutResult {
   branch: string;
 }
 
+/** Optional recorded metadata for a {@link RepositoryEndpoint.share}. */
+export interface ShareOptions {
+  /** The project's metamodel id (ADR 0008), stored opaquely; omit for a plain share. */
+  metamodel?: string;
+  /** The project's content-type (ADR 0014), stored opaquely; omit when none is recorded. */
+  contentType?: string;
+}
+
 /** Options for a {@link RepositoryEndpoint.commit}. */
 export interface CommitOptions {
   /**
@@ -74,6 +82,29 @@ export class RepositoryEndpoint {
       query: { branch },
       body: { expectedBase, changePackage, log },
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    });
+  }
+
+  /**
+   * Creates a new project on the server from an initial state (`POST /projects/{id}/share`): the opaque `WireCodec`
+   * `initial` project and its `log` become the project's first version. Returns that version's {@link CommitReceipt}.
+   * `options.metamodel` / `options.contentType` record the project's metamodel id (ADR 0008) / content-type (ADR 0014).
+   */
+  async share(
+    projectId: string,
+    branch: string,
+    initial: unknown,
+    log: WireLogMessage,
+    options: ShareOptions = {},
+  ): Promise<CommitReceipt> {
+    return this.transport.request<CommitReceipt>("POST", `/projects/${seg(projectId)}/share`, {
+      query: { branch },
+      body: {
+        initial,
+        log,
+        ...(options.metamodel !== undefined ? { metamodel: options.metamodel } : {}),
+        ...(options.contentType !== undefined ? { contentType: options.contentType } : {}),
+      },
     });
   }
 

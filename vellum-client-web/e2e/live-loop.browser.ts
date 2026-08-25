@@ -1,4 +1,4 @@
-import { connectMergeCoreWorker, workspaceFacade } from "../dist/index.js";
+import { connectMergeCoreWorker, workspaceFacade, VellumTransport, RepositoryEndpoint } from "../dist/index.js";
 
 /**
  * The browser side of the real-browser + live-server exercise (ADR 0015 phase 2). It runs inside real Chromium,
@@ -59,13 +59,16 @@ async function get(url: string, session: string): Promise<any> {
 }
 
 (window as unknown as { liveLoop: (cfg: LoopConfig) => Promise<unknown> }).liveLoop = async (cfg) => {
-  // 1. Authenticate + create the project on the live server (main thread, plain fetch).
+  // 1. Authenticate (plain fetch), then create the project on the live server through the typed
+  //    `RepositoryEndpoint.share` (main thread — so the browser stores stay clean for the worker `checkout` below).
   const { sessionId } = await post(cfg.serverUrl + "/login", { username: cfg.username, password: cfg.password });
-  const share = await post(
-    cfg.serverUrl + `/projects/${cfg.projectId}/share?branch=${cfg.branch}`,
-    { initial: BASE, log: { author: "e2e", timestamp: null, message: "init" } },
-    sessionId,
-  );
+  const transport = new VellumTransport({ baseUrl: cfg.serverUrl });
+  transport.setSession(sessionId);
+  const share = await new RepositoryEndpoint(transport).share(cfg.projectId, cfg.branch, BASE, {
+    author: "e2e",
+    timestamp: null,
+    message: "init",
+  });
   const baseVersion = share.version;
 
   // 2. Open the transpiled engine in a real Web Worker over the real OPFS + IndexedDB stores + fetch transport.

@@ -49,6 +49,8 @@ export interface SyncEndpoint {
   getChanges(projectId: string, from: string, to: string): Promise<unknown>;
   /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
   checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
+  /** Creates a new project from an initial state — returns its first `{ version }`. */
+  share(projectId: string, branch: string, initial: unknown, log: WireLog): Promise<{ version: string }>;
   commit(
     projectId: string,
     branch: string,
@@ -122,6 +124,22 @@ export class WorkspaceHost {
       await this.deps.store.writeSnapshot(this.slot, encoder.encode(JSON.stringify(initialBase)));
       this.deps.pendingLog.writeHeader(this.header(initialVersion));
     }
+  }
+
+  /**
+   * Creates a new project on the server from `initial` (`WorkspaceSdk.share`), then opens the local workspace at the
+   * returned first version. Refuses if a workspace already exists locally for this project (share creates; use
+   * {@link checkout} / {@link open} for one you already have). Returns the new project's version.
+   */
+  async share(initial: unknown, message = "share"): Promise<{ version: string }> {
+    if (this.session) throw new Error(`workspace ${this.deps.projectId} is already open — share creates a new project`);
+    if (await this.deps.store.readSnapshot(this.slot)) {
+      throw new Error(`project ${this.deps.projectId} already exists locally — checkout/open instead of share`);
+    }
+    const log: WireLog = { author: this.author, timestamp: null, message };
+    const receipt = await this.deps.endpoint.share(this.deps.projectId, this.branch, initial, log);
+    await this.open(initial, receipt.version);
+    return { version: receipt.version };
   }
 
   /**
@@ -237,11 +255,11 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "checkout", "record", "update", "commit"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "record", "update", "commit"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
- * dispatches to — `open` / `checkout` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS},
+ * dispatches to — `open` / `share` / `checkout` / `record` / `update` / `commit` (mutating, {@link WORKSPACE_HOST_MUTATING_METHODS},
  * run under the per-workspace write lock) plus the `project` / `pending` / `baseVersion` / `hasPending` reads. This is the
  * surface the main thread's `WorkspaceClient` calls; the host drives the async stores + transport behind each verb.
  */
@@ -249,6 +267,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
   return {
     open: (initialBase?: unknown, initialVersion?: unknown): Promise<void> =>
       host.open(initialBase, initialVersion === undefined ? undefined : String(initialVersion)),
+    share: (initial: unknown, message?: unknown): Promise<{ version: string }> =>
+      host.share(initial, message === undefined ? undefined : String(message)),
     checkout: (): Promise<void> => host.checkout(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),

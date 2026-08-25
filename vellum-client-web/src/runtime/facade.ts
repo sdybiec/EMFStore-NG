@@ -44,6 +44,16 @@ export class WorkspaceFacade {
   }
 
   /**
+   * Creates a new project on the server from `initial` and opens a local workspace at its first version
+   * (`WorkspaceSdk.share`). Fails if a workspace already exists locally for this project. Returns the new version.
+   */
+  share(initial: unknown, message?: string): Promise<{ version: string }> {
+    return message === undefined
+      ? this.rpc.call<{ version: string }>("share", initial)
+      : this.rpc.call<{ version: string }>("share", initial, message);
+  }
+
+  /**
    * Checks out the project from the server (`WorkspaceSdk.checkout`): materializes its current state and opens a local
    * workspace from it, or recovers the existing local workspace if it was already checked out. Unlike {@link open}, no
    * initial base is supplied — the server provides it.

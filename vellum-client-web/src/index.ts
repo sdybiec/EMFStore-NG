@@ -7,6 +7,8 @@ export { RepositoryEndpoint } from "./endpoint.js";
 export type {
   CommitReceipt,
   CommitOptions,
+  CheckoutResult,
+  ShareOptions,
   WireChangePackage,
   WireLogMessage,
   WireOperations,
