@@ -1,0 +1,400 @@
+/**
+ * Tier-WA offline torture harness (design note: docs/design/spa-offline-torture-test-harness.md).
+ *
+ * The browser analog of the Java harness's Tier A, run in Node: N `WorkspaceHost` actors — each the real browser
+ * offline-first loop (open → record → update → commit with rebase) over an in-memory `WorkspaceStore` +
+ * `PendingLogStore`, driving the **real J2CL-transpiled merge engine** — sync against **one shared in-memory server**
+ * with real optimistic-commit / version semantics. A seeded logical scheduler diverges the actors then contends their
+ * commits; a drain loop reconciles everyone to one head; the oracle asserts convergence.
+ *
+ * It is fully deterministic (a seeded PRNG; no `Math.random` / `Date`; fixed element ids; the transpiled engine keeps
+ * the Java `LinkedHashMap` iteration order), so a failure reproduces from its seed. This is the shrinkable correctness
+ * tier the design note recommends building first — it tortures the *browser host loop and the transpiled engine* over
+ * concurrent divergence + rebase, without a browser, OPFS, IndexedDB, or the wire.
+ *
+ *   node vellum-client-web/torture/wa-harness.mjs            # default seeds + specs
+ *   node vellum-client-web/torture/wa-harness.mjs --soak     # gated larger soak
+ */
+import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+// ---- determinism: a seeded PRNG (mulberry32); never Math.random / Date -----------------------------------------------
+function rngFor(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pick = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+function shuffle(rng, arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ---- the seed model: N elements, each with title (string) + count (int) + a `link` single-ref + `refs` multi-ref ----
+function genesis(nElements) {
+  const elements = [];
+  for (let i = 0; i < nElements; i++) {
+    elements.push({
+      id: `e${i}`,
+      type: "Node",
+      attributes: { title: { k: "s", v: `e${i}` }, count: { k: "i", v: 0 } },
+      references: {},
+      maps: {},
+      featureMaps: {},
+      multiAttributes: {},
+    });
+  }
+  return { elements };
+}
+const elementIds = (n) => Array.from({ length: n }, (_, i) => `e${i}`);
+
+// ---- the shared in-memory server: a linear version chain, optimistic commit, on-demand head materialization ---------
+function makeServer(bundle, genesisProject) {
+  // versions[0] is the genesis (no ops); each accepted commit appends { id, ops }.
+  const versions = [{ id: "v0", ops: [] }];
+  const indexOf = (id) => versions.findIndex((v) => v.id === id);
+  return {
+    head: () => versions[versions.length - 1].id,
+    versionCount: () => versions.length,
+    /** The ops between two versions (exclusive `from`, inclusive `to`) — what a client rebases its pending against. */
+    getChanges(from, to) {
+      const lo = indexOf(from);
+      const hi = indexOf(to);
+      const ops = [];
+      for (let i = lo + 1; i <= hi; i++) ops.push(...versions[i].ops);
+      return ops;
+    },
+    /** Optimistic commit: reject a stale base (someone committed first), else linearize a new version. */
+    commit(expectedBase, changePackage) {
+      if (expectedBase !== this.head()) {
+        throw { stale: true, expectedBase, head: this.head() };
+      }
+      const id = `v${versions.length}`;
+      versions.push({ id, ops: changePackage.operations });
+      return { version: id, branch: "main", sequence: versions.length - 1 };
+    },
+    /** Materialize the head state via serial replay — the faithful way an actor reaches it: start at genesis and
+     *  `applyIncoming` each accepted version's ops in order (no local pending, so it is a pure apply). This is the
+     *  serial-replay reference the oracle compares against. */
+    checkoutHead() {
+      const session = bundle.openSession(JSON.stringify(genesisProject), "server", "v0");
+      for (let i = 1; i < versions.length; i++) {
+        session.applyIncoming(JSON.stringify(versions[i].ops), "PreferLocal", versions[i].id);
+      }
+      return JSON.parse(session.project());
+    },
+  };
+}
+
+// ---- one actor: the in-memory browser stores + the real WorkspaceHost loop over the transpiled engine ---------------
+function memWorkspaceStore() {
+  const snapshots = new Map();
+  return {
+    projectSlot: (id) => id,
+    async readSnapshot(slot) {
+      return snapshots.has(slot) ? snapshots.get(slot).slice() : null;
+    },
+    async writeSnapshot(slot, bytes) {
+      snapshots.set(slot, bytes.slice());
+    },
+  };
+}
+function memPendingLog() {
+  let records = [];
+  let header = null;
+  return {
+    append: (bytes) => records.push(bytes.slice()),
+    readAll: () => records.map((r) => r.slice()),
+    clear: () => (records = []),
+    writeHeader: (h) => (header = { ...h }),
+    readHeader: () => (header ? { ...header } : null),
+  };
+}
+
+/** The WorkspaceHost offline loop, mirroring `vellum-client-web/src/runtime/workspace-host.ts` (as run-parity-store
+ *  does) but with a real multi-version `endpoint` so head/getChanges/commit reflect the shared server. */
+function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author }) {
+  const slot = store.projectSlot(projectId);
+  let session = null;
+  const header = (baseVersion) => ({ projectId, baseVersion, commitToken: null });
+  async function flush(baseVersion) {
+    await store.writeSnapshot(slot, enc.encode(session.baseProject()));
+    pendingLog.clear();
+    for (const op of JSON.parse(session.pending())) pendingLog.append(enc.encode(JSON.stringify(op)));
+    pendingLog.writeHeader(header(baseVersion));
+  }
+  return {
+    async open(initialBase, initialVersion = "v0") {
+      const snapshot = await store.readSnapshot(slot);
+      if (snapshot) {
+        const h = pendingLog.readHeader();
+        session = bundle.openSession(dec.decode(snapshot), projectId, h?.baseVersion ?? initialVersion);
+        const records = pendingLog.readAll();
+        if (records.length) session.recordAll(JSON.stringify(records.map((r) => JSON.parse(dec.decode(r)))));
+      } else {
+        session = bundle.openSession(JSON.stringify(initialBase), projectId, initialVersion);
+        await store.writeSnapshot(slot, enc.encode(JSON.stringify(initialBase)));
+        pendingLog.writeHeader(header(initialVersion));
+      }
+    },
+    async record(ops) {
+      session.recordAll(JSON.stringify(ops));
+      for (const op of ops) pendingLog.append(enc.encode(JSON.stringify(op)));
+      pendingLog.writeHeader(header(session.baseVersion()));
+    },
+    async update(policy) {
+      const base = session.baseVersion();
+      const head = await endpoint.headOf();
+      if (head === base) return { status: "UP_TO_DATE", version: base };
+      const incoming = await endpoint.getChanges(base, head);
+      const out = JSON.parse(session.applyIncoming(JSON.stringify(incoming), policy, head));
+      if (out.status === "MERGED") await flush(head);
+      return { version: head, ...out };
+    },
+    async commit(message) {
+      const base = session.baseVersion();
+      if (!session.hasPending()) return { status: "NOTHING_TO_COMMIT", version: base };
+      const cp = JSON.parse(session.changePackageJson(author, message));
+      const receipt = await endpoint.commit(base, cp, cp.logMessage); // throws { stale:true } on a lost race
+      session.markCommitted(receipt.version);
+      await flush(receipt.version);
+      return { status: "COMMITTED", version: receipt.version };
+    },
+    project: () => JSON.parse(session.project()),
+    pending: () => JSON.parse(session.pending()),
+    baseVersion: () => session.baseVersion(),
+    hasPending: () => session.hasPending(),
+  };
+}
+
+/** The optimistic-commit-with-rebase loop the Java `ClientActor` runs: on a stale-base reject, update then retry. */
+async function commitWithRebase(host) {
+  for (let attempt = 0; attempt < 128; attempt++) {
+    if (!host.hasPending()) return;
+    try {
+      await host.commit("edit");
+      return;
+    } catch (e) {
+      if (e && e.stale) {
+        await host.update("PreferLocal");
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error("commit did not converge after 128 rebases");
+}
+
+// ---- the seeded workload: abstract edit intents, realized against each actor's live state --------------------------
+function genIntent(rng, spec, counters) {
+  const ids = elementIds(spec.elements);
+  const element = pick(rng, ids);
+  const roll = rng();
+  if (roll < 0.4) return { kind: "title", element, value: `t${counters.title++}` };
+  if (roll < 0.7) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+  if (roll < 0.85) return { kind: "link", element, target: pick(rng, ids) };
+  return { kind: "addRef", element, target: pick(rng, ids) };
+}
+
+/** Realize an intent as a neutral wire op against the actor's *current* state (so oldValue / index are faithful).
+ *  Returns null when the intent is a no-op (e.g. a unique-reference add of an already-present target — the producer
+ *  skip that mirrors ApiChangeRecorder / EMF's unique EList). */
+function realize(host, intent) {
+  const el = host.project().elements.find((e) => e.id === intent.element);
+  if (!el) return null;
+  if (intent.kind === "title") {
+    return { op: "attribute", element: el.id, feature: "title", oldValue: el.attributes.title ?? null, newValue: { k: "s", v: intent.value } };
+  }
+  if (intent.kind === "count") {
+    return { op: "attribute", element: el.id, feature: "count", oldValue: el.attributes.count ?? null, newValue: { k: "i", v: intent.value } };
+  }
+  if (intent.kind === "link") {
+    const old = (el.references.link && el.references.link[0]) ?? null;
+    if (old === intent.target) return null;
+    return { op: "singleRef", element: el.id, feature: "link", bidirectional: false, opposite: null, oldValue: old, newValue: intent.target };
+  }
+  // addRef: append a target the element does not already reference (unique).
+  const refs = el.references.refs ?? [];
+  if (refs.includes(intent.target)) return null;
+  return { op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: [intent.target], unique: true };
+}
+
+// ---- the logical scheduler: a seeded plan of actor steps (diverge, then contend) -----------------------------------
+function plan(spec, rng, counters) {
+  const steps = [];
+  for (let r = 0; r < spec.rounds; r++) {
+    const order = shuffle(rng, Array.from({ length: spec.actors }, (_, i) => i));
+    for (const a of order) {
+      const n = 1 + Math.floor(rng() * spec.editsMax);
+      for (let k = 0; k < n; k++) steps.push({ actor: a, kind: "edit", intent: genIntent(rng, spec, counters) });
+    }
+    for (const a of order) steps.push({ actor: a, kind: "commit" });
+  }
+  return steps;
+}
+
+// ---- the oracle: convergence (== serial-replay head), referential integrity, reference uniqueness ------------------
+// Convergence is **semantic** equality (as the Java oracle's `InMemoryProject.equals` is), not byte equality: the
+// feature-keyed maps (`attributes` / `references` / …) are unordered, so their key insertion order is legitimately
+// apply-order-dependent and must be normalized away — while **value-array order is preserved** (an ordered multi-ref /
+// multi-attribute list *is* semantic, so a real ordering divergence still fails). Element identity is a set, so the
+// `elements` array is sorted by id before comparing.
+function canonicalKeys(x) {
+  if (Array.isArray(x)) return x.map(canonicalKeys); // preserve array order — value lists are semantic
+  if (x && typeof x === "object") {
+    const out = {};
+    for (const k of Object.keys(x).sort()) out[k] = canonicalKeys(x[k]);
+    return out;
+  }
+  return x;
+}
+function normalizeProject(project) {
+  const elements = project.elements.map(canonicalKeys).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return JSON.stringify({ elements });
+}
+const converged = (a, b) => normalizeProject(a) === normalizeProject(b);
+
+function referentialIntegrity(project) {
+  const present = new Set(project.elements.map((e) => e.id));
+  for (const el of project.elements) {
+    for (const targets of Object.values(el.references ?? {})) {
+      for (const t of targets) if (!present.has(t)) return `${el.id} references absent ${t}`;
+    }
+  }
+  return null;
+}
+function referenceUniqueness(project) {
+  for (const el of project.elements) {
+    for (const [feature, targets] of Object.entries(el.references ?? {})) {
+      if (new Set(targets).size !== targets.length) return `${el.id}.${feature} names a target twice`;
+    }
+  }
+  return null;
+}
+
+async function runScenario(bundle, spec) {
+  const rng = rngFor(spec.seed);
+  const counters = { title: 0 };
+  const seedModel = genesis(spec.elements);
+  const server = makeServer(bundle, seedModel);
+  const endpointFor = () => ({
+    headOf: async () => server.head(),
+    getChanges: async (from, to) => server.getChanges(from, to),
+    commit: async (expectedBase, cp) => server.commit(expectedBase, cp),
+  });
+
+  const actors = [];
+  for (let i = 0; i < spec.actors; i++) {
+    const host = workspaceHost({
+      bundle,
+      store: memWorkspaceStore(),
+      pendingLog: memPendingLog(),
+      endpoint: endpointFor(),
+      projectId: spec.projectId,
+      author: `actor-${i}`,
+    });
+    await host.open(seedModel, "v0");
+    actors.push(host);
+  }
+
+  // Run the seeded plan.
+  for (const step of plan(spec, rng, counters)) {
+    const host = actors[step.actor];
+    if (step.kind === "edit") {
+      const op = realize(host, step.intent);
+      if (op) await host.record([op]);
+    } else {
+      await commitWithRebase(host);
+    }
+  }
+
+  // Drain everyone to one head with no pending (bounded fixed-point).
+  let drained = false;
+  for (let iter = 0; iter < 100 && !drained; iter++) {
+    for (const host of actors) {
+      await host.update("PreferLocal");
+      if (host.hasPending()) await commitWithRebase(host);
+    }
+    for (const host of actors) await host.update("PreferLocal");
+    drained = actors.every((h) => h.baseVersion() === server.head() && !h.hasPending());
+  }
+
+  // Oracle.
+  const problems = [];
+  if (!drained) problems.push("did not drain to a common head");
+  const head = server.checkoutHead();
+  for (let i = 0; i < actors.length; i++) {
+    if (!converged(actors[i].project(), head)) problems.push(`actor-${i} diverged from head`);
+  }
+  const ri = referentialIntegrity(head);
+  if (ri) problems.push(`referential integrity: ${ri}`);
+  const ru = referenceUniqueness(head);
+  if (ru) problems.push(`reference uniqueness: ${ru}`);
+
+  if (problems.length && process.env.WA_DEBUG) {
+    const a0 = JSON.stringify(actors[0].project());
+    const mutuallyEqual = actors.every((h) => JSON.stringify(h.project()) === a0);
+    console.error(`  [debug] actors mutually equal: ${mutuallyEqual}; actor-0 == replay: ${a0 === JSON.stringify(head)}`);
+    for (let i = 0; i < actors.length; i++) {
+      const p = actors[i].project();
+      for (const el of p.elements) {
+        const helRaw = head.elements.find((e) => e.id === el.id);
+        if (JSON.stringify(el) !== JSON.stringify(helRaw)) {
+          console.error(`  [debug] actor-${i} el ${el.id}:\n     actor : ${JSON.stringify(el)}\n     replay: ${JSON.stringify(helRaw)}`);
+        }
+      }
+    }
+  }
+  return { problems, versions: server.versionCount(), elements: head.elements.length };
+}
+
+// ---- runner --------------------------------------------------------------------------------------------------------
+const soak = process.argv.includes("--soak");
+const specs = [];
+const base = { projectId: "wa", actors: 3, rounds: 4, editsMax: 3, elements: 5 };
+for (let seed = 1; seed <= 6; seed++) specs.push({ ...base, seed, name: `convergence seed=${seed}` });
+specs.push({ ...base, actors: 4, rounds: 6, editsMax: 5, elements: 6, seed: 42, name: "deep-divergence seed=42" });
+specs.push({ ...base, actors: 5, rounds: 5, editsMax: 4, elements: 4, seed: 99, name: "high-contention seed=99" });
+if (soak) {
+  for (let seed = 1000; seed < 1030; seed++) specs.push({ ...base, actors: 5, rounds: 8, editsMax: 5, elements: 6, seed, name: `soak seed=${seed}` });
+}
+
+const bundle = loadMergeCoreBundle();
+let failures = 0;
+for (const spec of specs) {
+  let result;
+  try {
+    result = await runScenario(bundle, spec);
+  } catch (e) {
+    console.log(`FAIL  ${spec.name}  (threw: ${e.message || e})`);
+    failures++;
+    continue;
+  }
+  const ok = result.problems.length === 0;
+  if (!ok) failures++;
+  const detail = ok ? `${result.versions} versions, ${result.elements} elements converged` : result.problems.join("; ");
+  console.log(`${ok ? "PASS" : "FAIL"}  ${spec.name}  (${detail})`);
+}
+
+if (failures === 0) {
+  console.log(
+    `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
+      "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
+      "shared in-memory server, drained to a single head, every replica equal (semantic value equality) to the " +
+      "serial-replay head, referentially consistent, references unique ✓",
+  );
+} else {
+  console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);
+  process.exit(1);
+}

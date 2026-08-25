@@ -1,9 +1,9 @@
 # Torturing the SPA client — applying the offline harness to the browser tier
 
-**Status:** design note. This records the options and considerations for applying the Java
-[offline multi-user torture / stress harness](offline-torture-test-harness.md) to the **browser (SPA) client tier** of
-[ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md). Nothing here is built yet; it is the analysis that
-precedes a browser torture tier, written against the shape the Java harness already has.
+**Status:** design note + **Tier-WA spine prototyped and green.** This records the options and considerations for
+applying the Java [offline multi-user torture / stress harness](offline-torture-test-harness.md) to the **browser (SPA)
+client tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md), written against the shape the Java
+harness already has. The recommended first tier is **built** — see [§Prototype status](#prototype-status).
 
 **Related:** [offline-torture-test-harness.md](offline-torture-test-harness.md) (the Java harness this reuses),
 [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md) (the browser client tier being tortured),
@@ -219,3 +219,40 @@ await host.commit(message);              // rebase-on-REJECTED loop lives in the
 The **only** things that change across tiers are *where the actor's snapshots/log live* (Memory → OPFS+IndexedDB) and
 *which server it talks to* (fake in-memory → real `fetch` `RepositoryEndpoint` → live `vellum-server`) — the actor
 loop, the intents, and the oracle are tier-agnostic, exactly as the Java `Backend` seam makes them.
+
+## Prototype status
+
+**Tier WA is built and green** at [`vellum-client-web/torture/`](../../vellum-client-web/torture/) (see its
+[README](../../vellum-client-web/torture/README.md)) — the spine of the recommended shape, ~300 lines of self-contained
+Node ESM that loads the real transpiled `MergeCoreBundle`:
+
+- **Shared in-memory server** — a linear version chain with real optimistic-commit semantics: `headOf` / `getChanges`
+  (the ops a client rebases against) / a **stale-base-rejecting** `commit`, with head materialized by serial-replaying
+  the accepted commits through the same engine.
+- **N `WorkspaceHost` actors** — the real browser offline loop (open → record → update → **commit-with-rebase**, the
+  Java `ClientActor`'s `PreferLocalPolicy`-on-REJECTED loop) over in-memory `WorkspaceStore` + `PendingLogStore`,
+  mirroring `src/runtime/workspace-host.ts` as `run-parity-store.mjs` does, driving the transpiled engine.
+- **Seeded logical scheduler + edit generator** — a `mulberry32` PRNG (no `Math.random` / `Date`; fixed ids; the
+  transpiled `LinkedHashMap` order) diverges the actors (a seeded burst of offline edits each round) then contends their
+  commits; edit intents (title / count / single-ref / unique multi-ref) are realized against each actor's *live* state
+  so `oldValue` / index / uniqueness are faithful.
+- **Oracle** — after a bounded drain to one head, every actor **converges** to the serial-replay head, referentially
+  consistent, references unique. Runs across 8 default scenarios + a `--soak` (30 seeds × 5 actors × 8 rounds), all
+  green, and **deterministic** (identical output across runs → a failure reproduces from its seed).
+
+**Finding surfaced while building it — convergence is *semantic*, not byte, equality.** The first oracle compared wire
+JSON byte-for-byte and flagged "divergences" that were identical models serializing an *unordered* feature map's keys in
+a different order (`{link,refs}` vs `{refs,link}`) — because an actor applies ops in one interleaving and the serial
+replay applies them in version order. Map-key order is not semantic; the Java oracle already compares by
+`InMemoryProject.equals` (value equality), and the fix aligns the browser oracle with it (recursively sort object keys,
+treat `elements` as an identity set) **while preserving value-array order**, so a genuine ordered-list divergence still
+fails. The corollary is a real note about the wire format: the merge-algebra parity gate compares bytes and only holds
+because its fixtures don't exercise cross-order feature insertion — a latent brittleness to keep in mind as that corpus
+grows.
+
+What this locks in is the WA spine — *seed → schedule → N host actors over a shared in-memory server → convergence
+oracle*, driving the real browser host loop and the transpiled engine under concurrent divergence + rebase, all
+deterministic and fast. What is deliberately still deferred (the design's build order): create/delete + the adversarial
+delete-vs-reference corpus (needs server-side change-package validation), crash/restart with durable recovery, the extra
+oracle layers (reverse-cancellation, INV-1, algebra axiom, detector agreement), replay/shrink, and the real-browser
+tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
