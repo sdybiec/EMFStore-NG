@@ -190,7 +190,7 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
-phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
+phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, the example SPA, and the typed `WorkspaceFacade`), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
 AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
 real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
@@ -392,7 +392,7 @@ follows.
   The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4); what remains is the
   framework adapter's presence *rendering* in a richer reference UI, and the ADR 0011 façade stubs the web flow surfaces
   (phase 4).
-- **Phase 4 — the framework-independent pieces are done; only the engine-gated façade stubs remain.** The React
+- **Phase 4 — done, including the typed engine façade; only a few compound verbs (needing a further engine verb or server endpoint) remain.** The React
   adapter, the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
@@ -407,8 +407,15 @@ follows.
   its live "also here" collaborators (`usePresence`), auto-updating on a remote commit's version event
   (`useVersionEvents`). It's the copy-me shape a third party starts from; the read-only view is exactly where the
   engine's edit/commit/update verbs slot in. 4 tests (jsdom + scripted `fetch`) green, `vite build` bundles the whole
-  app. Remaining phase-4 work: finishing the outstanding ADR 0011 façade stubs the web flow surfaces (some depend on
-  the transpiled engine).
+  app; the read-only view is where the façade's edit/commit/update verbs now slot in. **The typed engine façade is
+  delivered** (`vellum-client-web/src/runtime/facade.ts`): `WorkspaceFacade` mirrors the `WorkspaceSdk` verbs over the
+  worker RPC — `open` (use) / `edit` / `update` / `commit` and the compound `sync` (update-then-commit, which stops
+  before committing if the update surfaces a conflict), plus the `project`/`pending`/`baseVersion`/`hasPending` reads —
+  so an app calls typed methods instead of raw `client.call("…")`. 7 façade tests (verb mapping, `open` arg-passing,
+  and `sync` composition incl. the conflict-stop) green; the SDK reference's `WorkspaceSdk`→browser table now marks
+  those rows delivered. What remains are the few remaining façade compositions that need a further engine verb or server
+  endpoint: `share`/`checkout` (a server "materialize state at version" op), and `resolve`/`conflicts`/`previewUpdate`/
+  `dir`/`forget`/`list`.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the

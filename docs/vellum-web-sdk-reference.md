@@ -5,8 +5,8 @@ The browser client tier for Vellum (ADR 0015), mirroring the headless Java
 so the mental model transfers between the two. Two packages:
 
 - **`@vellum/client`** ([`vellum-client-web`](../vellum-client-web)) — the framework-neutral core: transport, the
-  gateway contracts, the sync endpoint, realtime consumption, the browser storage seams, and (gated on the J2CL
-  transpile) the offline engine runtime.
+  gateway contracts, the sync endpoint, realtime consumption, the browser storage seams, and the offline engine runtime
+  (the J2CL transpile has landed) with the typed `WorkspaceFacade` over it.
 - **`@vellum/react`** ([`vellum-react-web`](../vellum-react-web)) — thin React hooks over the core.
 
 A runnable **example SPA** ([`vellum-example-spa`](../vellum-example-spa)) wires both packages together — login →
@@ -37,7 +37,8 @@ VellumClient.open(baseUrl)          // open + addServer
 | Mark | Meaning |
 | --- | --- |
 | **✅ now** | Implemented and tested in `@vellum/client` today (online baseline + realtime). |
-| **⚙️ engine** | Provided by the offline engine (`vellum-engine-web`, the J2CL transpile of the Java client), driven from a Web Worker. The seams and runtime are built/scaffolded; the transpile itself is the remaining step (ADR 0015 phase 2.6). |
+| **✅ engine** | Delivered by the transpiled offline engine in a Web Worker and exposed by the typed `WorkspaceFacade` — the J2CL transpile has landed and the loop is verified in real Chromium (ADR 0015 phase 2 complete). |
+| **⚙️ engine** | Provided by the offline engine, but not yet exposed on the façade — the remaining façade compositions (they need a further engine verb or server endpoint). |
 | **🚫 n/a** | Desktop-only (local filesystem); not applicable to a browser, or replaced by a browser idiom. |
 
 ## `WorkspaceSdk` → browser mapping
@@ -53,11 +54,11 @@ VellumClient.open(baseUrl)          // open + addServer
 | `share(serverId, projectId, localName, initial)` | `engine.share(...)` (worker RPC) | ⚙️ engine |
 | `checkout(serverId, projectId, localName)` | `engine.checkout(...)` | ⚙️ engine |
 | `checkoutVersion(localName, version)` | `engine.checkoutVersion(...)` | ⚙️ engine |
-| `project(localName)` / `use(localName)` | `engine.use(...)` (opens the local `ProjectSpace`) | ⚙️ engine |
-| `edit(localName)` → `ApiChangeRecorder` | `engine.edit(...)` (records operations into the pending log) | ⚙️ engine |
-| `commit(localName, message)` | `engine.commit(...)` → drives `endpoint.commit` under the hood | ⚙️ engine |
-| `update(localName, policy)` | `engine.update(...)` (fetch changes + merge) | ⚙️ engine |
-| `sync(localName, message[, policy])` | `engine.sync(...)` (update then commit) | ⚙️ engine |
+| `project(localName)` / `use(localName)` | `ws.open(...)` (recovers/opens the local workspace) | ✅ engine |
+| `edit(localName)` → `ApiChangeRecorder` | `ws.edit(ops)` (records operations into the pending log) | ✅ engine |
+| `commit(localName, message)` | `ws.commit(message)` → drives `endpoint.commit` under the hood | ✅ engine |
+| `update(localName, policy)` | `ws.update(policy)` (fetch changes + merge) | ✅ engine |
+| `sync(localName, message[, policy])` | `ws.sync(message, policy)` (update then commit) | ✅ engine |
 | `resolve(localName, policy)` | `engine.resolve(...)` | ⚙️ engine |
 | `conflicts(localName)` → `ConflictInbox` | `engine.conflicts(...)` | ⚙️ engine |
 | `previewUpdate(localName, policy)` → `MergePreview` | `engine.previewUpdate(...)` | ⚙️ engine |
@@ -154,26 +155,40 @@ presence.announce("structure-node-id");
 Both reconnect with capped exponential backoff, minting a **fresh ticket** each time (native auto-reconnect can't reuse
 a single-use ticket). `client.realtime` also exposes the lower-level `mintTicket`, `openVersionEvents`, `openPresence`.
 
-## Offline engine surface (⚙️ engine)
+## Offline engine surface — `WorkspaceFacade` (✅ engine)
 
-The `WorkspaceSdk` verbs that touch a local workspace — `share`, `checkout`, `use`, `edit`, `commit`, `update`, `sync`,
-`resolve`, `conflicts`, `previewUpdate`, `forget` — are provided by the **offline engine**: the J2CL transpile of the
-Java client tier (`vellum-engine-web`), running in a **Web Worker** and driven from the main thread over a Promise-RPC
-proxy:
+The `WorkspaceSdk` verbs that touch a local workspace are provided by the **offline engine**: the J2CL transpile of the
+Java client tier, running in a **Web Worker** and driven from the main thread. `WorkspaceClient` is the low-level
+Promise-RPC channel (`call(method, …args)`); **`WorkspaceFacade`** is the typed surface an app uses, mirroring the SDK
+verb names:
 
 ```ts
-// The shape once the transpile lands (ADR 0015 phase 2.6/2.7); the runtime + seams are built today.
-import { WorkspaceClient } from "@vellum/client";
-const workspace = new WorkspaceClient(endpointFromWorker(new Worker("./vellum-worker.js")));
-await workspace.login("alice", "pw");
-await workspace.call("checkout", "my-project", "my-project");
-await workspace.commit("my-project", "main", head);
+import { connectMergeCoreWorker, workspaceFacade } from "@vellum/client";
+
+const client = await connectMergeCoreWorker(new Worker("./vellum-worker.js"), workerConfig);
+const ws = workspaceFacade(client);
+
+await ws.open(initialBase, baseVersion); // use — recover/open the local workspace
+await ws.edit([titleOp("edited")]);      // record edits into the pending log
+const result = await ws.sync("offline edit"); // update-then-commit; result.phase === "commit" on success
 ```
 
-The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction and
-gated by the merge-algebra fixture suite). It persists through the browser seams: `OpfsPendingLogStore` (the durable
-pending-op log), `IndexedDbWorkspaceStore` (registry + snapshots), and `RepositoryEndpoint` (fetch). Web Locks enforce
-one writer per workspace across tabs.
+| `WorkspaceFacade` | Signature | Notes |
+| --- | --- | --- |
+| `open` | `(initialBase?, initialVersion?) => Promise<void>` | No args reopens/recovers from the persisted snapshot + pending log. |
+| `edit` | `(ops: unknown[]) => Promise<void>` | Records operations into the durable pending log. |
+| `update` | `(policy?) => Promise<UpdateOutcome>` | Fetch + reconcile the server's changes; `policy` defaults to `"PreferLocal"`. |
+| `commit` | `(message: string) => Promise<CommitOutcome>` | Send pending edits; `COMMITTED` or `NOTHING_TO_COMMIT`. |
+| `sync` | `(message, policy?) => Promise<SyncOutcome>` | Update-then-commit; stops at `phase: "update"` if the update did not reconcile (conflict/abort). |
+| `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
+
+The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
+gated by the merge-algebra fixture suite, and exercised in real Chromium against a live server). It persists through the
+browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWorkspaceStore` (snapshots), and
+`RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
+
+Still on the façade's to-do list (⚙️ engine): `share`/`checkout` (need a server "materialize state at version"
+endpoint), and `resolve`/`conflicts`/`previewUpdate`/`dir`/`forget`/`list`.
 
 ## `@vellum/react` — hooks (✅ now)
 

@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { WorkspaceFacade, workspaceFacade, type WorkspaceRpc } from "../src/runtime/facade.js";
+import type { UpdateOutcome, CommitOutcome } from "../src/runtime/workspace-host.js";
+
+/** Records each RPC call and replies from a per-method script. */
+class FakeRpc implements WorkspaceRpc {
+  calls: Array<{ method: string; args: unknown[] }> = [];
+  constructor(private readonly replies: Record<string, unknown | ((args: unknown[]) => unknown)> = {}) {}
+  call<T>(method: string, ...args: unknown[]): Promise<T> {
+    this.calls.push({ method, args });
+    const reply = this.replies[method];
+    const value = typeof reply === "function" ? (reply as (a: unknown[]) => unknown)(args) : reply;
+    return Promise.resolve(value as T);
+  }
+}
+
+describe("WorkspaceFacade", () => {
+  it("open passes only the provided args (recover vs explicit base)", async () => {
+    const rpc = new FakeRpc();
+    const ws = new WorkspaceFacade(rpc);
+    await ws.open();
+    await ws.open({ elements: [] });
+    await ws.open({ elements: [] }, "v3");
+    expect(rpc.calls).toEqual([
+      { method: "open", args: [] }, // reopen/recover
+      { method: "open", args: [{ elements: [] }] }, // initial base, default version
+      { method: "open", args: [{ elements: [] }, "v3"] }, // initial base + version
+    ]);
+  });
+
+  it("maps the SDK verbs onto the engine's RPC methods", async () => {
+    const rpc = new FakeRpc({
+      record: undefined,
+      update: { status: "UP_TO_DATE", version: "v9" },
+      commit: { status: "COMMITTED", version: "v10" },
+      project: { elements: [{ id: "book" }] },
+      pending: [{ op: "attribute" }],
+      baseVersion: "v9",
+      hasPending: true,
+    });
+    const ws = new WorkspaceFacade(rpc);
+
+    await ws.edit([{ op: "a" }]); // WorkspaceSdk.edit → engine `record`
+    expect(await ws.update()).toEqual({ status: "UP_TO_DATE", version: "v9" });
+    expect(await ws.commit("msg")).toEqual({ status: "COMMITTED", version: "v10" });
+    expect(await ws.project()).toEqual({ elements: [{ id: "book" }] });
+    expect(await ws.pending()).toEqual([{ op: "attribute" }]);
+    expect(await ws.baseVersion()).toBe("v9");
+    expect(await ws.hasPending()).toBe(true);
+
+    expect(rpc.calls.map((c) => c.method)).toEqual([
+      "record",
+      "update",
+      "commit",
+      "project",
+      "pending",
+      "baseVersion",
+      "hasPending",
+    ]);
+    expect(rpc.calls[0]!.args).toEqual([[{ op: "a" }]]);
+    expect(rpc.calls[1]!.args).toEqual(["PreferLocal"]); // default policy
+  });
+
+  it("update passes an explicit policy through", async () => {
+    const rpc = new FakeRpc({ update: { status: "UP_TO_DATE", version: "v1" } });
+    await new WorkspaceFacade(rpc).update("PreferIncoming");
+    expect(rpc.calls[0]).toEqual({ method: "update", args: ["PreferIncoming"] });
+  });
+
+  describe("sync (update-then-commit)", () => {
+    it("commits after a clean update (UP_TO_DATE)", async () => {
+      const rpc = new FakeRpc({
+        update: { status: "UP_TO_DATE", version: "v5" } satisfies UpdateOutcome,
+        commit: { status: "COMMITTED", version: "v6" } satisfies CommitOutcome,
+      });
+      const out = await new WorkspaceFacade(rpc).sync("ship it");
+      expect(out).toEqual({
+        phase: "commit",
+        update: { status: "UP_TO_DATE", version: "v5" },
+        commit: { status: "COMMITTED", version: "v6" },
+      });
+      expect(rpc.calls.map((c) => c.method)).toEqual(["update", "commit"]);
+      expect(rpc.calls[1]!.args).toEqual(["ship it"]);
+    });
+
+    it("commits after a clean merge (MERGED)", async () => {
+      const rpc = new FakeRpc({
+        update: { status: "MERGED", version: "v7", decisionCount: 2, mergedProject: {}, mergedPending: [] },
+        commit: { status: "COMMITTED", version: "v8" },
+      });
+      const out = await new WorkspaceFacade(rpc).sync("merge+commit");
+      expect(out.phase).toBe("commit");
+      expect(rpc.calls.map((c) => c.method)).toEqual(["update", "commit"]);
+    });
+
+    it("stops before committing when the update did not reconcile (conflict/abort)", async () => {
+      const rpc = new FakeRpc({
+        update: { status: "ABORTED", version: "v7", decisionCount: 1, mergedProject: {}, mergedPending: [] },
+        commit: { status: "COMMITTED", version: "vX" },
+      });
+      const out = await new WorkspaceFacade(rpc).sync("should not commit");
+      expect(out.phase).toBe("update");
+      expect(rpc.calls.map((c) => c.method)).toEqual(["update"]); // no commit
+    });
+  });
+
+  it("workspaceFacade() wraps an rpc channel", async () => {
+    const rpc = new FakeRpc({ baseVersion: "v0" });
+    const ws = workspaceFacade(rpc);
+    expect(ws).toBeInstanceOf(WorkspaceFacade);
+    expect(await ws.baseVersion()).toBe("v0");
+  });
+});

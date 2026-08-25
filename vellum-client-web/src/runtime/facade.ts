@@ -1,0 +1,99 @@
+import type { UpdateOutcome, CommitOutcome } from "./workspace-host.js";
+
+/**
+ * The typed browser workspace façade (ADR 0015 phase 4) — the main-thread mirror of the Java
+ * [`WorkspaceSdk`](../../../repository-client/src/main/java/com/humanfactor/emf/repository/client/workspace/WorkspaceSdk.java)
+ * verbs, over the offline engine running in the Web Worker. Where {@link WorkspaceClient} is the low-level correlated
+ * RPC channel (`call(method, …args)`), this is the ergonomic surface an app calls: `open` / `edit` / `update` /
+ * `commit` / `sync` plus the workspace reads, each typed and named as in the desktop/CLI SDK, so the mental model
+ * transfers. It composes the engine's primitive verbs (notably {@link sync} = update-then-commit) rather than adding
+ * any new engine behaviour — the merge/commit logic all lives in the transpiled engine behind the worker.
+ */
+
+/** The minimal worker-RPC surface the façade drives — satisfied by {@link WorkspaceClient}, and trivially faked in tests. */
+export interface WorkspaceRpc {
+  call<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
+}
+
+/**
+ * The result of {@link WorkspaceFacade.sync} (update-then-commit, spec §7.3). If the update did not reconcile cleanly
+ * (a conflict or abort), sync stops **before** committing and returns `phase: "update"` with that outcome, so the
+ * caller resolves the conflict and retries; otherwise it returns `phase: "commit"` with both outcomes.
+ */
+export type SyncOutcome =
+  | { phase: "update"; update: UpdateOutcome }
+  | { phase: "commit"; update: UpdateOutcome; commit: CommitOutcome };
+
+/** An update reconciled cleanly (safe to commit on top) when it is up to date or a clean merge. */
+function reconciled(update: UpdateOutcome): boolean {
+  return update.status === "UP_TO_DATE" || update.status === "MERGED";
+}
+
+export class WorkspaceFacade {
+  constructor(private readonly rpc: WorkspaceRpc) {}
+
+  /**
+   * Opens the workspace (`WorkspaceSdk.use`): recovers from the persisted snapshot + pending log if present, else
+   * initializes from `initialBase` at `initialVersion`. Call with no arguments to reopen an existing workspace.
+   */
+  open(initialBase?: unknown, initialVersion?: string): Promise<void> {
+    // Pass only the provided args so the engine sees `undefined` (recover) vs an explicit initial base.
+    if (initialBase === undefined) return this.rpc.call<void>("open");
+    if (initialVersion === undefined) return this.rpc.call<void>("open", initialBase);
+    return this.rpc.call<void>("open", initialBase, initialVersion);
+  }
+
+  /** Records local edits into the pending log (`WorkspaceSdk.edit` → `ApiChangeRecorder`). */
+  edit(ops: unknown[]): Promise<void> {
+    return this.rpc.call<void>("record", ops);
+  }
+
+  /** Pulls and reconciles the server's changes into the local workspace (`WorkspaceSdk.update`). */
+  update(policy = "PreferLocal"): Promise<UpdateOutcome> {
+    return this.rpc.call<UpdateOutcome>("update", policy);
+  }
+
+  /** Sends the pending edits to the server and confirms the commit locally (`WorkspaceSdk.commit`). */
+  commit(message: string): Promise<CommitOutcome> {
+    return this.rpc.call<CommitOutcome>("commit", message);
+  }
+
+  /**
+   * Update-then-commit (`WorkspaceSdk.sync`): reconcile the server's changes, then — only if that reconciled cleanly —
+   * commit the local edits. On a conflict/abort it stops after the update (nothing is committed) so the caller can
+   * resolve; see {@link SyncOutcome}.
+   */
+  async sync(message: string, policy = "PreferLocal"): Promise<SyncOutcome> {
+    const update = await this.update(policy);
+    if (!reconciled(update)) {
+      return { phase: "update", update };
+    }
+    const commit = await this.commit(message);
+    return { phase: "commit", update, commit };
+  }
+
+  /** The current working project (base snapshot + pending applied). */
+  project<T = unknown>(): Promise<T> {
+    return this.rpc.call<T>("project");
+  }
+
+  /** The uncommitted local operations. */
+  pending<T = unknown>(): Promise<T[]> {
+    return this.rpc.call<T[]>("pending");
+  }
+
+  /** The base version the workspace is anchored at. */
+  baseVersion(): Promise<string> {
+    return this.rpc.call<string>("baseVersion");
+  }
+
+  /** Whether the workspace has uncommitted local edits. */
+  hasPending(): Promise<boolean> {
+    return this.rpc.call<boolean>("hasPending");
+  }
+}
+
+/** Wraps a worker-RPC channel ({@link WorkspaceClient}) in the typed {@link WorkspaceFacade}. */
+export function workspaceFacade(rpc: WorkspaceRpc): WorkspaceFacade {
+  return new WorkspaceFacade(rpc);
+}
