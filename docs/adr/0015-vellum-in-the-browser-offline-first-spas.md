@@ -209,7 +209,8 @@ JRE-emulation gap the link surfaced (the KIE JRE emulates neither `java.time.Ins
 `java.util.concurrent.CopyOnWriteArrayList` nor `java.io` streams) is **closed** with `…web.emu` browser emulations
 swapped in by a build-time token replace plus `@GwtIncompatible` on the host-only members (core + client tests still
 green). The **merge-algebra parity gate (2.8) runs the 19 golden fixtures through the transpiled engine and all 19 agree
-with the Java `Merger` byte-for-byte** — via the one-shot `mergeJson`, via the stateful `WorkspaceSession` sync loop
+with the Java `Merger` byte-for-byte** — a corpus that now spans **every operation family** (attribute, single- and
+multi-reference, create/delete, multi-attribute, and feature-map) — via the one-shot `mergeJson`, via the stateful `WorkspaceSession` sync loop
 (`recordAll` → `applyIncoming`), and through the async-store `WorkspaceHost` (`open` → `record` → `update` → `commit`),
 each behind the main↔worker RPC under the per-workspace write lock, with crash-recovery reopen and a byte-identical
 `WireCodec` commit envelope. The **real browser worker entry** (`mergecore.worker.ts`) drives that loop over the real
