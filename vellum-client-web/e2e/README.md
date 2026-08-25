@@ -36,6 +36,8 @@ cd vellum-client-web/e2e && npm install                               # playwrig
 npm test               # → "real-browser live-server exercise: 12/12 checks pass ✓"
 node run-wb.mjs        # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
 node run-wb.mjs --soak # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
+node run-wc.mjs        # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
+node run-wc.mjs --soak # + WC_USERS browser processes (default 3), gated
 ```
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
@@ -75,11 +77,27 @@ a shared element, run `WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-c
 converged head must carry every user's latest value and all N real-browser replicas must be value-equal — the same
 convergence oracle as check A, scaled up.
 
+## Tier WC — multi-browser (separate processes)
+
+`run-wc.mjs` is the final tier (design note build-order step 4): each user runs in a **separate Chromium process** — its
+own OPFS/IndexedDB, its own event loop — sharing nothing with the others but the live Vellum server, so it is the
+closest the harness gets to real independent clients (genuine OS-level concurrency and process isolation, where WB's
+users are isolated *contexts* inside one browser process). The oracle is WB check A's, run across processes: N users check
+out a shared base, diverge offline on distinct attributes, contend commits against the live server, drain, and the
+converged head must carry every user's edit with all N cross-process replicas value-equal. 2 processes on the fast path;
+`--soak` scales to `WC_USERS` (default 3).
+
 **Deliberately deferred**: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean
-hold/refuse/release handshake C asserts) — an inherently non-deterministic scenario (there is no reliable way to
+hold/refuse/release handshake WB check C asserts) — an inherently non-deterministic scenario (there is no reliable way to
 terminate the worker precisely mid-commit-RPC) whose failures shrink back deterministically in Tier WA via the captured
-seed + plan. Tier **WC** (multi-browser — separate Chromium processes rather than isolated contexts) is the remaining
-tier; it adds process isolation over what the multi-context soak already covers.
+seed + plan.
+
+**Known gap (not a tier):** full **exactly-once commit recovery** for *non-idempotent* operations (e.g. a non-unique
+multi-valued add re-committed after a mid-commit ack-loss) needs the client idempotency token (`CommitToken`, spec §14.3)
+— which exists at the in-process `RepositoryService` level but is **not yet plumbed through the HTTP transport, the
+standalone server, or the browser client** (the WorkspaceHost sends `commitToken: null`). Tier WA's mid-commit-crash
+scenario is idempotent today only because the merge normalizer elides the *no-op-elidable* cases; closing the general
+case is a server-protocol + client change tracked separately.
 
 ## What it caught
 

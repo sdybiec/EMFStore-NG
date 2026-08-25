@@ -341,8 +341,22 @@ A **gated N-user soak** (`run-wb.mjs --soak`, the analog of `-Dvellum.torture=tr
 `WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-contend against the live server, and the converged head must
 carry every user's latest value with all N real-browser replicas value-equal — green and stable (19/19 with the soak).
 
+**Tier WC is built too** (build-order step 4, the final tier), as `vellum-client-web/e2e/run-wc.mjs` over the same
+`harness.mjs` (which now hands the driver a `launchBrowser` factory): each user runs in a **separate Chromium process**
+— its own OPFS/IndexedDB and event loop, sharing nothing with the others but the live server — so it is the closest the
+harness gets to real independent clients (OS-level concurrency + process isolation, where WB's users are isolated
+contexts inside one process). WB check A's convergence oracle, run across processes: N users diverge offline on distinct
+attributes, contend against the live server, drain, and the converged head must carry every edit with all N cross-process
+replicas value-equal. 2 processes on the fast path; `--soak` scales to `WC_USERS` (default 3). The tier ladder — **WA
+(deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** — is now complete.
+
 Still deferred: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release
-handshake C asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely mid-commit;
-and Tier **WC** (multi-browser — separate Chromium processes, which adds process isolation over the multi-context soak).
-Any such failure shrinks back deterministically in Tier WA via the replay + shrink path above (capture its seed + plan,
-replay + `ddmin` here).
+handshake WB check C asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
+mid-commit; its failures shrink back deterministically in Tier WA via the replay + shrink path above.
+
+**Known gap surfaced by the mid-commit scenario:** full **exactly-once** commit recovery for *non-idempotent* ops (a
+non-unique multi-valued add re-committed after an ack-loss) needs the client idempotency token (`CommitToken`, spec
+§14.3), which exists at the in-process `RepositoryService` level but is **not yet plumbed through the HTTP transport, the
+standalone server, or the browser client** (the WorkspaceHost sends `commitToken: null`). The mid-commit-crash scenario
+is idempotent today only for the *no-op-elidable* cases the merge normalizer handles (the fix above); closing the general
+case is a server-protocol + client change tracked separately.

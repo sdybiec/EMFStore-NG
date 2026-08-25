@@ -154,13 +154,24 @@ export async function runHarness({ pages, drive }) {
   const server = await startServer();
   const proxy = await startProxy({ files, serverUrl: server.serverUrl });
   console.log(`origin ${proxy.origin}  → server ${server.serverUrl}\nserver ready`);
-  const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
+  const shell = resolveHeadlessShell();
+  const launch = () => chromium.launch({ executablePath: shell, args: ["--no-sandbox"] });
+  const browser = await launch();
+  // Additional independent browser PROCESSES (Tier WC): each is its own Chromium with its own storage + event loop, so
+  // actors in different browsers share nothing but the live server. Tracked here for teardown.
+  const extraBrowsers = [];
+  const launchBrowser = async () => {
+    const b = await launch();
+    extraBrowsers.push(b);
+    return b;
+  };
   try {
-    return await drive({ browser, origin: proxy.origin, serverUrl: server.serverUrl, bundleNames });
+    return await drive({ browser, launchBrowser, origin: proxy.origin, serverUrl: server.serverUrl, bundleNames });
   } catch (e) {
     console.error("harness error:", e.message, "\nserver tail:\n" + server.logTail());
     throw e;
   } finally {
+    for (const b of extraBrowsers) await b.close().catch(() => {});
     await browser.close();
     proxy.close();
     server.kill();

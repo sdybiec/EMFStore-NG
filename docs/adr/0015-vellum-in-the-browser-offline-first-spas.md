@@ -686,9 +686,15 @@ the whole loop additionally exercised in real Chromium against a live server (12
    is enforced at the storage layer; the client now surfaces that as a first-class, catchable contract
    (`pending/opfs.ts` classifies the contention and raises the typed error; its kind survives the worker boundary; a
    unit test + the WB check pin it). A **gated N-user soak** (`run-wb.mjs --soak`) scales the multi-user convergence
-   oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). The remaining deferred
-   follow-ons — *racing* the two live tabs with a mid-commit reload (inherently non-deterministic) and Tier WC
-   (multi-browser) — have their failures shrinkable back in WA.
+   oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). **Tier WC** — the final
+   tier ([`run-wc.mjs`](../../vellum-client-web/e2e/run-wc.mjs)) — runs each user in a **separate Chromium process** (its
+   own OPFS/IndexedDB + event loop, sharing only the live server) and asserts the same cross-process convergence, so the
+   ladder **WA (deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** is complete. What
+   remains is inherently non-deterministic (racing two live tabs with a mid-commit reload, shrinkable back in WA) or a
+   separate server-protocol change: full **exactly-once** commit recovery for *non-idempotent* ops needs the
+   `CommitToken` idempotency key (spec §14.3), which lives at the in-process `RepositoryService` level but is not yet
+   plumbed through the HTTP transport, the standalone server, or the browser client — so the WA mid-commit scenario is
+   idempotent today only for the no-op-elidable cases the merge normalizer handles.
 
 ## References
 
