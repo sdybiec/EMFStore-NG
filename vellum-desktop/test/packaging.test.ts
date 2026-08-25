@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   resolveBundledResources,
   desktopConfigFromResources,
@@ -61,16 +60,17 @@ describe("desktopConfigFromResources", () => {
     uiIndex: join(ROOT, "ui", "index.html"),
   };
 
-  it("launches the bundled JRE against the dist classpath wildcard, opening the file:// SPA", () => {
+  it("launches the bundled JRE against the dist classpath wildcard, serving the SPA from the server origin", () => {
     const config = desktopConfigFromResources(resources, { credentials: { username: "u", password: "p" } });
     expect(config.sidecar.command).toBe(resources.javaBin);
     expect(config.sidecar.args).toEqual(["-cp", join(ROOT, "server", "lib", "*"), SERVER_MAIN_CLASS]);
     expect(config.sidecar.credentials).toEqual({ username: "u", password: "p" });
-    expect(config.uiUrl).toBe(pathToFileURL(resources.uiIndex).href);
-    expect(config.uiUrl.startsWith("file://")).toBe(true);
+    // The server serves the SPA: no file:// uiUrl (the shell loads the server origin), and VELLUM_UI_DIR points at ui/.
+    expect(config.uiUrl).toBeUndefined();
+    expect(config.sidecar.env?.VELLUM_UI_DIR).toBe(join(ROOT, "ui"));
   });
 
-  it("prepends JVM args and passes extra env", () => {
+  it("prepends JVM args and merges VELLUM_UI_DIR after caller env", () => {
     const config = desktopConfigFromResources(resources, {
       credentials: { username: "u", password: "p" },
       jvmArgs: ["-Xmx512m"],
@@ -78,7 +78,7 @@ describe("desktopConfigFromResources", () => {
     });
     expect(config.sidecar.args?.[0]).toBe("-Xmx512m");
     expect(config.sidecar.args?.slice(1, 3)).toEqual(["-cp", join(ROOT, "server", "lib", "*")]);
-    expect(config.sidecar.env).toEqual({ VELLUM_DB_URL: "jdbc:h2:mem:test" });
+    expect(config.sidecar.env).toEqual({ VELLUM_DB_URL: "jdbc:h2:mem:test", VELLUM_UI_DIR: join(ROOT, "ui") });
   });
 });
 

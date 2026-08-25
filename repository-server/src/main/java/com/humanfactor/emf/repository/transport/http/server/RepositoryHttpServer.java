@@ -133,6 +133,10 @@ public final class RepositoryHttpServer {
     // X-Session-Id header (ADR 0015 phase 0.2). Minted at POST /stream-tickets; redeemed from ?ticket= on the stream.
     private StreamTicketStore streamTickets = new StreamTicketStore();
 
+    // An optional built SPA served at "/" off the same origin as the API (ADR 0015 phase 5). null ⇒ API only (default);
+    // reached only as a GET fallback after every API route declines, so it can never shadow an endpoint.
+    private StaticSite staticUi;
+
     // Version-event SSE (GET /projects/{id}/events). null transport ⇒ the stream opens but only heartbeats.
     private com.humanfactor.emf.repository.event.NotificationTransport notifications;
     private final java.util.Map<String, java.util.List<java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent>>>
@@ -244,6 +248,18 @@ public final class RepositoryHttpServer {
      */
     public RepositoryHttpServer withStreamTickets(StreamTicketStore streamTickets) {
         this.streamTickets = streamTickets;
+        return this;
+    }
+
+    /**
+     * Serves a built single-page app at {@code /} from the same origin as the API (ADR 0015 phase 5): the web-tech
+     * desktop host bundles the SPA and serves it this way so its absolute asset paths and its offline-engine Web
+     * Worker's secure context (OPFS) work — neither of which does under a {@code file://} load. Off by default (the
+     * standalone server is API-only); the SPA is a read-only, unauthenticated GET fallback tried only after every API
+     * route declines, so it never shadows an endpoint. See {@link StaticSite}.
+     */
+    public RepositoryHttpServer withStaticUi(java.nio.file.Path uiRoot) {
+        this.staticUi = new StaticSite(uiRoot);
         return this;
     }
 
@@ -849,6 +865,11 @@ public final class RepositoryHttpServer {
                 server.revokeRole(sid, projectId, user);
                 return Json.obj("revoked", true);
             }
+        }
+        // Static SPA fallback (ADR 0015 phase 5): only after every API route above has declined, and only for GET, so a
+        // built UI served at "/" can never shadow an endpoint. Off unless withStaticUi(...) was called.
+        if (staticUi != null && method.equals("GET") && staticUi.serve(ex, ex.path())) {
+            return HANDLED;
         }
         throw new IllegalArgumentException("no route: " + method + " /" + String.join("/", p));
     }

@@ -6,8 +6,12 @@ import type { BootstrapDeps } from "./bootstrap.js";
 
 export interface DesktopAppConfig {
   readonly sidecar: SidecarConfig;
-  /** The renderer entry the shell loads — a bundled `file://…/index.html`, or a dev `http://localhost:5173`. */
-  readonly uiUrl: string;
+  /**
+   * The renderer entry the shell loads. Omit it (the packaged default) to load the UI from the **server's own origin** —
+   * the sidecar serves the bundled SPA at `/` (via `VELLUM_UI_DIR`), so UI and API share one origin. Set it for a dev
+   * server (`http://localhost:5173`), which is cross-origin to the sidecar and needs the `?vellumBase=` handoff + CORS.
+   */
+  readonly uiUrl?: string;
 }
 
 /** A running windowed desktop app: the sidecar it supervises, the URL it opened, and its teardown. */
@@ -41,6 +45,7 @@ export async function runDesktopApp(
   };
   host.onQuit(() => session.dispose());
 
-  await host.openWindow(handoffUrl(config.uiUrl, baseUrl));
+  // With no explicit uiUrl the server serves the SPA, so the renderer loads from the server's own origin (`baseUrl`).
+  await host.openWindow(handoffUrl(config.uiUrl ?? baseUrl, baseUrl));
   return session;
 }

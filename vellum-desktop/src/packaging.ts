@@ -1,5 +1,4 @@
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
 import type { Credentials, SidecarConfig } from "./sidecar.js";
 import type { DesktopAppConfig } from "./app.js";
 
@@ -90,7 +89,11 @@ export interface DesktopConfigOptions {
 /**
  * Assembles the {@link DesktopAppConfig} that launches the bundled server with the bundled JRE and opens the bundled
  * SPA. The classpath is the dist's `lib/*` (Java's own classpath wildcard — no shell needed, so it is safe to spawn
- * directly), and the UI is loaded from a `file://` URL, so a packaged shell needs no `VELLUM_ALLOWED_ORIGINS`.
+ * directly). The **server serves the SPA** at `/` off the same origin as the API (ADR 0015 phase 5): `VELLUM_UI_DIR`
+ * points the sidecar at the built UI dir, and the config omits `uiUrl` so the shell loads the renderer from the
+ * server's own origin ({@link runDesktopApp}). Same-origin means the SPA's absolute asset paths and its offline-engine
+ * Web Worker's secure context (OPFS) work — neither of which a `file://` load allows — with no CORS and no cross-origin
+ * handoff.
  */
 export function desktopConfigFromResources(
   resources: BundledResources,
@@ -100,9 +103,10 @@ export function desktopConfigFromResources(
     command: resources.javaBin,
     args: [...(options.jvmArgs ?? []), "-cp", join(resources.serverLib, "*"), SERVER_MAIN_CLASS],
     credentials: options.credentials,
-    ...(options.env !== undefined ? { env: options.env } : {}),
+    // The built UI dir (parent of index.html) — the server serves it at "/". Merged after any caller env so this wins.
+    env: { ...(options.env ?? {}), VELLUM_UI_DIR: dirname(resources.uiIndex) },
   };
-  return { sidecar, uiUrl: pathToFileURL(resources.uiIndex).href };
+  return { sidecar }; // no uiUrl: the shell loads the UI from the server's own origin
 }
 
 /**

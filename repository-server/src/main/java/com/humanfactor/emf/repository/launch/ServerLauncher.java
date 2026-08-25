@@ -741,6 +741,13 @@ public final class ServerLauncher {
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
+        // Serve a built SPA at "/" off the same origin as the API when VELLUM_UI_DIR points at its build dir (ADR 0015
+        // phase 5). The web-tech desktop host sets this so its bundled UI's absolute asset paths + the engine worker's
+        // secure context (OPFS) work — unlike a file:// load. Off by default: the standalone server stays API-only.
+        String uiDir = System.getenv("VELLUM_UI_DIR");
+        if (uiDir != null && !uiDir.isBlank()) {
+            repository.withStaticUi(Path.of(uiDir));
+        }
         // One shared stream-ticket store (ADR 0015 phases 0.2-0.4): the SSE endpoint and the presence WebSocket both
         // redeem browser tickets from it, so a ticket minted at POST /stream-tickets works for either stream.
         com.humanfactor.emf.repository.transport.http.server.StreamTicketStore streamTickets =

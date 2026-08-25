@@ -483,14 +483,20 @@ follows.
   `VELLUM_ALLOWED_ORIGINS`), waits for it to answer HTTP (`httpReadyProbe` — any status ⇒ up; a crash-before-ready
   rejects with `ServerExitedError`), and tears it down on exit. `startLocalVellum` returns a **logged-in** `VellumClient`
   at the loopback base URL — the "zero engine port" path proven end to end. `runDesktopApp` over a shell-neutral
-  `DesktopHost` seam (with an `electronHost` adapter) starts the sidecar, hands its base URL to the UI as a
-  `?vellumBase=…` query parameter, and stops it on quit — the bundled SPA being the phase-4
-  [`vellum-example-spa`](../vellum-example-spa) built for production. Every seam (port scan, process spawn, readiness
-  probe, shell host) is injectable, so 29 vitest cases (all fakes; no real server or Electron) are green — typecheck
+  `DesktopHost` seam (with an `electronHost` adapter) starts the sidecar and stops it on quit — the bundled SPA being the
+  phase-4 [`vellum-example-spa`](../vellum-example-spa) built for production. **The sidecar serves the SPA itself**, at
+  `/` off the same origin as the API (`VELLUM_UI_DIR` → the server's `StaticSite` fallback), so the shell loads the
+  renderer from the server's own origin — one origin for UI + API, no CORS, no cross-origin handoff. This is what makes
+  the SPA's absolute asset paths and its offline-engine Web Worker's secure context (OPFS) work: a `file://` load
+  resolves absolute `/assets` + `/engine` paths against the filesystem root and denies the worker a secure context, so
+  it could not boot the engine at all. (A dev shell can still point at a Vite dev server cross-origin via an explicit
+  `uiUrl` + the `?vellumBase=…` handoff + `VELLUM_ALLOWED_ORIGINS`.) Every seam (port scan, process spawn, readiness
+  probe, shell host) is injectable, so 30 vitest cases (all fakes; no real server or Electron) are green — typecheck
   clean, `tsc` build produces `dist/`. The **native-packaging recipe is in place and has been run on Linux**:
   `packaging.ts` resolves the bundled JRE / server dist / SPA under `process.resourcesPath` (`resources/{jre,server,ui}`)
   and assembles the runner config — launching the bundled JRE against the dist's `lib/*` classpath (`ServerLauncher`, no
-  shell) and opening the SPA from `file://`; `electron-main.ts` is the Electron entry (electron loaded via
+  shell) with `VELLUM_UI_DIR` pointed at the bundled `ui/` so the server serves the SPA at `/`, and the shell loads it
+  from the server origin; `electron-main.ts` is the Electron entry (electron loaded via
   `createRequire` so the package stays dependency-free); `scripts/stage-resources.mjs` stages the three payloads; and
   `electron-builder.yml` declares the per-OS targets (dmg/zip, nsis, AppImage/deb), placing the staged payloads at
   `process.resourcesPath` via `extraResources` and pointing Electron at `dist/electron-main.js` via `extraMetadata.main`.

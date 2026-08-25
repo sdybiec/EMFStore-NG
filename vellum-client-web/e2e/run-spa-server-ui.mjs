@@ -1,0 +1,146 @@
+/**
+ * The **server-serves-the-UI** exercise (ADR 0015 phase 5) — the packaged web-tech desktop model. The real Vellum
+ * server serves the built SPA at {@code /} off its own origin ({@code VELLUM_UI_DIR} → {@link StaticSite}), so UI and
+ * API share one origin with no proxy and no CORS. In real Chromium it loads the app from the server origin, logs in
+ * (the server field defaults to that same origin), edits a string attribute, and commits — asserting the live server
+ * head advanced with the edited value. This proves the whole same-origin path the desktop relies on: the server's
+ * static-UI fallback serving the app + its ~4MB engine bundles, and the offline engine booting same-origin (OPFS in a
+ * secure context) — none of which a {@code file://} load allows.
+ *
+ *   node vellum-client-web/e2e/run-spa-server-ui.mjs
+ *
+ * Same prerequisites as `run-spa-live.mjs` (a JDK; the server dist; the transpiled engine bundle; Playwright's
+ * Chromium; the SPA's installed node_modules). Self-skips (exit 0) if any are absent.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { startServer } from "./harness.mjs";
+import { VellumClient } from "../dist/index.js";
+
+const SKIP = 0;
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, "../..");
+const SPA = join(REPO, "vellum-example-spa");
+const SPA_DIST = join(SPA, "dist");
+const SERVER_DIST = join(REPO, "repository-dist/target/vellum-server");
+const BUNDLE_DIR = join(REPO, "vellum-engine-mergecore/target/vellum-engine-mergecore-0.1.0-SNAPSHOT");
+
+function skip(msg) {
+  console.log(`SKIP: ${msg}`);
+  process.exit(SKIP);
+}
+
+if (spawnSync("java", ["-version"]).status !== 0) skip("no `java` on PATH");
+if (!existsSync(join(SERVER_DIST, "lib"))) skip("no server dist — run `mvn -pl repository-dist -am package`");
+if (!existsSync(BUNDLE_DIR)) skip("no transpiled engine — run `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package`");
+if (!existsSync(join(SPA, "node_modules"))) skip("SPA deps not installed — run `npm --prefix vellum-example-spa install`");
+
+console.log("building the example SPA (vite build)…");
+const build = spawnSync("npm", ["run", "build"], { cwd: SPA, encoding: "utf8" });
+if (build.status !== 0) {
+  console.log(build.stdout ?? "", build.stderr ?? "");
+  skip("SPA build failed (see output above)");
+}
+if (!existsSync(join(SPA_DIST, "engine")) || readdirSync(join(SPA_DIST, "engine")).length === 0) {
+  skip("SPA build produced no dist/engine/ bundles");
+}
+
+const BASE = {
+  elements: [
+    {
+      id: "book",
+      type: "Book",
+      attributes: { title: { k: "s", v: "orig" } },
+      references: {},
+      maps: {},
+      featureMaps: {},
+      multiAttributes: {},
+    },
+  ],
+};
+const PROJECT = "spa-server-ui";
+const BRANCH = "trunk"; // the server's default branch (Branch.DEFAULT), where a shared project lands
+
+// The server itself serves the built SPA at "/" (VELLUM_UI_DIR) — the packaged-desktop model, one origin for UI + API.
+const server = await startServer({ VELLUM_UI_DIR: SPA_DIST });
+const seed = VellumClient.open(server.serverUrl);
+await seed.login("e2e", "e2epass");
+const shared = await seed.endpoint.share(PROJECT, BRANCH, BASE, { author: "e2e", timestamp: null, message: "init" });
+console.log(`server ${server.serverUrl} serving UI + API (one origin)\nseeded ${PROJECT}@${shared.version}`);
+
+const headShell = () => {
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (root && existsSync(root)) {
+    const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
+    if (shell) {
+      const bin = join(root, shell, "chrome-linux", "headless_shell");
+      if (existsSync(bin)) return bin;
+    }
+  }
+  return chromium.executablePath();
+};
+
+const browser = await chromium.launch({ executablePath: headShell(), args: ["--no-sandbox"] });
+const result = {};
+try {
+  const page = await browser.newPage();
+  page.on("console", (m) => console.log("[page]", m.text()));
+  page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+
+  // Load the SPA from the SERVER's own origin — the server serves index.html + assets + engine bundles at "/".
+  await page.goto(server.serverUrl + "/");
+
+  // Log in: the server field defaults to this page's own origin (same-origin), so only credentials are needed.
+  await page.getByLabel("Username").fill("e2e");
+  await page.getByLabel("Password").fill("e2epass");
+  await page.getByRole("button", { name: "Connect" }).click();
+
+  await page.getByRole("button", { name: PROJECT }).click({ timeout: 15000 });
+  try {
+    await page.getByText(/base .*(trunk|v)/i).waitFor({ timeout: 60000 });
+  } catch (e) {
+    console.log("[detail panel]\n" + (await page.locator(".detail").innerText().catch(() => "(no .detail)")));
+    throw e;
+  }
+
+  const input = page.getByLabel("New value");
+  await input.waitFor({ timeout: 15000 });
+  await input.fill("edited-via-server-ui");
+  await page.getByRole("button", { name: /record edit/i }).click();
+  await page.getByText(/\d+ pending/).waitFor({ timeout: 15000 });
+  await page.getByRole("button", { name: /commit \(rebase\)/i }).click();
+  await page.getByText(/\d+ pending/).waitFor({ state: "detached", timeout: 30000 });
+
+  const head = await seed.endpoint.headOf(PROJECT, BRANCH);
+  const checkout = await seed.endpoint.checkout(PROJECT, BRANCH);
+  result.sharedVersion = shared.version;
+  result.head = head;
+  result.title = ((checkout.project?.elements ?? []).find((e) => e.id === "book")?.attributes?.title ?? {}).v;
+} finally {
+  await browser.close();
+  server.kill();
+}
+
+const checks = [
+  ["the SPA loaded and logged in from the server's own origin (same-origin serving)", result.head !== undefined],
+  ["the live server head advanced past the seeded version", result.head && result.head !== result.sharedVersion],
+  ["the committed head carries the SPA's edited value", result.title === "edited-via-server-ui"],
+];
+console.log("\n=== assertions ===");
+let exitCode = 0;
+for (const [name, ok] of checks) {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+  if (!ok) exitCode = 1;
+}
+if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2), "\nserver tail:\n" + server.logTail());
+console.log(
+  exitCode === 0
+    ? `\nserver-serves-UI exercise: ${checks.length}/${checks.length} checks pass — the real Vellum server served the built\n` +
+        "SPA (index + assets + engine bundles) at / off its own origin, and the app booted the offline engine same-origin\n" +
+        "and drove a real edit → commit that advanced the live head — the packaged-desktop model, without file:// ✓"
+    : "\nFAILED",
+);
+process.exit(exitCode);

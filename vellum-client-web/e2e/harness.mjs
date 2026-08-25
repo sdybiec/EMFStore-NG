@@ -93,14 +93,17 @@ export async function buildAssets({ pages }) {
   return { files, bundleNames };
 }
 
-/** Launches the real Vellum server on a free loopback port; returns its url + a killer + a log-tail accessor. */
-export async function startServer() {
+/**
+ * Launches the real Vellum server on a free loopback port; returns its url + a killer + a log-tail accessor.
+ * `extraEnv` merges additional `VELLUM_*` env (e.g. `VELLUM_UI_DIR` to have the server serve a built SPA at `/`).
+ */
+export async function startServer(extraEnv = {}) {
   const serverPort = await freePort();
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   const server = spawn(
     "java",
     ["-cp", join(SERVER_DIST, "lib", "*"), "com.humanfactor.emf.repository.launch.ServerLauncher"],
-    { env: { ...process.env, VELLUM_REPOSITORY_PORT: String(serverPort), VELLUM_USERS: "e2e:e2epass" }, stdio: ["ignore", "pipe", "pipe"] },
+    { env: { ...process.env, VELLUM_REPOSITORY_PORT: String(serverPort), VELLUM_USERS: "e2e:e2epass", ...extraEnv }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let log = "";
   server.stdout.on("data", (d) => (log += d));

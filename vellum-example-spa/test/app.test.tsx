@@ -51,6 +51,13 @@ describe("LoginForm", () => {
     expect(client.session()).toBe("sess-1");
   });
 
+  it("defaults the server field to the app's own origin (the server-serves-the-SPA, same-origin case)", () => {
+    render(<LoginForm onConnected={vi.fn()} connect={() => makeClient()} />);
+    // Under jsdom the page is served over http(s), so the default is location.origin — no URL to type when the server
+    // serves the SPA at "/". (A `?vellumBase=` handoff would win over this.)
+    expect((screen.getByLabelText(/server/i) as HTMLInputElement).value).toBe(window.location.origin);
+  });
+
   it("surfaces a login error without connecting", async () => {
     const onConnected = vi.fn();
     const failing = () =>

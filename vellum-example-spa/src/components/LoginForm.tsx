@@ -6,9 +6,22 @@ export type Connect = (baseUrl: string) => VellumClient;
 
 const defaultConnect: Connect = (baseUrl) => VellumClient.open(baseUrl);
 
+/**
+ * The server URL to pre-fill: a `?vellumBase=` handoff wins (a shell that points the SPA at its server), else — when the
+ * app is itself served over http(s) — this page's own origin (the same-origin case: the server serves the SPA at `/`),
+ * else a localhost placeholder for a file:// / non-http load.
+ */
+function defaultServer(): string {
+  if (typeof window === "undefined") return "https://localhost:8443";
+  const handoff = new URLSearchParams(window.location.search).get("vellumBase");
+  if (handoff) return handoff;
+  if (window.location.protocol === "http:" || window.location.protocol === "https:") return window.location.origin;
+  return "https://localhost:8443";
+}
+
 /** The connect screen: a server URL + credentials; on success it hands the logged-in {@link VellumClient} up. */
 export function LoginForm({ onConnected, connect = defaultConnect }: { onConnected: (client: VellumClient) => void; connect?: Connect }) {
-  const [baseUrl, setBaseUrl] = useState("https://localhost:8443");
+  const [baseUrl, setBaseUrl] = useState(defaultServer);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

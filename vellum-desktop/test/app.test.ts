@@ -48,6 +48,14 @@ describe("runDesktopApp", () => {
     expect(new URL(host.openedUrls[0]!).searchParams.get("vellumBase")).toBe("http://127.0.0.1:47300");
   });
 
+  it("with no uiUrl, loads the UI from the server's own origin (server-serves-the-SPA, phase 5)", async () => {
+    const host = new FakeHost();
+    await runDesktopApp({ sidecar: CONFIG }, host, { makeServer: fakeServer });
+    const opened = new URL(host.openedUrls[0]!);
+    expect(opened.origin).toBe("http://127.0.0.1:47300"); // the renderer loads from the sidecar's own origin
+    expect(opened.searchParams.get("vellumBase")).toBe("http://127.0.0.1:47300");
+  });
+
   it("stops the sidecar when the host quits", async () => {
     const host = new FakeHost();
     const session = await runDesktopApp({ sidecar: CONFIG, uiUrl: "http://localhost:5173/" }, host, {

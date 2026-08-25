@@ -125,6 +125,16 @@ commit-first `commitWithRebase` push. Same prerequisites as `run-live-loop.mjs`,
 node vellum-client-web/e2e/run-spa-live.mjs   # → "example-SPA offline-editor exercise: 2/2 checks pass ✓"
 ```
 
+`run-spa-server-ui.mjs` proves the **packaged-desktop model** (ADR 0015 phase 5): instead of a Node proxy, the **real
+Vellum server** serves the built SPA at `/` off its own origin (`VELLUM_UI_DIR` → `StaticSite`), so UI and API share one
+origin with no proxy and no CORS. Chromium loads the app from the server origin, logs in (the server field defaults to
+that same origin), edits, and commits — proving the server's static-UI serving of the app + its ~4MB engine bundles, and
+the offline engine booting same-origin (OPFS in a secure context) — none of which a `file://` load allows.
+
+```bash
+node vellum-client-web/e2e/run-spa-server-ui.mjs   # → "server-serves-UI exercise: 3/3 checks pass ✓"
+```
+
 ## What it caught
 
 Standing up the SPA exercise surfaced a client/server **default-branch mismatch**: the read gateways defaulted to a
