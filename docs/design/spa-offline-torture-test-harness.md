@@ -363,3 +363,11 @@ the pending-log header, reused across retries and restarts, cleared on a confirm
 token survives over empty pending — mirroring the desktop `ProjectSpace` / `SynchronizationController`. The live E2E
 (`run-live-loop.mjs`) proves it against the real server: a retry with the same key de-duplicates to the same version
 without advancing the head. So exactly-once now holds for *all* op types, not just the no-op-elidable ones.
+
+The recovery ordering the token relies on is now a first-class facade verb. The mid-commit scenario showed recovery must
+**commit first, then reconcile** — `update`-then-`commit` re-applies the pending onto our own just-committed version
+locally before the token can de-dupe, double-applying a non-idempotent op. That commit-first loop is
+`WorkspaceHost.commitWithRebase` / `WorkspaceFacade.commitWithRebase` (spec §7.1): commit, and on a stale base
+(`ConflictError`) reconcile under the policy and retry. It is unit-tested (direct and through the worker RPC + write
+lock) and driven end-to-end in `run-live-loop.mjs` from a genuinely stale base through a real HTTP 409 → reconcile →
+retry, landing COMMITTED on the live head — the live counterpart to the deterministic WA token proof.

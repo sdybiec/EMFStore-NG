@@ -498,4 +498,30 @@ describe("WorkspaceHost over the worker runtime", () => {
     await client.call("hasPending");
     expect(locks.log).toEqual([]); // reads never lock
   });
+
+  it("drives commitWithRebase through the RPC channel under the write lock (rebase on a stale base)", async () => {
+    const locks = new SerializingLocks();
+    const { host, endpoint } = makeHost();
+    const [main, worker] = loopback();
+    serveEngine(worker, createWorkspaceHostEngine(host), {
+      mutatingMethods: WORKSPACE_HOST_MUTATING_METHODS,
+      workspaceId: "proj",
+      locks,
+    });
+    const client = new WorkspaceClient(main);
+
+    await client.call("open", { elements: [] }, "v0");
+    await client.call("record", [{ op: "local" }]);
+    endpoint.failNext = 1; // first commit rejects (stale base): the server advanced under us
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    locks.log.length = 0;
+    // The commit-first loop crosses the worker boundary: commit → ConflictError → update → retry, all in one RPC call.
+    const out = await client.call<{ phase: string; commit?: { status: string } }>("commitWithRebase", "msg", "PreferLocal");
+    expect(out).toMatchObject({ phase: "commit", commit: { status: "COMMITTED" } });
+    // A single logical mutation — the whole rebase runs inside ONE write-lock acquisition (not one per inner verb).
+    expect(locks.log.filter((e) => e === "acquire:vellum:writer:proj")).toHaveLength(1);
+    expect(await client.call("hasPending")).toBe(false);
+  });
 });
