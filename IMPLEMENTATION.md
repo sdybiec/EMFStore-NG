@@ -33,9 +33,9 @@ mvn package     # build the jar
 | **2 — Server versioning & persistence**: `PersistenceProvider` + in-memory backend, `VersioningEngine`, `RepositoryService` skeleton | ✅ done |
 | **3 — Synchronization**: optimistic commit/update, locked sync, leased locks, offline reconcile | ✅ done |
 | **4 — Conflict detection**: strategy SPI, AlwaysTrue + FineGrained (§8.4/§8.5), detector, requires-closure, wired into sync | ✅ done |
-| **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (RCP merge UI = frontend, deferred) |
+| **5 — Merging**: two-phase merge (decisions + rerecording), `HeadlessMergePolicy` (abort/prefer-local/prefer-incoming), wired into update | ✅ done (interactive RCP **Merge Wizard** built in the Tycho `repository-rcp` workbench, opened on a `CONFLICT` update) |
 | **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
-| **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
+| **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (RCP **History Browser** view — version-graph column + element-level diff — built in the workbench; EMF Validation = production integrity binding) |
 | **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
 | **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (CLI + read-only REST console; browser *editing* — a v1 non-goal — since delivered by the ADR 0015 browser tier, see [Browser tier](#browser-tier-adr-0015)) |
 | **10 — Robustness, scale & compatibility**: trust-boundary validation, idempotent commit, format negotiation, BLOBs, eventing, partitioning, rate limit | ✅ done |
@@ -319,8 +319,9 @@ Phase 5:
 - Rejecting an operation cascades to any local operation that requires it (§8.4);
   an aborted merge leaves the workspace untouched.
 - `HeadlessMergePolicy` (§3.2): default `AbortOnHardConflictPolicy`, plus
-  `PreferLocalPolicy`/`PreferIncomingPolicy`. The interactive RCP merge UI is a
-  frontend implementing the same seam (deferred).
+  `PreferLocalPolicy`/`PreferIncomingPolicy`. The interactive RCP **Merge Wizard**
+  (in the Tycho `repository-rcp` workbench) is a frontend implementing the same seam —
+  a per-conflict choose-side UI opened on a `CONFLICT` update.
 - `SynchronizationController.update(policy)` turns a hard conflict into a resolved
   merge (`MERGED`) or reports `CONFLICT` on abort.
 
@@ -1148,7 +1149,8 @@ EMF runtime (EMF as a `provided` dependency), LDAP over JDK JNDI with an in-memo
 in tests. The remaining external runtimes bind behind their seams: the Cambium evolution
 runtime behind `ModelUpgrader`, the Tessera fragmentation strategy behind `FragmentationPolicy`,
 a domain `EValidator` behind the injected `Diagnostician`, and a live directory behind
-`DirectoryBinder`. What is not built in **this Maven reactor**: the RCP merge/history UIs (they
-live in the Tycho-only `repository-rcp` tree, resolved by the `rcp-resolve` CI). Browser-based
-editing (Tier B) — a v1 non-goal in §1.2 — has since been built as a **separate track**: the
-offline-first browser tier (ADR 0015; see [Browser tier](#browser-tier-adr-0015)).
+`DirectoryBinder`. The two frontends this Maven reactor does not itself contain both **exist in
+separate trees**: the RCP workbench UIs (the Merge Wizard, the History Browser, the commit/update
+dialogs) live in the Tycho-only `repository-rcp` tree, compiled by the `rcp-resolve` CI; and
+browser-based editing (Tier B) — a v1 non-goal in §1.2 — has since been built as the offline-first
+browser tier (ADR 0015; see [Browser tier](#browser-tier-adr-0015)).
