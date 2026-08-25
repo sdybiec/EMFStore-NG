@@ -190,7 +190,7 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`), phase 2 (the offline-first engine — see below),
-phase 3 (realtime consumption), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
+phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` adapter, reference docs, and the example SPA), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
 AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
 real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
@@ -363,11 +363,12 @@ follows.
     merge algebra is byte-for-byte identical in the browser engine. Phase 2's parity gate has gone green.
 
   *The 2.3/2.4/2.5 browser stores, the 2.7 runtime (transpiled-engine, workspace-session, store-host, and browser-worker
-  adapters), and the 2.8 parity harness bring `@vellum/client` to 120 vitest cases (all green); the two Java fixture
+  adapters), and the 2.8 parity harness bring `@vellum/client` to 120 vitest cases (129 with phase 3's auto-update — all
+  green); the two Java fixture
   generators add 4 more tests over a 12-fixture corpus, replayed through the transpiled engine by four Node harnesses
   (direct merge, worker-runtime merge, worker-runtime sync loop, async-store loop); the default `mvn` reactor is
   unaffected by 2.6.*
-- **Phase 3 — consumption layer done; engine/UI wiring remains.** The browser realtime *transports* landed in phase 1
+- **Phase 3 — consumption layer *and* the auto-update wiring are done.** The browser realtime *transports* landed in phase 1
   (`@vellum/client`'s `Realtime` opens the version-event SSE and presence WebSocket with a freshly-minted stream ticket,
   phases 0.2–0.4). Phase 3 adds the **consumption** layer in `vellum-client-web/src/realtime`:
   - `VersionEventStream` — a resilient consumer of the version-event SSE that delivers each `VersionEvent` (the
@@ -379,8 +380,18 @@ follows.
     consumer mints a fresh ticket per reconnect. Timer + clock are injectable, so reconnect is unit-tested (11 cases)
     without real time.
 
-  What remains is wiring these into the transpiled engine's `update` (auto-update) and a framework adapter's presence
-  UI — both follow the first transpile (2.6) and the runtime (2.7).
+  The **auto-update wiring is now in place** (`src/realtime/auto-update.ts`), now that the transpiled engine (2.6) and
+  its `update` verb (2.7) exist: `AutoUpdater` turns each `VersionEvent` into an engine `update` (reconcile the server's
+  changes into the local workspace — the browser equivalent of the RCP `AutoUpdater`). It runs off the engine's `update`
+  verb alone, so it drives the in-worker `WorkspaceHost` or the main-thread `WorkspaceClient` (via `workspaceClientTarget`)
+  interchangeably, with the guards a browser auto-update needs: it filters events by project/branch, de-duplicates the
+  version it last reconciled to, is **single-flight** (a burst of events — or events arriving mid-update — collapses to
+  one trailing catch-up, since `update` always reconciles to head), and honors an optional admission gate (`canUpdate`,
+  spec §10 — defer while the user is mid-edit). `startAutoUpdate` opens a `VersionEventStream` wired to an `AutoUpdater`
+  in one call. 9 unit tests (filter, skip-duplicate, coalescing, admission-defer, error-recovery, stream wiring) green.
+  The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4); what remains is the
+  framework adapter's presence *rendering* in a richer reference UI, and the ADR 0011 façade stubs the web flow surfaces
+  (phase 4).
 - **Phase 4 — the framework-independent pieces are done; only the engine-gated façade stubs remain.** The React
   adapter, the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),

@@ -18,6 +18,8 @@ export { VersionEventStream } from "./realtime/events.js";
 export type { VersionEvent, VersionEventStreamOptions } from "./realtime/events.js";
 export { PresenceSession } from "./realtime/presence.js";
 export type { Peer, PresenceSessionOptions } from "./realtime/presence.js";
+export { AutoUpdater, workspaceClientTarget, startAutoUpdate } from "./realtime/auto-update.js";
+export type { AutoUpdateTarget, AutoUpdaterOptions, RunningAutoUpdate } from "./realtime/auto-update.js";
 export { backoffDelay, defaultScheduler } from "./realtime/reconnect.js";
 export type { Scheduler, BackoffOptions, ConnectionStatus } from "./realtime/reconnect.js";
 export { PROTOCOL_VERSION } from "./version.js";
