@@ -45,6 +45,18 @@ export class FakeSession implements WorkspaceSession {
     this.abortedHead = headVersion;
     return JSON.stringify({ status: "ABORTED", decisionCount: incoming.length, mergedProject: this.project0(), mergedPending: this.pendingOps });
   }
+  previewIncoming(incomingJson: string, policy: string): string {
+    // Dry run: report the would-be outcome WITHOUT touching any session state.
+    const incoming = JSON.parse(incomingJson) as unknown[];
+    const merged = policy !== "AbortOnHardConflict";
+    return JSON.stringify({
+      status: merged ? "MERGED" : "ABORTED",
+      decisionCount: incoming.length,
+      conflicts: merged ? [] : [{ local: this.pendingOps, incoming }],
+      mergedProject: { base: { head: "preview", from: this.baseState }, pending: incoming },
+      mergedPending: incoming,
+    });
+  }
   conflicts(): string {
     return JSON.stringify(this.abortedIncoming ? [{ local: this.pendingOps, incoming: this.abortedIncoming }] : []);
   }

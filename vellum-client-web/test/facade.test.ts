@@ -84,6 +84,17 @@ describe("WorkspaceFacade", () => {
     expect(rpc.calls[0]).toEqual({ method: "update", args: ["PreferIncoming"] });
   });
 
+  it("previewUpdate delegates with a default policy", async () => {
+    const rpc = new FakeRpc({ previewUpdate: { status: "ABORTED", version: "v3", decisionCount: 1, conflicts: [] } });
+    const ws = new WorkspaceFacade(rpc);
+    expect(await ws.previewUpdate()).toMatchObject({ status: "ABORTED", version: "v3" });
+    await ws.previewUpdate("PreferIncoming");
+    expect(rpc.calls.map((c) => [c.method, ...c.args])).toEqual([
+      ["previewUpdate", "PreferLocal"],
+      ["previewUpdate", "PreferIncoming"],
+    ]);
+  });
+
   it("conflicts reads the inbox, and resolve passes the policy (default PreferLocal)", async () => {
     const rpc = new FakeRpc({
       conflicts: [{ local: [{ op: "l" }], incoming: [{ op: "i" }] }],

@@ -174,6 +174,34 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(log.readHeader()?.baseVersion).toBe("v1");
   });
 
+  it("previewUpdate is a dry run: reports the outcome without mutating the workspace", async () => {
+    const { host, store, log, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    const snapshotBefore = decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!);
+
+    const preview = await host.previewUpdate("AbortOnHardConflict");
+    expect(preview).toMatchObject({ status: "ABORTED", version: "v1", decisionCount: 1 });
+    expect(preview.conflicts).toEqual([{ local: [{ op: "local" }], incoming: [{ op: "remote" }] }]);
+
+    // nothing changed: base, pending, snapshot, and the (empty) conflict inbox are all as before.
+    expect(host.baseVersion()).toBe("v0");
+    expect(host.pending()).toEqual([{ op: "local" }]);
+    expect(host.conflicts()).toEqual([]);
+    expect(log.readHeader()?.baseVersion).toBe("v0");
+    expect(decoder.decode((await store.readSnapshot(store.projectSlot("proj")))!)).toBe(snapshotBefore);
+  });
+
+  it("previewUpdate short-circuits to UP_TO_DATE at head (no fetch)", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    endpoint.head = "v0";
+    expect(await host.previewUpdate("PreferLocal")).toEqual({ status: "UP_TO_DATE", version: "v0", decisionCount: 0, conflicts: [] });
+  });
+
   it("surfaces the conflict inbox on an aborted update, then resolves it", async () => {
     const { host, store, log, endpoint } = makeHost();
     await host.open({ elements: [] }, "v0");

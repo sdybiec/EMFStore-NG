@@ -66,6 +66,7 @@ export type {
   ChangePackageBody,
   WireLog,
   UpdateOutcome,
+  PreviewOutcome,
   CommitOutcome,
 } from "./runtime/workspace-host.js";
 export {

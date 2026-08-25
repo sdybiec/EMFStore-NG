@@ -41,6 +41,8 @@ export interface WorkspaceSession {
   recordAll(opsJson: string): void;
   /** Reconcile a server-fetched incoming span against local pending edits; returns the merge-result JSON. */
   applyIncoming(incomingJson: string, policy: string, headVersion: string): string;
+  /** Dry-run reconcile on a copy (no mutation): returns the would-be merge result JSON (`{status, conflicts, …}`). */
+  previewIncoming(incomingJson: string, policy: string): string;
   /** The unresolved-conflict inbox from the last aborted reconcile, as JSON (`[{ local, incoming }]`); empty otherwise. */
   conflicts(): string;
   /** Resolve the pending conflicts by re-merging the remembered incoming span under `policy`; returns the merge-result JSON. */
@@ -150,6 +152,8 @@ export function createWorkspaceSessionEngine(session: WorkspaceSession): EngineH
     recordAll: (ops: unknown): void => session.recordAll(JSON.stringify(ops)),
     applyIncoming: (incoming: unknown, policy: unknown, headVersion: unknown): MergeOutput =>
       JSON.parse(session.applyIncoming(JSON.stringify(incoming), String(policy), String(headVersion))) as MergeOutput,
+    previewIncoming: (incoming: unknown, policy: unknown): unknown =>
+      JSON.parse(session.previewIncoming(JSON.stringify(incoming), String(policy))),
     conflicts: (): unknown => JSON.parse(session.conflicts()),
     resolve: (policy: unknown): MergeOutput => JSON.parse(session.resolve(String(policy))) as MergeOutput,
     project: (): unknown => JSON.parse(session.project()),

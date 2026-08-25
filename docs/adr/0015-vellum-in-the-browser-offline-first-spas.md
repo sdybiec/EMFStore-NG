@@ -425,10 +425,13 @@ follows.
   `RepositoryEndpoint.share`. **`conflicts` / `resolve` are wired** — the one pair that needed a *new engine verb*: the
   transpiled `WorkspaceSession` now remembers the incoming span + decisions when a reconcile ABORTs on a hard conflict,
   so `conflicts()` surfaces the unresolved local-vs-incoming clusters and `resolve(policy)` re-merges that same span
-  under a resolving policy (rebasing on a clean merge), threaded through `WorkspaceHost` and `WorkspaceFacade`. It is
-  proven against the real transpiled engine by `parity/run-parity-conflicts.mjs` (12/12: abort → inbox → resolve →
-  cleared). What remains are the verbs still needing a new server/engine op: `checkoutVersion` (checkout at a past
-  version), and `previewUpdate`/`dir`/`forget`/`list`.
+  under a resolving policy (rebasing on a clean merge), threaded through `WorkspaceHost` and `WorkspaceFacade`.
+  **`previewUpdate` is wired too** — a *dry-run* reconcile: `WorkspaceSession.previewIncoming` merges on a **copy** of
+  the workspace (the live session is never mutated) so `WorkspaceHost.previewUpdate` / `WorkspaceFacade.previewUpdate`
+  report what an update *would* do (status + conflict clusters + the would-be merged state) without touching local
+  state, and — being read-only — without the write lock. All three are proven against the real transpiled engine by
+  `parity/run-parity-conflicts.mjs` (18/18: preview is non-mutating, abort → inbox → resolve → cleared). What remains
+  are the workspace-registry surfaces `checkoutVersion` (checkout at a past version) and `dir`/`forget`/`list`.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the

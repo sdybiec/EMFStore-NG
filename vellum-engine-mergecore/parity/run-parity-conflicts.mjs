@@ -50,6 +50,16 @@ check("one conflict decision reported", aborted.decisionCount === 1);
 check("base did not advance on abort", session.baseVersion() === "v0");
 check("workspace still holds the local edit after abort", titleOf(JSON.parse(session.project())) === "local");
 
+// 1b. previewUpdate is a DRY RUN: it reports the same would-be conflict without touching the live session.
+const preview = JSON.parse(session.previewIncoming(JSON.stringify([titleOp("orig", "server")]), "AbortOnHardConflict"));
+check("preview reports the would-be abort", preview.status === "ABORTED");
+check("preview surfaces the conflict cluster", preview.conflicts?.[0]?.incoming?.[0]?.newValue?.v === "server");
+check("preview did not mutate the session (base unchanged)", session.baseVersion() === "v0");
+check("preview did not mutate the session (workspace still local)", titleOf(JSON.parse(session.project())) === "local");
+const cleanPreview = JSON.parse(session.previewIncoming(JSON.stringify([titleOp("orig", "server")]), "PreferIncoming"));
+check("preview under a resolving policy would merge", cleanPreview.status === "MERGED");
+check("preview merge is still a dry run (base unchanged)", session.baseVersion() === "v0");
+
 // 2. The conflict inbox surfaces the clustered local vs incoming operations.
 const inbox = JSON.parse(session.conflicts());
 check("inbox has one decision", Array.isArray(inbox) && inbox.length === 1);

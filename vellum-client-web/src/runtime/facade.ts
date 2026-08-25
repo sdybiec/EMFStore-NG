@@ -1,4 +1,4 @@
-import type { UpdateOutcome, CommitOutcome } from "./workspace-host.js";
+import type { UpdateOutcome, CommitOutcome, PreviewOutcome } from "./workspace-host.js";
 
 /**
  * The typed browser workspace façade (ADR 0015 phase 4) — the main-thread mirror of the Java
@@ -79,6 +79,14 @@ export class WorkspaceFacade {
   /** Pulls and reconciles the server's changes into the local workspace (`WorkspaceSdk.update`). */
   update(policy = "PreferLocal"): Promise<UpdateOutcome> {
     return this.rpc.call<UpdateOutcome>("update", policy);
+  }
+
+  /**
+   * A dry run of {@link update} (`WorkspaceSdk.previewUpdate` → `MergePreview`): reports what reconciling under `policy`
+   * would do — status + conflict clusters + the would-be merged state — **without touching the workspace**.
+   */
+  previewUpdate(policy = "PreferLocal"): Promise<PreviewOutcome> {
+    return this.rpc.call<PreviewOutcome>("previewUpdate", policy);
   }
 
   /** Sends the pending edits to the server and confirms the commit locally (`WorkspaceSdk.commit`). */

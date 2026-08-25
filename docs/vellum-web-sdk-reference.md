@@ -61,7 +61,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `sync(localName, message[, policy])` | `ws.sync(message, policy)` (update then commit) | ✅ engine |
 | `resolve(localName, policy)` | `ws.resolve(policy)` — re-merge the conflict inbox under a policy | ✅ engine |
 | `conflicts(localName)` → `ConflictInbox` | `ws.conflicts()` — the unresolved local-vs-incoming clusters | ✅ engine |
-| `previewUpdate(localName, policy)` → `MergePreview` | `engine.previewUpdate(...)` | ⚙️ engine |
+| `previewUpdate(localName, policy)` → `MergePreview` | `ws.previewUpdate(policy)` — dry-run reconcile, no mutation | ✅ engine |
 | `dir(localName)` → `DirectoryFacade` | `engine.dir(...)` | ⚙️ engine |
 | `forget(localName, purge)` | `engine.forget(...)` (drops the workspace handle + local state) | ⚙️ engine |
 | `export(Path)` / `importBundle(Path, …)` | browser download/upload of a bundle (future) | 🚫 n/a |
@@ -180,6 +180,7 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `checkout` | `() => Promise<void>` | Materializes the server's project state into a fresh local workspace (`GET /checkout`); recovers the local copy if already checked out (never clobbers local edits). |
 | `edit` | `(ops: unknown[]) => Promise<void>` | Records operations into the durable pending log. |
 | `update` | `(policy?) => Promise<UpdateOutcome>` | Fetch + reconcile the server's changes; `policy` defaults to `"PreferLocal"`. |
+| `previewUpdate` | `(policy?) => Promise<PreviewOutcome>` | Dry run of `update` — status + conflict clusters + the would-be merged state, without mutating the workspace. |
 | `commit` | `(message: string) => Promise<CommitOutcome>` | Send pending edits; `COMMITTED` or `NOTHING_TO_COMMIT`. |
 | `sync` | `(message, policy?) => Promise<SyncOutcome>` | Update-then-commit; stops at `phase: "update"` if the update did not reconcile (conflict/abort). |
 | `conflicts` | `() => Promise<WorkspaceConflict[]>` | The unresolved-conflict inbox from the last aborted `update` — each entry `{ local, incoming }`. |
@@ -192,7 +193,7 @@ browser seams: `OpfsPendingLogStore` (the durable pending-op log), `IndexedDbWor
 `RepositoryEndpoint` (fetch). Web Locks enforce one writer per workspace across tabs.
 
 Still on the façade's to-do list (⚙️ engine): `checkoutVersion` (checkout at a past version), and
-`previewUpdate`/`dir`/`forget`/`list`.
+`dir`/`forget`/`list` (workspace-registry surfaces).
 
 ## `@vellum/react` — hooks (✅ now)
 

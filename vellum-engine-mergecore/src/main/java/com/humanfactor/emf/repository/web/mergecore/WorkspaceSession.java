@@ -85,13 +85,38 @@ public final class WorkspaceSession {
    * the choice as a policy.
    */
   public String conflicts() {
+    return Json.write(encodeDecisions(lastDecisions));
+  }
+
+  /**
+   * Dry-run reconcile (spec §7.2, {@code WorkspaceSdk.previewUpdate} → {@code MergePreview}): merges the incoming span
+   * against the local pending edits under {@code policy} on a <b>copy</b> of the workspace, so the live session is left
+   * completely untouched (no rebase, no inbox change) — a caller can show "what would happen" before committing to an
+   * {@link #applyIncoming}. Returns the would-be merge result plus the conflict clusters:
+   * {@code {status, decisionCount, conflicts, mergedProject, mergedPending}}.
+   */
+  public String previewIncoming(String incomingJson, String policy) {
+    Project preview = projectSpace.project().copy(); // never the live workspace — preview must not mutate the session
+    List<AbstractOperation> local = projectSpace.pendingOperations();
+    List<AbstractOperation> incoming = WireCodec.decodeOps(Json.parse(incomingJson));
+    MergeResult result = merger.merge(preview, local, incoming, MergeCoreBundle.policyFor(policy));
+    return Json.write(Json.obj(
+        "status", result.status().name(),
+        "decisionCount", result.decisions().size(),
+        "conflicts", encodeDecisions(result.decisions()),
+        "mergedProject", WireCodec.encodeProject(preview),
+        "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+  }
+
+  /** Encodes a list of merge decisions as an array of {@code { local, incoming }} clusters (WireCodec op arrays). */
+  private static List<Object> encodeDecisions(List<Decision> decisions) {
     List<Object> out = new ArrayList<>();
-    for (Decision d : lastDecisions) {
+    for (Decision d : decisions) {
       out.add(Json.obj(
           "local", WireCodec.encodeOps(d.localOperations()),
           "incoming", WireCodec.encodeOps(d.incomingOperations())));
     }
-    return Json.write(out);
+    return out;
   }
 
   /**

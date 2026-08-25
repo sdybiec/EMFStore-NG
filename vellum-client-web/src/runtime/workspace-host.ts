@@ -65,6 +65,18 @@ export type UpdateOutcome =
   | { status: "UP_TO_DATE"; version: string }
   | ({ version: string } & MergeOutput);
 
+/** The result of an {@link WorkspaceHost.previewUpdate} — a dry run; the workspace is untouched. */
+export type PreviewOutcome =
+  | { status: "UP_TO_DATE"; version: string; decisionCount: 0; conflicts: [] }
+  | {
+      version: string;
+      status: string;
+      decisionCount: number;
+      conflicts: Array<{ local: unknown[]; incoming: unknown[] }>;
+      mergedProject: unknown;
+      mergedPending: unknown;
+    };
+
 /** The result of an {@link WorkspaceHost.commit}. */
 export type CommitOutcome =
   | { status: "NOTHING_TO_COMMIT"; version: string }
@@ -188,6 +200,27 @@ export class WorkspaceHost {
     return { version: head, ...out };
   }
 
+  /**
+   * A **dry run** of {@link update} (spec §7.2, `WorkspaceSdk.previewUpdate`): fetches the server's head + incoming
+   * span and reports what reconciling under `policy` *would* do — status, conflict clusters, and the would-be merged
+   * state — **without mutating the workspace** (no rebase, no snapshot flush, no inbox change). Short-circuits to
+   * `UP_TO_DATE` when already at head (no fetch). Read-only, so it does not take the write lock.
+   */
+  async previewUpdate(policy: string): Promise<PreviewOutcome> {
+    const session = this.require();
+    const base = session.baseVersion();
+    const head = await this.deps.endpoint.headOf(this.deps.projectId, this.branch);
+    if (head === base) {
+      return { status: "UP_TO_DATE", version: base, decisionCount: 0, conflicts: [] };
+    }
+    const incoming = await this.deps.endpoint.getChanges(this.deps.projectId, base, head);
+    const preview = JSON.parse(session.previewIncoming(JSON.stringify(incoming), policy)) as Omit<
+      Extract<PreviewOutcome, { mergedProject: unknown }>,
+      "version"
+    >;
+    return { version: head, ...preview };
+  }
+
   /** The unresolved-conflict inbox from the last aborted {@link update} (`[{ local, incoming }]`); empty otherwise. */
   conflicts(): unknown {
     return JSON.parse(this.require().conflicts());
@@ -280,9 +313,10 @@ export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "shar
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
  * dispatches to — `open` / `share` / `checkout` / `record` / `update` / `resolve` / `commit` (mutating,
- * {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `conflicts` / `project` /
- * `pending` / `baseVersion` / `hasPending` reads. This is the surface the main thread's `WorkspaceClient` calls; the host
- * drives the async stores + transport behind each verb.
+ * {@link WORKSPACE_HOST_MUTATING_METHODS}, run under the per-workspace write lock) plus the `previewUpdate` /
+ * `conflicts` / `project` / `pending` / `baseVersion` / `hasPending` reads (`previewUpdate` fetches but never mutates,
+ * so it stays lock-free). This is the surface the main thread's `WorkspaceClient` calls; the host drives the async
+ * stores + transport behind each verb.
  */
 export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
   return {
@@ -293,6 +327,7 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     checkout: (): Promise<void> => host.checkout(),
     record: (ops: unknown): Promise<void> => host.record(ops as unknown[]),
     update: (policy: unknown): Promise<UpdateOutcome> => host.update(String(policy)),
+    previewUpdate: (policy: unknown): Promise<PreviewOutcome> => host.previewUpdate(String(policy)),
     conflicts: (): unknown => host.conflicts(),
     resolve: (policy: unknown): Promise<UpdateOutcome> => host.resolve(String(policy)),
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
