@@ -55,6 +55,11 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
    backlog each operator doc traces back to.
 3. **[Specification](EMFStore-NG-Specification.md)** as reference, and **[diagrams/README.md](diagrams/README.md)**
    for every rendered figure with its source.
+4. **Working on the browser tier?** The offline-first SPA client is a separate track — start at
+   **[ADR 0015](adr/0015-vellum-in-the-browser-offline-first-spas.md)** (the decision + the phase map), then the
+   **[`vellum-client-web`](../vellum-client-web)** package (the `repository-core` merge engine transpiled to JS and
+   driven in a Web Worker); its real-browser + live-server exercises are in
+   **[`vellum-client-web/e2e`](../vellum-client-web/e2e)**.
 
 ## Full index
 
@@ -112,3 +117,4 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | [design/README.md](design/README.md) | All design notes — package structure, client tiers, conflict detection, pub/sub, CQRS projection, migration story |
 | [adr/README.md](adr/README.md) | Architecture Decision Records — crossroads decisions and why one road was taken |
 | [diagrams/README.md](diagrams/README.md) | Every rendered diagram with its source `.mmd` and the spec section it appears in |
+| [adr/0015](adr/0015-vellum-in-the-browser-offline-first-spas.md) · [`vellum-client-web`](../vellum-client-web) | The offline-first **browser tier**: the J2CL-transpiled merge engine in a Web Worker, the framework adapters, the desktop host, and the example SPA |
