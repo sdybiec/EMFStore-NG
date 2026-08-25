@@ -115,9 +115,38 @@ IntegrityVerifier.Report report = new StoreBackup(codec).verify(archiveIn);
 if (!report.ok()) { report.problems().forEach(p -> log.error("integrity: {} — {}", p.projectId(), p.detail())); }
 ```
 
+## Recovery objectives per SPOF
+
+The [CFIA](resilience.md#component-failure-impact-analysis-cfia) names the single points of failure; each one
+needs a *number*, not just a countermeasure. The targets below are per-SPOF **RTO** (time to restore the
+service) and **RPO** (tolerable data loss), and each is the thing its named [game-day](chaos-and-replicas.md#game-day-catalog)
+**measures** — a target, not a guarantee, until a drill has met it.
+
+| SPOF | Recovery action | RTO target | RPO target | Validated by |
+| --- | --- | --- | --- | --- |
+| Shared JDBC datastore — **primary loss** | Promote the streaming replica | **≤ 5 min** | **≈ 0** (last durably-committed version) | GD-DS-FAILOVER |
+| Shared JDBC datastore — **plane loss** | Restore the latest archive into a fresh store | **≤ 60 min** | **≤ 1 h** (continuous archiving; nightly full ⇒ 24 h) | GD-RESTORE / GD-PAIR-NOFAILOVER |
+| HSM / key service | HA HSM failover; ride on cached data keys | **≤ 5 min** (and < key-cache TTL) | **0** — keys escrowed, every generation | GD-HSM-OUT |
+| Key custodian | Assemble the M-of-N quorum, run the ceremony | **≤ 4 h** | **0** (escrow) | GD-KEY-CEREMONY / GD-PAIR-HSM-CUSTODY |
+| Server node | LB drain + retry on a replica | **≤ 30 s** | **0** — stateless, state lives in the store | GD-NODE-KILL |
+| Load balancer / ingress | Health-checked LB / DNS failover | **≤ 60 s** | **0** | GD-LB-FAILOVER |
+| Commit coordinator (per-project) | Lock timeout + watchdog breaks the abandoned lock | **≤ 30 s** (that project) | **0** — a failed commit never moved the head | GD-COORD-WEDGE |
+| `JdbcSessionStore` | Graceful re-auth | **≤ 5 min** | **n/a** — sessions are operational state, rebuilt by re-login | GD-SESS-FLUSH |
+| Blob store | Restore / re-attach the replicated backend | **≤ 60 min** | **≤ blob backup cadence** | GD-BLOB-OUT |
+| External IdP | Existing sessions ride it out; restore IdP for new logins | **0** existing · **≤ 5 min** new logins | **0** — no history involved | GD-IDP-OUT / GD-PAIR-IDP-SESS |
+
+Two patterns fall out of the append-only design. **Control-plane** recoveries — node, load balancer,
+coordinator, session, IdP — are seconds-to-minutes at **RPO 0**, because those components carry no history to
+lose. The **data-plane** SPOFs — the datastore and blobs — are the only ones with a real RPO, and even there
+the append-only log keeps it small: incremental/continuous archiving lets the datastore RPO approach the last
+committed version, and the keys carry **RPO 0** because escrow captures every generation. The datastore's two
+rows are exactly the [pairwise](resilience.md#pairwise-pass--where-two-failures-compound) case: the ≤ 5 min
+number holds *only while the replica is healthy* — lose the failover path too (GD-PAIR-NOFAILOVER) and the
+objective falls back to the ≤ 60 min restore.
+
 ## Test the runbook, not just the code
 
 A restore path that has never been rehearsed is a guess. Treat `KeyDisasterRecoveryDrillTest` as the CI
 proof of the *mechanism*, and schedule a periodic **operational** drill: restore last night's archive into a
 scratch store, recover keys from escrow, run `IntegrityVerifier`, check out a known project, and record the
-measured RTO against the target.
+measured RTO against the target in the table above.
