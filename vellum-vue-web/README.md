@@ -1,0 +1,90 @@
+# @vellum/vue
+
+Thin **Vue 3 bindings** for the Vellum browser client (ADR 0015 phase 4) — composables over the framework-neutral
+[`@vellum/client`](../vellum-client-web). The client holds all the logic; these are just the Vue glue (a
+provide/inject helper + composables that expose `ref`s and use `watch` for stream lifecycle), mirroring the RCP
+"headless kit + thin UI" split — and the sibling [`@vellum/react`](../vellum-react-web) and
+[`@vellum/svelte`](../vellum-svelte-web) adapters. Together they're the proof the phase-1 client is genuinely
+framework-neutral: one core drives React hooks, Svelte stores, and Vue composables unchanged.
+
+## Install
+
+```bash
+npm install @vellum/vue @vellum/client vue
+```
+
+`vue` is a peer dependency (3.4+); `@vellum/client` is the core. For the full API surface, see the
+[Web SDK reference](../docs/vellum-web-sdk-reference.md).
+
+## Usage
+
+```vue
+<!-- App.vue -->
+<script setup lang="ts">
+import { VellumClient } from "@vellum/client";
+import { provideVellumClient } from "@vellum/vue";
+
+const client = VellumClient.open("https://vellum.example");
+provideVellumClient(client); // descendants read it with useVellumClient()
+</script>
+
+<template><Workspace project-id="my-project" /></template>
+```
+
+```vue
+<!-- Workspace.vue -->
+<script setup lang="ts">
+import { toRef } from "vue";
+import { useVellumClient, useProjects, useVersionEvents, usePresence } from "@vellum/vue";
+
+const props = defineProps<{ projectId: string }>();
+const client = useVellumClient();
+
+const { projects, loading, error, reload } = useProjects(client);
+const { event, status } = useVersionEvents(client, toRef(props, "projectId")); // reactive projectId
+const { peers, announce } = usePresence(client, toRef(props, "projectId"));
+</script>
+
+<template>
+  <button @click="reload">Refresh</button>
+  <ul><li v-for="id in projects" :key="id">{{ id }}</li></ul>
+
+  <p>Latest version: {{ event?.version ?? "—" }} ({{ status }})</p>
+
+  <h3>Also here ({{ peers.length }})</h3>
+  <ul><li v-for="p in peers" :key="`${p.user}:${p.node}`">{{ p.user }} @ {{ p.node }}</li></ul>
+</template>
+```
+
+`projectId` is reactive (a ref, getter, or plain value): `useVersionEvents` / `usePresence` re-open their SSE /
+WebSocket when it changes and close it when the owning component unmounts (a `watch` with cleanup, disposed with the
+component's effect scope). A null `projectId` subscribes to nothing.
+
+## Composables
+
+| Composable | Returns |
+| --- | --- |
+| `useVellumClient()` | the `VellumClient` from the nearest `provideVellumClient` |
+| `useProjects(client)` | `{ projects, loading, error, reload }` (refs) |
+| `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
+| `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
+
+`provideVellumClient(client)` / `useVellumClient()` pass the client through Vue's provide/inject (the equivalent of
+React's `<VellumProvider>`); the composables also take the client explicitly, so that is a convenience, not a
+requirement.
+
+Editing a model runs in the offline engine (a Web Worker; ADR 0015 phase 2) via `@vellum/client`'s `WorkspaceFacade` —
+these composables cover the online + realtime read surface, the same scope as `@vellum/react` and `@vellum/svelte`.
+
+## Develop
+
+```bash
+npm install
+npm run typecheck   # tsc --noEmit (strict)
+npm test            # vitest — runs each composable in an effectScope against the real client with fake SSE/WebSocket
+npm run build       # tsc → dist/
+```
+
+The tests need no `.vue` compiler or DOM: each composable runs inside a Vue `effectScope` (so `watch` cleanup fires on
+`scope.stop()`) against a real `VellumClient` wired to a scripted `fetch` and fake `EventSource`/`WebSocket` — the same
+harness the `@vellum/react` and `@vellum/svelte` tests use.

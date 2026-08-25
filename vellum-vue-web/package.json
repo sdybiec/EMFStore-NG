@@ -1,0 +1,37 @@
+{
+  "name": "@vellum/vue",
+  "version": "0.1.0",
+  "description": "Thin Vue bindings for the Vellum browser client (ADR 0015 phase 4) — composables over the framework-neutral @vellum/client.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vue": "^3.4"
+  },
+  "dependencies": {
+    "@vellum/client": "file:../vellum-client-web"
+  },
+  "devDependencies": {
+    "vue": "^3.4.38",
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}

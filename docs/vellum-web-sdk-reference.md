@@ -275,6 +275,29 @@ last subscriber leaves, which Svelte's `$store` auto-subscription drives on comp
 `setVellumClient` / `getVellumClient` pass the client through Svelte context (the equivalent of `<VellumProvider>`); the
 stores also take the client explicitly, so context is a convenience.
 
+## `@vellum/vue` — composables (✅ now)
+
+The same surface again, as Vue 3 composables — the third adapter over the one framework-neutral core (React hooks,
+Svelte stores, Vue composables, unchanged). `projectId` is reactive (a ref, getter, or plain value): the realtime
+composables re-open on change and clean up on unmount via a scoped `watch`.
+
+```vue
+<script setup lang="ts">
+import { useVellumClient, useProjects, useVersionEvents, usePresence } from "@vellum/vue";
+// provideVellumClient(client) in a parent; then:
+const { projects } = useProjects(useVellumClient());
+</script>
+```
+
+| Composable | Returns (refs) |
+| --- | --- |
+| `useProjects(client)` | `{ projects, loading, error, reload }` |
+| `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
+| `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
+
+`provideVellumClient` / `useVellumClient` pass the client through Vue's provide/inject; the composables also take the
+client explicitly, so that is a convenience.
+
 ## Errors
 
 Every rejection is a typed `VellumError` subclass, so callers branch on the failure kind:

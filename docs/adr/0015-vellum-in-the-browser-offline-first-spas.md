@@ -192,9 +192,10 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`, including its network-first **service-worker read
 cache** for offline catalog/history/metadata reads), phase 2 (the offline-first engine — see below),
-phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react` **and** `@vellum/svelte` adapters,
-reference docs, the example SPA, and the typed `WorkspaceFacade` — the **entire `WorkspaceSdk` verb surface** is now in
-the browser, share through `dir`, with `list` and `dir` also exercised by the reference SPA), and phase 5
+phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react`, `@vellum/svelte`, **and**
+`@vellum/vue` adapters — all three frameworks the ADR names — reference docs, the example SPA, and the typed
+`WorkspaceFacade`: the **entire `WorkspaceSdk` verb surface** is now in the browser, share through `dir`, with `list` and
+`dir` also exercised by the reference SPA), and phase 5
 (the desktop sidecar host *and* the native-packaging recipe, whose **Linux installer build has now been run** — an
 AppImage + `.deb` — with the **signed macOS/Windows builds wired as a per-OS CI workflow**). Phase 2 is exercised in a
 real browser against a live server (below); phase 5's Linux installer has been built and the signed mac/win builds are
@@ -404,8 +405,8 @@ follows.
   in one call. 9 unit tests (filter, skip-duplicate, coalescing, admission-defer, error-recovery, stream wiring) green.
   The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4). (The phase-4
   façade surface those verbs plug into is now complete — see phase 4 below.)
-- **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** Two framework
-  adapters (React *and* Svelte), the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
+- **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** Three framework
+  adapters (React, Svelte, *and* Vue), the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
   `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
@@ -414,13 +415,18 @@ follows.
   `@vellum/svelte` (`vellum-svelte-web/`) exposes the same surface as Svelte stores — `setVellumClient`/`getVellumClient`
   (context), `projectsStore`, `versionEventsStore`, `presenceStore` — each a readable store whose start/stop lifecycle
   opens and closes the underlying fetch/SSE/WebSocket on subscribe/unsubscribe (Svelte's `$store` auto-subscription
-  drives it on mount/teardown). It's the proof the phase-1 client is genuinely framework-neutral: the same core drives
-  React hooks and Svelte stores unchanged. 8 store tests (Node — a Svelte store is just a `subscribe` object, so no
+  drives it on mount/teardown). 8 store tests (Node — a Svelte store is just a `subscribe` object, so no
   compiler/DOM needed — over the same fake-`EventSource`/`WebSocket` + scripted-`fetch` harness as the React hooks)
-  green. The **reference docs** are done too:
+  green. And the **third named adapter** landed too: `@vellum/vue` (`vellum-vue-web/`) exposes the same surface as Vue 3
+  composables — `provideVellumClient`/`useVellumClient` (provide/inject), `useProjects`, `useVersionEvents`,
+  `usePresence` — returning `ref`s, with a reactive `projectId` whose scoped `watch` re-opens the SSE/WebSocket on change
+  and cleans up on unmount. So **all three frameworks the ADR names (React, Svelte, Vue) now ride the one
+  framework-neutral core unchanged** — hooks, stores, and composables — the concrete proof of the framework-neutral
+  design. 8 composable tests (Node — each run in a Vue `effectScope` so `watch` cleanup fires on stop — over the same
+  fake-`EventSource`/`WebSocket` + scripted-`fetch` harness). The **reference docs** are done too:
   [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
   equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` +
-  `@vellum/svelte` surface.
+  `@vellum/svelte` + `@vellum/vue` surface.
   The **Rubric-driven example SPA** (`vellum-example-spa/`, `@vellum/example-rubric-spa`) is done too: a Vite + React
   reference app over `@vellum/client` + `@vellum/react` that logs in, browses the server project catalog (`useProjects`)
   **and the local "opened" catalog** (`WorkspaceSdk.list` via `WorkspaceRegistry`, persisted through the browser store —
@@ -634,6 +640,6 @@ the whole loop additionally exercised in real Chromium against a live server (10
 - `repository-client/.../client/PendingLog.java` — the portable durable pending-op log seam (`FilePendingLog` = the
   filesystem impl); `ProjectSpace.enableDurability(PendingLog)`/`recover(PendingLog, …)` are the browser entries (2.2).
 - `vellum-client-web/` — the `@vellum/client` TypeScript SDK; `vellum-react-web/` — the `@vellum/react` bindings;
-  `vellum-svelte-web/` — the `@vellum/svelte` bindings.
+  `vellum-svelte-web/` — the `@vellum/svelte` bindings; `vellum-vue-web/` — the `@vellum/vue` bindings.
 - `docs/vellum-web-sdk-reference.md` — the Web SDK reference, mirroring the `WorkspaceSdk` surface.
 - `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
