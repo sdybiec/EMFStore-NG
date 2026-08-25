@@ -191,7 +191,9 @@ point `@vellum/client` at localhost — reusing the phase-1 API with zero engine
 
 **At a glance.** Every piece that can be built and verified without a native/browser toolchain is done and green:
 phases 0–1 (server browser-readiness + the online `@vellum/client`, including its network-first **service-worker read
-cache** for offline catalog/history/metadata reads), phase 2 (the offline-first engine — see below),
+cache** for offline catalog/history/metadata reads), phase 2 (the offline-first engine — see below — over a sync
+transport with **both commit encodings**: the buffered body and the NDJSON `commit-stream` path that auto-selects for
+large change packages, so no browser-tier optimization is left deferred),
 phase 3 (realtime consumption + the auto-update wiring), phase 4 (the `@vellum/react`, `@vellum/svelte`, **and**
 `@vellum/vue` adapters — all three frameworks the ADR names — reference docs, the example SPA, and the typed
 `WorkspaceFacade`: the **entire `WorkspaceSdk` verb surface** is now in the browser, share through `dir`, with `list` and
