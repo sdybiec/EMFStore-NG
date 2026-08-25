@@ -62,7 +62,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `resolve(localName, policy)` | `ws.resolve(policy)` — re-merge the conflict inbox under a policy | ✅ engine |
 | `conflicts(localName)` → `ConflictInbox` | `ws.conflicts()` — the unresolved local-vs-incoming clusters | ✅ engine |
 | `previewUpdate(localName, policy)` → `MergePreview` | `ws.previewUpdate(policy)` — dry-run reconcile, no mutation | ✅ engine |
-| `dir(localName)` → `DirectoryFacade` | `engine.dir(...)` | ⚙️ engine |
+| `dir(localName)` → `DirectoryFacade` | `ws.dir()` → `WorkspaceDirectory` — navigate the project's element graph | ✅ now |
 | `forget(localName, purge)` | `ws.forget()` (drops the snapshot + pending log + session) | ✅ engine |
 | `export(Path)` / `importBundle(Path, …)` | browser download/upload of a bundle (future) | 🚫 n/a |
 | `close()` | `client.logout()` + close streams + worker teardown | ✅ now |
@@ -187,6 +187,7 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `resolve` | `(policy?) => Promise<UpdateOutcome>` | Re-merge the inbox under `policy` (`PreferLocal` / `PreferIncoming`); rebases on a clean merge. |
 | `checkoutVersion` | `(version) => Promise<{ version }>` | Open a fresh local workspace at a past version (fails if one already exists locally). |
 | `forget` | `() => Promise<void>` | Drop the local workspace — snapshot + pending log + session — leaving no local trace. |
+| `dir` | `() => Promise<WorkspaceDirectory>` | Fetch the working project once and wrap it in a read-only element-graph navigator. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
 
 The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
@@ -199,8 +200,15 @@ Backed by the `WorkspaceStore` registry blob, it records which projects are chec
 (`register` / `list` / `get` / `remove`, each `{ projectId, branch, baseVersion, name? }`), so an app can render a
 "your projects" view and, with `WorkspaceFacade.forget()`, drop one completely.
 
-Still on the façade's to-do list (⚙️ engine): `dir(localName) → DirectoryFacade` — a containment-tree view over one
-project's structure (a read/query surface, distinct from the write path).
+**`WorkspaceDirectory`** is the read-only navigator over a working project's element graph — `WorkspaceSdk.dir()`.
+`WorkspaceFacade.dir()` fetches `project()` once and wraps it; the navigator lists elements (`all`), inspects a node
+(`node` — type, attributes, outgoing references, and who references it), flattens a node's referenced children
+(`children`), finds the graph `roots` (elements nothing references), and expands a reference `subtree` (cycles shown
+once as truncated leaves). The neutral wire model carries references uniformly (no containment flag — that is
+metamodel knowledge), so the directory navigates the reference graph itself rather than an EMF-style single-rooted
+containment tree.
+
+With `dir`, the **entire `WorkspaceSdk` surface is now available in the browser** — every row above is ✅.
 
 ## `@vellum/react` — hooks (✅ now)
 

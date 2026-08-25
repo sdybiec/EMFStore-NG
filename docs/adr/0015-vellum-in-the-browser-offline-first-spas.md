@@ -390,10 +390,9 @@ follows.
   one trailing catch-up, since `update` always reconciles to head), and honors an optional admission gate (`canUpdate`,
   spec §10 — defer while the user is mid-edit). `startAutoUpdate` opens a `VersionEventStream` wired to an `AutoUpdater`
   in one call. 9 unit tests (filter, skip-duplicate, coalescing, admission-defer, error-recovery, stream wiring) green.
-  The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4); what remains is the
-  framework adapter's presence *rendering* in a richer reference UI, and the ADR 0011 façade stubs the web flow surfaces
-  (phase 4).
-- **Phase 4 — done, including the typed engine façade and the workspace registry; only the `dir` structure-view verb remains.** The React
+  The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4). (The phase-4
+  façade surface those verbs plug into is now complete — see phase 4 below.)
+- **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** The React
   adapter, the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
@@ -434,8 +433,12 @@ follows.
   **workspace-registry cluster is wired too**: `WorkspaceHost.checkoutVersion` (open at a past version, guarding an
   existing local copy) + `WorkspaceHost.forget` (drop the snapshot + pending log + session) + their façade verbs, and a
   new `WorkspaceRegistry` — the cross-project catalog over the `WorkspaceStore` registry blob (`register`/`list`/`get`/
-  `remove`) that realizes `WorkspaceSdk.list()`. The only façade verb still open is `dir` (a containment-tree view over
-  one project's structure — a read/query surface, not on the write path).
+  `remove`) that realizes `WorkspaceSdk.list()`. Finally **`dir` is wired** — `WorkspaceFacade.dir()` wraps the working
+  project in a read-only `WorkspaceDirectory` that navigates the element/reference graph (`all` / `node` / `children` /
+  `roots` / `subtree`, cycle-guarded); the neutral wire model carries references uniformly (no containment flag), so the
+  directory navigates the reference graph itself. **With `dir`, the entire `WorkspaceSdk` verb surface is delivered in
+  the browser** — share, checkout, checkoutVersion, use/open, edit, previewUpdate, update, conflicts, resolve, commit,
+  sync, forget, list, and dir — nothing outstanding.
 - **Phase 5 — the sidecar host and native-packaging recipe are built and verified, the Linux installer build has been run, and the signed mac/win builds are wired as a CI workflow; only the code-signing certificates remain to be supplied.** The web-tech desktop
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the

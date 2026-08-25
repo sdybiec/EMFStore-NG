@@ -1,4 +1,5 @@
 import type { UpdateOutcome, CommitOutcome, PreviewOutcome } from "./workspace-host.js";
+import { WorkspaceDirectory } from "../workspace/directory.js";
 
 /**
  * The typed browser workspace façade (ADR 0015 phase 4) — the main-thread mirror of the Java
@@ -145,6 +146,14 @@ export class WorkspaceFacade {
   /** The current working project (base snapshot + pending applied). */
   project<T = unknown>(): Promise<T> {
     return this.rpc.call<T>("project");
+  }
+
+  /**
+   * A read-only navigator over the working project's element graph (`WorkspaceSdk.dir` → `DirectoryFacade`): fetches
+   * {@link project} once and wraps it in a {@link WorkspaceDirectory} for walking elements, references, and subtrees.
+   */
+  async dir(): Promise<WorkspaceDirectory> {
+    return WorkspaceDirectory.of(await this.project());
   }
 
   /** The uncommitted local operations. */

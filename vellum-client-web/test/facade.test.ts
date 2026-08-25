@@ -159,6 +159,20 @@ describe("WorkspaceFacade", () => {
     });
   });
 
+  it("dir fetches project() once and wraps it in a navigator", async () => {
+    const project = {
+      elements: [
+        { id: "shelf", type: "Shelf", references: { books: ["book"] } },
+        { id: "book", type: "Book", references: {} },
+      ],
+    };
+    const rpc = new FakeRpc({ project });
+    const dir = await new WorkspaceFacade(rpc).dir();
+    expect(rpc.calls).toEqual([{ method: "project", args: [] }]);
+    expect(dir.roots()).toEqual(["shelf"]);
+    expect(dir.children("shelf")).toEqual(["book"]);
+  });
+
   it("workspaceFacade() wraps an rpc channel", async () => {
     const rpc = new FakeRpc({ baseVersion: "v0" });
     const ws = workspaceFacade(rpc);
