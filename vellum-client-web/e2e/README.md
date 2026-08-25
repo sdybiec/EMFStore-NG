@@ -38,12 +38,17 @@ mvn -pl repository-dist -am package                                   # the stan
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
-npm test               # → "real-browser live-server exercise: 19/19 checks pass ✓"
-node run-wb.mjs        # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
-node run-wb.mjs --soak # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
-node run-wc.mjs        # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
-node run-wc.mjs --soak # + WC_USERS browser processes (default 3), gated
+npm test                    # single-actor loop → "real-browser live-server exercise: 19/19 checks pass ✓"
+npm run test:wb             # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
+npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
+npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
+npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
+npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
+npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 ```
+
+(The SPA runners need the SPA's installed deps too — `npm --prefix ../../vellum-example-spa install`.) Each runner can
+still be invoked directly as `node <runner>.mjs`; the scripts above just make them discoverable via `npm run`.
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
 the command that produces each. It is opt-in — not wired into the default `vitest` suite, which has no browser or JDK.
@@ -122,17 +127,19 @@ commit-first `commitWithRebase` push. Same prerequisites as `run-live-loop.mjs`,
 (`npm --prefix vellum-example-spa install`); it self-skips (exit 0) if any are absent.
 
 ```bash
-node vellum-client-web/e2e/run-spa-live.mjs   # → "example-SPA offline-editor exercise: 2/2 checks pass ✓"
+npm run test:spa   # → "example-SPA offline-editor exercise: 2/2 checks pass ✓"
 ```
 
 `run-spa-server-ui.mjs` proves the **packaged-desktop model** (ADR 0015 phase 5): instead of a Node proxy, the **real
 Vellum server** serves the built SPA at `/` off its own origin (`VELLUM_UI_DIR` → `StaticSite`), so UI and API share one
 origin with no proxy and no CORS. Chromium loads the app from the server origin, logs in (the server field defaults to
-that same origin), edits, and commits — proving the server's static-UI serving of the app + its ~4MB engine bundles, and
-the offline engine booting same-origin (OPFS in a secure context) — none of which a `file://` load allows.
+that same origin), edits, and commits — proving the server's static-UI serving of the app + its ~4MB engine bundles, the
+offline engine booting same-origin (OPFS in a secure context — neither of which a `file://` load allows), **and the "also
+here" presence WebSocket connecting** (the server auto-selects Jetty and same-origin browser upgrades are allowed), since
+the runner turns on the same realtime opt-ins (`VELLUM_EVENTS_ENABLED` + `VELLUM_PRESENCE_ENABLED`) the desktop enables.
 
 ```bash
-node vellum-client-web/e2e/run-spa-server-ui.mjs   # → "server-serves-UI exercise: 3/3 checks pass ✓"
+npm run test:spa:server-ui   # → "server-serves-UI exercise: 4/4 checks pass ✓"
 ```
 
 ## What it caught

@@ -5,7 +5,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node run-live-loop.mjs"
+    "test": "node run-live-loop.mjs",
+    "test:wb": "node run-wb.mjs",
+    "test:wb:soak": "node run-wb.mjs --soak",
+    "test:wc": "node run-wc.mjs",
+    "test:wc:soak": "node run-wc.mjs --soak",
+    "test:spa": "node run-spa-live.mjs",
+    "test:spa:server-ui": "node run-spa-server-ui.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5",
