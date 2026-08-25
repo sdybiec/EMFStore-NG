@@ -46,6 +46,7 @@ npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
+npm run test:spa:conflict   # two clients, same-attribute conflict → "two-client conflict exercise: 5/5 ✓"
 ```
 
 (The SPA runners need the SPA's installed deps too — `npm --prefix ../../vellum-example-spa install`.) Each runner can
@@ -154,6 +155,18 @@ real clients.
 
 ```bash
 npm run test:spa:two-client   # → "two-client live auto-update exercise: 5/5 checks pass ✓"
+```
+
+`run-spa-conflict.mjs` makes the second client an **active writer that loses the race** — a same-attribute conflict
+resolved through the UI. Both clients check out the same base and edit the **same** string attribute to different values
+offline; client A commits first (its base is current), so the head advances to A's value; then client B commits, but B's
+engine still sits at the stale base, so its first commit hits a **real HTTP 409** and the commit-first `commitWithRebase`
+loop reconciles (PreferLocal re-records B's same-attribute edit against A's new base) and retries — landing B's value on
+top. The converged head carries **B's value** at a version above A's: the production optimistic-push path (spec §7.1)
+resolving a real conflict across two browser UIs, the live counterpart of the Tier-WA/WB proofs.
+
+```bash
+npm run test:spa:conflict   # → "two-client conflict exercise: 5/5 checks pass ✓"
 ```
 
 ## What it caught
