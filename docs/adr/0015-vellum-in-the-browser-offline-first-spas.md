@@ -404,8 +404,8 @@ follows.
   in one call. 9 unit tests (filter, skip-duplicate, coalescing, admission-defer, error-recovery, stream wiring) green.
   The presence consumption already reaches the UI through `@vellum/react`'s `usePresence` (phase 4). (The phase-4
   façade surface those verbs plug into is now complete — see phase 4 below.)
-- **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** The React
-  adapter, the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
+- **Phase 4 — done; the entire `WorkspaceSdk` verb surface is now available in the browser.** Two framework
+  adapters (React *and* Svelte), the reference docs, and the example SPA all landed. `@vellum/react` (`vellum-react-web/`) is the thin React binding over the
   framework-neutral `@vellum/client` — `VellumProvider`/`useVellumClient` (context), `useProjects` (catalog),
   `useVersionEvents` (auto-update subscription over `VersionEventStream`), and `usePresence` (the "also here" list over
   `PresenceSession`). React is a peer dependency; the hooks are only React lifecycle glue (the client holds the logic),
@@ -633,6 +633,7 @@ the whole loop additionally exercised in real Chromium against a live server (10
   seams a browser implements; the latter's key is now the opaque `String` `ProjectSpaceHandle.stateKey` (phase 2.1).
 - `repository-client/.../client/PendingLog.java` — the portable durable pending-op log seam (`FilePendingLog` = the
   filesystem impl); `ProjectSpace.enableDurability(PendingLog)`/`recover(PendingLog, …)` are the browser entries (2.2).
-- `vellum-client-web/` — the `@vellum/client` TypeScript SDK; `vellum-react-web/` — the `@vellum/react` bindings.
+- `vellum-client-web/` — the `@vellum/client` TypeScript SDK; `vellum-react-web/` — the `@vellum/react` bindings;
+  `vellum-svelte-web/` — the `@vellum/svelte` bindings.
 - `docs/vellum-web-sdk-reference.md` — the Web SDK reference, mirroring the `WorkspaceSdk` surface.
 - `AdminHttpServer` / `EditViewHttpServer` — the in-repo CORS + OPTIONS template for phase 0.
