@@ -664,7 +664,10 @@ the whole loop additionally exercised in real Chromium against a live server (12
    were added to the `@JsType` `MergeCoreBundle` to expose that surface to JS — `applyOps` / `reverseOps` /
    `conflictSeverity` — so those checks run the same server-validated algebra and conflict detector, transpiled; 19
    default scenarios + a soak all green and deterministic, with the parity gate still 19/19 across all five harnesses
-   after the bundle grew.
+   after the bundle grew. A captured plan **replays deterministically** and a delta-debugger (`ddmin`) shrinks a failure
+   to a minimal reproducer — the design note's mechanism for diagnosing a future non-deterministic real-browser (WB/WC)
+   failure back in this tier — self-tested against a planted finding-#1 fault that reduces from a ~70-step plan to a
+   single offending edit.
 
 ## References
 

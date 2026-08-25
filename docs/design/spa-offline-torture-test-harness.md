@@ -289,5 +289,17 @@ which a well-behaved client (well-formed delete scrub + finding-#3 well-formed m
 negative probe confirms the validator has teeth: a deliberately dangling package (add an edge, then delete its target
 without scrubbing) is rejected, while the well-formed scrub-then-delete package is accepted.
 
-19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred:
-replay/shrink; and the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser).
+…and **replay + shrink**, the design note's step-5 mechanism (["keep shrinking in WA"](#recommended-shape--build-order)).
+A run is captured as its `spec` + generated `steps`; a captured plan replays **deterministically** (replay consumes no
+PRNG, the oracle is pure), so `runScenario(spec, steps)` is a stable pass/fail predicate. A classic delta-debugger
+(`ddmin`) removes steps while the run still fails, converging on a **minimal reproducer** — itself a runnable regression
+fixture. This is exactly how a non-deterministic WB / WC soak failure is meant to be diagnosed: capture its seed + plan
+JSON, replay it here, and shrink in the deterministic tier. A `--selftest-shrink` mode validates the machinery without
+waiting for a real regression — it injects a planted finding-#1 fault (a reference edit pointing at a non-existent
+element, which the rejecting server refuses), sweeps for the first failing seed, shrinks it, and asserts the minimal
+plan still fails, is far smaller, and is deterministic across two shrinks; a ~70-step plan reduces to a **single**
+orphan-reference edit.
+
+19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred: the
+real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser) — whose non-deterministic soak failures
+shrink back in this tier via the replay + shrink path above.

@@ -236,7 +236,7 @@ function genIntent(rng, spec, counters) {
 /** Realize an intent as a neutral wire op **list** against the actor's *current* state (so oldValue / index / the
  *  well-behaved-delete scrub are faithful). Returns `[]` for a no-op (e.g. a unique-reference add of an already-present
  *  target, or deleting an element the actor no longer has — the producer skips that mirror ApiChangeRecorder). */
-function realize(host, intent) {
+function realize(host, intent, faultMode) {
   const project = host.project();
   const el = intent.element != null ? project.elements.find((e) => e.id === intent.element) : null;
   if (intent.element != null && !el) return [];
@@ -253,6 +253,12 @@ function realize(host, intent) {
   }
   if (intent.kind === "addRef" || intent.kind === "refVictim") {
     const refs = el.references.refs ?? [];
+    if (faultMode === "orphan-ref") {
+      // INJECTED finding-#1 fault (for the shrinker self-test only): reference an element that does not exist, so the
+      // committed change package dangles and the rejecting server must refuse it. Guaranteed to fail any plan that
+      // commits at least one reference edit — a clean, timing-independent planted bug for the delta-debugger.
+      return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: ["ghost-0"], unique: true }];
+    }
     if (refs.includes(intent.target)) return [];
     if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
     return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: [intent.target], unique: true }];
@@ -399,7 +405,14 @@ function detectorSelfAgreement(bundle, allOps) {
   return null;
 }
 
-async function runScenario(bundle, spec) {
+/**
+ * Runs one scenario. When `stepsOverride` is given, it **replays** that exact step list instead of generating a fresh
+ * plan from the seed (the intents are already fixed in the steps, so replay consumes no PRNG and is deterministic) —
+ * this is what lets the shrinker minimize a captured failing plan. Always returns `{ problems, versions, elements,
+ * steps }` and never throws: a server rejection or any unexpected error is recorded as a problem, so a failing run is
+ * still inspectable (and shrinkable) rather than an exception.
+ */
+async function runScenario(bundle, spec, stepsOverride) {
   const rng = rngFor(spec.seed);
   const counters = { title: 0 };
   const seedModel = genesis(spec);
@@ -410,6 +423,8 @@ async function runScenario(bundle, spec) {
     commit: async (expectedBase, cp) => server.commit(expectedBase, cp),
   };
   const problems = [];
+  const steps = stepsOverride ?? plan(spec, rng, counters);
+  let headElements = 0;
 
   // An actor keeps its durable stores so its host can be rebuilt (a crash) from them; `.host` is the live host.
   const actors = [];
@@ -431,72 +446,159 @@ async function runScenario(bundle, spec) {
     if (normalizePending(a.host.pending()) !== before) problems.push(`actor-${a.i} lost pending across a crash`);
   }
 
-  // Run the seeded plan.
-  for (const step of plan(spec, rng, counters)) {
-    const a = actors[step.actor];
-    if (step.kind === "edit") {
-      const ops = realize(a.host, step.intent);
-      if (ops.length) await a.host.record(ops);
-    } else if (step.kind === "crash") {
-      await crash(a);
-    } else {
-      await commitWithRebase(a.host);
+  try {
+    // Run the plan (fresh or replayed). `spec.faultMode` is normally undefined; the shrinker self-test sets it.
+    for (const step of steps) {
+      const a = actors[step.actor];
+      if (!a) continue; // a step naming a dropped actor (shrinker over an actor-reduced spec) is a no-op
+      if (step.kind === "edit") {
+        const ops = realize(a.host, step.intent, spec.faultMode);
+        if (ops.length) await a.host.record(ops);
+      } else if (step.kind === "crash") {
+        await crash(a);
+      } else {
+        await commitWithRebase(a.host);
+      }
     }
-  }
 
-  // Drain everyone to one head with no pending (bounded fixed-point).
-  let drained = false;
-  for (let iter = 0; iter < 100 && !drained; iter++) {
-    for (const a of actors) {
-      await a.host.update("PreferLocal");
-      if (a.host.hasPending()) await commitWithRebase(a.host);
+    // Drain everyone to one head with no pending (bounded fixed-point).
+    let drained = false;
+    for (let iter = 0; iter < 100 && !drained; iter++) {
+      for (const a of actors) {
+        await a.host.update("PreferLocal");
+        if (a.host.hasPending()) await commitWithRebase(a.host);
+      }
+      for (const a of actors) await a.host.update("PreferLocal");
+      drained = actors.every((a) => a.host.baseVersion() === server.head() && !a.host.hasPending());
     }
-    for (const a of actors) await a.host.update("PreferLocal");
-    drained = actors.every((a) => a.host.baseVersion() === server.head() && !a.host.hasPending());
-  }
 
-  // Oracle.
-  if (!drained) problems.push("did not drain to a common head");
-  const head = server.checkoutHead();
-  for (let i = 0; i < actors.length; i++) {
-    if (!converged(actors[i].host.project(), head)) problems.push(`actor-${i} diverged from head`);
-  }
-  const ri = referentialIntegrity(head);
-  if (ri) problems.push(`referential integrity: ${ri}`);
-  const ru = referenceUniqueness(head);
-  if (ru) problems.push(`reference uniqueness: ${ru}`);
-
-  // The extra oracle layers, on the real ops the run produced (driving the transpiled engine's algebra + detector).
-  const genesisJson = JSON.stringify(seedModel);
-  const allOps = server.getChanges("v0", server.head());
-  const allOpsJson = JSON.stringify(allOps);
-  const checks = [
-    ["serial replay", serialReplay(bundle, genesisJson, allOpsJson, head)],
-    ["reverse-cancellation", reverseCancellation(bundle, genesisJson, allOps)],
-    ["INV-1", inv1(server.history())],
-    ["algebra axiom (o⁻¹)⁻¹=o", algebraAxiom(bundle, allOps)],
-    ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
-  ];
-  for (const [name, problem] of checks) if (problem) problems.push(`${name}: ${problem}`);
-
-  if (problems.length && process.env.WA_DEBUG) {
-    const a0 = normalizeProject(actors[0].host.project());
-    const mutuallyEqual = actors.every((a) => normalizeProject(a.host.project()) === a0);
-    console.error(`  [debug] actors mutually equal: ${mutuallyEqual}; actor-0 == replay: ${a0 === normalizeProject(head)}`);
+    // Oracle.
+    if (!drained) problems.push("did not drain to a common head");
+    const head = server.checkoutHead();
+    headElements = head.elements.length;
     for (let i = 0; i < actors.length; i++) {
-      for (const el of actors[i].host.project().elements) {
-        const other = head.elements.find((e) => e.id === el.id);
-        if (JSON.stringify(canonicalKeys(el)) !== JSON.stringify(canonicalKeys(other))) {
-          console.error(`  [debug] actor-${i} el ${el.id}:\n     actor : ${JSON.stringify(el)}\n     replay: ${JSON.stringify(other)}`);
+      if (!converged(actors[i].host.project(), head)) problems.push(`actor-${i} diverged from head`);
+    }
+    const ri = referentialIntegrity(head);
+    if (ri) problems.push(`referential integrity: ${ri}`);
+    const ru = referenceUniqueness(head);
+    if (ru) problems.push(`reference uniqueness: ${ru}`);
+
+    // The extra oracle layers, on the real ops the run produced (driving the transpiled engine's algebra + detector).
+    const genesisJson = JSON.stringify(seedModel);
+    const allOps = server.getChanges("v0", server.head());
+    const allOpsJson = JSON.stringify(allOps);
+    const checks = [
+      ["serial replay", serialReplay(bundle, genesisJson, allOpsJson, head)],
+      ["reverse-cancellation", reverseCancellation(bundle, genesisJson, allOps)],
+      ["INV-1", inv1(server.history())],
+      ["algebra axiom (o⁻¹)⁻¹=o", algebraAxiom(bundle, allOps)],
+      ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
+    ];
+    for (const [name, problem] of checks) if (problem) problems.push(`${name}: ${problem}`);
+
+    if (problems.length && process.env.WA_DEBUG) {
+      const a0 = normalizeProject(actors[0].host.project());
+      const mutuallyEqual = actors.every((a) => normalizeProject(a.host.project()) === a0);
+      console.error(`  [debug] actors mutually equal: ${mutuallyEqual}; actor-0 == replay: ${a0 === normalizeProject(head)}`);
+      for (let i = 0; i < actors.length; i++) {
+        for (const el of actors[i].host.project().elements) {
+          const other = head.elements.find((e) => e.id === el.id);
+          if (JSON.stringify(canonicalKeys(el)) !== JSON.stringify(canonicalKeys(other))) {
+            console.error(`  [debug] actor-${i} el ${el.id}:\n     actor : ${JSON.stringify(el)}\n     replay: ${JSON.stringify(other)}`);
+          }
         }
       }
     }
+  } catch (e) {
+    // A non-retryable outcome (e.g. the server rejecting an invalid change package) surfaces here. Record it as a
+    // problem rather than throwing, so the run stays inspectable and the shrinker can minimize toward it.
+    problems.push(`threw: ${e && e.message ? e.message : e}`);
   }
-  return { problems, versions: server.versionCount(), elements: head.elements.length };
+  return { problems, versions: server.versionCount(), elements: headElements, steps };
+}
+
+// ---- replay + shrink (design note step 5: keep shrinking in WA) ----------------------------------------------------
+// A captured failing plan (its `spec` + `steps`) is deterministically replayable, so a failure can be *minimized*: a
+// classic delta-debugger (ddmin) removes steps while the run still fails, converging on a minimal reproducer. Because
+// replay consumes no PRNG and the oracle is pure, `fails()` is a stable predicate — the reduction is deterministic and
+// the minimal step list is itself a runnable regression fixture. This is the mechanism the design note relies on to
+// shrink a real (WB/WC) failure back in the deterministic WA tier: capture seed + plan, replay + shrink here.
+async function fails(bundle, spec, steps) {
+  const r = await runScenario(bundle, spec, steps);
+  return r.problems.length > 0;
+}
+
+/** ddmin over the step list: repeatedly drop a chunk (its complement) while the run still fails, refining granularity. */
+async function shrink(bundle, spec, steps) {
+  let current = steps.slice();
+  let granularity = 2;
+  while (current.length > 1) {
+    const chunk = Math.ceil(current.length / granularity);
+    let reduced = false;
+    for (let i = 0; i < current.length; i += chunk) {
+      const complement = current.slice(0, i).concat(current.slice(i + chunk));
+      if (complement.length && complement.length < current.length && (await fails(bundle, spec, complement))) {
+        current = complement;
+        granularity = Math.max(granularity - 1, 2);
+        reduced = true;
+        break;
+      }
+    }
+    if (!reduced) {
+      if (granularity >= current.length) break;
+      granularity = Math.min(current.length, granularity * 2);
+    }
+  }
+  return current;
 }
 
 // ---- runner --------------------------------------------------------------------------------------------------------
 const soak = process.argv.includes("--soak");
+const bundle = loadMergeCoreBundle();
+
+// Self-test for replay + shrink: inject a known bug (a reference edit that points at a non-existent element — a
+// finding-#1 violation the rejecting server must catch), confirm the *full* plan fails, then shrink it and confirm
+// (a) the minimal plan still fails, (b) it is far smaller, and (c) it is deterministic (two shrinks agree). This
+// validates the shrinker end to end without waiting for a real regression — the delta-debugger is exercised against a
+// planted failure whose minimal form is a short reference-edit-then-commit sequence.
+if (process.argv.includes("--selftest-shrink")) {
+  // Sweep seeds in a fixed order (deterministic) and take the first whose full fault-injected plan fails, so the
+  // self-test does not depend on a hand-picked magic seed.
+  const scale = { projectId: "wa", actors: 4, rounds: 5, editsMax: 4, elements: 4, victims: 3, crashProbability: 0, faultMode: "orphan-ref" };
+  let spec = null;
+  let full = null;
+  for (let seed = 1; seed <= 60; seed++) {
+    const candidate = { ...scale, seed, name: `fault:orphan-ref seed=${seed}` };
+    const run = await runScenario(bundle, candidate);
+    if (run.problems.length > 0) {
+      spec = candidate;
+      full = run;
+      break;
+    }
+  }
+  if (!spec) {
+    console.error("selftest-shrink: injected fault did NOT fail any swept seed — the self-test is not exercising the shrinker");
+    process.exit(1);
+  }
+  console.log(`selftest-shrink: planted fault first fails at ${spec.name}`);
+  const min1 = await shrink(bundle, spec, full.steps);
+  const min2 = await shrink(bundle, spec, full.steps);
+  const stillFails = await fails(bundle, spec, min1);
+  const deterministic = JSON.stringify(min1) === JSON.stringify(min2);
+  const shrank = min1.length < full.steps.length;
+  console.log(`selftest-shrink: full plan ${full.steps.length} steps → minimal ${min1.length} steps`);
+  console.log(`  minimal repro still fails: ${stillFails}`);
+  console.log(`  shrink is deterministic (two runs agree): ${deterministic}`);
+  console.log(`  minimal plan: ${min1.map((s) => (s.kind === "edit" ? s.intent.kind : s.kind)).join(" · ")}`);
+  if (stillFails && deterministic && shrank) {
+    console.log("\nreplay + shrink self-test: PASS — a planted finding-#1 fault is deterministically minimized to a small runnable reproducer ✓");
+    process.exit(0);
+  }
+  console.error("\nreplay + shrink self-test: FAIL");
+  process.exit(1);
+}
+
 const specs = [];
 const base = { projectId: "wa", actors: 3, rounds: 4, editsMax: 3, elements: 5, victims: 0, crashProbability: 0 };
 // Clean convergence.
@@ -516,7 +618,6 @@ if (soak) {
   for (let seed = 2000; seed < 2020; seed++) specs.push({ ...adv, crashProbability: 0.3, actors: 5, rounds: 8, editsMax: 5, seed, name: `soak-adversarial+crash seed=${seed}` });
 }
 
-const bundle = loadMergeCoreBundle();
 let failures = 0;
 for (const spec of specs) {
   let result;

@@ -11,6 +11,7 @@ mvn -q -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests
 
 node vellum-client-web/torture/wa-harness.mjs          # default seeds + specs (fast)
 node vellum-client-web/torture/wa-harness.mjs --soak   # + a 30-seed soak
+node vellum-client-web/torture/wa-harness.mjs --selftest-shrink   # replay + delta-debug self-test
 WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, dump the differing element
 ```
 
@@ -61,6 +62,21 @@ Fully deterministic: a given seed produces identical output across runs, so a fa
 default scenarios (clean convergence, deep divergence, high contention, adversarial, crash, adversarial+crash) plus a
 `--soak` (clean + adversarial+crash at 5×8×5 scale).
 
+## Replay + shrink (delta-debugging a failure)
+
+A run is captured as its `spec` + generated `steps`, and a captured plan is **deterministically replayable**: replay
+consumes no PRNG (the intents are already fixed in the steps) and the oracle is pure, so `runScenario(bundle, spec,
+steps)` is a stable pass/fail predicate. On top of that predicate a classic **delta-debugger** (`ddmin`) removes steps
+while the run still fails, converging on a **minimal reproducer** — itself a runnable regression fixture. This is the
+design note's step-5 mechanism: a real failure in a non-deterministic browser tier (WB / WC) is shrunk by capturing its
+seed + plan and replaying it here, in the deterministic WA tier.
+
+`--selftest-shrink` validates the machinery end-to-end without waiting for a real regression: it injects a known
+finding-#1 fault (`faultMode: "orphan-ref"` — a reference edit that points at a non-existent element, which the
+rejecting server must refuse), sweeps seeds for the first failing plan, shrinks it, and asserts the minimal plan (a)
+still fails, (b) is far smaller than the full plan, and (c) is deterministic (two shrinks agree). A ~70-step plan
+reduces to a **single** orphan-reference edit.
+
 ## A note on the convergence check — semantic, not byte, equality
 
 Convergence is asserted as **semantic value equality**, exactly as the Java oracle's `InMemoryProject.equals` is — not
@@ -83,7 +99,8 @@ transpiled engine, all deterministic. The three engine primitives the algebra/de
 (`applyOps` / `reverseOps` / `conflictSeverity`) are exposed on the `@JsType` `MergeCoreBundle`, so those checks run the
 *same* server-validated operation algebra and conflict detector, transpiled to JS. The **rejecting server** enforces
 finding-#1 change-package validation on every commit, so the referential-integrity guarantee holds *at each commit*, not
-only at the converged head.
+only at the converged head. And **replay + shrink** makes a failure minimizable — a captured plan replays
+deterministically and a delta-debugger reduces it to a minimal reproducer (self-tested via a planted fault).
 
-Deliberately deferred (the design note's build order): replay/shrink on failure; and the real-browser tiers **WB**
-(OPFS / IndexedDB / worker) and **WC** (multi-browser).
+Deliberately deferred (the design note's build order): the real-browser tiers **WB** (OPFS / IndexedDB / worker) and
+**WC** (multi-browser), whose non-deterministic soak failures shrink back here by capturing seed + plan.
