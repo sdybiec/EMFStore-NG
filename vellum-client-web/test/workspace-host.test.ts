@@ -14,6 +14,7 @@ import {
   type WireLog,
 } from "../src/runtime/workspace-host.js";
 import { FakeBundle } from "./fake-engine.js";
+import { ConflictError } from "../src/errors.js";
 
 const decoder = new TextDecoder();
 
@@ -25,11 +26,14 @@ class FakeEndpoint implements SyncEndpoint {
   checkoutState: { project: unknown; version: string } = { project: { elements: ["srv"] }, version: "v0" };
   checkouts = 0;
   private seq = 0;
+  calls: string[] = []; // records method-call order, to assert commit-first reconcile
 
   async headOf(): Promise<string> {
+    this.calls.push("headOf");
     return this.head;
   }
   async getChanges(): Promise<unknown> {
+    this.calls.push("getChanges");
     return this.incoming;
   }
   async checkout(): Promise<{ project: unknown; version: string }> {
@@ -47,7 +51,7 @@ class FakeEndpoint implements SyncEndpoint {
     return { version: "v1" };
   }
   keys: Array<string | undefined> = [];
-  failNext = 0; // throw a stale-base-like rejection on the next N commits (the ack never records anything server-side)
+  failNext = 0; // reject the next N commits with a ConflictError (stale base) — the ack never records anything server-side
   async commit(
     _projectId: string,
     branch: string,
@@ -56,10 +60,11 @@ class FakeEndpoint implements SyncEndpoint {
     log: WireLog,
     options?: { idempotencyKey?: string },
   ): Promise<{ version: string; branch: string; sequence: number }> {
+    this.calls.push("commit");
     this.keys.push(options?.idempotencyKey);
     if (this.failNext > 0) {
       this.failNext -= 1;
-      throw new Error("stale base");
+      throw new ConflictError("stale base", 409);
     }
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
@@ -391,6 +396,78 @@ describe("WorkspaceHost — commit idempotency token (spec §14.3)", () => {
     await second.host.record([{ op: "b" }]);
     await second.host.commit("m");
     expect(second.endpoint.keys).toEqual(["tok-FRESH"]); // a fresh token, not the stale "stale"
+  });
+});
+
+describe("WorkspaceHost — commitWithRebase (commit-first optimistic push, spec §7.1)", () => {
+  it("commits first on a clean base and reports phase \"commit\" — no update round-trip precedes the commit", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+
+    const out = await host.commitWithRebase("m");
+    expect(out).toEqual({ phase: "commit", commit: { status: "COMMITTED", version: host.baseVersion() } });
+    // Commit-FIRST: the very first server call is the commit, not a headOf/getChanges reconcile — this ordering is what
+    // lets the durable idempotency token dedup our own already-committed change before an update could double-apply it.
+    expect(endpoint.calls[0]).toBe("commit");
+    expect(endpoint.calls).toEqual(["commit"]);
+    expect(host.hasPending()).toBe(false);
+  });
+
+  it("returns phase \"commit\" for nothing-to-commit without touching the server", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    expect(await host.commitWithRebase("m")).toEqual({ phase: "commit", commit: { status: "NOTHING_TO_COMMIT", version: "v0" } });
+    expect(endpoint.calls).toEqual([]);
+  });
+
+  it("rebases on a stale base: commit → ConflictError → update → retry commit → phase \"commit\"", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.failNext = 1; // first commit rejects: the server head has advanced under us
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    const out = await host.commitWithRebase("m", "PreferLocal");
+    expect(out.phase).toBe("commit");
+    expect(out).toMatchObject({ phase: "commit", commit: { status: "COMMITTED" } });
+    // The failed commit came first, then the reconcile (headOf + getChanges), then the successful retry commit.
+    expect(endpoint.calls).toEqual(["commit", "headOf", "getChanges", "commit"]);
+    expect(host.baseVersion()).toBe(out.phase === "commit" ? out.commit.version : "");
+    expect(host.hasPending()).toBe(false);
+  });
+
+  it("stops at phase \"update\" when the rebase aborts on a hard conflict (caller resolves, then calls again)", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.failNext = 1;
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    const out = await host.commitWithRebase("m", "AbortOnHardConflict");
+    expect(out).toMatchObject({ phase: "update", update: { status: "ABORTED", version: "v1" } });
+    expect(host.baseVersion()).toBe("v0"); // not rebased — the local edits still sit on the old base
+    expect(host.conflicts()).toEqual([{ local: [{ op: "local" }], incoming: [{ op: "remote" }] }]);
+    // Then the caller resolves and calls commitWithRebase again — this time it commits on the rebased base.
+    const resumed = await host.resolve("PreferLocal");
+    expect(resumed).toMatchObject({ status: "MERGED", version: "v1" });
+    const out2 = await host.commitWithRebase("m", "AbortOnHardConflict");
+    expect(out2).toMatchObject({ phase: "commit", commit: { status: "COMMITTED" } });
+  });
+
+  it("reuses the same idempotency token across the rebase (exactly-once on ack-loss recovery)", async () => {
+    const { host, endpoint } = makeHost(undefined, undefined, undefined, tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "local" }]);
+    endpoint.failNext = 1;
+    endpoint.head = "v1";
+    endpoint.incoming = [{ op: "remote" }];
+
+    await host.commitWithRebase("m", "PreferLocal");
+    // Both commit attempts carried the SAME durable token: the server dedups our own change instead of appending twice.
+    expect(endpoint.keys).toEqual(["tok-1", "tok-1"]);
   });
 });
 

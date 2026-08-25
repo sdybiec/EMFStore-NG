@@ -1,4 +1,4 @@
-import type { UpdateOutcome, CommitOutcome, PreviewOutcome } from "./workspace-host.js";
+import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome } from "./workspace-host.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
 
 /**
@@ -109,6 +109,18 @@ export class WorkspaceFacade {
   /** Sends the pending edits to the server and confirms the commit locally (`WorkspaceSdk.commit`). */
   commit(message: string): Promise<CommitOutcome> {
     return this.rpc.call<CommitOutcome>("commit", message);
+  }
+
+  /**
+   * The **optimistic-commit-with-rebase** loop (spec §7.1): commit the local edits, and on a stale base reconcile under
+   * `policy` and retry — the exactly-once-safe way to push, and the **correct recovery path** after an uncertain commit
+   * (a crash/ack-loss mid-commit). Prefer this over {@link sync} when the intent is "push my edits" or "recover an
+   * in-flight commit": committing *first* lets the durable idempotency token de-duplicate our own already-committed
+   * change (spec §14.3) before an update could re-merge and double-apply a non-idempotent op. Returns `phase: "update"`
+   * if a reconcile aborts on a hard conflict — resolve via {@link conflicts} / {@link resolve} and call again.
+   */
+  commitWithRebase(message: string, policy = "PreferLocal"): Promise<CommitRebaseOutcome> {
+    return this.rpc.call<CommitRebaseOutcome>("commitWithRebase", message, policy);
   }
 
   /**

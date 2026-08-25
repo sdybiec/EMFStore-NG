@@ -1,6 +1,7 @@
 import type { WorkspaceStore } from "../workspace/store.js";
 import type { PendingLogStore, PendingLogHeader } from "../pending/store.js";
 import type { CommitReceipt } from "../endpoint.js";
+import { ConflictError } from "../errors.js";
 import type { EngineHost } from "./host.js";
 import type { MergeCoreBundle, WorkspaceSession } from "./engine.js";
 import type { MergeOutput } from "../parity/runner.js";
@@ -87,6 +88,15 @@ export type PreviewOutcome =
 export type CommitOutcome =
   | { status: "NOTHING_TO_COMMIT"; version: string }
   | { status: "COMMITTED"; version: string };
+
+/**
+ * The result of {@link WorkspaceHost.commitWithRebase}: `phase: "commit"` once the local edits are on the server (or
+ * there was nothing to commit / the in-flight commit was de-duplicated); `phase: "update"` if an intervening reconcile
+ * aborted on a **hard** conflict, so the caller resolves it (`conflicts` / `resolve`) and calls again.
+ */
+export type CommitRebaseOutcome =
+  | { phase: "commit"; commit: CommitOutcome }
+  | { phase: "update"; update: UpdateOutcome };
 
 /** What {@link WorkspaceHost} needs to run: the transpiled engine plus the three async seams and the project identity. */
 export interface WorkspaceHostDeps {
@@ -319,6 +329,37 @@ export class WorkspaceHost {
   }
 
   /**
+   * The **optimistic-commit-with-rebase** loop (spec §7.1) — the exactly-once-safe way to push local edits, and the
+   * **correct recovery path** after an uncertain commit (a mid-commit ack-loss). It **commits first**; a stale base
+   * (`ConflictError`) means the server advanced (someone else committed, *or* our own commit whose ack we lost), so it
+   * reconciles under `policy` and retries. Committing first is what makes recovery exactly-once: the durable idempotency
+   * token de-duplicates our own already-committed change on the retry (spec §14.3), *before* an update could re-merge and
+   * double-apply a non-idempotent op (a bag add). This is why recovery must not use {@link WorkspaceFacade.sync}
+   * (update-then-commit): that ordering re-applies the pending onto our own committed version locally, then diverges.
+   *
+   * @returns `phase: "commit"` once committed (or nothing-to-commit / de-duplicated), or `phase: "update"` when a
+   *          reconcile aborted on a hard conflict — resolve it and call again.
+   */
+  async commitWithRebase(message: string, policy = "PreferLocal"): Promise<CommitRebaseOutcome> {
+    const session = this.require();
+    for (let attempt = 0; attempt < 64; attempt++) {
+      if (!session.hasPending()) {
+        return { phase: "commit", commit: { status: "NOTHING_TO_COMMIT", version: session.baseVersion() } };
+      }
+      try {
+        return { phase: "commit", commit: await this.commit(message) };
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error; // a real failure (network, validation, …) — not retryable here
+        const update = await this.update(policy); // the base is stale: reconcile the server's span, then retry the commit
+        if (update.status !== "UP_TO_DATE" && update.status !== "MERGED") {
+          return { phase: "update", update }; // a hard conflict landed in the inbox — caller resolves, then calls again
+        }
+      }
+    }
+    throw new Error(`commitWithRebase did not converge after 64 rebases for ${this.deps.projectId}`);
+  }
+
+  /**
    * The durable idempotency token for the current pending batch, minting + write-ahead-persisting one on first use so it
    * is durable before the commit RPC (spec §14.3). Reused across retries and restarts; {@link commit} clears it on a
    * confirmed commit, so the next batch gets a fresh token.
@@ -373,7 +414,7 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "forget"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "forget"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
@@ -398,6 +439,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     conflicts: (): unknown => host.conflicts(),
     resolve: (policy: unknown): Promise<UpdateOutcome> => host.resolve(String(policy)),
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
+    commitWithRebase: (message: unknown, policy?: unknown): Promise<CommitRebaseOutcome> =>
+      host.commitWithRebase(String(message), policy === undefined ? undefined : String(policy)),
     project: (): unknown => host.project(),
     pending: (): unknown => host.pending(),
     baseVersion: (): string => host.baseVersion(),

@@ -72,6 +72,7 @@ export type {
   UpdateOutcome,
   PreviewOutcome,
   CommitOutcome,
+  CommitRebaseOutcome,
 } from "./runtime/workspace-host.js";
 export {
   bootMergeCoreWorker,
