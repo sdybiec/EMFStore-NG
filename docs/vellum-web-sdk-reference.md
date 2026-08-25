@@ -260,8 +260,8 @@ import { VellumProvider, useProjects, useVersionEvents, usePresence, useWorkspac
 | `usePresence(projectId)` | `{ peers, announce, status }` — the "also here" list |
 | `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — reactive binding over the offline `WorkspaceFacade`: the working reads plus the edit verbs, each of which mutates then re-reads. Pass `null` for an inert binding; call `refresh` (or `update`) from a `useVersionEvents` handler to auto-update. |
 
-`useWorkspace` (the offline-editing binding) lands React-first; the Svelte store / Vue composable equivalents follow, as
-the online hooks did. The rows below cover the online (client-driven) surface, which is at parity across all three.
+The offline-editing binding (`useWorkspace` / `workspaceStore`) is available for React and Svelte; the `@vellum/vue`
+composable equivalent follows, as the online hooks did. The online (client-driven) rows below are at parity across all three.
 
 ## `@vellum/svelte` — stores (✅ now)
 

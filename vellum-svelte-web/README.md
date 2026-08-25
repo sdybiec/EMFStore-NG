@@ -64,12 +64,19 @@ subscriber and close it when the last one leaves (Svelte auto-unsubscribes `$sto
 | `projectsStore(client)` | `{ projects, loading, error }` | `reload()` |
 | `versionEventsStore(client, projectId, onEvent?)` | `{ event, status }` | — (each event also calls `onEvent`) |
 | `presenceStore(client, projectId)` | `{ peers, status }` | `announce(node)` |
+| `workspaceStore(facade)` | `{ project, pending, hasPending, baseVersion, busy, error }` | `edit`, `update`, `commit`, `commitWithRebase`, `sync`, `refresh` |
 
 `setVellumClient(client)` / `getVellumClient()` pass the client through Svelte context (the equivalent of React's
 `<VellumProvider>`); the stores also accept the client explicitly, so context is a convenience, not a requirement.
 
-Editing a model runs in the offline engine (a Web Worker; ADR 0015 phase 2) via `@vellum/client`'s `WorkspaceFacade` —
-these stores cover the online + realtime read surface, the same scope as `@vellum/react`.
+`workspaceStore` binds the **offline engine** (a `WorkspaceFacade`, running in a Web Worker) to a Svelte store — the
+working reads plus the SDK edit verbs, each of which runs the facade call and then re-reads the working state so
+subscribers update. It reads on first subscribe and stops on the last unsubscribe, like the other stores. It does not
+open the workspace (the app calls `facade.open()` / `checkout()`); pass `null` for an inert store before then, in which
+case the verbs reject. Wire auto-update by calling `refresh` (or `update`) from a `versionEventsStore` subscription.
+Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
+token before an update could double-apply a non-idempotent edit. This is the Svelte counterpart of `@vellum/react`'s
+`useWorkspace`; the `@vellum/vue` composable follows.
 
 ## Develop
 

@@ -1,0 +1,109 @@
+import { writable, type Readable } from "svelte/store";
+import type {
+  WorkspaceFacade,
+  CommitOutcome,
+  CommitRebaseOutcome,
+  UpdateOutcome,
+  SyncOutcome,
+} from "@vellum/client";
+
+/** The reactive value of a {@link workspaceStore}. */
+export interface WorkspaceState<P = unknown> {
+  /** The working project (base snapshot + pending applied), or null before the first read / when no facade is given. */
+  project: P | null;
+  /** The uncommitted local operations. */
+  pending: unknown[];
+  /** Whether the workspace has uncommitted local edits. */
+  hasPending: boolean;
+  /** The base version the workspace is anchored at, or null before the first read. */
+  baseVersion: string | null;
+  /** True while a mutation or refresh is in flight. */
+  busy: boolean;
+  /** The error from the last failed verb, or null. */
+  error: unknown;
+}
+
+/** A {@link workspaceStore} — a readable {@link WorkspaceState} plus the offline SDK edit verbs. */
+export interface WorkspaceStore<P = unknown> extends Readable<WorkspaceState<P>> {
+  /** Records local edits into the pending log, then refreshes the reactive reads. */
+  edit(ops: unknown[]): Promise<void>;
+  /** Pulls + reconciles the server's changes, then refreshes. */
+  update(policy?: string): Promise<UpdateOutcome>;
+  /** Sends the pending edits to the server, then refreshes. */
+  commit(message: string): Promise<CommitOutcome>;
+  /** Commit-first optimistic push (rebases on a stale base), then refreshes — the exactly-once-safe way to push. */
+  commitWithRebase(message: string, policy?: string): Promise<CommitRebaseOutcome>;
+  /** Update-then-commit, then refreshes. */
+  sync(message: string, policy?: string): Promise<SyncOutcome>;
+  /** Re-reads the working state from the engine (call from a version-event handler after a remote commit). */
+  refresh(): Promise<void>;
+}
+
+const INERT: WorkspaceState = { project: null, pending: [], hasPending: false, baseVersion: null, busy: false, error: null };
+
+/**
+ * A Svelte store binding of a {@link WorkspaceFacade} — the offline engine's per-project editing surface, running in a
+ * Web Worker (ADR 0015 phase 4). It exposes the working state (`project` / `pending` / `hasPending` / `baseVersion`)
+ * reactively and the SDK edit verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync`), each of which runs the
+ * facade call and then re-reads the working state so subscribers update. The Svelte-store counterpart of `@vellum/react`'s
+ * `useWorkspace`, and the offline-editing sibling of {@link projectsStore} / {@link presenceStore}.
+ *
+ * It reads the working state when the first subscriber attaches and stops tracking when the last leaves — so an unused
+ * store makes no request, and a read that resolves after everyone has unsubscribed is ignored. The store does **not**
+ * open the workspace (the app calls `facade.open()` / `facade.checkout()`); pass `null` for an inert store before then,
+ * in which case the verbs reject. Wire auto-update by calling {@link WorkspaceStore.refresh} (or `update`) from a
+ * {@link versionEventsStore} subscription.
+ */
+export function workspaceStore<P = unknown>(facade: WorkspaceFacade | null): WorkspaceStore<P> {
+  let active = false;
+  const { subscribe, update: setState } = writable<WorkspaceState<P>>({ ...(INERT as WorkspaceState<P>) }, () => {
+    active = true;
+    if (facade) void refresh();
+    return () => {
+      active = false;
+    };
+  });
+
+  async function refresh(): Promise<void> {
+    if (!facade) return;
+    // Reads never take the write lock, so fetching them together is safe and cheaper than serially.
+    const [project, pending, hasPending, baseVersion] = await Promise.all([
+      facade.project<P>(),
+      facade.pending(),
+      facade.hasPending(),
+      facade.baseVersion(),
+    ]);
+    if (active) setState((s) => ({ ...s, project, pending, hasPending, baseVersion }));
+  }
+
+  function require(): WorkspaceFacade {
+    if (!facade) throw new Error("workspaceStore: no workspace — pass an opened WorkspaceFacade");
+    return facade;
+  }
+
+  // Runs a mutating verb: mark busy, await it, refresh the reads, surface any error — always returning the outcome.
+  async function run<T>(op: (f: WorkspaceFacade) => Promise<T>): Promise<T> {
+    const f = require();
+    if (active) setState((s) => ({ ...s, busy: true, error: null }));
+    try {
+      const out = await op(f);
+      await refresh();
+      return out;
+    } catch (error) {
+      if (active) setState((s) => ({ ...s, error }));
+      throw error;
+    } finally {
+      if (active) setState((s) => ({ ...s, busy: false }));
+    }
+  }
+
+  return {
+    subscribe,
+    refresh,
+    edit: (ops) => run((f) => f.edit(ops)),
+    update: (policy) => run((f) => f.update(policy)),
+    commit: (message) => run((f) => f.commit(message)),
+    commitWithRebase: (message, policy) => run((f) => f.commitWithRebase(message, policy)),
+    sync: (message, policy) => run((f) => f.sync(message, policy)),
+  };
+}
