@@ -1,0 +1,160 @@
+/**
+ * Tier WB — the real-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
+ * order step 3). It scales the single-actor `run-live-loop.mjs` to **several actors over the real browser substrate** —
+ * OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer — all against one live Vellum server,
+ * over the shared {@link ./harness.mjs} scaffolding. Two checks, each exercising something the Node Tier-WA harness
+ * structurally cannot (it has no real stores, workers, or cross-tab storage):
+ *
+ *   A. **Multi-user convergence.** Two independent users in two isolated browser *contexts* (each its own OPFS +
+ *      IndexedDB) diverge offline from a shared base, then contend their commits against the live server — the second
+ *      user's first commit is stale, so it rebases (update → retry) and merges the first user's edit. Both converge to
+ *      one server head carrying both edits. This is the live E2E's optimistic-commit loop run for real, concurrently.
+ *   B. **Cross-tab shared-store recovery.** Two tabs (two pages of *one* context → shared OPFS + IndexedDB + Web Locks)
+ *      over one workspace: tab 1 commits then closes; tab 2, a different page, opens the same workspace and its checkout
+ *      **recovers the durable state tab 1 left in the shared stores** (not a fresh server fetch), then commits on top.
+ *      Both edits reach the server head, and both tabs name the same writer lock — the browser-only single-writer
+ *      identity that has no Java analog.
+ *
+ *   node vellum-client-web/e2e/run-wb.mjs
+ *
+ * Prerequisites are the live harness's (skips, not fails, if absent): a JDK, the server dist, the transpiled bundle, and
+ * Playwright's Chromium.
+ */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runHarness } from "./harness.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const BASE = {
+  elements: [
+    { id: "book", type: "Book", attributes: { title: { k: "s", v: "orig" }, pages: { k: "i", v: 0 } }, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} },
+  ],
+};
+const attrOp = (feature, k, v, oldV) => ({ op: "attribute", element: "book", feature, oldValue: { k, v: oldV }, newValue: { k, v } });
+
+const result = await runHarness({
+  pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }],
+  async drive({ browser, origin, bundleNames }) {
+    const workerCfg = (projectId, sessionId) => ({ bundleScripts: bundleNames, projectId, baseUrl: origin, sessionId, branch: "trunk" });
+    // Drive one page's `window.wb.<method>(...args)` from Node.
+    const on = (page) => (method, ...args) => page.evaluate(({ m, a }) => window.wb[m](...a), { m: method, a: args });
+    const openPage = async (context) => {
+      const page = await context.newPage();
+      page.on("console", (m) => console.log("[page]", m.text()));
+      page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+      await page.goto(origin + "/");
+      return page;
+    };
+
+    // ---- Check A: two independent users (two isolated contexts) converge over real stores --------------------------
+    const ctxA1 = await browser.newContext();
+    const ctxA2 = await browser.newContext();
+    const p1 = await openPage(ctxA1);
+    const p2 = await openPage(ctxA2);
+    const wb1 = on(p1);
+    const wb2 = on(p2);
+    const PA = "wb-users";
+
+    const s1 = await wb1("login", origin, "e2e", "e2epass");
+    const s2 = await wb2("login", origin, "e2e", "e2epass");
+    const baseVersion = await wb1("share", PA, "trunk", BASE);
+
+    await wb1("open", "u1", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PA, s1) });
+    await wb2("open", "u2", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PA, s2) });
+    // Both check out the SAME base, then diverge offline on DIFFERENT attributes (no hard conflict).
+    await wb1("checkout", "u1");
+    await wb2("checkout", "u2");
+    const u1Base = await wb1("baseVersion", "u1");
+    const u2Base = await wb2("baseVersion", "u2");
+    await wb1("edit", "u1", [attrOp("title", "s", "u1-title", "orig")]);
+    await wb2("edit", "u2", [attrOp("pages", "i", 42, 0)]);
+    // Contend: u1 wins the race; u2's first commit is stale → it rebases (update merges u1's title) → retries.
+    const u1Commit = await wb1("commitWithRebase", "u1", "u1 edits title");
+    const u2Commit = await wb2("commitWithRebase", "u2", "u2 edits pages");
+    // u1 pulls u2's now-committed change; everyone drains to one head.
+    await wb1("drain", "u1");
+    await wb2("drain", "u2");
+    const u1Project = await wb1("project", "u1");
+    const u2Project = await wb2("project", "u2");
+    const u1Head = await wb1("baseVersion", "u1");
+    const u2Head = await wb2("baseVersion", "u2");
+    const headA = await (await fetch(origin + `/projects/${PA}/head?branch=trunk`, { headers: { "X-Session-Id": s1 } })).json();
+    await ctxA1.close();
+    await ctxA2.close();
+
+    // ---- Check B: two tabs of one context (shared OPFS + IndexedDB + Web Locks), one workspace ---------------------
+    const ctxB = await browser.newContext();
+    const tab1 = await openPage(ctxB);
+    const wbT1 = on(tab1);
+    const PB = "wb-tabs";
+    const sb1 = await wbT1("login", origin, "e2e", "e2epass");
+    await wbT1("share", PB, "trunk", BASE);
+    await wbT1("open", "t1", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PB, sb1) });
+    await wbT1("checkout", "t1");
+    await wbT1("edit", "t1", [attrOp("title", "s", "tab1-title", "orig")]);
+    const t1Commit = await wbT1("commitWithRebase", "t1", "tab1 edits title");
+    const t1Lock = await wbT1("lockName", PB);
+    await wbT1("terminate", "t1"); // release the OPFS handle so the second tab can open the shared stores
+    await tab1.close();
+
+    const tab2 = await openPage(ctxB); // SAME context → shares OPFS + IndexedDB + Web Locks with tab1
+    const wbT2 = on(tab2);
+    const sb2 = await wbT2("login", origin, "e2e", "e2epass");
+    await wbT2("open", "t2", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PB, sb2) });
+    await wbT2("checkout", "t2"); // local workspace already exists in the shared stores → RECOVER, don't re-fetch
+    const t2Recovered = await wbT2("project", "t2"); // must carry tab1's committed title
+    const t2BaseAfterRecover = await wbT2("baseVersion", "t2");
+    await wbT2("edit", "t2", [attrOp("pages", "i", 99, 0)]);
+    const t2Commit = await wbT2("commitWithRebase", "t2", "tab2 edits pages");
+    const t2Lock = await wbT2("lockName", PB);
+    const t2Project = await wbT2("project", "t2");
+    const headB = await (await fetch(origin + `/projects/${PB}/head?branch=trunk`, { headers: { "X-Session-Id": sb2 } })).json();
+    await ctxB.close();
+
+    return {
+      A: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
+      B: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
+    };
+  },
+});
+
+// ---- assertions ----------------------------------------------------------------------------------------------------
+const { A, B } = result;
+const titleOf = (p) => p?.elements?.[0]?.attributes?.title?.v;
+const pagesOf = (p) => p?.elements?.[0]?.attributes?.pages?.v;
+const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
+
+const checks = [
+  // Check A — multi-user convergence over real, isolated browser stores.
+  ["A: two users checked out the same shared base", A.u1Base === A.baseVersion && A.u2Base === A.baseVersion],
+  ["A: user-1 committed (COMMITTED)", A.u1Commit?.status === "COMMITTED"],
+  ["A: user-2 committed after rebasing onto user-1", A.u2Commit?.status === "COMMITTED" && A.u2Commit.version !== A.u1Commit?.version],
+  ["A: both users converged to the same head", A.u1Head === A.u2Head && A.u1Head === A.headA?.version],
+  ["A: converged head carries BOTH edits (u1 title + u2 pages)", titleOf(A.u1Project) === "u1-title" && pagesOf(A.u1Project) === 42],
+  ["A: both replicas equal at the converged head", norm(A.u1Project) === norm(A.u2Project)],
+  // Check B — cross-tab shared-store recovery + single-writer lock identity.
+  ["B: tab-1 committed to the live server", B.t1Commit?.status === "COMMITTED"],
+  ["B: tab-2 checkout RECOVERED tab-1's durable state from the shared stores (title=tab1)", titleOf(B.t2Recovered) === "tab1-title"],
+  ["B: recovered base == tab-1's committed head", B.t2BaseAfterRecover === B.t1Commit?.version],
+  ["B: tab-2 committed on top (COMMITTED)", B.t2Commit?.status === "COMMITTED" && B.t2Commit.version !== B.t1Commit?.version],
+  ["B: both tabs' edits reached the server head", titleOf(B.t2Project) === "tab1-title" && pagesOf(B.t2Project) === 99 && B.headB?.version === B.t2Commit?.version],
+  ["B: both tabs name the same writer lock (vellum:writer:wb-tabs)", B.t1Lock === B.t2Lock && B.t1Lock === "vellum:writer:wb-tabs"],
+];
+
+console.log("\n=== assertions ===");
+let exitCode = 0;
+for (const [name, ok] of checks) {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+  if (!ok) exitCode = 1;
+}
+if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2600));
+console.log(
+  exitCode === 0
+    ? `\nTier-WB real-browser torture: ${checks.length}/${checks.length} checks pass — the transpiled offline loop ran at\n` +
+        "multi-actor scale over REAL browser storage: two isolated-context users diverged and contended commits against a\n" +
+        "live Vellum server and converged to one head carrying both edits, and two tabs of one context handed a shared\n" +
+        "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity ✓"
+    : "\nFAILED",
+);
+process.exit(exitCode);

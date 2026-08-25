@@ -667,7 +667,16 @@ the whole loop additionally exercised in real Chromium against a live server (12
    after the bundle grew. A captured plan **replays deterministically** and a delta-debugger (`ddmin`) shrinks a failure
    to a minimal reproducer — the design note's mechanism for diagnosing a future non-deterministic real-browser (WB/WC)
    failure back in this tier — self-tested against a planted finding-#1 fault that reduces from a ~70-step plan to a
-   single offending edit.
+   single offending edit. **Tier WB — the real-browser tier — is built too**
+   ([`vellum-client-web/e2e/run-wb.mjs`](../../vellum-client-web/e2e/run-wb.mjs), over the shared live-browser
+   `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the WA spine run over the real browser substrate —
+   OPFS + IndexedDB + Web Workers + the Web Locks single-writer — against a live server, scaling the single-actor
+   exercise to several actors across workers, pages, and contexts. Two checks (12/12, stable): **multi-user convergence**
+   (two isolated-context users diverge offline then contend commits against the live server, rebasing to one head that
+   carries both edits) and **cross-tab shared-store recovery** (two tabs of one context hand a workspace across shared
+   OPFS + IndexedDB — recover, no clobber — under one `vellum:writer:{projectId}` lock identity). The gated soak
+   (N>2 users, and the *simultaneous* two-live-worker multi-tab race that turns on OPFS handle exclusivity) and Tier WC
+   (multi-browser) remain the deferred follow-ons, their failures shrinkable back in WA.
 
 ## References
 

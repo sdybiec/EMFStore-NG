@@ -1,9 +1,13 @@
-# Real-browser + live-server exercise
+# Real-browser + live-server exercises
 
 The one thing the Node parity harnesses can't verify: the J2CL-transpiled offline engine running in a **real browser
 JS engine**, over **real browser storage** (an OPFS sync-access pending log + an IndexedDB snapshot store), driving the
 full loop against a **real Vellum server** — including a commit the server actually accepts. This is the end-to-end proof
 that closes ADR 0015 phase 2.
+
+Two runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
+Chromium): `run-live-loop.mjs` (the single-actor exercise, below) and `run-wb.mjs` (**Tier WB** — the multi-actor
+real-browser torture tier, see [Tier WB](#tier-wb--multi-actor-real-browser-torture)).
 
 `run-live-loop.mjs`:
 
@@ -30,10 +34,37 @@ mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the tran
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
 npm test        # → "real-browser live-server exercise: 12/12 checks pass ✓"
+node run-wb.mjs # Tier WB → "Tier-WB real-browser torture: 12/12 checks pass ✓"
 ```
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
 the command that produces each. It is opt-in — not wired into the default `vitest` suite, which has no browser or JDK.
+
+## Tier WB — multi-actor real-browser torture
+
+`run-wb.mjs` is the browser-substrate torture tier (design note
+[`spa-offline-torture-test-harness.md`](../../docs/design/spa-offline-torture-test-harness.md), build-order step 3): the
+Node **Tier-WA** harness's *seed → diverge → contend → converge* spine, but run over the **real** browser substrate —
+OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer — against one live Vellum server. It
+scales `run-live-loop.mjs` from one worker to several actors across workers, pages, and browser contexts. Two checks,
+each exercising something the in-memory Node tier structurally cannot:
+
+- **A — multi-user convergence.** Two independent users in two **isolated browser contexts** (each its own OPFS +
+  IndexedDB) check out a shared base, diverge offline on different attributes, then contend their commits against the
+  live server: user 2's first commit is stale, so it rebases (`update` merges user 1's edit) and retries. Both converge
+  to one server head carrying **both** edits, and the two replicas are value-equal at that head — the live
+  optimistic-commit loop run for real, concurrently.
+- **B — cross-tab shared-store recovery + single-writer identity.** Two tabs (two pages of **one** context → shared
+  OPFS + IndexedDB + Web Locks) over one workspace: tab 1 commits then closes; tab 2, a different page, opens the same
+  workspace and its `checkout` **recovers the durable state tab 1 left in the shared stores** (not a re-fetch), then
+  commits on top. Both edits reach the server head, and both tabs name the same writer lock (`vellum:writer:{projectId}`)
+  — the browser-only single-writer identity that has no Java analog.
+
+**Deliberately deferred** (the design note's gated soak): scaling to N>2 users and long op streams; and the
+*simultaneous* multi-tab race — two **live** workers on one workspace at once, racing commits with a mid-commit reload.
+That last one turns on the OPFS exclusive-`createSyncAccessHandle` semantics (only one handle to a file per origin at a
+time), so it is a Web-Lock/handshake question to resolve in a gated, inherently non-deterministic soak; its failures
+shrink back deterministically in Tier WA via the captured seed + plan.
 
 ## What it caught
 

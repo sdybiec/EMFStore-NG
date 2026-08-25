@@ -300,6 +300,21 @@ element, which the rejecting server refuses), sweeps for the first failing seed,
 plan still fails, is far smaller, and is deterministic across two shrinks; a ~70-step plan reduces to a **single**
 orphan-reference edit.
 
-19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic. Still deferred: the
-real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser) — whose non-deterministic soak failures
-shrink back in this tier via the replay + shrink path above.
+19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic.
+
+**Tier WB is now built too** (build-order step 3), as `vellum-client-web/e2e/run-wb.mjs` over the shared live-browser
+`harness.mjs`: the WA spine (diverge → contend → converge) run over the **real** browser substrate — OPFS pending logs,
+IndexedDB snapshots, Web Workers, the Web Locks single-writer — against a live Vellum server, scaling the single-actor
+`run-live-loop.mjs` to several actors across workers, pages, and contexts. Two checks, each exercising what the in-memory
+WA tier structurally cannot: (A) **multi-user convergence** — two users in two isolated browser *contexts* (each its own
+OPFS + IndexedDB) diverge offline then contend commits against the live server, the second rebasing onto the first, both
+converging to one head carrying both edits and value-equal there; and (B) **cross-tab shared-store recovery** — two tabs
+of one context (shared OPFS + IndexedDB + Web Locks) over one workspace, where tab 2's checkout recovers the durable
+state tab 1 left in the shared stores (no clobber) and both name the same `vellum:writer:{projectId}` lock. 12/12 checks,
+stable across repeated runs; skips (not fails) without the server dist / bundle / JDK / Chromium.
+
+Still deferred, as the design note's gated non-deterministic soak: scaling WB to N>2 users + long op streams; the
+*simultaneous* multi-tab race (two **live** workers on one workspace at once, racing commits with a mid-commit reload —
+which turns on the OPFS exclusive-`createSyncAccessHandle` semantics and is a Web-Lock/handshake question to settle
+there); and Tier **WC** (multi-browser). Any such failure shrinks back deterministically in Tier WA via the replay +
+shrink path above (capture its seed + plan, replay + `ddmin` here).
