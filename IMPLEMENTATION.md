@@ -10,7 +10,7 @@ identity underneath.
 - [Build](#build) · [Progress by phase](#progress) · [Module layout](#module-layout)
 - [Design note: EMF-independent core](#design-note-operation-core-is-emf-independent) · [EMF binding](#emf-binding)
 - [What the tests verify](#what-the-tests-verify-897-tests) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
-- Summary: [Transports & deployments](#networking-transports-and-deployments) · [Performance & benchmarks](#performance-and-benchmarks) · [EMF example suite](#the-emf-example-suite) · [Design notes](#design-notes) · [Streaming & the edge](#streaming-and-the-networking-edge) · [Fleet quotas](#fleet-quotas) · [Scope boundaries](#scope-boundaries)
+- Summary: [Transports & deployments](#networking-transports-and-deployments) · [Performance & benchmarks](#performance-and-benchmarks) · [EMF example suite](#the-emf-example-suite) · [Design notes](#design-notes) · [Streaming & the edge](#streaming-and-the-networking-edge) · [Fleet quotas](#fleet-quotas) · [Browser tier](#browser-tier-adr-0015) · [Scope boundaries](#scope-boundaries)
 
 ## Build
 
@@ -37,7 +37,7 @@ mvn package     # build the jar
 | **6 — Security**: pluggable authn (+sessions) & authz (ACL), `SecuredRepositoryService` guarding all calls | ✅ done (LDAP = production authn binding) |
 | **7 — History, soft-conflicts, mining**: history/diff view-model, integrity soft-conflicts, mining API | ✅ done (history-browser UI = frontend; EMF Validation = production integrity binding) |
 | **8 — Operations & administration**: AdminService (audited), retention/quota, maintenance mode, metrics, Cambium-style migration | ✅ done (CLI/console = frontends; Cambium `UpgradingResourceSet` = production migration binding) |
-| **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (web editing = v1 non-goal) |
+| **9 — Client frontends beyond RCP**: CLI over the Core SDK + REST/JSON gateway seam | ✅ done (CLI + read-only REST console; browser *editing* — a v1 non-goal — since delivered by the ADR 0015 browser tier, see [Browser tier](#browser-tier-adr-0015)) |
 | **10 — Robustness, scale & compatibility**: trust-boundary validation, idempotent commit, format negotiation, BLOBs, eventing, partitioning, rate limit | ✅ done |
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
@@ -369,7 +369,9 @@ Phase 9:
 - `RepositoryGateway` — a framework-agnostic REST/JSON seam (§3.2, Tiers B/C): login +
   read routes (history/head/branches) over the secured service, with 401/403/404 error
   mapping. The read-only web console consumes these; a concrete HTTP server adapts
-  `GatewayRequest`/`GatewayResponse`. Browser editing (Tier B) is a v1 non-goal.
+  `GatewayRequest`/`GatewayResponse`. Browser *editing* (Tier B) was a v1 non-goal here;
+  it has since been delivered as a separate track — the offline-first browser tier (ADR 0015,
+  see [Browser tier](#browser-tier-adr-0015)) — so this REST console stays read-only.
 
 Phase 10:
 - **Trust boundary (§14.1)**: `CommitValidator` runs on every optimistic commit —
@@ -794,7 +796,7 @@ Gutenberg library model, one example test per capability:
 - `CambiumMigrationSyncTest` (the Gutenberg metamodel evolves v2.2.0 → v2.3.0 — a `Book`'s `title` renamed to `name` — and the instance migrates through **Cambium**: a `CambiumMigrationStrategy` owns `Project ⇄ EMF-stream` and delegates the stream upgrade to a `ModelUpgrader` (a reference implementation doing the real EMF-level rename between the two version-stamped metamodels, standing in for Cambium's runtime), then the `MigrationService` re-baselines the head under maintenance mode — the new head in v2.3.0 form (books have `name`), older versions still resolving under v2.2.0 (books have `title`), the feature-map grouping and external Person patrons passing through untouched)
 - `TesseraPartitioningSyncTest` (the library is split into disjoint containment fragments through **Tessera**: a `TesseraPartitioningStrategy` scans the metamodel's containment references and a `FragmentationPolicy` decides which fragment — fragment on the book features and each book becomes its own partition while the library skeleton, writers and patrons, is one; fragment on `patrons` and each person splits off with the books staying in the core; with nothing fragmenting, the whole model is a single partition, so small models are unaffected)
 - `CliFrontendSyncTest` (the whole collaboration workflow driven through the headless `Cli` one text command at a time — `login` / `share` / build a library with `create`/`set` / `commit` / `branch` / `history` — with two users collaborating over the same `SecuredRepositoryService`, a stale commit `rejected` and then resolved with `update --prefer-local`; `Cli.execute` runs one line and returns its output, so the frontend is exercised exactly as a user would type it, plus its guards: mutating without a login is an actionable error and an unknown command is reported, not thrown)
-- `RestGatewayFrontendSyncTest` (a read-only web console reads the library over the framework-agnostic `RepositoryGateway` — `POST /login` then `GET /projects/{id}/head|history|branches` carrying the session, the history rows carrying author / message / op-count — over the same `SecuredRepositoryService`, so it inherits authentication and authorization: a bad password is 401, a caller with no ACL entry is 403, an unknown project is 403 too (existence isn't leaked) while an unknown resource on a visible project is 404, and browser-side editing stays a v1 non-goal — the console reads, the SDK/CLI write)
+- `RestGatewayFrontendSyncTest` (a read-only web console reads the library over the framework-agnostic `RepositoryGateway` — `POST /login` then `GET /projects/{id}/head|history|branches` carrying the session, the history rows carrying author / message / op-count — over the same `SecuredRepositoryService`, so it inherits authentication and authorization: a bad password is 401, a caller with no ACL entry is 403, an unknown project is 403 too (existence isn't leaked) while an unknown resource on a visible project is 404, and this REST console stays read-only — it reads, the SDK/CLI write; browser-side *editing*, a v1 non-goal here, was since delivered by the separate ADR 0015 offline-first client)
 - `ObservabilityMetricsSyncTest` (an operator monitors a running server by scraping its `/metrics` endpoint: a colleague logs in, shares the library, commits twice, and makes one failing request over real HTTPS, then the Prometheus-format scrape reports `vellum_http_requests_total 5` / `vellum_http_errors_total 1` at the edge and live repository gauges fed from the engine — `vellum_projects 1`, `vellum_versions_total 3`, `vellum_versions{project="gutenberg"} 3` — with the scrape itself unauthenticated and *uncounted*, so monitoring never perturbs what it measures)
 - `AdminAndAuditSyncTest` (privileged operations go through an `AdminService` that gates each on the caller's role — a server operator, or the project's ADMIN — and writes an append-only `AuditEvent`: the operator reads metrics, the project admin enters maintenance, dry-runs a retention policy, and exits, leaving four who/what/target/when records in a `ShippingAuditLog` that keeps a queryable local copy *and* ships each as NDJSON to a SIEM sink (`JsonLinesAuditSink`); a denied attempt — metrics is operator-only, maintenance needs ADMIN — throws before it records, so refused calls never pollute the trail)
 - `RepositoryMiningSyncTest` (after the library accumulates a history, a `RepositoryMiner` reports aggregate statistics — version count, commits per author, total change composition, average/max change-package size — and replays a `ConflictDetectionStrategy` over adjacent commits: the fine-grained strategy reports *fewer* conflicts than the maximally-coarse always-true baseline, because it distinguishes edits to different features of the same book — the operation-based-conflict-detection paper's methodology in miniature)
@@ -1101,6 +1103,40 @@ With commit, checkout, and blob streaming, edge rate limiting, connection/timeou
 identity-, tenant-, project-, branch-, role-, time-window, per-operation-type, *and* per-metamodel-type quota enforcement, the transport and secured service cover the
 large-payload, abuse-protection, slow-client, and fair-use concerns from §13–§14.
 
+## Browser tier (ADR 0015)
+
+Browser-side *editing* was a v1 non-goal (§1.2); it has since been built as a separate track —
+the **offline-first browser tier** ([ADR 0015](docs/adr/0015-vellum-in-the-browser-offline-first-spas.md)),
+a set of npm packages **outside the Maven reactor** (Node 20 + npm; the merge engine itself is a Maven
+`-Pweb-engine-mergecore` J2CL build). It brings the same operation-based model, merge, and sync to the
+browser — not a reimplementation, but the real `repository-core` merge engine transpiled to JS.
+
+- **`@vellum/client`** (`vellum-client-web`) — the TypeScript SDK. The `repository-core` merge engine is
+  **transpiled to JS by J2CL** and driven in a **Web Worker** over browser storage: an OPFS synchronous
+  pending log + an IndexedDB snapshot store (crash-recoverable, single-writer via Web Locks + the OPFS
+  handle, with a typed `WorkspaceBusyError`). A `fetch` `RepositoryEndpoint` speaks the byte-identical
+  `WireCodec` the Java server accepts — both the buffered body **and** the NDJSON `commit-stream` path,
+  with idempotent commit tokens (§14.3). Realtime **consumption** (version-event SSE auto-update + the
+  presence channel) and a network-first **service-worker read cache** round it out, all behind the typed
+  `WorkspaceFacade` — the whole `WorkspaceSdk` verb surface (share / checkout / edit / commit /
+  commit-first `commitWithRebase` / update / conflicts+resolve / previewUpdate / history / list / dir).
+- **`@vellum/react` · `@vellum/svelte` · `@vellum/vue`** — the three framework adapters the ADR names:
+  reactive projects / presence / version-events, plus the offline-editing binding (`useWorkspace` /
+  `workspaceStore`) over the facade.
+- **`@vellum/desktop`** (`vellum-desktop`) — the **web-tech desktop host** (Option D): runs the real Java
+  server as a loopback sidecar that serves the SPA same-origin (`VELLUM_UI_DIR`), with a jlink-JRE
+  `electron-builder` packaging recipe (the Linux installer built end to end; signed macOS/Windows wired as
+  the `desktop-installers` CI workflow, pending only the code-signing certificates).
+- **`vellum-example-spa`** — a Rubric-driven reference SPA over the adapters + the offline engine.
+
+**Verified.** Unit suites run under vitest — **297 tests** (client 212, react 13, svelte 15, vue 15,
+desktop 30, example SPA 12) — gated in CI by the `web-ci` workflow. The **merge-algebra parity** gate runs
+19 golden fixtures spanning every operation family through the transpiled engine and asserts byte-for-byte
+agreement with the Java `Merger`. Opt-in **real-browser + live-server** exercises (`vellum-client-web/e2e`)
+drive the transpiled engine in real Chromium against a live server: the single-actor offline loop, the
+multi-actor **Tier WB/WC** torture tiers, the SPA offline editor (proxy and server-serves-UI), and a
+two-client live auto-update over SSE.
+
 ## Scope boundaries
 
 **Deliberate scope boundaries** (consistent throughout): the operation core is
@@ -1112,5 +1148,7 @@ EMF runtime (EMF as a `provided` dependency), LDAP over JDK JNDI with an in-memo
 in tests. The remaining external runtimes bind behind their seams: the Cambium evolution
 runtime behind `ModelUpgrader`, the Tessera fragmentation strategy behind `FragmentationPolicy`,
 a domain `EValidator` behind the injected `Diagnostician`, and a live directory behind
-`DirectoryBinder`. What is not built: the RCP merge/history UIs (spec-only), and browser-based
-editing (Tier B), a v1 non-goal (§1.2).
+`DirectoryBinder`. What is not built in **this Maven reactor**: the RCP merge/history UIs (they
+live in the Tycho-only `repository-rcp` tree, resolved by the `rcp-resolve` CI). Browser-based
+editing (Tier B) — a v1 non-goal in §1.2 — has since been built as a **separate track**: the
+offline-first browser tier (ADR 0015; see [Browser tier](#browser-tier-adr-0015)).
