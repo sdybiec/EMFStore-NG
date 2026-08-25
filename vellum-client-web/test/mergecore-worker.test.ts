@@ -10,6 +10,8 @@ import {
 } from "../src/runtime/mergecore-worker.js";
 import type { WorkerLike } from "../src/runtime/protocol.js";
 import type { SyncEndpoint, ChangePackageBody, WireLog } from "../src/runtime/workspace-host.js";
+import { WorkspaceBusyError } from "../src/errors.js";
+import { isExclusiveAccessError } from "../src/pending/opfs.js";
 import { FakeBundle } from "./fake-engine.js";
 
 /**
@@ -135,6 +137,21 @@ describe("merge-core worker entry", () => {
     await expect(connectMergeCoreWorker(worker, config)).rejects.toThrow(/failed to start: bundle not loaded/);
   });
 
+  it("re-raises a single-writer WorkspaceBusyError across the worker boundary (its name survives)", async () => {
+    const { scope, worker } = fakeWorkerPair();
+    // The OPFS store rejects when another live worker holds the workspace's sync handle; the worker posts the error
+    // kind and the main thread must rebuild the *typed* WorkspaceBusyError, not a generic startup failure.
+    const { env } = fakeEnv({
+      openPendingLog: async () => {
+        throw new WorkspaceBusyError('workspace "proj" is already open in another tab or worker');
+      },
+    });
+    runMergeCoreWorker(scope, env);
+    const rejection = connectMergeCoreWorker(worker, config);
+    await expect(rejection).rejects.toBeInstanceOf(WorkspaceBusyError);
+    await expect(rejection).rejects.toThrow(/already open in another tab/);
+  });
+
   it("defaultWorkerEnv exposes the real store + transport factories", () => {
     const scope = { importScripts: () => {}, name: "w", postMessage: () => {}, addEventListener: () => {} } as WorkerScope;
     const env = defaultWorkerEnv(scope);
@@ -143,5 +160,24 @@ describe("merge-core worker entry", () => {
     expect(typeof env.makeEndpoint).toBe("function");
     // makeEndpoint constructs a RepositoryEndpoint over a VellumTransport without touching the network.
     expect(env.makeEndpoint("http://server", "sid")).toBeDefined();
+  });
+});
+
+describe("OPFS exclusive-access classification (multi-tab single-writer)", () => {
+  it("recognizes the browser's sync-handle contention by DOMException name", () => {
+    expect(isExclusiveAccessError({ name: "NoModificationAllowedError", message: "…" })).toBe(true);
+    expect(isExclusiveAccessError({ name: "InvalidStateError", message: "…" })).toBe(true);
+  });
+  it("recognizes it by message when the name is generic", () => {
+    expect(
+      isExclusiveAccessError(new Error("Access Handles cannot be created if there is another open Access Handle …")),
+    ).toBe(true);
+    expect(isExclusiveAccessError(new Error("another open Writable stream associated with the same file"))).toBe(true);
+  });
+  it("does not misclassify unrelated errors or non-errors", () => {
+    expect(isExclusiveAccessError(new Error("quota exceeded"))).toBe(false);
+    expect(isExclusiveAccessError({ name: "NotFoundError" })).toBe(false);
+    expect(isExclusiveAccessError(null)).toBe(false);
+    expect(isExclusiveAccessError("nope")).toBe(false);
   });
 });

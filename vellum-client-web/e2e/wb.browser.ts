@@ -63,6 +63,20 @@ W.wb = {
     actors.set(id, { ws, worker });
   },
 
+  /** Like `open`, but never throws: returns `{ ok }` and, on failure, the error's `name` + `message` — so the runner
+   *  can assert the *typed* single-writer rejection (a second live worker on one workspace). Cleans up the dead worker. */
+  async openCatch(id: string, cfg: OpenCfg) {
+    const worker = new Worker(cfg.workerUrl);
+    try {
+      const ws = workspaceFacade(await connectMergeCoreWorker(worker, cfg.workerCfg));
+      actors.set(id, { ws, worker });
+      return { ok: true };
+    } catch (e) {
+      worker.terminate();
+      return { ok: false, name: e instanceof Error ? e.name : undefined, message: e instanceof Error ? e.message : String(e) };
+    }
+  },
+
   checkout: (id: string) => actors.get(id)!.ws.checkout(),
   edit: (id: string, ops: unknown[]) => actors.get(id)!.ws.edit(ops),
   update: (id: string, policy: string) => actors.get(id)!.ws.update(policy),

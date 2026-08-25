@@ -308,13 +308,23 @@ IndexedDB snapshots, Web Workers, the Web Locks single-writer — against a live
 `run-live-loop.mjs` to several actors across workers, pages, and contexts. Two checks, each exercising what the in-memory
 WA tier structurally cannot: (A) **multi-user convergence** — two users in two isolated browser *contexts* (each its own
 OPFS + IndexedDB) diverge offline then contend commits against the live server, the second rebasing onto the first, both
-converging to one head carrying both edits and value-equal there; and (B) **cross-tab shared-store recovery** — two tabs
+converging to one head carrying both edits and value-equal there; (B) **cross-tab shared-store recovery** — two tabs
 of one context (shared OPFS + IndexedDB + Web Locks) over one workspace, where tab 2's checkout recovers the durable
-state tab 1 left in the shared stores (no clobber) and both name the same `vellum:writer:{projectId}` lock. 12/12 checks,
-stable across repeated runs; skips (not fails) without the server dist / bundle / JDK / Chromium.
+state tab 1 left in the shared stores (no clobber) and both name the same `vellum:writer:{projectId}` lock; and (C) the
+**simultaneous multi-tab race** — two *live* workers on one workspace at once, where the second is refused with a typed
+`WorkspaceBusyError` (not an opaque OPFS `NoModificationAllowedError`), the holder keeps working, and the second is
+admitted once the holder releases. 16/16 checks, stable across repeated runs; skips (not fails) without the server dist /
+bundle / JDK / Chromium.
 
-Still deferred, as the design note's gated non-deterministic soak: scaling WB to N>2 users + long op streams; the
-*simultaneous* multi-tab race (two **live** workers on one workspace at once, racing commits with a mid-commit reload —
-which turns on the OPFS exclusive-`createSyncAccessHandle` semantics and is a Web-Lock/handshake question to settle
-there); and Tier **WC** (multi-browser). Any such failure shrinks back deterministically in Tier WA via the replay +
-shrink path above (capture its seed + plan, replay + `ddmin` here).
+Check C resolved the open question the earlier draft flagged. OPFS synchronous access handles are **exclusive per file
+per origin**, and the pending log acquires its handle at worker start (outside the per-mutation Web Lock), so two live
+workers on one workspace genuinely cannot coexist — the browser enforces single-writer at the storage layer. The fix
+was to make that a *first-class* contract rather than an opaque DOMException: `pending/opfs.ts` classifies the
+contention (`isExclusiveAccessError`) and raises the typed `WorkspaceBusyError` (a status-0 local `VellumError`), whose
+kind is preserved across the worker→main handshake so a second tab can catch it and open read-only or wait. A unit test
+pins the classification and the boundary mapping; check C pins the end-to-end behavior in a real browser.
+
+Still deferred, as the design note's gated non-deterministic soak: scaling WB to N>2 users + long op streams; *racing*
+the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release handshake C asserts); and
+Tier **WC** (multi-browser). Any such failure shrinks back deterministically in Tier WA via the replay + shrink path
+above (capture its seed + plan, replay + `ddmin` here).

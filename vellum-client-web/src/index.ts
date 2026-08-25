@@ -128,4 +128,5 @@ export {
   LockUnavailableError,
   PayloadTooLargeError,
   NetworkError,
+  WorkspaceBusyError,
 } from "./errors.js";

@@ -59,12 +59,19 @@ each exercising something the in-memory Node tier structurally cannot:
   workspace and its `checkout` **recovers the durable state tab 1 left in the shared stores** (not a re-fetch), then
   commits on top. Both edits reach the server head, and both tabs name the same writer lock (`vellum:writer:{projectId}`)
   — the browser-only single-writer identity that has no Java analog.
+- **C — simultaneous multi-tab race, single-writer enforced with a typed error.** Two **live** workers on one workspace
+  at once: while tab 1 holds the OPFS sync-access handle, tab 2's open is **refused with the typed `WorkspaceBusyError`**
+  (`… already open in another tab or worker`) — not an opaque `NoModificationAllowedError` DOMException — because OPFS
+  sync handles are exclusive per file per origin. The holding tab keeps working through the refusal; once it releases,
+  the second tab opens and recovers the shared state. This makes the single-writer boundary a first-class, catchable
+  contract: a second tab can branch on `WorkspaceBusyError` to open read-only or wait, rather than crash. (The error is
+  raised in `pending/opfs.ts`, classified by `isExclusiveAccessError`, and its kind is preserved across the worker
+  boundary by `connectMergeCoreWorker`; a unit test in `test/mergecore-worker.test.ts` pins both.)
 
-**Deliberately deferred** (the design note's gated soak): scaling to N>2 users and long op streams; and the
-*simultaneous* multi-tab race — two **live** workers on one workspace at once, racing commits with a mid-commit reload.
-That last one turns on the OPFS exclusive-`createSyncAccessHandle` semantics (only one handle to a file per origin at a
-time), so it is a Web-Lock/handshake question to resolve in a gated, inherently non-deterministic soak; its failures
-shrink back deterministically in Tier WA via the captured seed + plan.
+**Deliberately deferred** (the design note's gated soak): scaling to N>2 users and long op streams; and *racing* the two
+live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release handshake C asserts) — an
+inherently non-deterministic soak whose failures shrink back deterministically in Tier WA via the captured seed + plan.
+Tier **WC** (multi-browser) is the remaining tier.
 
 ## What it caught
 

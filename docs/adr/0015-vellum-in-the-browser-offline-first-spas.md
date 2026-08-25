@@ -671,12 +671,17 @@ the whole loop additionally exercised in real Chromium against a live server (12
    ([`vellum-client-web/e2e/run-wb.mjs`](../../vellum-client-web/e2e/run-wb.mjs), over the shared live-browser
    `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the WA spine run over the real browser substrate —
    OPFS + IndexedDB + Web Workers + the Web Locks single-writer — against a live server, scaling the single-actor
-   exercise to several actors across workers, pages, and contexts. Two checks (12/12, stable): **multi-user convergence**
-   (two isolated-context users diverge offline then contend commits against the live server, rebasing to one head that
-   carries both edits) and **cross-tab shared-store recovery** (two tabs of one context hand a workspace across shared
-   OPFS + IndexedDB — recover, no clobber — under one `vellum:writer:{projectId}` lock identity). The gated soak
-   (N>2 users, and the *simultaneous* two-live-worker multi-tab race that turns on OPFS handle exclusivity) and Tier WC
-   (multi-browser) remain the deferred follow-ons, their failures shrinkable back in WA.
+   exercise to several actors across workers, pages, and contexts. Three checks (16/16, stable): **multi-user
+   convergence** (two isolated-context users diverge offline then contend commits against the live server, rebasing to
+   one head that carries both edits); **cross-tab shared-store recovery** (two tabs of one context hand a workspace
+   across shared OPFS + IndexedDB — recover, no clobber — under one `vellum:writer:{projectId}` lock identity); and the
+   **simultaneous multi-tab race** — two *live* workers on one workspace at once, where the second is refused with a
+   **typed `WorkspaceBusyError`** rather than an opaque OPFS `NoModificationAllowedError`, the holder keeps working, and
+   the second is admitted once it releases. OPFS sync-access handles are exclusive per file per origin, so single-writer
+   is enforced at the storage layer; the client now surfaces that as a first-class, catchable contract
+   (`pending/opfs.ts` classifies the contention and raises the typed error; its kind survives the worker boundary; a
+   unit test + the WB check pin it). The gated soak (N>2 users; *racing* the two live tabs with a mid-commit reload) and
+   Tier WC (multi-browser) remain the deferred follow-ons, their failures shrinkable back in WA.
 
 ## References
 

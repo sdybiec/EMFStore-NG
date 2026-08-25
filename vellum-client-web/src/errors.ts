@@ -57,3 +57,18 @@ export class NetworkError extends VellumError {
     super(message, 0);
   }
 }
+
+/**
+ * A **local** single-writer failure (status 0, no server involved): the workspace's durable store is already open in
+ * another tab or worker of this origin. The OPFS pending log is backed by a synchronous access handle, which the browser
+ * makes exclusive per file per origin — so a second live worker for the same workspace cannot acquire it. This is the
+ * browser realization of the one-writer-per-workspace guarantee the {@link https Web Locks} name also expresses; unlike
+ * the server's 423 {@link LockUnavailableError}, it is raised entirely client-side when the workspace is opened. A tab
+ * that catches it should defer to the active tab (open read-only, or wait for the other tab to release) rather than
+ * retry immediately. It survives the worker boundary by {@link name}, which the worker→main handshake preserves.
+ */
+export class WorkspaceBusyError extends VellumError {
+  constructor(message: string, readonly cause?: unknown) {
+    super(message, 0);
+  }
+}

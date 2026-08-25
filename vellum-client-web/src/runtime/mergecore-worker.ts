@@ -8,6 +8,7 @@ import { WorkspaceClient } from "./client.js";
 import { endpointFromWorker, type WorkerLike } from "./protocol.js";
 import { resolveMergeCoreBundle, type GoogRuntime, type MergeCoreBundle } from "./engine.js";
 import { WorkspaceHost, type SyncEndpoint } from "./workspace-host.js";
+import { WorkspaceBusyError } from "../errors.js";
 import { startWorkspaceHostWorker } from "./worker.js";
 
 /**
@@ -111,7 +112,13 @@ export function runMergeCoreWorker(scope: WorkerScope, env: MergeCoreWorkerEnv):
       void bootMergeCoreWorker(message.config, env, scope).then(
         () => scope.postMessage({ type: "ready" }),
         (error: unknown) =>
-          scope.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) }),
+          scope.postMessage({
+            type: "error",
+            message: error instanceof Error ? error.message : String(error),
+            // Preserve the error *kind* across the boundary (Error objects can't travel) so the main thread can rebuild
+            // a typed error — notably WorkspaceBusyError for the single-writer OPFS-handle contention.
+            name: error instanceof Error ? error.name : undefined,
+          }),
       );
     }
   });
@@ -156,13 +163,19 @@ export function connectMergeCoreWorker(worker: WorkerLike, config: MergeCoreWork
     let settled = false;
     worker.addEventListener("message", (event) => {
       if (settled) return;
-      const message = event.data as { type?: string; message?: string } | null;
+      const message = event.data as { type?: string; message?: string; name?: string } | null;
       if (message?.type === "ready") {
         settled = true;
         resolve(new WorkspaceClient(endpointFromWorker(worker)));
       } else if (message?.type === "error") {
         settled = true;
-        reject(new Error(`merge-core worker failed to start: ${message.message ?? "unknown error"}`));
+        // Re-raise the single-writer contention as its typed error so callers can branch on it (e.g. open read-only in
+        // the second tab); everything else stays a generic startup failure.
+        if (message.name === "WorkspaceBusyError") {
+          reject(new WorkspaceBusyError(message.message ?? "workspace already open in another tab"));
+        } else {
+          reject(new Error(`merge-core worker failed to start: ${message.message ?? "unknown error"}`));
+        }
       }
     });
     worker.postMessage({ type: "init", config } satisfies InitMessage);

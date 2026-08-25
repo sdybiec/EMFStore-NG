@@ -112,15 +112,48 @@ const result = await runHarness({
     const headB = await (await fetch(origin + `/projects/${PB}/head?branch=trunk`, { headers: { "X-Session-Id": sb2 } })).json();
     await ctxB.close();
 
+    // ---- Check C: the SIMULTANEOUS multi-tab race — two LIVE workers on one workspace → single-writer typed error ----
+    const ctxC = await browser.newContext();
+    const PC = "wb-simul";
+    const cp1 = await openPage(ctxC);
+    const wbC1 = on(cp1);
+    const sc1 = await wbC1("login", origin, "e2e", "e2epass");
+    await wbC1("share", PC, "trunk", BASE);
+    await wbC1("open", "c1", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PC, sc1) });
+    await wbC1("checkout", "c1"); // c1 now holds the OPFS sync-access handle, live (NOT terminated)
+
+    // A second live tab of the same context opens the SAME workspace while c1 holds it → must fail with the typed
+    // WorkspaceBusyError (single-writer), not an opaque OPFS DOMException.
+    const cp2 = await openPage(ctxC);
+    const wbC2 = on(cp2);
+    const sc2 = await wbC2("login", origin, "e2e", "e2epass");
+    const busy = await wbC2("openCatch", "c2", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PC, sc2) });
+
+    // c1 is unaffected by the contention: it keeps working.
+    await wbC1("edit", "c1", [attrOp("title", "s", "c1-still-writing", "orig")]);
+    const c1Commit = await wbC1("commitWithRebase", "c1", "c1 still writes after c2 was refused");
+    await wbC1("terminate", "c1"); // release the handle
+    await cp1.close();
+
+    // Now that c1 released the handle, the second tab can open + recover the shared durable state.
+    const afterRelease = await wbC2("openCatch", "c2b", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PC, sc2) });
+    let c2Recovered = null;
+    if (afterRelease.ok) {
+      await wbC2("checkout", "c2b");
+      c2Recovered = await wbC2("project", "c2b");
+    }
+    await ctxC.close();
+
     return {
       A: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
       B: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
+      C: { busy, c1Commit, afterRelease, c2Recovered },
     };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { A, B } = result;
+const { A, B, C } = result;
 const titleOf = (p) => p?.elements?.[0]?.attributes?.title?.v;
 const pagesOf = (p) => p?.elements?.[0]?.attributes?.pages?.v;
 const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
@@ -140,6 +173,11 @@ const checks = [
   ["B: tab-2 committed on top (COMMITTED)", B.t2Commit?.status === "COMMITTED" && B.t2Commit.version !== B.t1Commit?.version],
   ["B: both tabs' edits reached the server head", titleOf(B.t2Project) === "tab1-title" && pagesOf(B.t2Project) === 99 && B.headB?.version === B.t2Commit?.version],
   ["B: both tabs name the same writer lock (vellum:writer:wb-tabs)", B.t1Lock === B.t2Lock && B.t1Lock === "vellum:writer:wb-tabs"],
+  // Check C — simultaneous two-live-worker race: single-writer enforced with a typed, actionable error.
+  ["C: a 2nd live worker on one workspace is refused with the typed WorkspaceBusyError", C.busy?.ok === false && C.busy.name === "WorkspaceBusyError"],
+  ["C: the refusal names the single-writer condition (already open in another tab)", /already open in another tab/i.test(C.busy?.message ?? "")],
+  ["C: the holding tab keeps working while the 2nd is refused", C.c1Commit?.status === "COMMITTED"],
+  ["C: after the holder releases, the 2nd tab opens and recovers the shared state", C.afterRelease?.ok === true && titleOf(C.c2Recovered) === "c1-still-writing"],
 ];
 
 console.log("\n=== assertions ===");
@@ -153,8 +191,10 @@ console.log(
   exitCode === 0
     ? `\nTier-WB real-browser torture: ${checks.length}/${checks.length} checks pass — the transpiled offline loop ran at\n` +
         "multi-actor scale over REAL browser storage: two isolated-context users diverged and contended commits against a\n" +
-        "live Vellum server and converged to one head carrying both edits, and two tabs of one context handed a shared\n" +
-        "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity ✓"
+        "live Vellum server and converged to one head carrying both edits; two tabs of one context handed a shared\n" +
+        "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity; and a simultaneous\n" +
+        "second live worker on one workspace was refused with the typed single-writer WorkspaceBusyError, then admitted\n" +
+        "once the holder released ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);

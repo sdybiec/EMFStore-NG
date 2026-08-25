@@ -1,5 +1,6 @@
 import { decodeHeader, encodeHeader, type PendingLogHeader, type PendingLogStore } from "./store.js";
 import { decodeAll, encodeRecord } from "./records.js";
+import { WorkspaceBusyError } from "../errors.js";
 
 /**
  * The real browser {@link PendingLogStore}: the durable pending-op log over an **OPFS synchronous access handle** — the
@@ -29,8 +30,14 @@ export class OpfsPendingLogStore implements PendingLogStore {
   static async open(name: string, options: { syncEach?: boolean } = {}): Promise<OpfsPendingLogStore> {
     const root = await getOpfsRoot();
     const dir = await root.getDirectoryHandle(name, { create: true });
-    const logHandle = await openSyncAccess(dir, "pending.log");
-    const headerHandle = await openSyncAccess(dir, "header");
+    const logHandle = await openSyncAccess(dir, "pending.log", name);
+    let headerHandle;
+    try {
+      headerHandle = await openSyncAccess(dir, "header", name);
+    } catch (error) {
+      logHandle.close(); // don't leak the log handle if the header can't be opened
+      throw error;
+    }
     return new OpfsPendingLogStore(logHandle, headerHandle, logHandle.getSize(), options.syncEach ?? true);
   }
 
@@ -106,12 +113,42 @@ async function getOpfsRoot(): Promise<DirectoryHandleLike> {
   return getDirectory.call(nav.storage);
 }
 
-async function openSyncAccess(dir: DirectoryHandleLike, fileName: string): Promise<SyncAccessHandle> {
+async function openSyncAccess(dir: DirectoryHandleLike, fileName: string, workspaceName: string): Promise<SyncAccessHandle> {
   const fileHandle = await dir.getFileHandle(fileName, { create: true });
   if (typeof fileHandle.createSyncAccessHandle !== "function") {
     throw new Error("synchronous access handles are unavailable — the offline engine must run in a Web Worker");
   }
-  return fileHandle.createSyncAccessHandle();
+  try {
+    return await fileHandle.createSyncAccessHandle();
+  } catch (error) {
+    // OPFS sync access handles are exclusive per file per origin: a second live worker for the same workspace cannot
+    // acquire one while the first holds it. Surface that as the typed single-writer error, not an opaque DOMException.
+    if (isExclusiveAccessError(error)) {
+      throw new WorkspaceBusyError(
+        `workspace "${workspaceName}" is already open in another tab or worker (its durable log is single-writer)`,
+        error,
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Whether `error` is the OPFS "a sync access handle / writable stream is already open on this file" rejection — the
+ * signal that another live worker of this origin holds the workspace's durable log. Detected by DOMException name
+ * (`NoModificationAllowedError` / `InvalidStateError`, which browsers use here) or, as a fallback, the characteristic
+ * message. Exported for unit testing the classification without a real OPFS handle.
+ */
+export function isExclusiveAccessError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const name = (error as { name?: string }).name;
+  if (name === "NoModificationAllowedError" || name === "InvalidStateError") {
+    return true;
+  }
+  const message = String((error as { message?: string }).message ?? "");
+  return /another open (access handle|writable stream)/i.test(message);
 }
 
 // Minimal structural types for the OPFS sync-access API, so this compiles independently of the DOM lib's version
