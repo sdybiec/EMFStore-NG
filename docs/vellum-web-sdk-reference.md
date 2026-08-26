@@ -313,6 +313,33 @@ Two client-lifecycle seams (ADR 0016 phase 4) — the browser counterparts to th
 > `sessionStorage` on shared devices; and always `clear()` on logout. Storage access is guarded, so private-mode / quota
 > failures degrade to "nothing stored" rather than throwing.
 
+## `WorkspaceAdmin` — one object for local-state management (✅ now)
+
+The unifying facade (ADR 0016) that composes everything above into a single object, mirroring the desktop kit's admin
+surface. Construct it with the cross-project pieces plus a `facadeFor(projectId)` resolver (each workspace runs in its
+own worker, so the app owns worker lifecycle); the persisted `settings` / `conflictPolicy` stores and a
+`ConnectivityMonitor` default in.
+
+```ts
+import { WorkspaceAdmin } from "@vellum/client";
+
+const admin = new WorkspaceAdmin({ registry, store, facadeFor: (id) => facades.get(id)! });
+
+await admin.list();                       // opened projects
+await admin.usage();                      // StorageReport (snapshot + registry bytes + storage estimate)
+if (!(await admin.hasUnsyncedWork(id))) await admin.revert(id); // safe discard, guarded
+await admin.forget(id);                   // atomic: worker state + registry entry
+await admin.clearCaches();                // derived state only
+if (!(await admin.hasAnyUnsyncedWork())) await admin.reset({ signOut: true }); // factory reset
+admin.conflictPolicy; admin.settings;     // the persisted config stores
+admin.onConnectivityChange((s) => …);     // online / offline / checking
+```
+
+Safety is tiered in the surface: `clearCaches` drops only re-fetchable derived state, while `revert` / `forget` /
+`forgetAll` / `reset` are destructive and pair with `hasUnsyncedWork` / `hasAnyUnsyncedWork`. `signOut({ purge })` logs
+out and clears the session store, optionally resetting the local workspace for a shared device. See the
+[parity checklist](design/workspace-admin-parity.md) for how this maps to the Java kit.
+
 ## `@vellum/react` — hooks (✅ now)
 
 ```tsx

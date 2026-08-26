@@ -35,6 +35,8 @@ export {
   restoreSession,
 } from "./auth/session.js";
 export type { SessionStore, StoredSession, StorageLike } from "./auth/session.js";
+export { WorkspaceAdmin, workspaceAdmin } from "./admin/workspace-admin.js";
+export type { WorkspaceAdminDeps, WorkspaceResetOptions } from "./admin/workspace-admin.js";
 export { MemoryPendingLogStore, encodeHeader, decodeHeader } from "./pending/store.js";
 export type { PendingLogStore, PendingLogHeader } from "./pending/store.js";
 export { OpfsPendingLogStore, opfsSyncAccessSupported } from "./pending/opfs.js";

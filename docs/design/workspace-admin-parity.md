@@ -72,11 +72,14 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 
 The open items — each a tracked asymmetry, not an accident:
 
-- **FO-0 — the unifying `WorkspaceAdmin` object.** ADR 0016 proposes a single named facade per kit. Phases 1–5 landed
-  the **capabilities** — as `WorkspaceFacade` methods + free functions + stores on the web side, and as the individual
-  components (`WorkspaceView`, `ConflictPolicyManager`, `ServerSession`, `LocalBlobCache`, …) on the Java side — but
-  neither kit yet exposes one aggregator object. Building it is a thin wrap over what this table lists; do it once the
-  rows below settle, so the aggregator is defined against a stable set.
+- **FO-0 — the unifying `WorkspaceAdmin` object.** ADR 0016 proposes a single named facade per kit. **Web: done** —
+  `WorkspaceAdmin` (`src/admin/workspace-admin.ts`) composes the registry, store, a per-project `facadeFor` resolver,
+  and the persisted `ConflictPolicyStore` / `SettingsStore` / `ConnectivityMonitor` into one object
+  (`list` / `usage` / `hasUnsyncedWork` / `revert` / `forget` / `forgetAll` / `clearCaches` / `reset` / `signOut` +
+  the exposed stores and `onConnectivityChange`), with the derived-vs-destructive safety tiering in the surface.
+  **Java: still a follow-on** — the capabilities live as the individual components (`WorkspaceView`,
+  `ConflictPolicyManager`, `ServerSession`, `LocalBlobCache`, …); wrapping them in a Java `WorkspaceAdmin` aggregator is
+  the mirror, blocked on nothing but FO-1/FO-2 so its surface matches the web one.
 - **FO-1 — Java usage accounting.** Give the Java kit a per-workspace `usage()` and an aggregate storage report to
   mirror the web `WorkspaceUsage` / `workspaceUsage()` / `StorageReport`.
 - **FO-2 — Java whole-store reset / forget-all.** Add a store-wide wipe and a `forgetAll` to mirror the web
