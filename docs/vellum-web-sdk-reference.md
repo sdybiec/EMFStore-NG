@@ -282,6 +282,29 @@ The usage pattern mirrors the desktop sync engine: resolve `const policy = await
 then pass it to `ws.update(policy)` / `ws.sync(msg, policy)` / `ws.resolve(policy)` — a per-project or workspace default
 that persists, rather than a literal re-typed at every call site.
 
+## Connectivity & session persistence (✅ now)
+
+Two client-lifecycle seams (ADR 0016 phase 4) — the browser counterparts to the Java kit's `ConnectivityMonitor` and
+`CredentialStore`.
+
+- **`ConnectivityMonitor`** — one reachability signal (`"online"` / `"offline"` / `"checking"`) replacing scattered
+  per-call `catch (NetworkError)`. Passive-first: `reportReachable()` / `reportUnreachable()`, and `reportFailure(err)`
+  classifies for you (a `NetworkError` is unreachable; any other `VellumError` means the server answered). `observe(promise)`
+  wraps a call so its outcome updates the state and rethrows; `checkNow(probe)` actively confirms (marking `"checking"`),
+  with `readinessProbe(client)` = `GET /readyz`. `subscribe(listener)` fires on transitions only. `bindNavigatorConnectivity(monitor, probe?, env?)`
+  is the opt-in browser binding — it seeds from `navigator.onLine` and, on an `online` event, runs the readiness probe
+  rather than blindly asserting online (the OS says the *network* is up, not that Vellum is reachable).
+- **`SessionStore`** — opt-in session persistence; the default is **no persistence** (the client holds the session id in
+  memory only). `MemorySessionStore` (ephemeral) and `WebStorageSessionStore(storage, key?)` (over `sessionStorage` or
+  `localStorage`); `rememberSession(store, client, { username? })` after login and `restoreSession(store, client)` on boot
+  (which adopts a stored id only for the **same** server — never cross-origin).
+
+> **Security.** A persisted session id is a **bearer token** readable by any script on the origin, so enabling
+> `WebStorageSessionStore` widens an XSS's blast radius. Persist the session id (never the password); keep server
+> sessions short-lived and treat a restored id as a hint re-validated by the first call; back the store with
+> `sessionStorage` on shared devices; and always `clear()` on logout. Storage access is guarded, so private-mode / quota
+> failures degrade to "nothing stored" rather than throwing.
+
 ## `@vellum/react` — hooks (✅ now)
 
 ```tsx

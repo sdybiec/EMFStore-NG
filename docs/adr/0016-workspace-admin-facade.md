@@ -1,11 +1,13 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed — phasing steps 1–3 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
+- **Status:** Proposed — phasing steps 1–4 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
   registry-aware `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB),
   `WorkspaceHost.usage()` / `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()`
   helpers. Step 3: a persisted `SettingsStore` (KV) and `ConflictPolicyStore` (per-project override + workspace default
-  + effective-change listeners) over a new `WorkspaceStore` settings blob. Unit-tested; typecheck + the 243-test suite
-  + build green.
+  + effective-change listeners) over a new `WorkspaceStore` settings blob. Step 4: a `ConnectivityMonitor` (online /
+  offline / checking, classifying `NetworkError` vs domain errors, `observe` / `checkNow` / navigator binding) and an
+  opt-in `SessionStore` (`Memory` / `WebStorage`, off by default, with a documented threat model). Unit-tested;
+  typecheck + the 262-test suite + build green.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -239,7 +241,13 @@ the hood.
    `ConflictPolicyStore` on top of it (per-project override + workspace default, lazily cached, write-through, with
    effective-change listeners — the browser counterpart to Java's `ConflictPolicyStore`/`ConflictPolicyManager`).
    Parity with Java; policy is no longer a per-call string with nothing remembered.
-4. Web connectivity signal + opt-in credential/session persistence seam.
+4. ~~Web connectivity signal + opt-in credential/session persistence seam~~ — **done**: a `ConnectivityMonitor`
+   (`online`/`offline`/`checking`, passive-first with `reportFailure` classifying `NetworkError` as unreachable vs a
+   domain error as reachable, plus `observe`/`checkNow`/`readinessProbe` and an opt-in `bindNavigatorConnectivity`), and
+   an opt-in `SessionStore` (`MemorySessionStore` / `WebStorageSessionStore` with `rememberSession`/`restoreSession`) —
+   off by default (in-memory only), guarded against storage failures, restoring a session id only for the same server,
+   with a documented threat model (persist the token not the password; short-lived sessions; `sessionStorage` on shared
+   devices; clear on logout).
 5. Cache bounds + eviction + `usage()` in **both** kits; the Java `WorkspaceAdmin` aggregator over the existing
    components.
 6. A shared parity checklist pinning the two surfaces to the same conceptual contract.

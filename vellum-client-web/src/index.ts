@@ -25,6 +25,16 @@ export type { AutoUpdateTarget, AutoUpdaterOptions, RunningAutoUpdate } from "./
 export { backoffDelay, defaultScheduler } from "./realtime/reconnect.js";
 export type { Scheduler, BackoffOptions, ConnectionStatus } from "./realtime/reconnect.js";
 export { PROTOCOL_VERSION } from "./version.js";
+export { ConnectivityMonitor, readinessProbe, bindNavigatorConnectivity } from "./net/connectivity.js";
+export type { Connectivity, ConnectivityListener, ConnectivityEnvironment } from "./net/connectivity.js";
+export {
+  MemorySessionStore,
+  WebStorageSessionStore,
+  DEFAULT_SESSION_KEY,
+  rememberSession,
+  restoreSession,
+} from "./auth/session.js";
+export type { SessionStore, StoredSession, StorageLike } from "./auth/session.js";
 export { MemoryPendingLogStore, encodeHeader, decodeHeader } from "./pending/store.js";
 export type { PendingLogStore, PendingLogHeader } from "./pending/store.js";
 export { OpfsPendingLogStore, opfsSyncAccessSupported } from "./pending/opfs.js";
