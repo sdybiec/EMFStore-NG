@@ -975,6 +975,18 @@ XMIResource forReading = projection.get(follower.version());</pre>
             saturation median takes the best of many short windows; the offered-load table sustains a fixed rate
             for four seconds. When they disagree the median is the one that is wrong — on one run it reported
             6,848 ops/sec and the table then showed 80% of that figure already falling behind.</p>
+          <p><strong>The replica is free; the projection is what costs.</strong> That ceiling was first measured on
+            the buffer pair alone, which is a configuration no follower runs — a follower always holds the neutral
+            replica the projection is derived from, and applies every span to it too. The benchmark now measures
+            three configurations: no replica, replica held but not updated, and replica held and updated. Run with
+            each in its own JVM, <strong>the ceiling is the same in all three to within run-to-run noise</strong>.
+            Applying a span to the neutral model is lost beside the cost of applying it to two EMF feature maps.
+            So the replica this page tells you to budget memory for does not additionally cost you throughput, and
+            the D+F ceiling is a statement about the projection alone.</p>
+          <p>One methodological note, because it nearly became a published number. Running the three configurations
+            in a single JVM gives whichever goes first the freshest heap, and that alone produced an apparent
+            15–25% penalty for holding the replica — a plausible-looking footprint effect that vanished once each
+            configuration got its own fork. The benchmark now warns when it is run the confounded way.</p>
         </div>
 
         <div class="scroll">

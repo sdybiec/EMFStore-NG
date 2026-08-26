@@ -1,6 +1,10 @@
 package com.humanfactor.emf.repository.sample.extlibrary;
 
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.InMemoryModelElement;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElementId;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -13,6 +17,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -52,6 +57,20 @@ import java.util.concurrent.locks.LockSupport;
  * the boundary the behaviour is genuinely ambiguous: the 120% row keeps up on some runs and falls behind on others,
  * which is what a soft saturation point looks like. Size for the bottom of the band, not the median.
  *
+ * <p><b>The replica is free; the projection is what costs.</b> The three modes exist because the original harness
+ * measured the buffer pair alone, which is a configuration no deployment runs — a follower always holds the neutral
+ * replica the projection is derived from, and applies every span to it. Measured per-mode in separate forks, the
+ * ceiling is <b>the same to within run-to-run noise</b> whether the replica is absent, held, or held and updated
+ * (medians spanning 3,800–5,400 across every combination; sustained rates 3,600–4,500). Applying a span to the
+ * neutral model is lost beside the cost of applying it to two EMF feature maps. So the D+F ceiling is set by the
+ * projection, and the replica the design note budgets memory for does not additionally cost throughput.
+ *
+ * <p><b>Run the modes in separate JVMs, and beware of what happens if you do not.</b> Running all three in one
+ * process — the default, for convenience — gives whichever goes first the freshest heap, and that alone produced an
+ * apparent 15–25% penalty for holding the replica that vanished once each mode got its own fork. It looked like a
+ * footprint effect and read as a plausible one. Use {@code -Dmode=NONE|RESIDENT|MAINTAINED} for any comparison
+ * worth quoting; the single-JVM run prints a warning saying so.
+ *
  * <p><b>Section 2 is a check on section 1, and it earns its keep.</b> The two measure the same quantity differently
  * — section 1 takes the best of many short windows, section 2 sustains a fixed rate for four seconds — so when they
  * disagree, section 1 is the one that is wrong: a median over short windows can miss the collector, a four-second
@@ -65,12 +84,19 @@ import java.util.concurrent.locks.LockSupport;
  * long-lived projection does not leak there. And assigning XMI ids costs about 5% of throughput and most of the
  * allocation pressure — {@code -Dids=false} isolates it, though a real projection needs the ids.
  *
- * <p>Run it, optionally against your own map size:
+ * <p>Run one mode in its own JVM — the form whose numbers are comparable — optionally against your own map size:
  *
  * <pre>{@code
- * mvn -q -pl vellum-sdk-emf-sample -am exec:java \
- *     -Dexec.mainClass=com.humanfactor.emf.repository.sample.extlibrary.BufferedProjectionCeilingBenchmark \
- *     -Dexec.args="32000"
+ * mvn -q -pl vellum-sdk-emf-sample exec:exec -Dexec.executable=java \
+ *     -Dexec.args="-Xmx3g -Dmode=MAINTAINED -cp %classpath \
+ *                  com.humanfactor.emf.repository.sample.extlibrary.BufferedProjectionCeilingBenchmark 32000"
+ * }</pre>
+ *
+ * <p>Or all three at once for a quick look, accepting the ordering caveat above:
+ *
+ * <pre>{@code
+ * mvn -q -pl vellum-sdk-emf-sample exec:java \
+ *     -Dexec.mainClass=com.humanfactor.emf.repository.sample.extlibrary.BufferedProjectionCeilingBenchmark
  * }</pre>
  *
  * <p>This is a measurement harness, not a production component: the lockstep pair below is the smallest thing that
@@ -87,6 +113,15 @@ public final class BufferedProjectionCeilingBenchmark {
     private static final long WINDOW_MILLIS = 1_200;
     private static final long LOAD_MILLIS = 4_000;
     private static final double[] OFFERED_FRACTIONS = {0.50, 0.80, 0.95, 1.20, 2.00};
+
+    /**
+     * Which configurations this JVM measures. Running all three in one process is convenient but confounded —
+     * whichever goes first gets the freshest heap — so {@code -Dmode=NONE} (or RESIDENT / MAINTAINED) runs exactly
+     * one, and the comparison is made across forks instead of within a run.
+     */
+    private static final Mode[] MODES = "all".equalsIgnoreCase(System.getProperty("mode", "all"))
+            ? Mode.values()
+            : new Mode[] {Mode.valueOf(System.getProperty("mode").toUpperCase(java.util.Locale.ROOT))};
 
     private final EmfModelMapper mapper = new EmfModelMapper();
     private final EPackage extlib;
@@ -111,11 +146,41 @@ public final class BufferedProjectionCeilingBenchmark {
         say("Two lockstep EMF buffers, " + count(mapSize) + "-entry feature map each, "
                 + OPS_PER_SPAN + " ops per span, churn workload (size held constant).");
         say("");
+        say("Three configurations, because a real follower is not just the buffer pair:");
+        for (Mode mode : Mode.values()) {
+            say(String.format("   %-11s %s", mode.label, mode.description));
+        }
+        say("");
 
-        Pair warmup = new Pair();
+        Pair warmup = new Pair(Mode.MAINTAINED);
         for (int i = 0; i < 40; i++) {
             warmup.apply(span(i));
         }
+
+        double baseline = 0;
+        for (Mode mode : MODES) {
+            double ceiling = measure(mode, baseline);
+            if (mode == Mode.NONE) {
+                baseline = ceiling;
+            }
+        }
+        say("   → NONE vs RESIDENT isolates what merely holding the replica costs — footprint and collector");
+        say("     pressure, no extra work per operation. RESIDENT vs MAINTAINED is the work itself: applying");
+        say("     every span to the neutral model as well as to both buffers, which is what a follower does.");
+        if (MODES.length > 1) {
+            say("");
+            say("   NOTE: all three ran in one JVM, in this order, so the first has the freshest heap and the");
+            say("   comparison between them is confounded with that. For a comparison worth quoting, run each");
+            say("   mode in its own fork with -Dmode=NONE / RESIDENT / MAINTAINED and compare across runs.");
+        }
+        say("");
+        say("=== benchmark complete ===");
+    }
+
+    /** Runs both sections for one configuration and returns the section-1 median. */
+    private double measure(Mode mode, double baseline) {
+        say("### " + mode.label + " — " + mode.description);
+        say("");
 
         // ---- 1. saturation ------------------------------------------------------------------------------------
         // Sampled as many short windows, then reduced by MEDIAN. A single window is not a measurement here: the
@@ -123,7 +188,7 @@ public final class BufferedProjectionCeilingBenchmark {
         // wherever it lands, so consecutive windows on this machine differ by 20% or more. The median is robust to
         // those spikes in a way a mean or a "final window" is not; min and max are printed so the spread is
         // visible rather than hidden behind one confident-looking number.
-        Pair pair = new Pair();
+        Pair pair = new Pair(mode);
         double[] samples = new double[SAMPLE_WINDOWS];
         long windowNanos = TimeUnit.MILLISECONDS.toNanos(WINDOW_MILLIS);
         long spans = 0;
@@ -146,7 +211,8 @@ public final class BufferedProjectionCeilingBenchmark {
         say(String.format("   %d windows of %d ms; first %d discarded as warm-up, median of the rest",
                 SAMPLE_WINDOWS, WINDOW_MILLIS, DISCARD_WINDOWS));
         say(String.format("   CEILING (median): %,.0f logical ops/sec   (%,.1f spans/sec, %,.0f EMF ops/sec across"
-                + " both buffers)", ceilingOps, ceilingSpans, ceilingOps * 2));
+                + " both buffers)%s", ceilingOps, ceilingSpans, ceilingOps * 2,
+                baseline > 0 ? String.format("   [%.2fx of no-replica]", ceilingOps / baseline) : ""));
         say(String.format("   spread: %,.0f low / %,.0f high — %.0f%% of the median. Treat the ceiling as a band,"
                 + " not a point.", settled[0], settled[settled.length - 1], spread));
         say(String.format("   per logical op: %.0f us   |   %,d spans applied in total",
@@ -154,30 +220,35 @@ public final class BufferedProjectionCeilingBenchmark {
         say(String.format("   leak check: feature map holds %,d entries; the resource's id map holds %,d after"
                 + " %,d churned — %s", mapSize, pair.idMapSize(), spans * OPS_PER_SPAN,
                 pair.idMapSize() <= mapSize + 8 ? "clean, EMF releases detached objects" : "LEAKING"));
+        // Also keeps the replica reachable past the timed loop, and proves it did the work it was asked to do
+        // rather than being quietly elided: a maintained replica must still hold exactly mapSize entries.
+        say("   " + pair.replicaCheck());
         say("");
 
         // ---- 2. offered load ----------------------------------------------------------------------------------
         say("2. Offered load — does the queue stay bounded?");
         say(row("offered", "ops/sec", "applied", "final lag", "lag trend"));
+        double sustained = 0;
         for (double fraction : OFFERED_FRACTIONS) {
-            Load result = offer(ceilingSpans * fraction);
+            Load result = offer(ceilingSpans * fraction, mode);
+            if (result.verdict().startsWith("flat")) {
+                sustained = ceilingOps * fraction;
+            }
             say(row(String.format("%.0f%% of ceiling", fraction * 100),
                     String.format("%,.0f", ceilingOps * fraction),
                     String.format("%,d", result.applied()),
                     String.format("%,d spans", result.finalLag()),
                     result.verdict()));
         }
+        say(String.format("   highest rate confirmed sustained: %,.0f ops/sec — read this, not the median above,"
+                + " as the usable figure.", sustained));
         say("");
-        say("   → Below the ceiling the queue drains as fast as it fills and lag stays flat. Above it the");
-        say("     queue grows for as long as the load lasts: the projection falls further behind every second,");
-        say("     and staleness is unbounded rather than settling at one version. That is the failure mode.");
-        say("");
-        say("=== benchmark complete ===");
+        return ceilingOps;
     }
 
     /** Runs {@code spansPerSecond} of offered load for {@link #LOAD_MILLIS} and reports how the lag behaved. */
-    private Load offer(double spansPerSecond) {
-        Pair pair = new Pair();
+    private Load offer(double spansPerSecond, Mode mode) {
+        Pair pair = new Pair(mode);
         LinkedBlockingQueue<int[]> queue = new LinkedBlockingQueue<>();
         AtomicBoolean running = new AtomicBoolean(true);
         AtomicLong applied = new AtomicLong();
@@ -252,24 +323,118 @@ public final class BufferedProjectionCeilingBenchmark {
     }
 
     /**
+     * What the harness holds besides the buffer pair. A follower never has only the projection: it holds the
+     * neutral replica the projection is built from, and the operations it receives are applied to that replica
+     * whether or not a projection exists. Measuring the pair alone therefore measures something no deployment
+     * runs, which is why {@link #NONE} is a baseline rather than the answer.
+     */
+    private enum Mode {
+        NONE("NONE", "buffer pair only — the original harness, and not a real deployment"),
+        RESIDENT("RESIDENT", "replica built and held, but not updated — isolates footprint from work"),
+        MAINTAINED("MAINTAINED", "replica held and updated with every span — what a follower actually does");
+
+        private final String label;
+        private final String description;
+
+        Mode(String label, String description) {
+            this.label = label;
+            this.description = description;
+        }
+    }
+
+    /**
      * A lockstep pair: apply to the spare, swap, then apply the same span to the buffer that just stopped serving.
      * Both buffers therefore see every span exactly once and never diverge — the property the design note calls out
-     * as the thing naive double buffering gets wrong.
+     * as the thing naive double buffering gets wrong. Depending on {@link Mode} it also carries the neutral replica
+     * a real follower would hold alongside them.
      */
     private final class Pair {
+        private final Mode mode;
+        private final Replica replica;
         private Buffer serving = new Buffer();
         private Buffer spare = new Buffer();
+
+        Pair(Mode mode) {
+            this.mode = mode;
+            this.replica = mode == Mode.NONE ? null : new Replica();
+        }
 
         int idMapSize() {
             return serving.idMapSize();
         }
 
         void apply(int[] span) {
+            if (mode == Mode.MAINTAINED) {
+                replica.apply(span);  // the replica is updated first: the projection is derived from it
+            }
             spare.apply(span);
             Buffer justServed = serving;
             serving = spare;      // readers would move here; no reader path in this harness
             spare = justServed;
             spare.apply(span);    // catch the other one up, off the read path
+        }
+
+        /** Reports the replica's state — and, by reading it here, keeps it reachable past the timed loop. */
+        String replicaCheck() {
+            if (replica == null) {
+                return "replica: none held";
+            }
+            int entries = replica.entryCount();
+            return String.format("replica: %,d entries, %,d elements — %s", entries, replica.elementCount(),
+                    entries == mapSize ? "consistent" : "INCONSISTENT, expected " + count(mapSize));
+        }
+    }
+
+    /**
+     * The neutral replica: an {@link InMemoryProject} holding a Library whose {@code people} feature map carries
+     * {@link #mapSize} entries, one {@code Writer} element behind each. Churn is applied the way an operation
+     * would apply it — drop the entry, delete the element it referenced, create a fresh element and append an
+     * entry for it — so the replica does the same work per logical operation that a real follower's replay does.
+     */
+    private final class Replica {
+        private final InMemoryProject project = new InMemoryProject();
+        private final List<FeatureMapEntry> people;
+        private long created;
+
+        Replica() {
+            InMemoryModelElement library = new InMemoryModelElement(ModelElementId.fromString("lib"), "Library");
+            library.setAttribute("name", "Benchmark Library");
+            project.addElement(library);
+            this.people = library.featureMap("people");
+            for (int i = 0; i < mapSize; i++) {
+                people.add(FeatureMapEntry.ref("writers", newWriter()));
+            }
+        }
+
+        void apply(int[] removeAt) {
+            for (int index : removeAt) {
+                if (index < people.size()) {
+                    FeatureMapEntry gone = people.remove(index);
+                    project.removeElement(gone.value().reference());
+                }
+                people.add(FeatureMapEntry.ref("writers", newWriter()));
+            }
+        }
+
+        int entryCount() {
+            return people.size();
+        }
+
+        int elementCount() {
+            int n = 0;
+            for (ModelElementId ignored : project.elementIds()) {
+                n++;
+            }
+            return n;
+        }
+
+        private ModelElementId newWriter() {
+            InMemoryModelElement writer =
+                    new InMemoryModelElement(ModelElementId.fromString("w" + created++), "Writer");
+            writer.setAttribute("firstName", "First");
+            writer.setAttribute("lastName", "Last");
+            project.addElement(writer);
+            return writer.id();
         }
     }
 
