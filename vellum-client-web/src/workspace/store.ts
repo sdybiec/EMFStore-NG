@@ -20,6 +20,10 @@ export interface WorkspaceStore {
   loadRegistry(): Promise<Uint8Array | null>;
   /** Persists the workspace registry blob, replacing any prior one. Never contains a session token (spec §13.2). */
   saveRegistry(bytes: Uint8Array): Promise<void>;
+  /** Reads the persisted client-settings blob (conflict policy, prefs), or null if none has been written. */
+  loadSettings(): Promise<Uint8Array | null>;
+  /** Persists the client-settings blob, replacing any prior one. Client-held config only — never a session token. */
+  saveSettings(bytes: Uint8Array): Promise<void>;
   /** Reads a project's materialized base-state snapshot blob by its slot key, or null if absent. */
   readSnapshot(stateKey: string): Promise<Uint8Array | null>;
   /** Writes a project's materialized base-state snapshot blob by its slot key, replacing any prior one. */
@@ -45,6 +49,7 @@ export interface WorkspaceStore {
  */
 export class MemoryWorkspaceStore implements WorkspaceStore {
   private registry: Uint8Array | null = null;
+  private settings: Uint8Array | null = null;
   private readonly snapshots = new Map<string, Uint8Array>();
   private open = true;
 
@@ -55,6 +60,15 @@ export class MemoryWorkspaceStore implements WorkspaceStore {
   async saveRegistry(bytes: Uint8Array): Promise<void> {
     this.requireOpen();
     this.registry = bytes.slice();
+  }
+
+  async loadSettings(): Promise<Uint8Array | null> {
+    return this.settings ? this.settings.slice() : null;
+  }
+
+  async saveSettings(bytes: Uint8Array): Promise<void> {
+    this.requireOpen();
+    this.settings = bytes.slice();
   }
 
   async readSnapshot(stateKey: string): Promise<Uint8Array | null> {
@@ -79,6 +93,7 @@ export class MemoryWorkspaceStore implements WorkspaceStore {
     this.requireOpen();
     this.snapshots.clear();
     this.registry = null;
+    this.settings = null;
   }
 
   close(): void {

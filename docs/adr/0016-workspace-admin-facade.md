@@ -1,9 +1,11 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed — phasing steps 1–2 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
+- **Status:** Proposed — phasing steps 1–3 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
   registry-aware `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB),
   `WorkspaceHost.usage()` / `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()`
-  helpers. Unit-tested; typecheck + the 227-test suite + build green.
+  helpers. Step 3: a persisted `SettingsStore` (KV) and `ConflictPolicyStore` (per-project override + workspace default
+  + effective-change listeners) over a new `WorkspaceStore` settings blob. Unit-tested; typecheck + the 243-test suite
+  + build green.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -232,7 +234,11 @@ the hood.
    accounting, and `workspaceUsage()` aggregates a `StorageReport` (per-project snapshot bytes, registry bytes, and the
    `navigator.storage.estimate()` quota where available). The OPFS pending logs are dropped by the per-project forgets
    that `resetWorkspaces` runs first.
-3. Web persisted `ConflictPolicyStore` + `settings` (parity with Java).
+3. ~~Web persisted `ConflictPolicyStore` + `settings`~~ — **done**: a `SettingsStore` (namespaced string KV persisted
+   as one JSON blob through a new `WorkspaceStore` settings slot, mirroring Java's `KeyValueStore`) and a
+   `ConflictPolicyStore` on top of it (per-project override + workspace default, lazily cached, write-through, with
+   effective-change listeners — the browser counterpart to Java's `ConflictPolicyStore`/`ConflictPolicyManager`).
+   Parity with Java; policy is no longer a per-call string with nothing remembered.
 4. Web connectivity signal + opt-in credential/session persistence seam.
 5. Cache bounds + eviction + `usage()` in **both** kits; the Java `WorkspaceAdmin` aggregator over the existing
    components.

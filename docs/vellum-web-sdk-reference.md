@@ -261,6 +261,27 @@ containment tree.
 
 With `dir`, the **entire `WorkspaceSdk` surface is now available in the browser** — every row above is ✅.
 
+## Client settings & conflict policy (✅ now)
+
+Two persisted, main-thread client-config stores (ADR 0016 phase 3), backed by a new `WorkspaceStore` settings blob
+(`loadSettings` / `saveSettings`) — the browser counterparts to the Java kit's `KeyValueStore` and
+`ConflictPolicyStore`. They survive reloads and are dropped by a factory `resetWorkspaces`.
+
+- **`SettingsStore(store)`** — a namespaced string key/value store persisted as one JSON blob:
+  `get(key)` / `getOr(key, fallback)` / `has(key)` / `set(key, value)` / `remove(key)` / `keys()` / `entries()` /
+  `clear()`. Where small durable app prefs live; a corrupt blob reads as empty rather than throwing.
+- **`ConflictPolicyStore(settings, fallbackDefault?)`** — a persisted **per-project override + workspace default**
+  merge policy, so the policy is no longer a per-call string with nothing remembered. `policyFor(projectId)` (override
+  or default), `hasOverride`, `setPolicy(projectId, policy)`, `clearOverride(projectId)`, `defaultPolicy()`,
+  `setDefaultPolicy(policy)`, `overrides()`, and `subscribe(listener)` (fires on an **effective**-policy change — a
+  project's resolved policy actually moved — or `null` when the default moved, matching the Java store). Policies are
+  strings (`MERGE_POLICIES` = `PreferLocal` / `PreferIncoming` / `AbortOnHardConflict`, or any custom engine policy);
+  `DEFAULT_MERGE_POLICY` is `PreferLocal`.
+
+The usage pattern mirrors the desktop sync engine: resolve `const policy = await policies.policyFor(projectId)` once,
+then pass it to `ws.update(policy)` / `ws.sync(msg, policy)` / `ws.resolve(policy)` — a per-project or workspace default
+that persists, rather than a literal re-typed at every call site.
+
 ## `@vellum/react` — hooks (✅ now)
 
 ```tsx

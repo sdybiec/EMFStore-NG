@@ -3,6 +3,7 @@ import type { WorkspaceStore } from "./store.js";
 const REGISTRY_STORE = "registry";
 const SNAPSHOT_STORE = "snapshots";
 const REGISTRY_KEY = "registry"; // the registry is a single record under a fixed key
+const SETTINGS_KEY = "settings"; // client settings (conflict policy, prefs) share the registry object store, own key
 
 /**
  * The real browser {@link WorkspaceStore}: the workspace registry and per-project base-state snapshots in **IndexedDB**
@@ -45,6 +46,14 @@ export class IndexedDbWorkspaceStore implements WorkspaceStore {
 
   async saveRegistry(bytes: Uint8Array): Promise<void> {
     return this.put(REGISTRY_STORE, REGISTRY_KEY, bytes);
+  }
+
+  async loadSettings(): Promise<Uint8Array | null> {
+    return this.get(REGISTRY_STORE, SETTINGS_KEY);
+  }
+
+  async saveSettings(bytes: Uint8Array): Promise<void> {
+    return this.put(REGISTRY_STORE, SETTINGS_KEY, bytes);
   }
 
   async readSnapshot(stateKey: string): Promise<Uint8Array | null> {

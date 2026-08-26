@@ -50,15 +50,27 @@ function workspaceStoreContract(name: string, openStore: () => Promise<Workspace
       store.close();
     });
 
-    it("reset wipes the registry and every snapshot, leaving the store usable", async () => {
+    it("returns null for unwritten settings and round-trips a written settings blob (separate from the registry)", async () => {
+      const store = await openStore();
+      expect(await store.loadSettings()).toBeNull();
+      await store.saveRegistry(bytes(1, 1));
+      await store.saveSettings(bytes(5, 6, 7));
+      expect(arr(await store.loadSettings())).toEqual([5, 6, 7]);
+      expect(arr(await store.loadRegistry())).toEqual([1, 1]); // the settings blob does not clobber the registry
+      store.close();
+    });
+
+    it("reset wipes the registry, settings, and every snapshot, leaving the store usable", async () => {
       const store = await openStore();
       await store.saveRegistry(bytes(9, 9));
+      await store.saveSettings(bytes(8));
       await store.writeSnapshot(store.projectSlot("a"), bytes(1));
       await store.writeSnapshot(store.projectSlot("b"), bytes(2, 2));
 
       await store.reset();
 
       expect(await store.loadRegistry()).toBeNull();
+      expect(await store.loadSettings()).toBeNull();
       expect(await store.readSnapshot(store.projectSlot("a"))).toBeNull();
       expect(await store.readSnapshot(store.projectSlot("b"))).toBeNull();
       // still usable after the wipe
