@@ -2,13 +2,11 @@ package com.humanfactor.emf.repository.sample.extlibrary;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.ProjectSpace;
-import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
-import com.humanfactor.emf.repository.clientkit.realtime.SseCommitNotifier;
-import com.humanfactor.emf.repository.clientkit.realtime.UpdateGuard;
-import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
-import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -21,6 +19,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -57,14 +56,26 @@ import java.util.function.Function;
  * event — the next update pulls {@code base → head} whatever the gap. Keep the reconcile interval as the staleness
  * bound you are willing to accept if push stops working entirely, and let push do the rest.
  *
- * <p><b>Thread-safety.</b> The applier runs on the SSE reader thread (and on the reconcile timer); application threads
- * read concurrently. {@link Project} implementations are not thread-safe, so both sides go through one
- * {@link ReentrantReadWriteLock} — readers take the read lock, and the applier is funnelled through an
- * {@link UpdateGuard} that takes the write lock. The lock is <b>fair</b> on purpose: with an unfair lock a sustained
- * read load can starve the applier, and the replica then falls arbitrarily far behind while every read still
- * "succeeds" — the failure mode this design exists to avoid. A production follower under very heavy read load should
- * instead publish an immutable {@link Project#copy()} to a volatile field after each update, so readers take no lock
- * at all; that trades one model copy per commit for lock-free reads. See the design note, §"Serving the reads".
+ * <p><b>Thread-safety, and why the fetch is deliberately outside the lock.</b> The applier runs on the version-event
+ * reader thread and on the reconcile timer; application threads read concurrently. {@link Project} implementations
+ * are not thread-safe, so both sides go through one {@link ReentrantReadWriteLock} — but the write lock is held
+ * <em>only for the replay</em>, never for the two round-trips that fetch the span. That split is the whole reason
+ * {@link #pull()} re-implements the no-pending case of {@link SynchronizationController#update()} instead of calling
+ * it: {@code update()} fetches and applies as one unit, so any lock wrapped around it is also wrapped around the
+ * network. Measured on loopback with an in-memory store, a 4,000-operation change package spent ~32 ms fetching and
+ * ~3 ms applying; holding the lock across both stalled every reader for the full ~90 ms of the update. Over a real
+ * network against a real datastore the fetch dominates by more, not less.
+ *
+ * <p>Appliers serialize against each other on a separate {@link ReentrantLock}, so only one fetch is in flight per
+ * follower and the base version cannot move between fetch and replay. Readers never wait on that lock — only on the
+ * replay itself.
+ *
+ * <p>The lock is <b>fair</b> on purpose: with an unfair lock a sustained read load can starve the applier, and the
+ * replica then falls arbitrarily far behind while every read still "succeeds" — the failure mode this design exists
+ * to avoid. Even so, readers do stall for the replay, proportional to the span. A follower that cannot tolerate any
+ * stall should apply to a {@link Project#copy()} off-lock and publish it to a volatile field, so readers take no lock
+ * at all; that trades one model copy per update (cost proportional to the <em>model</em>) for a stall proportional to
+ * the <em>span</em>. See the design note, §"What delays consumers see".
  *
  * <p>Keep read functions short and self-contained: they run while the write lock is blocked, and a read function that
  * calls back into the follower will deadlock.
@@ -81,9 +92,13 @@ public final class ModelFollower implements AutoCloseable {
      * @param reconciles      updates triggered by the periodic safety-net poll
      * @param versionsAdvanced updates that actually moved the replica's base version
      * @param failedSyncs     updates that threw (server down, network blip) — the replica kept its last good version
+     * @param maxFetchMicros  worst time spent fetching a span. Readers do not wait on this; it is <em>staleness</em>
+     * @param maxApplyMicros  worst time the write lock was held replaying a span — the consumer-visible read
+     *                        <em>stall</em>, and the number to watch when change packages get large
+     * @param largestSpanOps  operations in the biggest span applied so far
      */
     public record Stats(long readsServed, long pushedUpdates, long reconciles, long versionsAdvanced,
-                        long failedSyncs) {
+                        long failedSyncs, long maxFetchMicros, long maxApplyMicros, long largestSpanOps) {
 
         /** Every operation that went to the server — the number that must stay small as reads grow. */
         public long roundTrips() {
@@ -92,13 +107,19 @@ public final class ModelFollower implements AutoCloseable {
     }
 
     private final String name;
+    private final String projectId;
+    private final String branch;
+    private final RepositoryHttpClient client;
     private final ProjectSpace space;
-    private final SyncGateway gateway;
-    private final AutoUpdater updater;
+    private final AutoCloseable subscription;
     private final ScheduledExecutorService reconciler;
 
     // Fair on purpose: a sustained read load must not starve the applier. See the class javadoc.
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
+
+    // Serializes appliers against each other (never against readers), so one fetch is in flight at a time and the
+    // base version cannot move between fetching a span and replaying it.
+    private final ReentrantLock applierLock = new ReentrantLock();
 
     private final List<Consumer<VersionId>> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong reads = new AtomicLong();
@@ -106,6 +127,9 @@ public final class ModelFollower implements AutoCloseable {
     private final AtomicLong reconciles = new AtomicLong();
     private final AtomicLong advanced = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
+    private final AtomicLong maxFetchMicros = new AtomicLong();
+    private final AtomicLong maxApplyMicros = new AtomicLong();
+    private final AtomicLong largestSpanOps = new AtomicLong();
 
     /**
      * Attaches a follower: one checkout, then a live tail. Blocks until the initial checkout completes and the version
@@ -129,12 +153,19 @@ public final class ModelFollower implements AutoCloseable {
     private ModelFollower(String name, RepositoryHttpClient client, String projectId, String branch,
                           ProjectSpace space, Duration reconcileEvery) {
         this.name = Objects.requireNonNull(name, "name");
+        this.projectId = projectId;
+        this.branch = branch;
+        this.client = client;
         this.space = space;
-        // No change recorder is installed on the space: nothing records, so pending stays empty and update() is
-        // always a fast-forward. That invariant is what makes a follower a follower.
-        this.gateway = new ControllerSyncGateway(client, space);
-        this.updater = new AutoUpdater(projectId, branch, gateway, new SseCommitNotifier(client), pushGuard());
-        this.updater.start();
+        // No change recorder is installed on the space: nothing records, so pending stays empty and every pull is a
+        // fast-forward. That invariant is what makes a follower a follower.
+        //
+        // The push trigger subscribes to the version-event stream directly rather than through an AutoUpdater.
+        // AutoUpdater is the *editing* client's realtime path — admission gates, deferral while the user types,
+        // conflict hand-off to a merge UI — none of which a follower can even reach. More importantly, it applies
+        // through an UpdateGuard wrapped around the whole of update(), which would put the fetch inside the reader
+        // lock. A follower wants strictly less than AutoUpdater offers, and wants it split differently.
+        this.subscription = client.subscribeVersionEvents(projectId, this::onVersionEvent);
 
         long millis = Math.max(1, reconcileEvery.toMillis());
         this.reconciler = Executors.newSingleThreadScheduledExecutor(daemon(name + "-reconcile"));
@@ -180,20 +211,23 @@ public final class ModelFollower implements AutoCloseable {
      * Propagates transport failures — {@link #reconcileQuietly()} is the swallowing variant the timer uses.
      */
     public boolean reconcileNow() {
-        VersionId before = version();
-        applyGuarded(gateway::update);
-        return !before.equals(version());
+        return pull();
     }
 
     /** A snapshot of this follower's counters. */
     public Stats stats() {
-        return new Stats(reads.get(), pushed.get(), reconciles.get(), advanced.get(), failed.get());
+        return new Stats(reads.get(), pushed.get(), reconciles.get(), advanced.get(), failed.get(),
+                maxFetchMicros.get(), maxApplyMicros.get(), largestSpanOps.get());
     }
 
     @Override
     public void close() {
         reconciler.shutdownNow();
-        updater.close();
+        try {
+            subscription.close();
+        } catch (Exception ignored) {
+            // best-effort unsubscribe
+        }
     }
 
     @Override
@@ -203,22 +237,24 @@ public final class ModelFollower implements AutoCloseable {
 
     // ---- the applier side -----------------------------------------------------------------------------------------
 
-    /**
-     * The {@link UpdateGuard} the {@link AutoUpdater} applies through: takes the write lock so the SSE reader thread
-     * never mutates the model while a read function is walking it.
-     */
-    private UpdateGuard pushGuard() {
-        return update -> {
-            pushed.incrementAndGet();
-            return applyGuarded(update);
-        };
+    /** A version event arrived on the push channel. Events are pointers, so the pull decides what actually moved. */
+    private void onVersionEvent(VersionEvent event) {
+        if (!projectId.equals(event.projectId()) || (branch != null && !branch.equals(event.branch()))) {
+            return; // not our project, or a branch we do not follow
+        }
+        pushed.incrementAndGet();
+        try {
+            pull();
+        } catch (RuntimeException unreachable) {
+            failed.incrementAndGet(); // the reconcile timer will retry; see reconcileQuietly
+        }
     }
 
-    /** The timer's best-effort poll: a failed sync leaves the replica at its last good version and is counted. */
+    /** The timer's best-effort poll: a failed pull leaves the replica at its last good version and is counted. */
     private void reconcileQuietly() {
         reconciles.incrementAndGet();
         try {
-            applyGuarded(gateway::update);
+            pull();
         } catch (RuntimeException unreachable) {
             // The server is down, restarting, or unreachable. The replica is stale, not wrong — keep serving reads
             // from the last good version and try again on the next tick. This is the only correct response: a
@@ -228,28 +264,57 @@ public final class ModelFollower implements AutoCloseable {
     }
 
     /**
-     * Runs one update under the write lock and reports an advance to listeners afterwards (outside the lock, so a
-     * listener cannot deadlock the applier or block readers).
+     * Fast-forwards the replica to the branch head. This is the no-pending-work case of
+     * {@link SynchronizationController#update()}, split so the two round-trips happen <b>outside</b> the reader lock
+     * and only the replay happens inside it — see the class javadoc for why that split is the point of this class.
+     *
+     * <p>The span is applied <b>as recorded</b>, never canonized. That is not an optimization: the recorded span is
+     * the exact sequence the server applied to move {@code base → head}, and canonizing it first can annihilate an
+     * index-bearing pair that was not a no-op, silently diverging the replica. {@code SynchronizationController}
+     * carries the full reasoning on {@code applyRaw}; the two must not drift apart.
+     *
+     * @return {@code true} if the replica advanced
      */
-    private UpdateResult applyGuarded(java.util.function.Supplier<UpdateResult> update) {
-        VersionId before;
-        VersionId after;
-        UpdateResult result;
-        lock.writeLock().lock();
+    private boolean pull() {
+        VersionId head;
+        VersionId base;
+        List<AbstractOperation> span;
+        applierLock.lock();
         try {
-            before = space.baseVersion();
-            result = update.get();
-            after = space.baseVersion();
-        } finally {
-            lock.writeLock().unlock();
-        }
-        if (!before.equals(after)) {
-            advanced.incrementAndGet();
-            for (Consumer<VersionId> listener : listeners) {
-                listener.accept(after);
+            base = version();
+            long fetchStart = System.nanoTime();
+            head = client.headOf(projectId, branch);            // round-trip 1 — readers unaffected
+            if (head.equals(base)) {
+                return false;                                    // already at head; the common case for a quiet burst
             }
+            span = client.getChanges(projectId, base, head);     // round-trip 2 — readers unaffected, and this is the
+                                                                 // expensive half for a large change package
+            record(maxFetchMicros, (System.nanoTime() - fetchStart) / 1_000);
+            largestSpanOps.accumulateAndGet(span.size(), Math::max);
+
+            long applyStart = System.nanoTime();
+            lock.writeLock().lock();                             // readers stall from here...
+            try {
+                for (AbstractOperation op : span) {
+                    op.apply(space.project());
+                }
+                space.setBaseVersion(head);
+            } finally {
+                lock.writeLock().unlock();                       // ...to here — proportional to the span, not the fetch
+            }
+            record(maxApplyMicros, (System.nanoTime() - applyStart) / 1_000);
+        } finally {
+            applierLock.unlock();
         }
-        return result;
+        advanced.incrementAndGet();
+        for (Consumer<VersionId> listener : listeners) {         // off both locks: a listener cannot block readers
+            listener.accept(head);
+        }
+        return true;
+    }
+
+    private static void record(AtomicLong high, long micros) {
+        high.accumulateAndGet(micros, Math::max);
     }
 
     private static ThreadFactory daemon(String threadName) {

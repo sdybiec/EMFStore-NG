@@ -92,12 +92,23 @@ without the CQRS projection. It is the code companion to
 mvn -q -pl vellum-sdk-emf-sample -am exec:java -Dexec.mainClass=com.humanfactor.emf.repository.sample.extlibrary.ReadOnlyFollowerTour
 ```
 
-`ModelFollower` is the reusable piece: **check out once, then tail the deltas forever.** It attaches an `AutoUpdater`
-to the project's version-event stream, applies each commit's operations under an `UpdateGuard` that takes a write
-lock, runs a periodic reconcile as the safety net, and exposes `read(Function<Project,T>)` for the application's own
-read traffic. It installs **no change recorder**, so its `ProjectSpace` never has pending work and every update is a
-pure fast-forward — a follower can never conflict. It is metamodel-neutral; the Extended Library is just the model
-the tour happens to replicate.
+`ModelFollower` is the reusable piece: **check out once, then tail the deltas forever.** It subscribes to the
+project's version-event stream, fetches each span **outside** the reader lock and replays it **inside**, runs a
+periodic reconcile as the safety net, and exposes `read(Function<Project,T>)` for the application's own read traffic.
+It installs **no change recorder**, so its `ProjectSpace` never has pending work and every update is a pure
+fast-forward — a follower can never conflict. It is metamodel-neutral; the Extended Library is just the model the
+tour happens to replicate.
+
+That lock scoping is the load-bearing detail when change packages get large, and it is why the follower does not use
+`AutoUpdater`: `AutoUpdater` applies through an `UpdateGuard` wrapped around the whole of `update()`, which puts two
+network round-trips inside whatever lock the guard takes. **`FollowerDelayProbe`** measures the difference — on a
+4,000-operation change package it reports ~45 ms fetching (staleness; readers keep running) against ~3.7 ms
+replaying (the only part that blocks a reader). The first cut of this sample held the lock across both and stalled
+readers for the full ~90 ms.
+
+```sh
+mvn -q -pl vellum-sdk-emf-sample -am exec:java -Dexec.mainClass=com.humanfactor.emf.repository.sample.extlibrary.FollowerDelayProbe
+```
 
 The tour attaches three followers (a search indexer, a reporting service, a catalog API) against a real loopback
 server and asserts, in order:

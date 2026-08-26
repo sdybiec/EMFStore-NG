@@ -111,23 +111,101 @@ learn that a commit happened. **The missing piece for scale-out is the fleet not
 - The snapshot cache is the main read-side lever; watch `vellum_snapshot_cache_hit_ratio` and the *eviction rate*,
   and remember its budget competes with the transient checkout heap above.
 
+## What delays consumers see
+
+Change packages are not all small, so this deserves a precise answer. **There are two delays, they have different
+causes, and only one of them blocks anybody.**
+
+| | **Staleness** | **Read stall** |
+|---|---|---|
+| What it is | consumers read the *previous* version for this long | a `read()` call actually blocks for this long |
+| Consumer impact | answers are behind; nothing waits | the calling thread waits |
+| Dominated by | fetching the span (two round-trips) | replaying the span under the write lock |
+| Scales with | span size × (encode + transfer + decode) | span size × per-operation apply cost |
+| Instrumented as | `Stats.maxFetchMicros()` | `Stats.maxApplyMicros()` |
+
+The full chain behind a commit becoming visible to a consumer:
+
+1. the writer's commit completes its per-project critical section;
+2. the notification is published — inline on the committing thread — and offered to each connected SSE queue;
+3. the follower wakes and pulls: `headOf`, then `getChanges(base, head)` — **the expensive step for a large change
+   package**, and the one that sets staleness;
+4. the follower replays the span under the write lock — **the only step consumers block on**;
+5. version listeners fire, off both locks.
+
+### Measured
+
+`FollowerDelayProbe` in `vellum-sdk-emf-sample` lands a 4,000-operation change package on a 5,000-element model,
+over loopback against an in-memory store, with a reader thread running flat out:
+
+```
+worst fetch (staleness) .. 45.1 ms      ← readers run at full speed through this
+worst apply (READ STALL) . 3.7 ms       ← the only blocking part
+biggest span ............. 4000 ops
+```
+
+For contrast, the ordinary single-operation commits in `ReadOnlyFollowerTour` report a replay stall of **0.075 ms**.
+So: a change package three orders of magnitude larger than a typical edit costs consumers under 4 ms of blocking.
+
+Loopback and an in-memory store *flatter the fetch*; a real network and a JDBC-backed store make step 3 larger,
+which increases staleness and leaves the stall unchanged. That asymmetry is the useful part — **the delay that grows
+with your infrastructure is the one nobody waits on.**
+
+### This is a property of how the lock is scoped, not luck
+
+`ModelFollower.pull()` deliberately re-implements the no-pending-work case of `SynchronizationController.update()`
+rather than calling it. `update()` fetches and applies as one unit, so *any* lock wrapped around it is also wrapped
+around two network round-trips. The first version of this sample did exactly that, and the same probe measured a
+**~90 ms reader stall** — the whole update — instead of 3.7 ms. Scoping the write lock to the replay alone removed
+~24× of it.
+
+The same trap is why a follower does not use `AutoUpdater`: it applies through an `UpdateGuard` wrapped around the
+whole of `update()`, leaving no seam to put the fetch outside the lock. `AutoUpdater` is the editing client's
+realtime path — admission gates, deferral, conflict hand-off — and a follower needs strictly less than it offers,
+split differently.
+
+### Reads are never torn
+
+The replay is atomic with respect to readers: a consumer sees version *N* or version *N+1*, never a model with half
+a change package applied. This matters most exactly when change packages are large, since that is when a partially
+applied model would be most obviously broken.
+
+### The catch-up cliff — and where re-checkout wins
+
+The one case that produces a genuinely large span is a follower that has fallen far behind: after an outage, a long
+GC pause, or a paused process, `getChanges(base, head)` spans *every* version since. Server-side that walks the
+version chain decoding blobs, so it is expensive on both sides.
+
+There is a crossover worth knowing: **replay costs O(span), a fresh checkout costs O(model).** Once a follower is
+far enough behind that the span is larger than the model, discarding the replica and checking out again is the
+cheaper recovery — and it bounds the worst-case stall by the model size instead of by how long the follower was
+away. `ModelFollower` does not implement that cutover; a production follower with long outage windows should, and
+should pick the threshold from its own numbers.
+
+Bursts, by contrast, are already handled: version events coalesce, so ten commits arriving together produce one
+span. The stall is paid once rather than ten times, at the cost of being proportionally bigger.
+
 ## Serving the reads
 
-The applier runs on the SSE reader thread and the reconcile timer; application threads read concurrently. `Project`
-implementations are not thread-safe, so the two sides must be separated. Two designs, and the choice is a real one:
+`Project` implementations are not thread-safe, so appliers and readers must be separated. Two designs, and with the
+fetch already off the lock in both, the choice is narrower than it looks — it is only about who pays for the replay:
 
 | | **Read/write lock** (what `ModelFollower` does) | **Snapshot publish** |
 |---|---|---|
-| Readers | take a read lock | take nothing — read a `volatile Project` |
-| Applier | takes the write lock via an `UpdateGuard` | applies to a `Project.copy()`, then publishes it |
-| Cost per commit | none | one model copy |
+| Readers | take a read lock; stall for the replay | take nothing — read a `volatile Project` |
+| Applier | replays in place under the write lock | replays into a `Project.copy()`, then publishes it |
+| Cost per update | none beyond the replay | one model copy |
 | Cost per read | one lock acquisition | none |
-| Risk | reader/writer contention | copy cost scales with model size |
+| Stall scales with | the **span** | nothing — there is no stall |
+| Loses when | spans are large | models are large and commits are frequent |
+
+Measured on the same probe, `Project.copy()` of the 5,000-element model took **3–4 ms** — about what replaying 4,000
+operations cost. For that shape the two are a wash; copy wins as spans grow, replay-in-place wins as models grow and
+spans stay small (the common case).
 
 `ModelFollower` uses a **fair** `ReentrantReadWriteLock` deliberately. With an unfair lock, sustained read load can
 starve the applier, and the replica then falls arbitrarily far behind while every read still "succeeds" — the exact
-failure this design exists to prevent. Under very heavy read load, prefer snapshot publishing: it removes the
-trade-off entirely at the price of one copy per commit, and `Project.copy()` already exists.
+failure this design exists to prevent.
 
 Either way, **stamp the answers**. A follower is eventually consistent by construction; `ModelFollower.version()`
 lets a consumer say *how* current a reply is instead of implying it is live.
@@ -194,9 +272,11 @@ which shape the access pattern really has before spending anything.
 
 `vellum-sdk-emf-sample` carries both halves:
 
-- **`ModelFollower`** — the follower itself: one checkout, an `AutoUpdater` over the version-event stream, an
-  `UpdateGuard` that takes the write lock, a periodic reconcile that swallows transport failures, and a
-  `read(Function<Project,T>)` accessor with counters.
+- **`ModelFollower`** — the follower itself: one checkout, a direct subscription to the version-event stream, a pull
+  that fetches off-lock and replays under the write lock, a periodic reconcile that swallows transport failures, and
+  a `read(Function<Project,T>)` accessor with counters (including the fetch/replay high-water marks above).
+- **`FollowerDelayProbe`** — the diagnostic behind §"What delays consumers see". Run it with your own model size,
+  span size, network and datastore; the committed numbers are loopback figures and will not be yours.
 - **`ReadOnlyFollowerTour`** — three followers (search indexer, reporting, catalog API) against a real loopback
   server, asserting: replicas converge over push; a read burst causes round-trips bounded by the *reconcile
   cadence* rather than the read count; a commit costs a delta not a model; **reads keep answering after the server

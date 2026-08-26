@@ -228,6 +228,10 @@ public final class ReadOnlyFollowerTour {
                     + " (pushed " + totals.pushedUpdates() + ", reconciles " + totals.reconciles()
                     + ", failed while down " + totals.failedSyncs() + ") · version advances "
                     + totals.versionsAdvanced());
+            say("   worst delay a consumer could see — fetch " + totals.maxFetchMicros() / 1000.0 + " ms (staleness, "
+                    + "readers keep running) vs replay " + totals.maxApplyMicros() / 1000.0 + " ms (the read stall), "
+                    + "biggest span " + totals.largestSpanOps() + " op(s). The fetch is off the reader lock on "
+                    + "purpose — see docs/design/read-only-model-followers.md");
             say("=== follower tour complete ===");
 
             return new TourResult(converged, followers.size(), totals.readsServed(), totals.roundTrips(),
@@ -314,13 +318,26 @@ public final class ReadOnlyFollowerTour {
         return sum;
     }
 
+    /** Counters sum across replicas; the fetch/apply high-water marks are worst-of, not sums. */
     private static ModelFollower.Stats totals(List<ModelFollower> followers) {
         return new ModelFollower.Stats(
                 total(followers, ModelFollower.Stats::readsServed),
                 total(followers, ModelFollower.Stats::pushedUpdates),
                 total(followers, ModelFollower.Stats::reconciles),
                 total(followers, ModelFollower.Stats::versionsAdvanced),
-                total(followers, ModelFollower.Stats::failedSyncs));
+                total(followers, ModelFollower.Stats::failedSyncs),
+                worst(followers, ModelFollower.Stats::maxFetchMicros),
+                worst(followers, ModelFollower.Stats::maxApplyMicros),
+                worst(followers, ModelFollower.Stats::largestSpanOps));
+    }
+
+    private static long worst(List<ModelFollower> followers,
+                              java.util.function.ToLongFunction<ModelFollower.Stats> field) {
+        long max = 0;
+        for (ModelFollower follower : followers) {
+            max = Math.max(max, field.applyAsLong(follower.stats()));
+        }
+        return max;
     }
 
     // ---- the seeded catalog ---------------------------------------------------------------------------------------
