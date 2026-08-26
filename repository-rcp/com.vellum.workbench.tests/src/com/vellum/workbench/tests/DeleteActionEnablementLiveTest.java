@@ -1,6 +1,5 @@
 package com.vellum.workbench.tests;
 
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -24,10 +23,13 @@ import org.junit.Test;
 
 /**
  * Live verification, in the running workbench, that the Model Explorer's Delete actions are gated by node kind
- * (the NodeKindTester + modelNodeSelected/folderNodeSelected fix): a selected <b>model</b> has Delete Model enabled
- * and Delete Folder disabled, and a selected <b>folder</b> has the reverse. Provisions a local project carrying both a
- * model node ("Extended Library") and a folder node, then reads each context-menu item's live enablement per
- * selection. Requires a display ({@code xvfb-run}); skipped (not failed) if the workspace is not loaded.
+ * (the NodeKindTester + modelNodeSelected/folderNodeSelected fix): a selected <b>model</b> has Delete Model enabled,
+ * and a selected <b>folder</b> has Delete Folder enabled. Provisions a local project carrying both a model node
+ * ("Extended Library") and a folder node, then reads each context-menu item's live enablement per selection.
+ *
+ * <p>This covers <b>enablement</b> only. The mismatched action is no longer present-but-greyed on the other kind — the
+ * context menu is now scoped by node kind — so its <em>absence</em> is asserted by {@link ContextMenuScopingLiveTest}.
+ * Requires a display ({@code xvfb-run}); skipped (not failed) if the workspace is not loaded.
  */
 public class DeleteActionEnablementLiveTest extends WorkbenchBotTest {
 
@@ -57,16 +59,15 @@ public class DeleteActionEnablementLiveTest extends WorkbenchBotTest {
         assertNotNull("the model node appears in the Model Explorer", modelNode);
         assertNotNull("the folder node appears in the Model Explorer", folderNode);
 
-        // Model selected: Delete Model enabled, Delete Folder disabled.
+        // Model selected: Delete Model is offered and enabled. (Delete Folder is no longer merely disabled here — it
+        // is absent; that is ContextMenuScopingLiveTest's assertion, since the menu is now scoped by node kind.)
         modelNode.select();
         assertTrue("Delete Model is enabled on a model", modelNode.contextMenu(DELETE_MODEL).isEnabled());
-        assertFalse("Delete Folder is disabled on a model", modelNode.contextMenu(DELETE_FOLDER).isEnabled());
         SWTUtils.captureScreenshot("target/screenshots/delete-enablement-model-selected.png");
 
         // Folder selected: the reverse.
         folderNode.select();
         assertTrue("Delete Folder is enabled on a folder", folderNode.contextMenu(DELETE_FOLDER).isEnabled());
-        assertFalse("Delete Model is disabled on a folder", folderNode.contextMenu(DELETE_MODEL).isEnabled());
         SWTUtils.captureScreenshot("target/screenshots/delete-enablement-folder-selected.png");
     }
 

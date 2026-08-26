@@ -688,99 +688,183 @@
          <command
                commandId="com.vellum.workbench.ui.share"
                label="Share…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.commit"
                label="Commit…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.update"
                label="Update…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.sync"
                label="Sync…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.switchBranch"
                label="Switch Branch…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.makeLocal"
                label="Make Local (Detach from Server)…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <separator
                name="structure"
                visible="true"/>
          <command
                commandId="com.vellum.workbench.ui.newFolder"
                label="New Folder…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.containerNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.renameProject"
                label="Rename Project…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.rename"
                label="Rename"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.move"
                label="Move…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.structureNodeSelected"/>
+            </visibleWhen>
+         </command>
          <separator
                name="attachments"
                visible="true"/>
          <command
                commandId="com.vellum.workbench.ui.attach"
                label="Attach File…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.containerNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.openAttachment"
                label="Open Attachment"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.fileNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.replaceAttachment"
                label="Replace Attachment…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.fileNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.removeAttachment"
                label="Remove Attachment"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.fileNodeSelected"/>
+            </visibleWhen>
+         </command>
          <separator
                name="history"
                visible="true"/>
          <command
                commandId="com.vellum.workbench.ui.showElementHistory"
                label="Show Element History"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.versionedElementSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.showHistory"
                label="Show History"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.showPermissions"
                label="Permissions…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <separator
                name="destructive"
                visible="true"/>
          <command
                commandId="com.vellum.workbench.ui.revert"
                label="Revert Local Changes…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.deleteModel"
                label="Delete Model"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.modelNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.deleteFolder"
                label="Delete Folder"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.folderNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.ui.removeFromWorkspace"
                label="Remove from Workspace"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
       </menuContribution>
 
       <!-- Main toolbar: the daily-driver actions, grouped. Buttons stay enabled and guard at runtime (as the menus
@@ -1050,6 +1134,47 @@
                <and>
                   <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
                   <test property="com.vellum.workbench.ui.nodeKind" value="FOLDER"/>
+               </and>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A File (attachment) node — the missing third NodeKind. The attachment actions act on one of these and on
+           nothing else, so it is what gates their visibility. -->
+      <definition id="com.vellum.workbench.fileNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+                  <test property="com.vellum.workbench.ui.nodeKind" value="FILE"/>
+               </and>
+            </iterate>
+         </with>
+      </definition>
+      <!-- "A container you can put something into": a project root or a folder. New Folder / New Model / Attach File
+           all create a child, so they apply to exactly these two and not to a model or a file node. -->
+      <definition id="com.vellum.workbench.containerNodeSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <or>
+                  <instanceof value="com.humanfactor.emf.repository.clientkit.ProjectSpaceView"/>
+                  <and>
+                     <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+                     <test property="com.vellum.workbench.ui.nodeKind" value="FOLDER"/>
+                  </and>
+               </or>
+            </iterate>
+         </with>
+      </definition>
+      <!-- A node that carries its own version history: a model or a file, but not a folder (a pure grouping node). -->
+      <definition id="com.vellum.workbench.versionedElementSelected">
+         <with variable="selection">
+            <iterate ifEmpty="false">
+               <and>
+                  <instanceof value="com.vellum.workbench.ui.providers.StructuredEntry"/>
+                  <or>
+                     <test property="com.vellum.workbench.ui.nodeKind" value="MODEL"/>
+                     <test property="com.vellum.workbench.ui.nodeKind" value="FILE"/>
+                  </or>
                </and>
             </iterate>
          </with>

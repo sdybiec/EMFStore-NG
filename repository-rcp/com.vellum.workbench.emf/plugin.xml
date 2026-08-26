@@ -115,15 +115,27 @@
          <command
                commandId="com.vellum.workbench.emf.newModel"
                label="New Model…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.containerNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.emf.openModel"
                label="Open Model"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.modelNodeSelected"/>
+            </visibleWhen>
+         </command>
          <command
                commandId="com.vellum.workbench.emf.exportModel"
                label="Export Model…"
-               style="push"/>
+               style="push">
+            <visibleWhen checkEnabled="false">
+               <reference definitionId="com.vellum.workbench.projectNodeSelected"/>
+            </visibleWhen>
+         </command>
       </menuContribution>
       <!-- The EMF onboarding actions live on the File menu (drill-down vellum-rcp-scaffolding-and-shell.md §5.1),
            on the named groups VellumActionBarAdvisor.createFileMenu declares. Placement follows the boundary rule

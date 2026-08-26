@@ -246,6 +246,20 @@ class ModelExplorerView extends ViewPart:                        // com.vellum.w
 - **Content pulls straight from `DirectoryFacade.list/tree`** (`DirNode{id,name,kind,path}`) — no shadow tree.
 - The context menu is a **stable extension surface**: M4 adds Share/Checkout, M5 Commit/Update, M8 Permissions,
   M9 Attach — none of them edit the view.
+- **The context menu is scoped to the selected node kind.** Every contribution to
+  `popup:com.vellum.workbench.ui.modelExplorer` carries a `visibleWhen`, so a project, a folder, a model and a file
+  each offer only the actions that could apply to them — rather than one flat menu of everything with most entries
+  greyed out. The gating definitions are `projectNodeSelected`, `folderNodeSelected`, `modelNodeSelected`,
+  `fileNodeSelected`, `structureNodeSelected` (any node inside a project), `containerNodeSelected` (a project root or
+  folder — anything you can create a child in) and `versionedElementSelected` (a model or file, which have their own
+  history).
+- **`visibleWhen` is structural; `enabledWhen` is transient.** Visibility answers *"could this ever apply to this
+  object?"* and is decided by node kind alone. Enablement answers *"is it possible right now?"* and keeps the
+  conditions that come and go — notably `isConnected`. The split is deliberate: hiding actions while offline would
+  make the menu change shape as the connection flaps, which is worse than a disabled entry. So **Commit stays
+  visible-but-disabled** on a disconnected project, while **Delete Folder is simply absent** from a model.
+  `ContextMenuScopingLiveTest` pins all three menus in the running workbench; `DeleteActionEnablementLiveTest` covers
+  the enablement half.
 
 ## 8. M1 — persistence & lifecycle
 
