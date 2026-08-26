@@ -237,6 +237,32 @@ describe("WorkspaceHost — async stores around the session", () => {
     expect(host.baseVersion()).toBe("v0");
   });
 
+  it("pendingCommit surfaces the in-flight token; clearStuckCommit drops it but keeps the edits", async () => {
+    const store = new MemoryWorkspaceStore();
+    const log = new MemoryPendingLogStore();
+    const { host, endpoint } = makeHost(store, log, new FakeEndpoint(), tokenSequence());
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "a" }]);
+
+    expect(host.pendingCommit()).toBeNull(); // no token minted yet
+    endpoint.failNext = 1;
+    await expect(host.commit("m")).rejects.toThrow("stale base"); // mints + persists tok-1, kept on rejection
+
+    expect(host.pendingCommit()).toEqual({ token: "tok-1", baseVersion: "v0", pendingOperations: 1 });
+    expect(log.readHeader()?.commitToken).toBe("tok-1");
+
+    // clear the stuck token — the pending edits survive, unlike revert
+    expect(await host.clearStuckCommit()).toBe(true);
+    expect(host.pendingCommit()).toBeNull();
+    expect(log.readHeader()?.commitToken).toBeNull();
+    expect(host.hasPending()).toBe(true); // edits kept
+    expect(await host.clearStuckCommit()).toBe(false); // nothing to clear now
+
+    // the next commit mints a FRESH token (tok-2), not the cleared tok-1
+    await host.commit("m2");
+    expect(endpoint.keys).toEqual(["tok-1", "tok-2"]);
+  });
+
   it("usage reports pending op count/bytes and the snapshot size", async () => {
     const { host, log } = makeHost();
     await host.open({ elements: ["seed"] }, "v0");

@@ -1,7 +1,7 @@
 import type { WorkspaceRegistry, WorkspaceEntry } from "../workspace/registry.js";
 import type { WorkspaceStore } from "../workspace/store.js";
 import type { WorkspaceFacade } from "../runtime/facade.js";
-import type { WorkspaceUsage } from "../runtime/workspace-host.js";
+import type { WorkspaceUsage, CommitStatus } from "../runtime/workspace-host.js";
 import { type StorageReport, forgetAllWorkspaces, resetWorkspaces, workspaceUsage } from "../runtime/facade.js";
 import { SettingsStore } from "../workspace/settings.js";
 import { ConflictPolicyStore } from "../workspace/conflict-policy.js";
@@ -91,6 +91,19 @@ export class WorkspaceAdmin {
   /** The per-workspace accounting for one project (pending ops/bytes + snapshot size). */
   async usageOf(projectId: string): Promise<WorkspaceUsage> {
     return (await this.facade(projectId)).usage();
+  }
+
+  /** The in-flight (unconfirmed) commit state for a project, or null when none is outstanding (ADR 0016 FO-3). */
+  async pendingCommit(projectId: string): Promise<CommitStatus | null> {
+    return (await this.facade(projectId)).pendingCommit();
+  }
+
+  /**
+   * Clears a project's **stuck** in-flight commit token, keeping its pending edits — the manual "recover stuck sync"
+   * lever, mirroring the Java kit. Hazardous (see {@link WorkspaceFacade.clearStuckCommit}); returns whether one cleared.
+   */
+  async clearStuckCommit(projectId: string): Promise<boolean> {
+    return (await this.facade(projectId)).clearStuckCommit();
   }
 
   // ---- Reset (safety-tiered) -----------------------------------------------------------------------------------------

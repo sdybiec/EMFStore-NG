@@ -51,7 +51,7 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 | Adopt a restored session id | via `CredentialStore` + `UserSession` | `VellumClient.useSession()` | ✅ |
 | Credential / session **persistence** | `CredentialStore` (`store`/`load`/`delete` username+secret; `EncryptedFile` / `InMemory` / `Keychain`) | `SessionStore` (session id only; `Memory` / `WebStorage`; `rememberSession` / `restoreSession`) | ◐ **intentional divergence** — browser threat model persists the *token*, never the password; off by default |
 | Connectivity signal | `ConnectivityMonitor` (`checkNow` / `startHeartbeat` / `reportFailure`) | `ConnectivityMonitor` (`checkNow` / `observe` / `bindNavigatorConnectivity`) | ✅ |
-| Commit-token introspection / stuck-commit recovery | `ProjectSpace.commitToken()` / `clearCommitToken()` / `currentCommitToken()` | private on `WorkspaceHost`; no public peek/clear | ⬜ web gap ([FO-3](#follow-ons)) |
+| Commit-token introspection / stuck-commit recovery | `ProjectSpace.commitToken()` / `clearCommitToken()` / `currentCommitToken()` | `WorkspaceFacade.pendingCommit()` → `CommitStatus` / `clearStuckCommit()` (`WorkspaceAdmin.pendingCommit` / `clearStuckCommit`) | ✅ |
 
 ## Config
 
@@ -70,7 +70,7 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 
 ## Follow-ons
 
-The open items — each a tracked asymmetry, not an accident:
+**All follow-ons are now closed — the two surfaces are at full parity.** The record is kept below.
 
 - ~~**FO-0 — the unifying `WorkspaceAdmin` object.**~~ **Done, both kits.** Web: `WorkspaceAdmin`
   (`vellum-client-web/src/admin/workspace-admin.ts`) over the registry, store, a per-project `facadeFor` resolver, and
@@ -83,9 +83,9 @@ The open items — each a tracked asymmetry, not an accident:
   `WorkspaceAdmin.usage()` → `WorkspaceStorageReport` (per-project rows + `BlobService.cacheBytes()`).
 - ~~**FO-2 — Java whole-store reset / forget-all.**~~ **Done** — `WorkspaceView.forgetAll()` and `WorkspaceView.reset()`
   (forget all + drop servers), composed by `WorkspaceAdmin.reset()`.
-- **FO-3 — web commit-token introspection.** *(Open — the last asymmetry.)* Expose a read-only `pendingCommit()` and a
-  guarded `clearStuckCommit()` on the web side to mirror Java's `commitToken()` / `clearCommitToken()`, so an app can
-  build a "recover stuck sync" affordance.
+- ~~**FO-3 — web commit-token introspection.**~~ **Done** — `WorkspaceHost.pendingCommit()` → `CommitStatus` and the
+  guarded `WorkspaceHost.clearStuckCommit()` (keeps pending edits, mints a fresh token next commit), surfaced through
+  `WorkspaceFacade` and `WorkspaceAdmin`, mirroring Java's `commitToken()` / `clearCommitToken()`.
 
 ## Deliberate divergences (keep, do not "fix")
 

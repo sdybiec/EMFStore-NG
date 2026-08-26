@@ -235,6 +235,8 @@ const result = await ws.sync("offline edit"); // update-then-commit; result.phas
 | `dir` | `() => Promise<WorkspaceDirectory>` | Fetch the working project once and wrap it in a read-only element-graph navigator. |
 | `project` / `pending` / `baseVersion` / `hasPending` | reads | The working state, the uncommitted ops, the anchor version, and the dirty flag. |
 | `usage` | `() => Promise<WorkspaceUsage>` | Local-storage accounting for this workspace (ADR 0016): pending-op count + byte footprint and the snapshot size. A read — no write lock — cheap to poll for a "N unsynced edits, M KB local" indicator. |
+| `pendingCommit` | `() => Promise<CommitStatus \| null>` | The in-flight (unconfirmed) commit's exactly-once state — its idempotency token, base version, and op count — or null when none is outstanding (ADR 0016 FO-3; mirrors Java's `commitToken()`). A read. |
+| `clearStuckCommit` | `() => Promise<boolean>` | Clears a **stuck** in-flight commit token, keeping the pending edits (mirrors `clearCommitToken()`). **Hazardous** — the next commit mints a fresh token, so only use it after confirming the original commit did not land; `commitWithRebase` is the safe recovery. |
 
 The engine runs the *same* server-validated merge/protocol code the desktop runs (parity guaranteed by construction,
 gated by the merge-algebra fixture suite, and exercised in real Chromium against a live server). It persists through the

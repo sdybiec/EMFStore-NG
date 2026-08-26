@@ -196,6 +196,15 @@ describe("WorkspaceFacade", () => {
       expect(rpc.calls).toEqual([{ method: "revert", args: [] }]);
     });
 
+    it("pendingCommit and clearStuckCommit delegate to the engine verbs", async () => {
+      const status = { token: "tok-1", baseVersion: "v0", pendingOperations: 1 };
+      const rpc = new FakeRpc({ pendingCommit: status, clearStuckCommit: true });
+      const ws = new WorkspaceFacade(rpc);
+      expect(await ws.pendingCommit()).toEqual(status);
+      expect(await ws.clearStuckCommit()).toBe(true);
+      expect(rpc.calls.map((c) => c.method)).toEqual(["pendingCommit", "clearStuckCommit"]);
+    });
+
     it("forget is worker-only without a context (unchanged behaviour)", async () => {
       const rpc = new FakeRpc({ forget: undefined });
       await new WorkspaceFacade(rpc).forget();

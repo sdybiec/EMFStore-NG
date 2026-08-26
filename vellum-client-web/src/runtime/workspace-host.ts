@@ -99,6 +99,20 @@ export interface WorkspaceUsage {
   hasPending: boolean;
 }
 
+/**
+ * The in-flight (unconfirmed) commit's exactly-once state ({@link WorkspaceHost.pendingCommit}, ADR 0016 FO-3) — the
+ * web counterpart to the Java kit's `ProjectSpace.commitToken()`. Present only while a durable idempotency token is in
+ * flight (a commit attempt has minted one but not yet confirmed).
+ */
+export interface CommitStatus {
+  /** The durable idempotency token (spec §14.3) of the in-flight batch. */
+  token: string;
+  /** The base version the batch is anchored at. */
+  baseVersion: string;
+  /** The uncommitted operation count in the batch. */
+  pendingOperations: number;
+}
+
 /** The result of an {@link WorkspaceHost.commit}. */
 export type CommitOutcome =
   | { status: "NOTHING_TO_COMMIT"; version: string }
@@ -442,6 +456,38 @@ export class WorkspaceHost {
     };
   }
 
+  /**
+   * The in-flight commit's exactly-once state (`WorkspaceAdmin.pendingCommit`, ADR 0016 FO-3), or null when no commit
+   * is in flight. A **read** — surfaces whether a durable idempotency token is outstanding (a commit attempt whose
+   * outcome is unconfirmed), so an app can offer a "recover stuck sync" affordance. The web counterpart to Java's
+   * `ProjectSpace.commitToken()`.
+   */
+  pendingCommit(): CommitStatus | null {
+    const session = this.require();
+    if (this.commitToken === null) return null;
+    return {
+      token: this.commitToken,
+      baseVersion: session.baseVersion(),
+      pendingOperations: (JSON.parse(session.pending()) as unknown[]).length,
+    };
+  }
+
+  /**
+   * Clears a **stuck** in-flight commit token (`WorkspaceAdmin.clearStuckCommit`, ADR 0016 FO-3), keeping the pending
+   * edits — the manual escape hatch mirroring Java's `ProjectSpace.clearCommitToken()`. Returns whether a token was
+   * cleared. **Hazardous:** the next commit mints a *fresh* token, so if the original commit actually landed
+   * server-side (only its ack was lost), re-committing double-applies. Use it only after confirming the commit did
+   * **not** land; the safe recovery is {@link commitWithRebase}, which reuses the token to de-duplicate. Unlike
+   * {@link revert}, it does not discard the pending edits.
+   */
+  async clearStuckCommit(): Promise<boolean> {
+    const session = this.require();
+    if (this.commitToken === null) return false;
+    this.commitToken = null;
+    this.deps.pendingLog.writeHeader(this.header(session.baseVersion())); // durable: the token is gone before any retry
+    return true;
+  }
+
   /** Flushes the base-state snapshot and rewrites the pending log to the session's current pending edits. */
   private async flush(baseVersion: string): Promise<void> {
     const session = this.require();
@@ -464,7 +510,7 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "forget"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "clearStuckCommit", "forget"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
@@ -497,5 +543,7 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     baseVersion: (): string => host.baseVersion(),
     hasPending: (): boolean => host.hasPending(),
     usage: (): Promise<WorkspaceUsage> => host.usage(),
+    pendingCommit: (): CommitStatus | null => host.pendingCommit(),
+    clearStuckCommit: (): Promise<boolean> => host.clearStuckCommit(),
   };
 }

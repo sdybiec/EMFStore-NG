@@ -90,6 +90,7 @@ export type {
   CommitOutcome,
   CommitRebaseOutcome,
   WorkspaceUsage,
+  CommitStatus,
 } from "./runtime/workspace-host.js";
 export {
   bootMergeCoreWorker,

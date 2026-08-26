@@ -1,4 +1,4 @@
-import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome, WorkspaceUsage } from "./workspace-host.js";
+import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome, WorkspaceUsage, CommitStatus } from "./workspace-host.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
 import type { WorkspaceRegistry } from "../workspace/registry.js";
 import type { WorkspaceStore } from "../workspace/store.js";
@@ -224,6 +224,24 @@ export class WorkspaceFacade {
    */
   usage(): Promise<WorkspaceUsage> {
     return this.rpc.call<WorkspaceUsage>("usage");
+  }
+
+  /**
+   * The in-flight (unconfirmed) commit's exactly-once state, or null when none is outstanding
+   * (`WorkspaceAdmin.pendingCommit`, ADR 0016 FO-3) — the web mirror of Java's `commitToken()`. A read; surfaces a
+   * "recover stuck sync" affordance.
+   */
+  pendingCommit(): Promise<CommitStatus | null> {
+    return this.rpc.call<CommitStatus | null>("pendingCommit");
+  }
+
+  /**
+   * Clears a **stuck** in-flight commit token, keeping the pending edits (`WorkspaceAdmin.clearStuckCommit`, mirrors
+   * Java's `clearCommitToken()`). Returns whether one was cleared. **Hazardous** — the next commit mints a fresh token,
+   * so only use it after confirming the original commit did not land; {@link commitWithRebase} is the safe recovery.
+   */
+  clearStuckCommit(): Promise<boolean> {
+    return this.rpc.call<boolean>("clearStuckCommit");
   }
 }
 

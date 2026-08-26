@@ -14,8 +14,10 @@
   **web `WorkspaceAdmin`** (`src/admin/workspace-admin.ts`), and the **Java arc** — `WorkspaceView.usage()` /
   `WorkspaceStorageReport` (FO-1), `WorkspaceView.forgetAll()` / `reset()` (FO-2), and the **Java `WorkspaceAdmin`**
   (`repository-clientkit/.../WorkspaceAdmin.java`) aggregator (FO-0). Both kits now expose the single named facade over
-  the same surface. Only FO-3 (web commit-token introspection) remains; the [checklist](../design/workspace-admin-parity.md)
-  tracks it.
+  the same surface. FO-3 (web commit-token introspection — `WorkspaceHost.pendingCommit()` / `clearStuckCommit()`,
+  through the facade and admin) is now built too, so **every parity-checklist row is green** — the two kits are at full
+  parity. The [checklist](../design/workspace-admin-parity.md) records the deliberate divergences that remain by design
+  (browser credential threat model; footprint metric).
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),

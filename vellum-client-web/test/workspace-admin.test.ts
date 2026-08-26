@@ -34,6 +34,8 @@ async function setup() {
         forget: undefined,
         hasPending: projectId === "alpha", // alpha is dirty
         usage: { projectId, baseVersion: "v1", pendingOps: 2, pendingBytes: 20, snapshotBytes: 3, hasPending: true },
+        pendingCommit: projectId === "alpha" ? { token: "tok-1", baseVersion: "v1", pendingOperations: 2 } : null,
+        clearStuckCommit: projectId === "alpha",
       });
       rpcs.set(projectId, rpc);
     }
@@ -73,6 +75,14 @@ describe("WorkspaceAdmin", () => {
     const { store, registry, facadeFor, rpcs } = await setup();
     await workspaceAdmin({ registry, store, facadeFor }).revert("alpha");
     expect(rpcs.get("alpha")!.calls.map((c) => c.method)).toContain("revert");
+  });
+
+  it("surfaces and clears an in-flight commit (FO-3)", async () => {
+    const { store, registry, facadeFor } = await setup();
+    const admin = workspaceAdmin({ registry, store, facadeFor });
+    expect(await admin.pendingCommit("alpha")).toEqual({ token: "tok-1", baseVersion: "v1", pendingOperations: 2 });
+    expect(await admin.pendingCommit("beta")).toBeNull();
+    expect(await admin.clearStuckCommit("alpha")).toBe(true);
   });
 
   it("forget is atomic — worker forget plus the registry entry", async () => {
