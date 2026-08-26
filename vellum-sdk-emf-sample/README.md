@@ -81,6 +81,41 @@ The `BookCategory` enum, the `Library.people` **feature map**, and `unsettable`/
 still pins the finer map fidelity (e.g. the feature-map *ordering* and unset-state preservation) that a live single edit
 does not cover.
 
+## A second sample: read-only model followers
+
+`ReadOnlyFollowerTour` is a separate, independently runnable demonstration of a different question — **how an
+application serves high-volume, near-realtime reads of a Vellum-hosted model** without polling the repository and
+without the CQRS projection. It is the code companion to
+[`docs/design/read-only-model-followers.md`](../docs/design/read-only-model-followers.md).
+
+```sh
+mvn -q -pl vellum-sdk-emf-sample -am exec:java -Dexec.mainClass=com.humanfactor.emf.repository.sample.extlibrary.ReadOnlyFollowerTour
+```
+
+`ModelFollower` is the reusable piece: **check out once, then tail the deltas forever.** It attaches an `AutoUpdater`
+to the project's version-event stream, applies each commit's operations under an `UpdateGuard` that takes a write
+lock, runs a periodic reconcile as the safety net, and exposes `read(Function<Project,T>)` for the application's own
+read traffic. It installs **no change recorder**, so its `ProjectSpace` never has pending work and every update is a
+pure fast-forward — a follower can never conflict. It is metamodel-neutral; the Extended Library is just the model
+the tour happens to replicate.
+
+The tour attaches three followers (a search indexer, a reporting service, a catalog API) against a real loopback
+server and asserts, in order:
+
+1. **Cold start is once** — three checkouts, and no follower ever checks out again.
+2. **Push converges the replicas** — the curator commits and every follower reads the new value.
+3. **Reads are local** — a 20,000-read burst causes round-trips bounded by the *reconcile cadence*, not the read
+   count.
+4. **The delta is a delta** — the change span that carried the edit is compared against the model's element count.
+5. **Reads survive a repository outage** — the server is stopped outright; reads keep answering from the last good
+   version and the version stamp freezes. Stale, never wrong, and visibly so.
+6. **The replica self-heals** — the server returns, the curator commits again, and the followers catch up unaided.
+   The transcript reports which channel got there first (in practice the reconcile poll beats the SSE reconnect
+   backoff — which is exactly why pull stays authoritative).
+
+`ReadOnlyFollowerTourTest` runs it under `mvn test`. A representative run serves **25,209 reads against 8 server
+round-trips**; that ratio, not the timing, is the structural property the test asserts.
+
 ## The one seam to get right
 
 The façade is metamodel-agnostic; EMF layers onto the `ProjectSpace` it hands back. When `update()` applies an incoming

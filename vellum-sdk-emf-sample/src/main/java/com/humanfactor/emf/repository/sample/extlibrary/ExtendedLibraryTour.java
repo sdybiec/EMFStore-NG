@@ -812,7 +812,8 @@ public final class ExtendedLibraryTour {
         System.out.println(line);
     }
 
-    private static URI ecoreUri() {
+    /** Package-private so {@link ReadOnlyFollowerTour} can load the same metamodel without duplicating this. */
+    static URI ecoreUri() {
         try {
             var url = ExtendedLibraryTour.class.getResource(ECORE);
             if (url == null) {

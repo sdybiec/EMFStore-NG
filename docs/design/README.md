@@ -182,6 +182,11 @@ same six-point structural contract (identity, type, features, containment, order
 
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
   version-event delivery (the fan-out behind auto-update).
+- **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a
+  model without the CQRS projection: check out once and tail the deltas. The cost model, the per-node follower
+  ceilings (a thread *and* a shedder permit per open event stream), the lock-vs-snapshot choice for serving reads,
+  and why pull staying authoritative is what makes a dropped stream a non-event. Runnable companion:
+  `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`.
 - **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
   presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
   "also here" co-editing decoration.

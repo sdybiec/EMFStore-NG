@@ -21,6 +21,11 @@
     in-process server so it is self-contained "clone and run"; that server dependency is a property of this *sample*
     only — a real Vellum client never depends on repository-server (ADR 0001).</description>
 
+  <properties>
+    <!-- The default sample `mvn exec:java` runs; override with -Dexec.mainClass to run the other one. -->
+    <exec.mainClass>com.humanfactor.emf.repository.sample.extlibrary.ExtendedLibraryTour</exec.mainClass>
+  </properties>
+
   <dependencies>
     <!-- The EMF binding aggregate: brings the neutral SDK spine (repository-core/client/clientkit) plus the EMF
          layer (EmfModelMapper, the change recorders, EmfProject) and EMF Ecore transitively. -->
@@ -83,7 +88,9 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.1.0</version>
         <configuration>
-          <mainClass>com.humanfactor.emf.repository.sample.extlibrary.ExtendedLibraryTour</mainClass>
+          <!-- Indirected through a property so a second sample can be run without editing the POM:
+               mvn exec:java -Dexec.mainClass=...ReadOnlyFollowerTour  (a literal here would win over -D). -->
+          <mainClass>${exec.mainClass}</mainClass>
         </configuration>
       </plugin>
     </plugins>
