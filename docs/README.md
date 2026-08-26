@@ -115,6 +115,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | Doc | What it covers |
 |---|---|
 | [design/README.md](design/README.md) | All design notes — package structure, client tiers, conflict detection, pub/sub, CQRS projection, migration story |
+| [published/README.md](published/README.md) | Standalone HTML documents authored for an audience — the technical whitepaper, its executive summary, and the failure-impact matrix. HTML is the source of record here (no Markdown behind them) |
 | [adr/README.md](adr/README.md) | Architecture Decision Records — crossroads decisions and why one road was taken |
 | [diagrams/README.md](diagrams/README.md) | Every rendered diagram with its source `.mmd` and the spec section it appears in |
 | [adr/0015](adr/0015-vellum-in-the-browser-offline-first-spas.md) · [`vellum-client-web`](../vellum-client-web) | The offline-first **browser tier**: the J2CL-transpiled merge engine in a Web Worker, the framework adapters, the desktop host, and the example SPA |

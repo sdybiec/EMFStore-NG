@@ -1,0 +1,912 @@
+<title>Inside Vellum</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@400;600;700&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+
+<style>
+  :root{
+    --paper:#FBFBF9;
+    --paper-2:#F2F3F1;
+    --ink:#12171C;
+    --ink-2:#4A555F;
+    --ink-3:#6D7880;
+    --rule:#DCDFDC;
+    --rule-2:#C7CBC7;
+    --accent:#0F5B63;
+    --accent-2:#0B4148;
+    --accent-soft:#E2EDED;
+    --caution:#8A5A16;
+    --caution-soft:#F6EEE0;
+    --good:#2F6D4F;
+    --serif:"Spectral",Georgia,"Times New Roman",serif;
+    --sans:"Source Sans 3","Helvetica Neue",Arial,sans-serif;
+    --mono:"IBM Plex Mono","SF Mono",Menlo,Consolas,monospace;
+    --measure:68ch;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#12171A;
+      --paper-2:#1B2226;
+      --ink:#E8EBE9;
+      --ink-2:#AFB9BD;
+      --ink-3:#859298;
+      --rule:#2A3339;
+      --rule-2:#3A464D;
+      --accent:#5FBFC6;
+      --accent-2:#8FD8DD;
+      --accent-soft:#173235;
+      --caution:#D6A45C;
+      --caution-soft:#2C2415;
+      --good:#6FBF95;
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#12171A;
+    --paper-2:#1B2226;
+    --ink:#E8EBE9;
+    --ink-2:#AFB9BD;
+    --ink-3:#859298;
+    --rule:#2A3339;
+    --rule-2:#3A464D;
+    --accent:#5FBFC6;
+    --accent-2:#8FD8DD;
+    --accent-soft:#173235;
+    --caution:#D6A45C;
+    --caution-soft:#2C2415;
+    --good:#6FBF95;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:17px;
+    line-height:1.65;
+    margin:0;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{display:grid;grid-template-columns:1fr;gap:0}
+  @media (min-width:1100px){
+    .wrap{grid-template-columns:238px minmax(0,1fr);max-width:1180px;margin:0 auto;gap:3rem}
+  }
+
+  /* ---- nav rail ---- */
+  nav.toc{display:none}
+  @media (min-width:1100px){
+    nav.toc{
+      display:block;position:sticky;top:0;align-self:start;
+      max-height:100vh;overflow-y:auto;padding:3.5rem 0 3rem;
+      border-right:1px solid var(--rule);
+    }
+    nav.toc .toc-label{
+      font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;
+      color:var(--ink-3);margin:0 1.5rem .9rem 0;
+    }
+    nav.toc ol{list-style:none;margin:0;padding:0;counter-reset:toc}
+    nav.toc li{counter-increment:toc;margin:0 0 .1rem}
+    nav.toc a{
+      display:flex;gap:.6rem;padding:.3rem 1.4rem .3rem 0;
+      font-size:.83rem;line-height:1.35;color:var(--ink-2);text-decoration:none;
+      border-left:2px solid transparent;padding-left:.75rem;margin-left:-.75rem;
+    }
+    nav.toc a::before{
+      content:counter(toc);font-family:var(--mono);font-size:.7rem;color:var(--ink-3);
+      flex:0 0 1.1rem;padding-top:.12rem;
+    }
+    nav.toc a:hover{color:var(--accent);border-left-color:var(--accent)}
+    nav.toc .apx a::before{content:"—"}
+  }
+
+  main{padding:3.5rem 1.5rem 6rem;min-width:0}
+  @media (min-width:1100px){main{padding:3.5rem 0 8rem}}
+
+  /* ---- masthead ---- */
+  .masthead{border-bottom:2px solid var(--ink);padding-bottom:1.6rem;margin-bottom:2.5rem}
+  .eyebrow{
+    font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--accent);margin:0 0 1rem;
+  }
+  h1{
+    font-family:var(--serif);font-weight:700;font-size:clamp(2.6rem,6vw,4rem);
+    line-height:1.02;letter-spacing:-.022em;margin:0 0 .7rem;text-wrap:balance;
+  }
+  .deck{
+    font-family:var(--serif);font-size:clamp(1.08rem,2.2vw,1.3rem);line-height:1.5;
+    color:var(--ink-2);margin:0;max-width:56ch;
+  }
+  .masthead-meta{
+    display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin-top:1.5rem;
+    font-family:var(--mono);font-size:.72rem;color:var(--ink-3);
+  }
+
+  /* ---- typography ---- */
+  h2{
+    font-family:var(--serif);font-weight:600;font-size:1.72rem;line-height:1.2;
+    letter-spacing:-.012em;margin:3.4rem 0 .3rem;text-wrap:balance;
+    padding-top:1.6rem;border-top:1px solid var(--rule);
+  }
+  h2 .num{
+    display:block;font-family:var(--mono);font-size:.7rem;font-weight:400;letter-spacing:.14em;
+    color:var(--accent);margin-bottom:.55rem;
+  }
+  h3{
+    font-family:var(--sans);font-weight:600;font-size:1.03rem;line-height:1.35;
+    letter-spacing:.005em;margin:2.1rem 0 .5rem;color:var(--ink);
+  }
+  h4{
+    font-family:var(--mono);font-weight:600;font-size:.74rem;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--ink-3);margin:1.7rem 0 .5rem;
+  }
+  p{margin:0 0 1.05rem;max-width:var(--measure)}
+  ul,ol{max-width:var(--measure);padding-left:1.15rem;margin:0 0 1.05rem}
+  li{margin-bottom:.42rem}
+  a{color:var(--accent);text-underline-offset:2px}
+  strong{font-weight:600;color:var(--ink)}
+  em{font-style:italic}
+  code{
+    font-family:var(--mono);font-size:.845em;background:var(--paper-2);
+    padding:.1em .35em;border-radius:3px;color:var(--ink);
+  }
+  .lede{font-size:1.06rem;color:var(--ink-2)}
+  .lede strong{color:var(--ink)}
+
+  /* ---- callouts ---- */
+  .note{
+    max-width:var(--measure);margin:1.5rem 0;padding:1rem 1.15rem;
+    background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:0 4px 4px 0;
+  }
+  .note p{margin:0}
+  .note p + p{margin-top:.7rem}
+  .note .tag{
+    display:block;font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--accent);margin-bottom:.5rem;
+  }
+  .caution{background:var(--caution-soft);border-left-color:var(--caution)}
+  .caution .tag{color:var(--caution)}
+
+  /* ---- tables ---- */
+  .tw{overflow-x:auto;margin:1.4rem 0 1.6rem;max-width:100%}
+  table{border-collapse:collapse;font-size:.87rem;width:100%;min-width:520px}
+  th{
+    text-align:left;font-family:var(--mono);font-size:.66rem;letter-spacing:.09em;
+    text-transform:uppercase;color:var(--ink-3);font-weight:400;
+    padding:0 .9rem .55rem 0;border-bottom:1px solid var(--rule-2);vertical-align:bottom;
+  }
+  td{padding:.6rem .9rem .6rem 0;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.5}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:.82em;background:none;padding:0;color:var(--ink-2)}
+  .num-col{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .pill{
+    display:inline-block;font-family:var(--mono);font-size:.66rem;letter-spacing:.05em;
+    padding:.13em .5em;border-radius:3px;white-space:nowrap;
+  }
+  .p-solid{background:var(--accent-soft);color:var(--accent)}
+  .p-hold{background:var(--caution-soft);color:var(--caution)}
+
+  /* ---- layer diagram ---- */
+  .stack{max-width:var(--measure);margin:1.6rem 0 1.8rem;display:flex;flex-direction:column;gap:5px}
+  .layer{
+    border:1px solid var(--rule-2);border-radius:4px;padding:.7rem .9rem;background:var(--paper-2);
+  }
+  .layer .lname{
+    font-family:var(--mono);font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--accent);display:block;margin-bottom:.24rem;
+  }
+  .layer .lbody{font-size:.87rem;color:var(--ink-2);line-height:1.45}
+  .layer.core{border-color:var(--accent);border-width:1.5px;background:var(--accent-soft)}
+  .layer.core .lbody{color:var(--ink)}
+  .seam{
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.09em;color:var(--ink-3);
+    text-align:center;padding:.1rem 0;
+  }
+
+  /* ---- path figure ---- */
+  figure.fig{margin:1.8rem 0 2rem;max-width:100%}
+  figure.fig svg{width:100%;height:auto;display:block}
+  figure.fig figcaption{
+    font-size:.82rem;color:var(--ink-3);line-height:1.5;margin-top:.7rem;max-width:var(--measure);
+  }
+  .dg-box{fill:var(--paper-2);stroke:var(--rule-2);stroke-width:1}
+  .dg-box-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+  .dg-panel{fill:none;stroke:var(--rule);stroke-width:1;stroke-dasharray:3 3}
+  .dg-h{font-family:var(--sans);font-size:12.5px;font-weight:600;fill:var(--ink)}
+  .dg-s{font-family:var(--sans);font-size:10.5px;fill:var(--ink-2)}
+  .dg-lab{font-family:var(--mono);font-size:9.5px;letter-spacing:.11em;fill:var(--accent);text-transform:uppercase}
+  .dg-note{font-family:var(--sans);font-size:10.5px;fill:var(--ink-3);font-style:italic}
+  .dg-arr{stroke:var(--ink-3);stroke-width:1.3;fill:none}
+  .dg-mk{fill:var(--ink-3)}
+  .dg-rule{stroke:var(--rule);stroke-width:1}
+
+  .kicker{
+    font-family:var(--serif);font-size:1.22rem;line-height:1.45;color:var(--ink);
+    border-left:3px solid var(--accent);padding-left:1.1rem;margin:1.8rem 0;max-width:58ch;
+    font-style:italic;
+  }
+
+  footer{
+    margin-top:4rem;padding-top:1.5rem;border-top:1px solid var(--rule);
+    font-family:var(--mono);font-size:.72rem;color:var(--ink-3);max-width:var(--measure);
+  }
+  footer p{max-width:none;margin-bottom:.5rem}
+
+  @media (prefers-reduced-motion:no-preference){
+    html{scroll-behavior:smooth}
+  }
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <p class="toc-label">Contents</p>
+  <ol>
+    <li><a href="#s1">Summary</a></li>
+    <li><a href="#s2">Why models break file VCS</a></li>
+    <li><a href="#s3">Design principles</a></li>
+    <li><a href="#s4">The model layer</a></li>
+    <li><a href="#s5">Architecture &amp; seams</a></li>
+    <li><a href="#s6">Correctness, and its proof</a></li>
+    <li><a href="#s7">Clients &amp; deployment</a></li>
+    <li><a href="#s8">Operating Vellum</a></li>
+    <li><a href="#s9">Maturity &amp; boundaries</a></li>
+    <li class="apx"><a href="#a1">Glossary</a></li>
+    <li class="apx"><a href="#a2">Reading map</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<header class="masthead">
+  <p class="eyebrow">Technical Whitepaper · Draft</p>
+  <h1>Inside Vellum</h1>
+  <p class="deck">An operation-based version-control repository for structured models — how it works,
+  what it guarantees, and what evidence stands behind each claim.</p>
+  <div class="masthead-meta">
+    <span>Draft for review</span>
+    <span>Audience: architects &amp; technical evaluators</span>
+    <span>Front matter: <a href="https://claude.ai/code/artifact/de2ee09c-45ee-490f-8e4a-102c3ead4918">The Case
+      for Vellum</a> — 2-page executive summary</span>
+  </div>
+</header>
+
+<!-- ============ 1 ============ -->
+<h2 id="s1"><span class="num">Section 01</span>Summary</h2>
+
+<p class="lede">Vellum is a <strong>version-control repository for models rather than files</strong>. Where Git
+versions the text a model happens to serialize into, Vellum versions the model graph itself: changes are recorded
+as <em>operations</em> on identified elements, conflicts are detected between those operations, and merges are
+performed on structure. A merge cannot produce a broken serialization or a dangling reference, because the merge
+never touches text.</p>
+
+<p>It is a modernized redesign of the classic EMFStore, keeping the proven operation-based core and replacing the
+architecture around it with pluggable seams. The core is framework-free; EMF is the first binding, not the
+foundation. That distinction is what lets the same versioning engine serve an Eclipse RCP workbench, a headless
+JVM SDK, a command-line client, and — via transpilation of the merge core to JavaScript — an offline-first browser
+application.</p>
+
+<h4>What this document argues</h4>
+<ol>
+  <li><strong>Structure demands an algebra.</strong> Correct model versioning is not achievable by diffing text;
+  it requires operations with defined inverse, commutation, and conflict semantics (§2–§3).</li>
+  <li><strong>Neutrality is architectural, not aspirational.</strong> The metamodel-neutral core and the mapper
+  seam are load-bearing — they are why non-EMF families and non-JVM runtimes are possible at all (§4–§5).</li>
+  <li><strong>The algebra is only worth as much as its evidence.</strong> Vellum's correctness claims are backed
+  by a conformance TCK, adversarial torture harnesses, and byte-level parity fixtures proving the transpiled
+  engine agrees with the JVM one (§6).</li>
+  <li><strong>The scaling limit is known and stated.</strong> Vellum publishes a cost model and the harnesses to
+  measure it, not marketing throughput numbers (§8).</li>
+</ol>
+
+<div class="note caution">
+  <span class="tag">On the numbers in this document</span>
+  <p>Every quantitative claim here is either a repository-verifiable count (modules, test classes, benchmark
+  harnesses) or an explicitly-bounded architectural statement. <strong>No absolute throughput or latency figures
+  are published</strong>, because none can be published honestly without a fixed hardware, datastore and workload
+  specification. §8 explains the cost model and names the harnesses that measure it in <em>your</em>
+  environment. This is a deliberate stance, not an omission.</p>
+</div>
+
+<!-- ============ 2 ============ -->
+<h2 id="s2"><span class="num">Section 02</span>Why models break file version control</h2>
+
+<p>A model is a directed attributed graph: nodes with stable identity, typed features, containment relationships,
+and cross-references. Storing one in a file-based VCS means serializing that graph to text and versioning the
+text. Four problems follow immediately, and none of them are fixable with better merge drivers.</p>
+
+<h3>Serialization order is not semantics</h3>
+<p>Two developers who make genuinely unrelated changes can produce serializations that differ in dozens of lines
+because element ordering, ID assignment, or namespace prefixes shifted. The text diff is enormous; the semantic
+diff is two edits. Reviewers cannot see the change, and the merge tool reports conflicts that do not exist.</p>
+
+<h3>A textual merge can produce a structurally invalid model</h3>
+<p>This is the decisive failure. A three-way text merge that resolves cleanly line-by-line can still yield a
+document with a duplicated element ID, a reference pointing at an element the other side deleted, or an object
+appearing in two containment slots. The merge tool reports success; the model will not load. File VCS has no
+vocabulary in which to state the invariants that were violated.</p>
+
+<h3>Intent is lost before it can be recorded</h3>
+<p>Post-hoc differencing must <em>reconstruct</em> what happened from before-and-after states. It cannot
+distinguish a move from a delete-plus-create, nor a rename from a replace. Those distinctions are exactly the
+ones that determine whether two concurrent edits conflict.</p>
+
+<h3>Granularity is wrong in both directions</h3>
+<p>Line granularity is simultaneously too coarse (one line may carry several independent attributes) and too fine
+(one structural change may span many lines). Neither maps onto the unit a modeler actually reasons about.</p>
+
+<p class="kicker">Vellum's response is to move the entire versioning apparatus up one level: record operations as
+they happen, version the operations, and detect conflicts between operations rather than between their
+projections onto text.</p>
+
+<!-- ============ 3 ============ -->
+<h2 id="s3"><span class="num">Section 03</span>Design principles</h2>
+
+<p>Five commitments follow from that decision. They are stated in the specification and are visible throughout the
+implementation.</p>
+
+<div class="tw">
+<table>
+  <thead><tr><th style="width:23%">Principle</th><th>What it means in practice</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Operation-based</strong></td>
+      <td>Changes are recorded as operations at the moment they occur, via change-tracking hooks — not
+      reconstructed later by differencing. Intent survives into the history.</td>
+    </tr>
+    <tr>
+      <td><strong>Model-level, not text-level</strong></td>
+      <td>One structural change is one operation, not many line changes. Conflict detection and merge operate on
+      the graph, so invalid serializations and dangling links are unrepresentable outcomes.</td>
+    </tr>
+    <tr>
+      <td><strong>Optimistic by default</strong></td>
+      <td>No locks and no持 constant connection required for the normal path. Clients work offline and reconcile
+      on reconnect; scaling is in the number of clients. Pessimistic locking exists but is opt-in and
+      short-lived.</td>
+    </tr>
+    <tr>
+      <td><strong>Conservative correctness</strong></td>
+      <td>The conflict detector is permitted false positives but <strong>never false negatives</strong>. An
+      over-reported conflict costs a human a decision; a missed one costs data integrity. The asymmetry is
+      deliberate and is what the torture harnesses test for.</td>
+    </tr>
+    <tr>
+      <td><strong>Pluggable everything</strong></td>
+      <td>Conflict detection, merge behaviour, authentication, authorization, persistence, transport, and model
+      mapping are all runtime-replaceable strategies rather than compile-time assumptions.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<div class="note">
+  <span class="tag">Why "conservative" is the right asymmetry</span>
+  <p>A version-control system that occasionally asks a human to adjudicate a non-conflict is annoying. One that
+  silently merges two genuinely conflicting edits has corrupted a model and told no one. Vellum's detector is
+  designed and tested around never being in the second category — which is also why several of the test tiers in
+  §6 exist purely to hunt for false negatives.</p>
+</div>
+
+<!-- ============ 4 ============ -->
+<h2 id="s4"><span class="num">Section 04</span>The model layer</h2>
+
+<p>Before the architecture makes sense, the vocabulary has to. Vellum's core does not know what EMF is. It knows
+about a neutral <code>Project</code>: a set of <code>ModelElement</code>s, each with a stable
+<code>ModelElementId</code>, a named type, and named typed features that are either attributes (values) or
+references (links), with containment as a distinguished reference kind.</p>
+
+<h3>The adaptability contract</h3>
+<p>A modelling framework can be bound to Vellum when it satisfies a six-point structural contract:</p>
+<ol>
+  <li><strong>Stable, position-independent identity</strong> — the gate. Without it, nothing else works.</li>
+  <li>A named <strong>type</strong> per object.</li>
+  <li>Named, typed <strong>features</strong>, distinguishing attribute from reference.</li>
+  <li><strong>Containment</strong> as a distinguished reference kind.</li>
+  <li><strong>Multiplicity and ordering</strong> semantics.</li>
+  <li>An <strong>identifiable metamodel</strong>.</li>
+</ol>
+
+<p>A <code>ModelMapper&lt;M&gt;</code> projects a framework model <code>M</code> into the neutral
+<code>Project</code> and back. The server never parses schema data — it stores it as opaque bytes — so adding a
+family does not touch the versioning engine.</p>
+
+<h3>Supported families</h3>
+<div class="tw">
+<table>
+  <thead><tr><th style="width:24%">Family</th><th>Binding</th><th style="width:22%">Status</th></tr></thead>
+  <tbody>
+    <tr><td><strong>EMF / Ecore</strong></td>
+      <td>The reference binding. Change tracking via EMF notifications and the command stack; full attribute,
+      reference, multi-valued, feature-map and enum coverage.</td>
+      <td><span class="pill p-solid">Reference binding</span></td></tr>
+    <tr><td><strong>EmfJson</strong></td>
+      <td>The JSON serialization of EMF models, lifted into the neutral model via an id-mode document
+      representation.</td>
+      <td><span class="pill p-solid">Implemented</span></td></tr>
+    <tr><td><strong>JSON-LD</strong></td>
+      <td>Documents with <code>@id</code>-based identity map directly onto the contract; a dedicated client-kit
+      and SDK module exist.</td>
+      <td><span class="pill p-solid">Implemented</span></td></tr>
+    <tr><td><strong>Rubric</strong></td>
+      <td>A JSON metamodel grammar designed for Vellum: schema-driven lift and lower, a validator, and
+      schema-derived conflict policy — a metamodel family with no EMF dependency at all.</td>
+      <td><span class="pill p-solid">Implemented</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Content-type handling is metamodel-neutral: a project records what family its content belongs to, and share and
+checkout are driven by that content type rather than by an EMF-shaped namespace URI. Metamodel <em>evolution</em>
+is handled separately, by a declarative lineage of one-step migrators, with an opt-in path for rewriting stored
+operations so pre-migration history stays replayable.</p>
+
+<div class="note caution">
+  <span class="tag">Scope note</span>
+  <p>Vellum versions models, not arbitrary files. Binary attachments are supported as content-addressed blobs
+  attached to a model, but Vellum is not a document management system and should not be evaluated as one.</p>
+</div>
+
+<!-- ============ 5 ============ -->
+<h2 id="s5"><span class="num">Section 05</span>Architecture and seams</h2>
+
+<p>Vellum has two deployable components — a standalone server and a client embedded in an application — over a
+framework-free core.</p>
+
+<div class="stack">
+  <div class="layer">
+    <span class="lname">Frontends</span>
+    <span class="lbody">Eclipse RCP workbench · browser SPA (React / Vue / Svelte bindings) · CLI · Electron
+    desktop shell · your own application</span>
+  </div>
+  <div class="seam">▲ &nbsp; frontend over the client kit &nbsp; ▲</div>
+  <div class="layer">
+    <span class="lname">Client kit &amp; SDK</span>
+    <span class="lbody">Workspace and ProjectSpace, change recording, sync controller (commit / update / sync),
+    merge session, history model, permissions model, attachments, presence, offline pending log</span>
+  </div>
+  <div class="seam">▲ &nbsp; <code>ModelMapper</code> · transport · storage seams &nbsp; ▲</div>
+  <div class="layer core">
+    <span class="lname">Core — framework-free</span>
+    <span class="lbody">The neutral model, the operation algebra, conflict detection, the merger, change-package
+    codecs. No EMF, no Eclipse, no transport. This is the layer transpiled to JavaScript for the browser.</span>
+  </div>
+  <div class="seam">▼ &nbsp; service protocol &nbsp; ▼</div>
+  <div class="layer">
+    <span class="lname">Server</span>
+    <span class="lbody">Service interface · auth (authN + authZ strategies) · versioning engine (version tree,
+    change packages, snapshots) · conflict/merge support · persistence · repository mining</span>
+  </div>
+</div>
+
+<h3>The read and write paths</h3>
+<p>Two lifecycles carry almost all of the system's cost, and tracing them explains most of Vellum's behaviour —
+including where the tuning knobs are and where the one scaling ceiling comes from.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 900 360" role="img" aria-labelledby="figtitle figdesc" xmlns="http://www.w3.org/2000/svg">
+  <title id="figtitle">The read path and the write path through Vellum</title>
+  <desc id="figdesc">The read path resolves a version by loading the nearest snapshot and replaying the change
+  packages recorded since it. The write path turns client-side pending operations into a change package, validates
+  it at the server trust boundary, and appends it inside a per-project critical section that also emits
+  asynchronous soft-conflict checks and best-effort notifications.</desc>
+
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="6.5" markerHeight="6.5"
+            orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-mk"/></marker>
+  </defs>
+
+  <!-- ============ READ PATH ============ -->
+  <text x="0" y="12" class="dg-lab">Read path — resolve version V</text>
+
+  <rect x="0"   y="26" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="14" y="50" class="dg-h">Request</text>
+  <text x="14" y="67" class="dg-s">checkout or resolve</text>
+  <text x="14" y="81" class="dg-s">version V</text>
+
+  <rect x="190" y="26" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="204" y="50" class="dg-h">Version tree</text>
+  <text x="204" y="67" class="dg-s">find nearest</text>
+  <text x="204" y="81" class="dg-s">snapshot S ≤ V</text>
+
+  <rect x="380" y="26" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="394" y="50" class="dg-h">Snapshot store</text>
+  <text x="394" y="67" class="dg-s">load S</text>
+  <text x="394" y="81" class="dg-s">(cached)</text>
+
+  <rect x="570" y="26" width="140" height="64" rx="4" class="dg-box-acc"/>
+  <text x="584" y="50" class="dg-h">Replay</text>
+  <text x="584" y="67" class="dg-s">change packages</text>
+  <text x="584" y="81" class="dg-s">in (S … V]</text>
+
+  <rect x="760" y="26" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="774" y="50" class="dg-h">Project</text>
+  <text x="774" y="67" class="dg-s">materialized</text>
+  <text x="774" y="81" class="dg-s">state</text>
+
+  <path d="M142,58 L186,58" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M332,58 L376,58" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M522,58 L566,58" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M712,58 L756,58" class="dg-arr" marker-end="url(#ar)"/>
+
+  <text x="570" y="107" class="dg-note">Cost rises with distance from S — snapshot spacing trades storage against resolve latency.</text>
+
+  <line x1="0" y1="130" x2="900" y2="130" class="dg-rule"/>
+
+  <!-- ============ WRITE PATH ============ -->
+  <text x="0" y="158" class="dg-lab">Write path — commit</text>
+
+  <rect x="0"   y="172" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="14" y="196" class="dg-h">Pending ops</text>
+  <text x="14" y="213" class="dg-s">recorded as they</text>
+  <text x="14" y="227" class="dg-s">happen, client-side</text>
+
+  <rect x="190" y="172" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="204" y="196" class="dg-h">Change package</text>
+  <text x="204" y="213" class="dg-s">ordered ops</text>
+  <text x="204" y="227" class="dg-s">+ commit token</text>
+
+  <rect x="380" y="172" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="394" y="196" class="dg-h">Trust boundary</text>
+  <text x="394" y="213" class="dg-s">authorize +</text>
+  <text x="394" y="227" class="dg-s">validate, or reject</text>
+
+  <rect x="570" y="172" width="140" height="64" rx="4" class="dg-box-acc"/>
+  <text x="584" y="196" class="dg-h">Critical section</text>
+  <text x="584" y="213" class="dg-s">base = head?</text>
+  <text x="584" y="227" class="dg-s">then append</text>
+
+  <rect x="760" y="172" width="140" height="64" rx="4" class="dg-box"/>
+  <text x="774" y="196" class="dg-h">New version</text>
+  <text x="774" y="213" class="dg-s">head advances</text>
+  <text x="774" y="227" class="dg-s">on the branch</text>
+
+  <path d="M142,204 L186,204" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M332,204 L376,204" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M522,204 L566,204" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M712,204 L756,204" class="dg-arr" marker-end="url(#ar)"/>
+
+  <!-- downstream, non-blocking -->
+  <rect x="570" y="266" width="140" height="46" rx="4" class="dg-box"/>
+  <text x="584" y="287" class="dg-h">Soft conflicts</text>
+  <text x="584" y="303" class="dg-s">integrity — async</text>
+
+  <rect x="760" y="266" width="140" height="46" rx="4" class="dg-box"/>
+  <text x="774" y="287" class="dg-h">Notify</text>
+  <text x="774" y="303" class="dg-s">best-effort push</text>
+
+  <path d="M830,238 L830,262" class="dg-arr" marker-end="url(#ar)"/>
+  <path d="M800,238 L800,252 L640,252 L640,262" class="dg-arr" marker-end="url(#ar)"/>
+
+  <text x="0" y="287" class="dg-note">Serial per project — the one hard scaling ceiling (§8).</text>
+  <text x="0" y="303" class="dg-note">Idempotent under retry via the commit token: a lost</text>
+  <text x="0" y="319" class="dg-note">acknowledgement cannot double-apply.</text>
+  <text x="0" y="341" class="dg-note">Neither downstream step blocks the commit;</text>
+  <text x="0" y="357" class="dg-note">pull remains authoritative if a push is missed.</text>
+</svg>
+<figcaption><strong>The two paths.</strong> Reads are bounded by how far a requested version sits from its nearest
+snapshot; writes are bounded by a short per-project critical section. Everything Vellum tunes for performance acts
+on the first, and everything it constrains for correctness acts on the second.</figcaption>
+</figure>
+
+<p>The read path is why snapshot policy is the primary latency lever: resolving a version costs one snapshot load
+plus the replay of every change package recorded since. The write path is why a single project has a throughput
+ceiling: the base-equals-head check and the append must happen together, under one project's lock, or two
+concurrent commits could each believe they were building on the current head.</p>
+
+<h3>Extension points</h3>
+<p>The seams are the architecture's main asset: they are how an adopter adapts Vellum rather than forking it.</p>
+
+<div class="tw">
+<table>
+  <thead><tr><th style="width:30%">Seam</th><th>Shipped default</th></tr></thead>
+  <tbody>
+    <tr><td>Change recording</td><td>Notification-based recorder; opt-in transactional recorder</td></tr>
+    <tr><td>Conflict detection</td><td>Fine-grained strategy</td></tr>
+    <tr><td>Merge / decision building</td><td>Two-phase interactive merge</td></tr>
+    <tr><td>Headless merge policy</td><td>Abort on hard conflict</td></tr>
+    <tr><td>Model mapping</td><td>EMF; also EmfJson, JSON-LD, Rubric</td></tr>
+    <tr><td>Authentication</td><td>LDAP (pluggable)</td></tr>
+    <tr><td>Authorization</td><td>Per-project ACL (pluggable)</td></tr>
+    <tr><td>Persistence</td><td>Change-package log + snapshots</td></tr>
+    <tr><td>Transport / gateway</td><td>Native protocol; opt-in REST/JSON gateway; legacy RPC port</td></tr>
+    <tr><td>Large-value storage</td><td>Content-addressed blob store</td></tr>
+    <tr><td>Partitioning (large models)</td><td>None — whole project as one partition</td></tr>
+    <tr><td>Update notifications</td><td>Best-effort push (WebSocket / SSE); <strong>pull remains
+      authoritative</strong></td></tr>
+    <tr><td>Retention · quotas</td><td>Keep-all · unlimited</td></tr>
+    <tr><td>Metamodel migration</td><td>Declarative lineage + one-step migrators</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="note">
+  <span class="tag">A design detail worth noticing</span>
+  <p>Push notification is explicitly <em>best-effort</em>, and pull remains authoritative. Realtime delivery is
+  an optimization layered on a correct polling model, never a correctness dependency. A dropped WebSocket
+  degrades latency, not consistency.</p>
+</div>
+
+<!-- ============ 6 ============ -->
+<h2 id="s6"><span class="num">Section 06</span>Correctness, and how it is proven</h2>
+
+<p>Everything above is an assertion until something tests it. Because Vellum's central claim is a correctness
+claim, its test architecture is a primary feature rather than a quality-assurance footnote.</p>
+
+<h3>What must hold</h3>
+<ul>
+  <li><strong>Convergence</strong> — server and all clients reach identical state. Non-conflicting operations are
+  order-independent, so commit-order differences do not diverge state.</li>
+  <li><strong>No false negatives</strong> — the detector may over-report; it may not miss.</li>
+  <li><strong>Structural integrity</strong> — no merge yields an invalid serialization or a dangling link.</li>
+  <li><strong>Exactly-once commit</strong> — commits are idempotent under retry via a commit token, so an
+  acknowledgement lost in flight cannot double-apply.</li>
+  <li><strong>Crash-consistent offline state</strong> — pending operations survive a crash and are recovered on
+  restart.</li>
+</ul>
+
+<h3>The evidence, by layer</h3>
+<div class="tw">
+<table>
+  <thead><tr><th style="width:26%">Layer</th><th>What it establishes</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Unit &amp; module suites</strong></td>
+      <td>558 JVM test classes across core, client, server, client kit and integration modules, plus the web
+      kit's TypeScript suite and the RCP workbench's UI suite.</td></tr>
+    <tr><td><strong>Conformance TCK</strong></td>
+      <td>A shared test kit that every implementation of a client seam must pass — proving the in-memory fake and
+      the real HTTP gateway agree, so tests written against the fake mean something.</td></tr>
+    <tr><td><strong>Merge-algebra parity fixtures</strong></td>
+      <td>A generated corpus covering every operation family — attributes, multi-valued attributes, references,
+      containment, deletes, feature maps — asserting <strong>byte-identical</strong> results between the JVM
+      engine and its transpiled JavaScript counterpart. This is what makes "the same merge core runs in the
+      browser" a verified statement rather than a design intention.</td></tr>
+    <tr><td><strong>Torture harnesses</strong></td>
+      <td>Adversarial multi-actor simulations with logical schedulers, fault injection (crash/restart,
+      ack-loss, rejecting server), and layered oracles — convergence, reverse-cancel, invertibility, and
+      algebraic axioms — plus shrinking to minimize any failing schedule.</td></tr>
+    <tr><td><strong>Browser tiers</strong></td>
+      <td>Escalating realism: in-process multi-actor, then real browser contexts over OPFS/IndexedDB and
+      workers, then <em>separate browser processes</em> converging against one server — the SPA's actual
+      production scenario.</td></tr>
+    <tr><td><strong>Benchmarks</strong></td>
+      <td>15 harnesses covering commit ceiling, fleet throughput, snapshot cache and policy curve, notification
+      fanout, long-divergence merge, high-latency transport, codec/cipher, retained and transient heap, offline
+      workflow and end-to-end scenarios.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Two properties of this arrangement matter more than the counts. First, the oracles test for the
+<em>absence</em> of the bad outcome (a missed conflict, a divergence), which is the hard direction. Second, the
+parity corpus makes the multi-runtime story falsifiable: if the transpiled engine ever drifts from the JVM one,
+a fixture fails.</p>
+
+<!-- ============ 7 ============ -->
+<h2 id="s7"><span class="num">Section 07</span>Clients, deployment and samples</h2>
+
+<h3>Client kits</h3>
+<div class="tw">
+<table>
+  <thead><tr><th style="width:22%">Kit</th><th>For</th><th style="width:20%">Notes</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Headless JVM SDK</strong></td>
+      <td>Server-side jobs, pipelines, custom applications. No Eclipse, no UI, no EMF required.</td>
+      <td>The neutral baseline</td></tr>
+    <tr><td><strong>Java client kit</strong></td>
+      <td>Desktop and rich-client applications: workspace, sync, merge session, history, permissions,
+      attachments, presence.</td>
+      <td>UI-framework agnostic</td></tr>
+    <tr><td><strong>Web kit</strong></td>
+      <td>Offline-first browser applications. The merge core transpiled to JavaScript, running in a Web Worker,
+      with IndexedDB-backed workspace state and an OPFS pending log.</td>
+      <td>React, Vue, Svelte bindings</td></tr>
+    <tr><td><strong>CLI</strong></td>
+      <td>Scripted and administrative workflows over the same kit.</td>
+      <td>Reference consumer</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>A unified <code>WorkspaceAdmin</code> facade presents the same conceptual surface — inspect, reset, bound,
+session, config — in both the Java and web kits, with a maintained parity checklist recording every capability
+and the two deliberate divergences (browsers persist a revocable session token rather than a credential; the two
+caches bound bytes and entries respectively).</p>
+
+<h3>Deployment models</h3>
+<ul>
+  <li><strong>Embedded / local server</strong> — a server launched and supervised by the client application,
+  for single-user or trial use. Includes crash-orphan reclamation.</li>
+  <li><strong>Standalone server</strong> — a packaged distribution with a bundled HTTP provider, deployable as a
+  process, a container image, or via a Helm chart. Reproducible builds with pinned dependencies.</li>
+  <li><strong>Fleet</strong> — multiple nodes over a shared datastore, coordinating per-project commit
+  serialization. Health probes and a drain lifecycle support rolling deploys.</li>
+  <li><strong>Desktop application</strong> — an Electron shell bundling a trimmed JRE and server, with signed
+  and notarized installers for macOS, Windows and Linux produced in CI.</li>
+  <li><strong>Browser</strong> — a fully offline-capable SPA against a remote server.</li>
+</ul>
+
+<h3>Sample applications</h3>
+<p>Vellum ships runnable references rather than snippets: an EMF Extended Library sample with generated model,
+edit and editor projects; a "golden paths" sample walking the canonical workflows end to end; a plain-SWT editor
+demonstrating the kit without Eclipse RCP; a CLI; and an example SPA exercising the browser kit, including a
+schema-driven editing surface and a local-data management panel.</p>
+
+<!-- ============ 8 ============ -->
+<h2 id="s8"><span class="num">Section 08</span>Operating Vellum</h2>
+
+<h3>Security</h3>
+<ul>
+  <li><strong>Authentication</strong> — pluggable, LDAP by default; multi-factor authentication is addressed
+  architecturally. Sessions are bounded and carried per call.</li>
+  <li><strong>Authorization</strong> — per-project ACLs over three roles: <em>reader</em> (read, checkout,
+  history, diff), <em>writer</em> (commit, update, sync), <em>admin</em> (share, delete, manage permissions).
+  A last-admin invariant prevents a project from being orphaned.</li>
+  <li><strong>Trust boundary</strong> — the server validates every client change package before storage;
+  malformed or unauthorized packages are rejected, never persisted.</li>
+  <li><strong>Transport</strong> — TLS-only, with rate limits and a maximum change-package size.</li>
+  <li><strong>Credential handling</strong> — an OS keychain-backed store on the desktop; in the browser, a
+  revocable session identifier only, persisted opt-in and never a reusable credential.</li>
+  <li><strong>Live revocation</strong> — permission revocation drops active realtime channels rather than
+  waiting for the next request.</li>
+</ul>
+
+<h3>Administration and observability</h3>
+<p>Administration runs over an admin-gated API with a CLI and console: user and tenant lifecycle, per-project
+permissions, retention policy, quotas, and history export/import. Operationally, Vellum ships health and drain
+probes, structured logging, distributed tracing, a metrics surface with documented SLO targets and alerts, and a
+symptom-to-signal diagnostic router that maps an observed problem to the discriminating metric and then to the
+subsystem runbook. Backup, restore and disaster-recovery procedures are documented, as are chaos and replica
+exercises.</p>
+
+<h3>Scalability — and the one hard limit</h3>
+<p>Optimistic commit and update require no locks and no persistent connection, so the system scales in the number
+of clients and in the number of projects. There is exactly one structural ceiling, and Vellum states it plainly:</p>
+
+<p class="kicker">Concurrent writers to a single project cannot exceed the throughput of a sequential commit
+stream for that project. Adding nodes scales <em>across</em> projects, not <em>within</em> one hot project.</p>
+
+<p>This follows directly from the per-project commit critical section that makes commits correct. The mitigations
+are architectural rather than operational:</p>
+<ul>
+  <li><strong>Branch to spread writers</strong> — independent branches commit independently; only same-branch
+  head contention serializes.</li>
+  <li><strong>Batch</strong> — the ceiling is commits per second, not operations per second. Folding many edits
+  into one change package moves far more work through the same ceiling.</li>
+  <li><strong>Partition large models</strong> — lazy partition loading with eviction bounds memory and
+  checkout cost for very large projects.</li>
+</ul>
+
+<h3>Performance: a cost model, not a number</h3>
+<p>Vellum publishes what each operation costs in terms of its tunables, and the harnesses to measure that cost on
+your hardware and datastore. It does not publish absolute throughput figures, for the reason stated at the top of
+this document: without a fixed environment specification they would be unfalsifiable, and readers would be right
+to discount them.</p>
+
+<div class="tw">
+<table>
+  <thead><tr><th style="width:30%">What you want to know</th><th>Where the answer comes from</th></tr></thead>
+  <tbody>
+    <tr><td>Commit ceiling for a hot project</td>
+      <td>The commit-ceiling harness, run against <em>your</em> datastore. In-memory reference runs reach the
+      tens of thousands of commits/s; a JDBC-backed fleet is bounded instead by the coordinator round-trip and
+      append latency, typically hundreds to low thousands per project.</td></tr>
+    <tr><td>Checkout / resolve latency</td>
+      <td>Snapshot spacing and cache hit ratio. The snapshot policy-curve harness shows the trade directly.</td></tr>
+    <tr><td>Memory behaviour</td>
+      <td>Three heap pools documented in the internals guide; retained- and transient-heap harnesses
+      measure them per provider and under concurrency.</td></tr>
+    <tr><td>Behaviour on poor networks</td>
+      <td>The high-latency transport harness, plus the offline-workflow harness.</td></tr>
+    <tr><td>Fanout cost of realtime</td>
+      <td>The notification-fanout harness.</td></tr>
+    <tr><td>When to add nodes</td>
+      <td>A saturation ratio metric intended as the autoscaler target. Rising commit p99 with rising saturation
+      means add nodes; rising p99 at <em>low</em> saturation points downstream, not at headcount.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ============ 9 ============ -->
+<h2 id="s9"><span class="num">Section 09</span>Maturity and boundaries</h2>
+
+<p>A whitepaper that presents every component as equally finished is not useful for evaluation. The following is
+an honest reading of where things stand.</p>
+
+<div class="tw">
+<table>
+  <thead><tr><th style="width:32%">Component</th><th style="width:20%">Maturity</th><th>Basis</th></tr></thead>
+  <tbody>
+    <tr><td>Core operation algebra &amp; merge</td><td><span class="pill p-solid">Strong</span></td>
+      <td>Heaviest test investment: parity corpus, torture oracles, invertibility checks</td></tr>
+    <tr><td>Server versioning &amp; persistence</td><td><span class="pill p-solid">Strong</span></td>
+      <td>Largest module test suite; benchmark coverage across the cost model</td></tr>
+    <tr><td>Java client kit &amp; SDK</td><td><span class="pill p-solid">Strong</span></td>
+      <td>Conformance TCK; multiple independent consumers (RCP, CLI, samples)</td></tr>
+    <tr><td>EMF binding</td><td><span class="pill p-solid">Strong</span></td>
+      <td>The reference binding, exercised end to end by the samples</td></tr>
+    <tr><td>Browser / web kit</td><td><span class="pill p-hold">Verified, not yet proven in production</span></td>
+      <td>Parity fixtures and multi-browser convergence tiers are strong evidence; production exposure is
+      limited</td></tr>
+    <tr><td>RCP workbench</td><td><span class="pill p-hold">Verified, not yet proven in production</span></td>
+      <td>UI suite runs against the real product under a display; reference frontend rather than a shipped
+      product</td></tr>
+    <tr><td>Non-EMF families (JSON-LD, Rubric)</td><td><span class="pill p-hold">Implemented, narrower use</span></td>
+      <td>Implemented and tested; less field exposure than the EMF path</td></tr>
+    <tr><td>Partitioning for very large models</td><td><span class="pill p-hold">Designed, off by default</span></td>
+      <td>Default is whole-project; evaluate against your model sizes</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>What Vellum deliberately is not</h3>
+<ul>
+  <li><strong>Not a general file or document VCS.</strong> It versions models. Attachments are supported;
+  arbitrary file versioning is not the product.</li>
+  <li><strong>Not real-time co-editing.</strong> Synchronization is commit/update-based. Presence and live
+  awareness exist — you can see who else is in a model, and where — but character-level operational transformation
+  over a shared buffer is a different system with different trade-offs, and Vellum does not pretend to be it.</li>
+  <li><strong>Not a modelling tool.</strong> Vellum versions models produced by editors; the workbench and samples
+  are reference frontends, not a competitor to a modelling IDE.</li>
+</ul>
+
+<h3>Evaluating Vellum: questions worth asking first</h3>
+<ol>
+  <li>What is your <strong>hottest single project's</strong> expected concurrent-writer load? That is the one
+  number the architecture constrains — measure it before anything else.</li>
+  <li>Does your modelling framework satisfy the six-point contract in §4, particularly <strong>stable
+  identity</strong>? If identity is positional, adaptation is not a small project.</li>
+  <li>How large is a single project, and does it exceed comfortable whole-project loading? If so, partitioning
+  moves from optional to required.</li>
+  <li>Is offline genuinely required? If every client is always connected, some of Vellum's complexity is
+  buying you nothing.</li>
+</ol>
+
+<!-- ============ APPENDICES ============ -->
+<h2 id="a1"><span class="num">Appendix A</span>Glossary</h2>
+<div class="tw">
+<table>
+  <thead><tr><th style="width:26%">Term</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><strong>ModelElement</strong></td><td>A node of the model graph with a stable identifier, attribute values and references.</td></tr>
+    <tr><td><strong>Operation</strong></td><td>A recorded, reversible transformation of the model — the atom of change.</td></tr>
+    <tr><td><strong>Change package</strong></td><td>The ordered operations transforming one version into the next, plus author, timestamp and log message.</td></tr>
+    <tr><td><strong>Project</strong></td><td>The unit of sharing and versioning; a container of model elements.</td></tr>
+    <tr><td><strong>Version</strong></td><td>An immutable stored project state; a node in the version tree.</td></tr>
+    <tr><td><strong>Branch</strong></td><td>A named line of versions diverging from a common ancestor.</td></tr>
+    <tr><td><strong>Snapshot</strong></td><td>A full serialized project state attached to some versions, bounding resolve cost.</td></tr>
+    <tr><td><strong>Workspace</strong></td><td>The client-side container of local project copies.</td></tr>
+    <tr><td><strong>ProjectSpace</strong></td><td>Client-side handle for one project: local state, pending operations, base version.</td></tr>
+    <tr><td><strong>Base version</strong></td><td>The server version a local ProjectSpace was last synchronized to.</td></tr>
+    <tr><td><strong>Soft conflict</strong></td><td>A model-integrity or validation concern computed asynchronously server-side, distinct from a hard operation conflict.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="a2"><span class="num">Appendix B</span>Reading map</h2>
+<p>This document is a synthesis. The repository carries the detail — a specification, sixteen architecture
+decision records, roughly fifty design notes, and twenty-five operational guides. Suggested entry points:</p>
+<div class="tw">
+<table>
+  <thead><tr><th style="width:30%">To understand…</th><th>Start at</th></tr></thead>
+  <tbody>
+    <tr><td>The domain and architecture</td><td><code>docs/EMFStore-NG-Specification.md</code> §1–§3, then §6–§7 for the read and write paths</td></tr>
+    <tr><td>Request flow, cost model, memory model</td><td><code>docs/server-internals.md</code> — the doc that ties spec, metrics and benchmarks together</td></tr>
+    <tr><td>Why the modules are shaped as they are</td><td><code>docs/adr/</code> — start at 0001 (module split), 0006 (offline-first client), 0011 (headless SDK)</td></tr>
+    <tr><td>Framework neutrality</td><td>ADR 0008 (mapper seam), 0009 (non-EMF targets), 0014 (neutral content type)</td></tr>
+    <tr><td>The browser tier</td><td>ADR 0015, then the <code>vellum-client-web</code> package</td></tr>
+    <tr><td>Local-state management across kits</td><td>ADR 0016 and <code>docs/design/workspace-admin-parity.md</code></td></tr>
+    <tr><td>Running it to a service level</td><td><code>deployment.md</code>, <code>config-reference.md</code>, <code>health-and-drain.md</code>, <code>slos-and-alerting.md</code>, <code>capacity.md</code></td></tr>
+    <tr><td>Diagnosing a slowdown</td><td><code>docs/diagnosing-performance.md</code> — the symptom → signal → fix router</td></tr>
+    <tr><td>The correctness evidence</td><td><code>docs/design/offline-torture-test-harness.md</code> and its SPA counterpart</td></tr>
+  </tbody>
+</table>
+</div>
+
+<footer>
+  <p>Draft — prepared for internal review. Section 8's performance framing and Section 9's maturity table are
+  deliberate editorial positions; both are worth confirming with the team before external publication.</p>
+  <p>Counts (modules, test classes, benchmark harnesses) were taken from the repository at drafting time and
+  should be refreshed before release.</p>
+</footer>
+
+</main>
+</div>

@@ -1,0 +1,266 @@
+<title>The Case for Vellum</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@400;600;700&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+
+<style>
+  :root{
+    --paper:#FBFBF9; --paper-2:#F2F3F1;
+    --ink:#12171C; --ink-2:#4A555F; --ink-3:#6D7880;
+    --rule:#DCDFDC; --rule-2:#C7CBC7;
+    --accent:#0F5B63; --accent-soft:#E2EDED;
+    --caution:#8A5A16; --caution-soft:#F6EEE0;
+    --serif:"Spectral",Georgia,serif;
+    --sans:"Source Sans 3","Helvetica Neue",Arial,sans-serif;
+    --mono:"IBM Plex Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#12171A; --paper-2:#1B2226;
+      --ink:#E8EBE9; --ink-2:#AFB9BD; --ink-3:#859298;
+      --rule:#2A3339; --rule-2:#3A464D;
+      --accent:#5FBFC6; --accent-soft:#173235;
+      --caution:#D6A45C; --caution-soft:#2C2415;
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#12171A; --paper-2:#1B2226;
+    --ink:#E8EBE9; --ink-2:#AFB9BD; --ink-3:#859298;
+    --rule:#2A3339; --rule-2:#3A464D;
+    --accent:#5FBFC6; --accent-soft:#173235;
+    --caution:#D6A45C; --caution-soft:#2C2415;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:var(--sans); font-size:17px; line-height:1.62; margin:0;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{max-width:760px;margin:0 auto;padding:3.5rem 1.6rem}
+  .page + .page{border-top:1px solid var(--rule);padding-top:3rem}
+
+  .eyebrow{
+    font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--accent);margin:0 0 .9rem;
+  }
+  h1{
+    font-family:var(--serif);font-weight:700;font-size:clamp(2.3rem,5.5vw,3.3rem);
+    line-height:1.05;letter-spacing:-.02em;margin:0 0 .8rem;text-wrap:balance;
+  }
+  .deck{
+    font-family:var(--serif);font-size:clamp(1.1rem,2.3vw,1.32rem);line-height:1.48;
+    color:var(--ink-2);margin:0 0 2rem;max-width:54ch;
+  }
+  h2{
+    font-family:var(--sans);font-weight:600;font-size:.78rem;letter-spacing:.13em;
+    text-transform:uppercase;color:var(--accent);margin:2.4rem 0 .7rem;
+  }
+  h3{font-family:var(--sans);font-weight:600;font-size:1rem;margin:1.4rem 0 .35rem}
+  p{margin:0 0 1rem;max-width:66ch}
+  ul,ol{max-width:66ch;padding-left:1.15rem;margin:0 0 1rem}
+  li{margin-bottom:.5rem}
+  strong{font-weight:600}
+  code{font-family:var(--mono);font-size:.85em;color:var(--ink-2)}
+
+  .statement{
+    font-family:var(--serif);font-size:1.28rem;line-height:1.45;color:var(--ink);
+    border-left:3px solid var(--accent);padding-left:1.15rem;margin:1.6rem 0 2rem;max-width:56ch;
+  }
+
+  .cards{display:grid;gap:.9rem;margin:1.2rem 0 1.8rem}
+  @media (min-width:680px){.cards{grid-template-columns:repeat(3,1fr)}}
+  .card{border:1px solid var(--rule-2);border-radius:5px;padding:1rem 1.05rem;background:var(--paper-2)}
+  .card .ch{
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--accent);display:block;margin-bottom:.45rem;
+  }
+  .card p{font-size:.9rem;line-height:1.5;margin:0;color:var(--ink-2);max-width:none}
+  .card strong{color:var(--ink)}
+
+  .box{
+    border-left:3px solid var(--caution);background:var(--caution-soft);
+    padding:1rem 1.15rem;border-radius:0 5px 5px 0;margin:1.5rem 0;max-width:66ch;
+  }
+  .box .tag{
+    display:block;font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;
+    text-transform:uppercase;color:var(--caution);margin-bottom:.5rem;
+  }
+  .box p{margin:0;max-width:none}
+  .box p + p{margin-top:.65rem}
+  .box.acc{border-left-color:var(--accent);background:var(--accent-soft)}
+  .box.acc .tag{color:var(--accent)}
+
+  .tw{overflow-x:auto;margin:1rem 0 1.6rem}
+  table{border-collapse:collapse;font-size:.88rem;width:100%;min-width:480px}
+  th{
+    text-align:left;font-family:var(--mono);font-size:.65rem;letter-spacing:.09em;
+    text-transform:uppercase;color:var(--ink-3);font-weight:400;
+    padding:0 .9rem .5rem 0;border-bottom:1px solid var(--rule-2);
+  }
+  td{padding:.58rem .9rem .58rem 0;border-bottom:1px solid var(--rule);vertical-align:top;line-height:1.48}
+  tr:last-child td{border-bottom:none}
+
+  .ask{
+    border:1.5px solid var(--accent);border-radius:6px;padding:1.3rem 1.4rem;margin:1.8rem 0 1rem;
+  }
+  .ask h3{margin-top:0;color:var(--accent)}
+  .ask ol{margin-bottom:0}
+
+  footer{
+    margin-top:2.5rem;padding-top:1.2rem;border-top:1px solid var(--rule);
+    font-family:var(--mono);font-size:.71rem;color:var(--ink-3);
+  }
+  footer p{max-width:none;margin-bottom:.4rem}
+  .pagemark{
+    font-family:var(--mono);font-size:.65rem;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--ink-3);margin-bottom:1.6rem;
+  }
+  @media print{
+    .page{page-break-after:always;padding:0}
+    .page + .page{border-top:none}
+    body{font-size:11pt}
+  }
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+
+<!-- ═══════════════ PAGE 1 ═══════════════ -->
+<section class="page">
+  <p class="eyebrow">Executive Summary · Front matter to the Vellum technical whitepaper</p>
+  <h1>The Case for Vellum</h1>
+  <p class="deck">A version-control repository that understands models instead of the text they serialize
+  into — and therefore cannot silently corrupt them.</p>
+
+  <h2>What it is</h2>
+  <p>Teams that build software models — system architectures, data schemas, domain models, product
+  configurations — version them today in Git. Git versions the <em>file</em>. It has no idea what is inside. Vellum
+  versions the <strong>model</strong>: it records what a person actually changed, merges on structure, and refuses
+  outcomes that would leave the model broken.</p>
+
+  <div class="statement">The failure Vellum eliminates is the expensive one: a merge that reports success and
+  produces a model that will not load.</div>
+
+  <p>This happens in file-based version control because a line-by-line merge can resolve cleanly while producing a
+  duplicated identifier, or a reference pointing at something the other side deleted. The tool has no vocabulary
+  for the rule that was broken. The cost lands later — on whoever opens the file, usually under deadline, usually
+  without an obvious culprit.</p>
+
+  <h2>What it buys</h2>
+  <div class="cards">
+    <div class="card">
+      <span class="ch">Integrity</span>
+      <p><strong>Broken merges become impossible</strong>, not unlikely. Merging happens on the model graph, so an
+      invalid result is not a bug to be fixed — it is an outcome the design cannot express.</p>
+    </div>
+    <div class="card">
+      <span class="ch">Reviewability</span>
+      <p><strong>Changes read as decisions</strong>, not as diff noise. One structural edit is one recorded
+      operation, so history and review show intent rather than reshuffled text.</p>
+    </div>
+    <div class="card">
+      <span class="ch">Reach</span>
+      <p><strong>Work continues offline</strong>, and the same engine runs on the desktop, in a browser and
+      headless in a pipeline — one correctness story across all of them.</p>
+    </div>
+  </div>
+
+  <h2>Is it real?</h2>
+  <p>The core — the versioning engine, the merge algebra, the server, the Java client — is mature and carries the
+  heaviest testing in the system, including adversarial simulations built specifically to hunt for the dangerous
+  failure (a conflict that goes undetected) and a corpus proving the browser engine produces byte-identical
+  results to the server-side one.</p>
+  <p>The newer surfaces — the browser client and the reference desktop workbench — are verified by automated tests
+  but have <strong>limited production exposure</strong>. That distinction is drawn deliberately in the technical
+  whitepaper rather than smoothed over.</p>
+
+  <p class="pagemark" style="margin-top:2.4rem">— continues —</p>
+</section>
+
+<!-- ═══════════════ PAGE 2 ═══════════════ -->
+<section class="page">
+  <p class="pagemark">The Case for Vellum · 2 of 2</p>
+
+  <h2>What it constrains</h2>
+  <p>One architectural limit matters for planning, and it is better understood now than discovered later.</p>
+
+  <div class="box">
+    <span class="tag">The one hard ceiling</span>
+    <p><strong>Writes to a single project are serialized.</strong> Many people can work on a project at once, and
+    many projects scale out across servers freely — but the rate of committed changes <em>within one project</em>
+    has a ceiling that adding hardware does not raise.</p>
+    <p>This is the price of the guarantee: commits are ordered so that they can be checked against each other. The
+    practical mitigations are branching (independent lines commit independently) and batching (the limit counts
+    commits, not edits — a commit can carry many).</p>
+  </div>
+
+  <p>The planning question this produces is concrete: <strong>what is the busiest single project's expected rate
+  of concurrent commits?</strong> For most modelling work — where a commit is a considered save, not a keystroke —
+  the ceiling is far above real demand. It becomes a live constraint only for machine-generated commit traffic
+  into one project.</p>
+
+  <h2>What it is not</h2>
+  <ul>
+    <li><strong>Not a replacement for Git.</strong> It versions models, not source code or documents. It sits
+    alongside your existing VCS.</li>
+    <li><strong>Not Google-Docs-style live co-editing.</strong> People can see who else is working where, but
+    collaboration is commit-and-update, not shared-cursor.</li>
+    <li><strong>Not a modelling tool.</strong> It versions what your editors produce.</li>
+  </ul>
+
+  <h2>Risks, stated plainly</h2>
+  <div class="tw">
+  <table>
+    <thead><tr><th style="width:31%">Risk</th><th>Assessment</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Adoption friction</strong></td>
+        <td>Teams must move models out of plain file versioning and into a repository. Real change-management
+        cost; largely one-time.</td></tr>
+      <tr><td><strong>Framework fit</strong></td>
+        <td>Vellum requires models whose elements carry stable identity. Most modern frameworks do. If yours
+        identifies elements by position, adaptation is a project, not a configuration.</td></tr>
+      <tr><td><strong>Newer surfaces</strong></td>
+        <td>Browser and desktop clients are well tested but not yet production-hardened. Pilot them rather than
+        betting a programme on them.</td></tr>
+      <tr><td><strong>Operational ownership</strong></td>
+        <td>A server to run, back up and monitor. Tooling for this is documented and shipped, but it is a service
+        someone must own.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Performance: what we will and will not claim</h2>
+  <div class="box acc">
+    <span class="tag">Deliberate position</span>
+    <p>This document publishes <strong>no throughput figures</strong>. Numbers quoted without a fixed hardware,
+    database and workload specification cannot be verified and should not be trusted — including ours. What we
+    provide instead is the cost model and the measurement tools, so performance can be established in <em>your</em>
+    environment before commitment.</p>
+    <p>If a vendor comparison demands a number, the honest answer is a benchmark run on representative
+    infrastructure. That is a short, scoped exercise and we should do it rather than estimate.</p>
+  </div>
+
+  <div class="ask">
+    <h3>Recommended next steps</h3>
+    <ol>
+      <li><strong>Confirm framework fit</strong> — verify that the models in scope carry stable element identity.
+      This gates everything else and takes days, not weeks.</li>
+      <li><strong>Measure the busiest project</strong> — establish the real concurrent-commit rate against the
+      ceiling, using the supplied harness on representative infrastructure.</li>
+      <li><strong>Pilot on one team</strong> — with the mature surfaces (server plus desktop or headless client),
+      keeping the browser client out of the critical path for a first pilot.</li>
+      <li><strong>Decide on ownership</strong> — name who operates the service before, not after, the pilot
+      succeeds.</li>
+    </ol>
+  </div>
+
+  <h2>Going deeper</h2>
+  <p>The companion technical whitepaper covers the design principles, architecture and seams, supported model
+  families, the correctness evidence in detail, deployment models, security and administration, and a
+  component-by-component maturity assessment. It is written for architects and technical evaluators.</p>
+
+  <footer>
+    <p>Draft for internal review. The performance stance and the maturity assessment are editorial positions taken
+    in the technical whitepaper; both should be confirmed with the engineering team before this document is shown
+    outside the organization.</p>
+  </footer>
+</section>

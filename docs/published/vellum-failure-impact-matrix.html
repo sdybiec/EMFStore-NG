@@ -1,0 +1,1604 @@
+<title>Vellum Failure Impact Matrix</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+/>
+
+<style>
+  :root {
+    /* light palette — cool slate neutrals, one steel-teal signal */
+    --ground: #eef0f4;
+    --surface: #ffffff;
+    --surface-2: #f6f8fb;
+    --ink: #191d24;
+    --muted: #59626f;
+    --faint: #8a93a1;
+    --hairline: #d9dee6;
+    --hairline-strong: #c3cad4;
+    --accent: #276c86;
+    --accent-soft: #e2eef2;
+
+    /* semantic — impact severity, distinct from the accent */
+    --x: #a83636; /* outage  */
+    --x-bg: #f6e4e2;
+    --d: #9a6a1c; /* degraded */
+    --d-bg: #f5ecd8;
+    --n: #4e7a56; /* none    */
+    --n-bg: #e8f0e8;
+    --spof: #a83636;
+
+    /* axis rails — low-saturation structural hues */
+    --axis-infra: #3d6f8f;
+    --axis-logical: #6a5a8f;
+    --axis-human: #8f6a3d;
+
+    /* pairwise mechanisms — distinct from the X/D/none severity hues */
+    --mech-mit: #2f6f8a;
+    --mech-mit-bg: #e2eef2;
+    --mech-common: #6d55a0;
+    --mech-common-bg: #ece6f5;
+    --mech-cascade: #a8447a;
+    --mech-cascade-bg: #f6e2ee;
+
+    --shadow: 0 1px 2px rgba(20, 28, 40, 0.05), 0 8px 24px rgba(20, 28, 40, 0.06);
+    --radius: 10px;
+  }
+
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --ground: #0e1218;
+      --surface: #161b23;
+      --surface-2: #1b212b;
+      --ink: #e7eaef;
+      --muted: #9aa3b1;
+      --faint: #6f7886;
+      --hairline: #262d38;
+      --hairline-strong: #333c49;
+      --accent: #62aecb;
+      --accent-soft: #17323d;
+
+      --x: #d9635f;
+      --x-bg: #341f21;
+      --d: #d19a45;
+      --d-bg: #322818;
+      --n: #6fae76;
+      --n-bg: #1a2820;
+      --spof: #d9635f;
+
+      --axis-infra: #6aa6c6;
+      --axis-logical: #a394cf;
+      --axis-human: #c99a63;
+
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0e1218;
+    --surface: #161b23;
+    --surface-2: #1b212b;
+    --ink: #e7eaef;
+    --muted: #9aa3b1;
+    --faint: #6f7886;
+    --hairline: #262d38;
+    --hairline-strong: #333c49;
+    --accent: #62aecb;
+    --accent-soft: #17323d;
+
+    --x: #d9635f;
+    --x-bg: #341f21;
+    --d: #d19a45;
+    --d-bg: #322818;
+    --n: #6fae76;
+    --n-bg: #1a2820;
+    --spof: #d9635f;
+
+    --axis-infra: #6aa6c6;
+    --axis-logical: #a394cf;
+    --axis-human: #c99a63;
+
+    --mech-mit: #63aecb;
+    --mech-mit-bg: #16323d;
+    --mech-common: #a394cf;
+    --mech-common-bg: #241f33;
+    --mech-cascade: #d17aa6;
+    --mech-cascade-bg: #33202b;
+
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 24px 80px;
+  }
+
+  a {
+    color: var(--accent);
+  }
+
+  /* ---- header ---- */
+  header.masthead {
+    padding: 56px 0 34px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 26px;
+    height: 2px;
+    background: var(--accent);
+    display: inline-block;
+  }
+
+  h1 {
+    font-family: "Archivo", sans-serif;
+    font-weight: 800;
+    font-size: clamp(2.1rem, 5vw, 3.4rem);
+    line-height: 1.03;
+    letter-spacing: -0.02em;
+    margin: 0 0 16px;
+    text-wrap: balance;
+    max-width: 16ch;
+  }
+
+  .lede {
+    font-size: 1.06rem;
+    color: var(--muted);
+    max-width: 68ch;
+    margin: 0 0 30px;
+  }
+  .lede strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 12px 18px 11px;
+    min-width: 118px;
+    box-shadow: var(--shadow);
+  }
+  .stat .num {
+    font-family: "Archivo", sans-serif;
+    font-weight: 700;
+    font-size: 1.85rem;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat.spof .num {
+    color: var(--spof);
+  }
+  .stat .cap {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    margin-top: 5px;
+  }
+
+  /* ---- section scaffolding ---- */
+  section {
+    margin-top: 52px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  h2 {
+    font-family: "Archivo", sans-serif;
+    font-weight: 700;
+    font-size: 1.5rem;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  h2 .n {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.9rem;
+    color: var(--accent);
+    font-weight: 500;
+    margin-right: 10px;
+  }
+  .sec-note {
+    color: var(--muted);
+    font-size: 0.94rem;
+    max-width: 62ch;
+  }
+
+  /* ---- legend ---- */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    box-shadow: var(--shadow);
+  }
+  .legend .grp {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .legend .lab {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .lk {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  .cell-chip {
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 600;
+    font-size: 12px;
+    width: 22px;
+    height: 22px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 5px;
+    border: 1px solid transparent;
+  }
+  .cell-chip.x {
+    color: var(--x);
+    background: var(--x-bg);
+    border-color: color-mix(in srgb, var(--x) 30%, transparent);
+  }
+  .cell-chip.d {
+    color: var(--d);
+    background: var(--d-bg);
+    border-color: color-mix(in srgb, var(--d) 30%, transparent);
+  }
+  .cell-chip.n {
+    color: var(--n);
+    background: var(--n-bg);
+    border-color: color-mix(in srgb, var(--n) 22%, transparent);
+  }
+  .spof-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--spof),
+      var(--spof) 2px,
+      transparent 2px,
+      transparent 4px
+    );
+    border: 1px solid var(--spof);
+  }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .toggle {
+    font-family: "IBM Plex Sans", sans-serif;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 999px;
+    padding: 7px 15px;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .toggle[aria-pressed="true"] {
+    color: var(--surface);
+    background: var(--spof);
+    border-color: var(--spof);
+  }
+  .toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* ---- matrix ---- */
+  .matrix-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  table.matrix {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 760px;
+    font-size: 0.9rem;
+  }
+  table.matrix thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-2);
+    z-index: 2;
+    border-bottom: 1.5px solid var(--hairline-strong);
+    padding: 12px 10px;
+    text-align: center;
+    vertical-align: bottom;
+  }
+  table.matrix thead th.svc {
+    font-family: "Archivo", sans-serif;
+    font-weight: 600;
+    font-size: 0.78rem;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+    width: 92px;
+  }
+  table.matrix thead th.svc small {
+    display: block;
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 400;
+    font-size: 10px;
+    color: var(--faint);
+    letter-spacing: 0.04em;
+    margin-top: 3px;
+  }
+  table.matrix thead th.comp-h,
+  table.matrix thead th.spof-h {
+    text-align: left;
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 500;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  table.matrix thead th.spof-h {
+    text-align: center;
+    width: 62px;
+  }
+  th.comp-h {
+    left: 0;
+    position: sticky;
+    z-index: 3;
+    min-width: 216px;
+  }
+
+  tr.axis-row td {
+    padding: 11px 14px 7px;
+    background: var(--ground);
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+  }
+  tr.axis-row .axis-label {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  tr.axis-row .axis-label::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--rail, var(--accent));
+  }
+  tr.axis-row .axis-sub {
+    color: var(--faint);
+    font-family: "IBM Plex Sans", sans-serif;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 12px;
+    margin-left: 6px;
+  }
+
+  tbody tr.comp {
+    cursor: pointer;
+    border-bottom: 1px solid var(--hairline);
+  }
+  tbody tr.comp:hover {
+    background: var(--surface-2);
+  }
+  tbody tr.comp:last-child {
+    border-bottom: none;
+  }
+  td.comp-name {
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--hairline);
+    padding: 11px 14px;
+    box-shadow: 4px 0 0 -3px var(--hairline);
+  }
+  tbody tr.comp:hover td.comp-name {
+    background: var(--surface-2);
+  }
+  td.comp-name .cn {
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  td.comp-name .rail {
+    width: 4px;
+    height: 15px;
+    border-radius: 2px;
+    background: var(--rail, var(--accent));
+    flex: none;
+  }
+  td.comp-name .cid {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px;
+    color: var(--faint);
+    letter-spacing: 0.05em;
+    margin-top: 3px;
+    margin-left: 12px;
+  }
+  td.imp {
+    text-align: center;
+    padding: 9px 6px;
+  }
+  td.imp .cell-chip {
+    margin: 0 auto;
+  }
+  td.spof-c {
+    text-align: center;
+  }
+  td.spof-c .flag {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 3px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .flag.yes {
+    color: var(--spof);
+    background: var(--x-bg);
+    border: 1px solid color-mix(in srgb, var(--spof) 34%, transparent);
+  }
+  .flag.scoped,
+  .flag.mitigated {
+    color: var(--d);
+    background: var(--d-bg);
+    border: 1px solid color-mix(in srgb, var(--d) 30%, transparent);
+  }
+  .flag.no {
+    color: var(--faint);
+    background: transparent;
+    border: 1px solid var(--hairline-strong);
+  }
+
+  tr.comp.hl td.comp-name {
+    box-shadow: 4px 0 0 -3px var(--accent), inset 3px 0 0 0 var(--accent);
+  }
+
+  /* ---- detail cards ---- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-left: 4px solid var(--rail, var(--accent));
+    border-radius: var(--radius);
+    padding: 18px 20px 20px;
+    box-shadow: var(--shadow);
+    scroll-margin-top: 20px;
+  }
+  .card.flash {
+    animation: flash 1.6s ease;
+  }
+  @keyframes flash {
+    0%,
+    18% {
+      box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+    }
+    100% {
+      box-shadow: var(--shadow);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card.flash {
+      animation: none;
+    }
+  }
+  .card h3 {
+    font-family: "Archivo", sans-serif;
+    font-size: 1.08rem;
+    font-weight: 700;
+    margin: 0 0 3px;
+    letter-spacing: -0.01em;
+  }
+  .card .cid {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px;
+    color: var(--faint);
+    letter-spacing: 0.06em;
+  }
+  .card .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 14px;
+  }
+  .badge {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--hairline-strong);
+    color: var(--muted);
+    background: var(--surface-2);
+  }
+  .badge.plane-data {
+    color: var(--axis-infra);
+    border-color: color-mix(in srgb, var(--axis-infra) 40%, transparent);
+    background: color-mix(in srgb, var(--axis-infra) 12%, transparent);
+  }
+  .badge.plane-control {
+    color: var(--axis-logical);
+    border-color: color-mix(in srgb, var(--axis-logical) 40%, transparent);
+    background: color-mix(in srgb, var(--axis-logical) 12%, transparent);
+  }
+  .badge.plane-human {
+    color: var(--axis-human);
+    border-color: color-mix(in srgb, var(--axis-human) 40%, transparent);
+    background: color-mix(in srgb, var(--axis-human) 12%, transparent);
+  }
+  .badge.spof {
+    color: var(--spof);
+    background: var(--x-bg);
+    border-color: color-mix(in srgb, var(--spof) 34%, transparent);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    gap: 4px 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--hairline);
+    font-size: 0.88rem;
+  }
+  .row .k {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding-top: 2px;
+  }
+  .row .v {
+    color: var(--ink);
+  }
+  .row .v.muted {
+    color: var(--muted);
+  }
+  .gd {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    padding: 2px 7px;
+    border-radius: 5px;
+    display: inline-block;
+    margin-right: 6px;
+    white-space: nowrap;
+  }
+  .owner {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .obj {
+    display: inline-block;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+    padding: 2px 7px;
+    border-radius: 5px;
+    margin: 0 6px 4px 0;
+  }
+
+  /* ---- callouts ---- */
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    box-shadow: var(--shadow);
+  }
+  .callout.accent {
+    border-left: 4px solid var(--accent);
+  }
+  .callout h3 {
+    font-family: "Archivo", sans-serif;
+    font-size: 1.14rem;
+    margin: 0 0 8px;
+  }
+  .callout p {
+    color: var(--muted);
+    margin: 0 0 12px;
+    max-width: 74ch;
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+  .callout p strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .edge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .edge {
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 14px 16px;
+    background: var(--surface-2);
+  }
+  .edge .h {
+    font-weight: 600;
+    font-size: 0.92rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .edge .h .flag {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 0.05em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    color: var(--d);
+    background: var(--d-bg);
+    border: 1px solid color-mix(in srgb, var(--d) 30%, transparent);
+  }
+  .edge p {
+    font-size: 0.86rem;
+    margin: 0;
+  }
+
+  .plane-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 640px) {
+    .plane-cols {
+      grid-template-columns: 1fr;
+    }
+  }
+  .plane-card {
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 16px 18px;
+    background: var(--surface-2);
+  }
+  .plane-card .t {
+    font-family: "Archivo", sans-serif;
+    font-weight: 700;
+    font-size: 0.95rem;
+    margin-bottom: 6px;
+  }
+  .plane-card.data .t {
+    color: var(--axis-infra);
+  }
+  .plane-card.control .t {
+    color: var(--axis-logical);
+  }
+  .plane-card ul {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  .plane-card li {
+    margin: 3px 0;
+  }
+
+  footer {
+    margin-top: 60px;
+    padding-top: 24px;
+    border-top: 1px solid var(--hairline);
+    color: var(--faint);
+    font-size: 0.84rem;
+    max-width: 80ch;
+  }
+  footer code {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.82em;
+    color: var(--muted);
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--hairline);
+  }
+  /* ---- pairwise grid ---- */
+  .pair-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .mech {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  .mech .sw {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+  }
+  .sw.mit {
+    background: var(--mech-mit-bg);
+    border-color: color-mix(in srgb, var(--mech-mit) 45%, transparent);
+  }
+  .sw.common {
+    background: var(--mech-common-bg);
+    border-color: color-mix(in srgb, var(--mech-common) 45%, transparent);
+  }
+  .sw.cascade {
+    background: var(--mech-cascade-bg);
+    border-color: color-mix(in srgb, var(--mech-cascade) 45%, transparent);
+  }
+  .grid-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    margin-bottom: 22px;
+  }
+  table.pgrid {
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  table.pgrid th,
+  table.pgrid td {
+    border: 1px solid var(--hairline);
+    text-align: center;
+  }
+  table.pgrid thead th {
+    background: var(--surface-2);
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 600;
+    font-size: 10.5px;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+    padding: 9px 6px;
+    min-width: 44px;
+  }
+  table.pgrid th.corner {
+    background: var(--surface-2);
+    position: sticky;
+    left: 0;
+    z-index: 2;
+  }
+  table.pgrid th.rowh {
+    background: var(--surface-2);
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 600;
+    font-size: 10.5px;
+    color: var(--muted);
+    text-align: left;
+    padding: 8px 12px;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    white-space: nowrap;
+    box-shadow: 3px 0 0 -2px var(--hairline);
+  }
+  table.pgrid td {
+    width: 44px;
+    height: 42px;
+    padding: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  td.tri {
+    background: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 5px,
+      var(--hairline) 5px,
+      var(--hairline) 6px
+    );
+  }
+  td.na {
+    background: var(--surface-2);
+  }
+  td.safe {
+    color: var(--faint);
+    background: var(--surface);
+  }
+  td.pcell {
+    cursor: pointer;
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  td.pcell.mit {
+    color: var(--mech-mit);
+    background: var(--mech-mit-bg);
+  }
+  td.pcell.common {
+    color: var(--mech-common);
+    background: var(--mech-common-bg);
+  }
+  td.pcell.cascade {
+    color: var(--mech-cascade);
+    background: var(--mech-cascade-bg);
+  }
+  td.pcell:hover {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .pair-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+  }
+  .pcard {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-left: 4px solid var(--pc, var(--accent));
+    border-radius: var(--radius);
+    padding: 16px 18px 18px;
+    box-shadow: var(--shadow);
+    scroll-margin-top: 20px;
+  }
+  .pcard.flash {
+    animation: flash 1.6s ease;
+  }
+  .pcard .phead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .pcard h4 {
+    font-family: "Archivo", sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .pcard h4 .pn {
+    color: var(--faint);
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.82rem;
+    margin-right: 6px;
+  }
+  .mbadge {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 5px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .mbadge.mit {
+    color: var(--mech-mit);
+    background: var(--mech-mit-bg);
+    border: 1px solid color-mix(in srgb, var(--mech-mit) 34%, transparent);
+  }
+  .mbadge.common {
+    color: var(--mech-common);
+    background: var(--mech-common-bg);
+    border: 1px solid color-mix(in srgb, var(--mech-common) 34%, transparent);
+  }
+  .mbadge.cascade {
+    color: var(--mech-cascade);
+    background: var(--mech-cascade-bg);
+    border: 1px solid color-mix(in srgb, var(--mech-cascade) 34%, transparent);
+  }
+
+  .hidden {
+    display: none !important;
+  }
+</style>
+
+<div class="wrap">
+  <header class="masthead">
+    <p class="eyebrow">Availability Management · CFIA</p>
+    <h1>Vellum Failure Impact Matrix</h1>
+    <p class="lede">
+      A <strong>Component Failure Impact Analysis</strong> for Vellum — the shared versioning foundation
+      applications build on. Every component is mapped against the five vital services it might take down,
+      pre-scored for blast radius, flagged where it is a <strong>single point of failure</strong>, and tied to
+      the fault-injection game-day that validates the prediction and the countermeasure that bounds it.
+      Tap any row for the full analysis.
+    </p>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <section id="legend-sec">
+    <div class="sec-head">
+      <div>
+        <div class="legend" role="group" aria-label="Impact and SPOF legend">
+          <div class="grp">
+            <span class="lab">Impact</span>
+            <span class="lk"><span class="cell-chip x">X</span> Outage</span>
+            <span class="lk"><span class="cell-chip d">D</span> Degraded</span>
+            <span class="lk"><span class="cell-chip n">·</span> No impact</span>
+          </div>
+          <div class="grp">
+            <span class="lab">SPOF</span>
+            <span class="lk"><span class="spof-dot"></span> single point of failure</span>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="toggle" id="spofToggle" aria-pressed="false">
+          <span class="spof-dot"></span> SPOFs only
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section id="matrix-sec">
+    <div class="sec-head">
+      <h2><span class="n">01</span>The matrix</h2>
+      <p class="sec-note">
+        Rows are components across three axes — infrastructure, logical services, and human &amp; process.
+        Columns are Vellum's vital services. Each cell is the impact on that service when the component fails.
+      </p>
+    </div>
+    <div class="matrix-scroll">
+      <table class="matrix" id="matrix">
+        <thead>
+          <tr>
+            <th class="comp-h">Component</th>
+            <th class="svc">Commit<br />/ Sync<small>WRITE</small></th>
+            <th class="svc">Checkout<br />/ Read<small>READ</small></th>
+            <th class="svc">Auth<br />/ Login<small>IDENTITY</small></th>
+            <th class="svc">Realtime<small>EVENTS · PRESENCE</small></th>
+            <th class="svc">Admin<br />/ Ops<small>CONTROL</small></th>
+            <th class="spof-h">SPOF</th>
+          </tr>
+        </thead>
+        <tbody id="matrix-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="offline-sec">
+    <div class="sec-head">
+      <h2><span class="n">02</span>The offline-first tier is a severity reducer</h2>
+    </div>
+    <div class="callout accent">
+      <p>
+        Vellum's browser tier (ADR 0015) runs the versioning engine locally over OPFS. For a
+        <strong>connected-then-disconnected</strong> client, that quietly downgrades several server-side
+        outages: a datastore, node, or load-balancer failure on the <strong>write path</strong> becomes a
+        <em>local queue</em> — the user keeps committing into OPFS and syncs when the server returns — and
+        already-opened projects keep serving from the local cache on the <strong>read path</strong>. It does
+        not replace server-side HA (a first-time checkout or a new login still needs the server), but it turns
+        many red cells amber for the users who were already working.
+      </p>
+      <p>
+        That same tier introduces its own <strong>per-user</strong> single points, invisible to the
+        service-level matrix above:
+      </p>
+      <div class="edge-grid">
+        <div class="edge">
+          <div class="h">OPFS single-writer lock <span class="flag">PER-USER</span></div>
+          <p>
+            One tab holds the OPFS write lock; the user's other tabs go read-only. A crashed tab must release
+            or steal the lock, or that user is stuck reading until it is reclaimed.
+          </p>
+        </div>
+        <div class="edge">
+          <div class="h">Loopback sidecar (desktop) <span class="flag">PER-USER</span></div>
+          <p>
+            The desktop app's local sidecar is that user's own server. If it crashes, the app falls back to the
+            pure-offline engine where configured — otherwise that one user is offline until it restarts.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cards-sec">
+    <div class="sec-head">
+      <h2><span class="n">03</span>Component analysis</h2>
+      <p class="sec-note">
+        Blast radius, detection signal, countermeasure, validating game-day, and owning team for every
+        component — and, for every SPOF, its quantified RTO/RPO recovery objective. Ordered by axis, SPOFs
+        first.
+      </p>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section id="pairwise-sec">
+    <div class="sec-head">
+      <h2><span class="n">04</span>Pairwise pass — where two failures compound</h2>
+      <p class="sec-note">
+        Single-component scores assume each countermeasure is available when its component fails. The grid is
+        the components against themselves — but it's mostly empty. Only the numbered cells compound past the
+        sum of their parts; tap one for the pair.
+      </p>
+    </div>
+    <div class="pair-legend">
+      <span class="mech"><span class="sw mit"></span> Mitigation is the second component</span>
+      <span class="mech"><span class="sw common"></span> Common mode — not independent</span>
+      <span class="mech"><span class="sw cascade"></span> Cascade — first tips the second over</span>
+      <span class="mech" style="color: var(--faint)">·&nbsp; considered, no compound &nbsp;&nbsp; ⏱&nbsp; vs. a time / condition</span>
+    </div>
+    <div class="grid-scroll">
+      <table class="pgrid" id="pgrid"></table>
+    </div>
+    <div class="pair-cards" id="pcards"></div>
+  </section>
+
+  <section id="planes-sec">
+    <div class="sec-head">
+      <h2><span class="n">05</span>Keep the planes apart</h2>
+      <p class="sec-note">
+        The recurring theme across the SPOFs: correlated failure domains. Separating what serves data from what
+        governs access is how a single incident stays single.
+      </p>
+    </div>
+    <div class="plane-cols">
+      <div class="plane-card data">
+        <div class="t">Data plane</div>
+        <ul>
+          <li>Shared JDBC datastore (append-only history)</li>
+          <li>Blob store · SnapshotCache</li>
+          <li>HSM / TenantKeyring / EncryptingVersionCodec</li>
+          <li>VersioningEngine</li>
+        </ul>
+      </div>
+      <div class="plane-card control">
+        <div class="t">Control plane</div>
+        <ul>
+          <li>Load balancer · server nodes · RepositoryService facade</li>
+          <li>External IdP · JdbcSessionStore</li>
+          <li>JdbcCommitCoordinator (per-project write lock)</li>
+          <li>Rate limiter / load shedder · admin port</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout" style="margin-top: 16px">
+      <p>
+        <strong>The correlations worth breaking.</strong> The <code>JdbcSessionStore</code> shares the primary
+        datastore, so an auth outage and a data outage can fire together — decoupling session storage keeps a
+        DB blip from becoming a mass logout. The <strong>HSM</strong> is a common-mode dependency behind every
+        tenant's encrypt/decrypt path; it must fail closed <em>with a loud alert</em>, never open. And the human
+        SPOFs — a sole <strong>key custodian</strong>, an unrehearsed <strong>restore</strong> — are the ones
+        that turn a bounded incident into an unbounded one, so they get quorum custody and timed drills, not
+        just a runbook.
+      </p>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      <strong>Method.</strong> Single-component CFIA: each row assumes one component fails in isolation and
+      scores the impact on each vital service (<span class="cell-chip x"
+        style="width: 16px; height: 16px; font-size: 10px; vertical-align: middle"
+        >X</span
+      >
+      outage ·
+      <span class="cell-chip d" style="width: 16px; height: 16px; font-size: 10px; vertical-align: middle">D</span>
+      degraded ·
+      <span class="cell-chip n" style="width: 16px; height: 16px; font-size: 10px; vertical-align: middle">·</span>
+      none). Scores are predictions — the linked game-days (<code>chaos-and-replicas.md</code>) exist to confirm
+      or correct them; detection signals map to <code>slos-and-alerting.md</code> and recovery to
+      <code>backup-restore-dr.md</code> and <code>resilience.md</code>. Section 04 adds the
+      <strong>pairwise pass</strong> — the two-failure compounds that beat the sum of their single-component
+      parts — and every SPOF now carries a quantified <strong>RTO/RPO</strong> objective, each the number its
+      named game-day is there to measure.
+    </p>
+  </footer>
+</div>
+
+<script>
+  const SVC = ["Commit", "Checkout", "Auth", "Realtime", "Admin"];
+  const RAIL = { infra: "var(--axis-infra)", logical: "var(--axis-logical)", human: "var(--axis-human)" };
+  const IMP = {
+    X: { cls: "x", t: "Outage" },
+    D: { cls: "d", t: "Degraded" },
+    ".": { cls: "n", t: "No impact" },
+  };
+  const SPOF = {
+    yes: { cls: "yes", t: "SPOF" },
+    scoped: { cls: "scoped", t: "SCOPED" },
+    mitigated: { cls: "mitigated", t: "MITIG." },
+    no: { cls: "no", t: "—" },
+  };
+
+  const AXES = [
+    { key: "infra", label: "Infrastructure", sub: "hosts, stores, external dependencies" },
+    { key: "logical", label: "Logical services", sub: "in-process engines & coordinators" },
+    { key: "human", label: "Human & process", sub: "custody, on-call, recovery readiness" },
+  ];
+
+  const C = [
+    {
+      id: "DS", axis: "infra", plane: "data", spof: "yes", name: "Shared JDBC datastore",
+      imp: ["X", "D", "X", "X", "X"],
+      failure: "Primary datastore unreachable or corrupt — it holds append-only history, sessions, and user records.",
+      blast: "Global, and the deepest point in the stack. No node can read history or persist a version; every tenant drops at once. The offline tier lets connected clients keep queuing commits locally.",
+      detect: "readyz DB probe fails; commit error-rate + connection-pool saturation on /metrics.",
+      counter: "Streaming replica with promotion (RTO in minutes) and tested PITR for RPO; opened clients ride it out on OPFS.",
+      gd: "GD-DS-FAILOVER", gdd: "Kill the primary mid-commit, promote the replica, measure real RTO/RPO.",
+      owner: "Data / DBA",
+    },
+    {
+      id: "HSM", axis: "infra", plane: "data", spof: "yes", name: "HSM / key service",
+      imp: ["X", "X", ".", "D", "D"],
+      failure: "HSM unavailable — TenantKeyring can't wrap/unwrap the EncryptingVersionCodec data keys.",
+      blast: "Global common-mode. Encryption-at-rest fails closed: nothing encrypts (commit) or decrypts (checkout). One HSM outage stops every tenant simultaneously.",
+      detect: "KMS/HSM health probe; codec decrypt-failure alert; readyz key probe.",
+      counter: "HA HSM cluster + bounded-TTL cached data keys to ride short outages; regional key replication; fail closed with a loud alert — never open.",
+      gd: "GD-HSM-OUT", gdd: "Revoke HSM access; confirm fail-closed behavior and that the alert fires.",
+      owner: "Security / KeyOps",
+    },
+    {
+      id: "NODE", axis: "infra", plane: "control", spof: "yes", name: "Server node / process",
+      imp: ["X", "X", "X", "X", "X"],
+      failure: "A server node crashes or hangs. Single-node deploy = total; behind replicas = degraded capacity.",
+      blast: "Single node is a full outage. With replicas, the LB drains the dead node and in-flight requests retry elsewhere — a capacity dip, not a stop.",
+      detect: "Health-check failure; drain/readyz state; error-rate + saturation alerts.",
+      counter: "Horizontal replicas behind a load balancer; graceful drain; stateless handlers (state in the datastore) so any node serves any request.",
+      gd: "GD-NODE-KILL", gdd: "SIGKILL a node under load; verify LB drain and replica pickup within SLO.",
+      owner: "Platform SRE",
+    },
+    {
+      id: "LB", axis: "infra", plane: "control", spof: "yes", name: "Load balancer / ingress",
+      imp: ["X", "X", "X", "X", "X"],
+      failure: "The load balancer or ingress layer fails.",
+      blast: "Global — no request reaches any node, however healthy the fleet behind it.",
+      detect: "Synthetic external probe; LB health metrics.",
+      counter: "Redundant / multi-AZ ingress with health-checked failover; DNS failover as a backstop.",
+      gd: "GD-LB-FAILOVER", gdd: "Drop the active LB; measure external-probe recovery time.",
+      owner: "Platform SRE",
+    },
+    {
+      id: "BLOB", axis: "infra", plane: "data", spof: "scoped", name: "Blob store (filesystem)",
+      imp: ["D", "D", ".", ".", "D"],
+      failure: "FilesystemBlobStore read-only or unmounted.",
+      blast: "Scoped to attachment-bearing content. Model-graph commits and reads succeed; large-blob writes fail and blob checkout returns metadata without content.",
+      detect: "Blob write error rate; disk/mount alerts; readyz blob probe.",
+      counter: "Replicated / object-store backend or per-node mirror; commits degrade gracefully to metadata-only with later repair.",
+      gd: "GD-BLOB-OUT", gdd: "Make the blob store read-only; verify metadata commits and degraded checkout.",
+      owner: "Platform SRE",
+    },
+    {
+      id: "IDP", axis: "infra", plane: "control", spof: "mitigated", name: "External IdP (LDAP/OIDC)",
+      imp: [".", ".", "D", ".", "D"],
+      failure: "The external identity provider is unreachable.",
+      blast: "New logins only. Existing sessions keep committing and reading; the ldap,local break-glass chain still admits local operators.",
+      detect: "Login error-rate spike; IdP reachability probe; auth-latency alert.",
+      counter: "Break-glass local chain (ldap,local); short-lived token caching; defer non-urgent logins.",
+      gd: "GD-IDP-OUT", gdd: "Black-hole the IdP; confirm existing sessions survive and break-glass login works.",
+      owner: "Identity",
+    },
+    {
+      id: "CC", axis: "logical", plane: "control", spof: "scoped", name: "JdbcCommitCoordinator",
+      imp: ["D", ".", ".", ".", "."],
+      failure: "The per-project commit critical section wedges — stuck advisory lock or a slow transaction.",
+      blast: "Scoped to one project: its writes serialize behind the lock and time out; other projects commit normally. The single-writer-per-project design bounds the blast but also caps write throughput.",
+      detect: "Per-project commit queue depth + lock-wait alerts; commit p99 latency.",
+      counter: "Lock timeouts + fair queueing; a watchdog to break abandoned locks; shard hot projects; expose contention on /metrics.",
+      gd: "GD-COORD-WEDGE", gdd: "Hold a project's advisory lock; verify the blast stays scoped and callers time out cleanly.",
+      owner: "Repo / App team",
+    },
+    {
+      id: "SESS", axis: "logical", plane: "data", spof: "scoped", name: "JdbcSessionStore",
+      imp: ["X", "X", "X", "D", "X"],
+      failure: "Session store unavailable or flushed — tokens no longer validate.",
+      blast: "Mass logout: every authenticated request 401s until clients re-auth. Shares the datastore, so it can fail correlated with it.",
+      detect: "401 spike on valid credentials; session-lookup error rate.",
+      counter: "Graceful re-auth UX; session cache with bounded staleness; store sessions apart from history to decouple the failure domains.",
+      gd: "GD-SESS-FLUSH", gdd: "Invalidate the session table; verify graceful, bounded re-auth rather than a hard wall.",
+      owner: "Identity",
+    },
+    {
+      id: "RS", axis: "logical", plane: "control", spof: "no", name: "RepositoryService facade",
+      imp: ["X", "X", "D", ".", "D"],
+      failure: "The service facade (RepositoryService / SecuredRepositoryService) throws or mis-authorizes.",
+      blast: "The API front door — a fault surfaces on every request path. An authorization regression is a security blast as well as an availability one.",
+      detect: "5xx rate by endpoint; authz-decision audit; contract tests.",
+      counter: "Thin facade with heavy test coverage; authorization decisions unit-pinned; canary rollout + fast rollback.",
+      gd: "GD-CONTRACT", gdd: "Ship a seeded authz regression to canary; confirm contract tests and audit catch it.",
+      owner: "Repo / App team",
+    },
+    {
+      id: "VE", axis: "logical", plane: "data", spof: "no", name: "VersioningEngine",
+      imp: ["X", "D", ".", ".", "."],
+      failure: "A defect in the merge/versioning engine — a bad merge or a corrupt version.",
+      blast: "Common-mode by code, not by host: one bug ships to every node. The commit/merge path is most exposed; checkout degrades if it emits bad graphs.",
+      detect: "Commit consistency alerts; invariant checks; canary-deploy divergence.",
+      counter: "Property/merge test suite; staged canary with divergence checks; fast rollback — append-only history keeps bad versions recoverable.",
+      gd: "GD-CANARY", gdd: "Run a canary against a divergence oracle; confirm bad versions are caught before fleet-wide rollout.",
+      owner: "Repo / App team",
+    },
+    {
+      id: "RL", axis: "logical", plane: "control", spof: "no", name: "Rate limiter / load shedder",
+      imp: ["D", "D", ".", ".", "D"],
+      failure: "The rate limiter / load shedder is misconfigured or failing.",
+      blast: "A control-plane hazard both ways: fail-open removes overload protection (cascade risk under load); fail-closed rejects legitimate traffic. Its own failure can manufacture an outage.",
+      detect: "Shed-rate + rejection-rate alerts; saturation-vs-limit divergence.",
+      counter: "Conservative default limits; admin-port isolation so ops actions bypass the shed; test both fail-open and fail-closed paths.",
+      gd: "GD-RL-STORM", gdd: "Drive a traffic storm; verify the system sheds load rather than collapsing, and admin stays reachable.",
+      owner: "Platform SRE",
+    },
+    {
+      id: "SC", axis: "logical", plane: "data", spof: "no", name: "SnapshotCache",
+      imp: [".", "D", ".", ".", "."],
+      failure: "Snapshot cache cold or evicted.",
+      blast: "Performance only. Checkout falls back to replaying history from the datastore — slower, more DB load, zero correctness loss.",
+      detect: "Cache hit-rate drop; checkout latency; DB read amplification.",
+      counter: "Warm on deploy; size for the working set. The miss path is correct, just slower — a pure degradation, never an outage.",
+      gd: "GD-CACHE-COLD", gdd: "Evict the cache under read load; confirm latency degrades within SLO and never errors.",
+      owner: "Platform SRE",
+    },
+    {
+      id: "SSE", axis: "logical", plane: "control", spof: "no", name: "SseCommitNotifier",
+      imp: [".", ".", ".", "D", "."],
+      failure: "The version-event SSE stream drops.",
+      blast: "Live-update only. Clients stop getting pushes and fall back to polling head; no data lost, edits continue uninterrupted.",
+      detect: "SSE connection count; reconnect-storm alert.",
+      counter: "Built-in client polling fallback; reconnect with backoff; treat realtime as best-effort over a durable read path.",
+      gd: "GD-SSE-DROP", gdd: "Drop the SSE stream; verify clients fall back to polling and keep editing.",
+      owner: "Repo / App team",
+    },
+    {
+      id: "PH", axis: "logical", plane: "control", spof: "no", name: "PresenceHub",
+      imp: [".", ".", ".", "D", "."],
+      failure: "The presence WebSocket hub is down or the relay is lagging.",
+      blast: "'Also here' and cursors vanish. Zero impact on commit, checkout, or auth — presence is a pure enhancement layered over the core edit loop.",
+      detect: "WS connection count; presence-relay lag; error rate.",
+      counter: "Degrade silently to no-presence; JDBC relay for multi-node fan-out; never block editing on presence.",
+      gd: "GD-PRESENCE-DROP", gdd: "Kill the presence hub; confirm edits continue and the UI degrades cleanly.",
+      owner: "Repo / App team",
+    },
+    {
+      id: "KEY", axis: "human", plane: "human", spof: "yes", name: "Key custodian",
+      imp: ["D", "D", ".", ".", "."],
+      failure: "The sole key custodian is unavailable when a rotation or HSM recovery is required.",
+      blast: "Latent. Steady state is fine, but a key event can't proceed — potentially blocking encrypt/decrypt until custody is restored. A human single point sitting behind the HSM.",
+      detect: "Key-ceremony runbook gates; custody-quorum audit; key-expiry monitoring.",
+      counter: "M-of-N custody (quorum / split key) so no one person is required; a documented, rehearsed ceremony; expiry alerts well ahead of the deadline.",
+      gd: "GD-KEY-CEREMONY", gdd: "Run a custody-quorum recovery drill without the primary custodian present.",
+      owner: "Security / KeyOps",
+    },
+    {
+      id: "DR", axis: "human", plane: "human", spof: "scoped", name: "Backup / restore readiness",
+      imp: [".", ".", ".", ".", "."],
+      failure: "Backups untested or the restore procedure unrehearsed when the datastore SPOF fires.",
+      blast: "The recovery backstop for the deepest SPOF. If restore is unproven, the datastore outage has no bounded recovery — RPO and RTO become unknown at the worst possible moment.",
+      detect: "Backup success + freshness monitoring; periodic restore-drill results.",
+      counter: "Automated backups with freshness alerts; scheduled timed PITR restore drills that publish measured RTO/RPO.",
+      gd: "GD-RESTORE", gdd: "Timed point-in-time restore into a clean environment; publish the measured RTO/RPO.",
+      owner: "Data / DBA",
+    },
+    {
+      id: "OPS", axis: "human", plane: "human", spof: "scoped", name: "On-call / operator",
+      imp: [".", ".", ".", ".", "."],
+      failure: "Slow or absent on-call response to any incident above.",
+      blast: "No direct service dependency, but on-call latency multiplies every other component's MTTR — the difference between a blip and an SLO breach.",
+      detect: "Alert ack-time SLO; paging escalation coverage.",
+      counter: "Tested runbooks per game-day; primary + secondary on-call; alert routing tuned to slos-and-alerting.md thresholds.",
+      gd: "GD-GAMEDAY", gdd: "Unannounced game-day; measure detection-to-mitigation against the MTTR target.",
+      owner: "Platform SRE",
+    },
+  ];
+
+  const SPOF_RANK = { yes: 0, scoped: 1, mitigated: 1, no: 2 };
+
+  // ---- pairwise pass ----
+  // Only the components that appear in a compounding pair; the grid is these against themselves.
+  const PARTS = ["DS", "DR", "HSM", "KEY", "NODE", "LB", "RL", "IDP", "SESS", "SSE"];
+  const nameOf = (id) => (C.find((c) => c.id === id) || {}).name || id;
+  const MECH = {
+    mit: { name: "Mitigation down", col: "var(--mech-mit)" },
+    common: { name: "Common mode", col: "var(--mech-common)" },
+    cascade: { name: "Cascade", col: "var(--mech-cascade)" },
+  };
+  const PAIRS = [
+    {
+      a: "DS", b: "DR", mech: "mit", gd: "GD-PAIR-NOFAILOVER", title: "Datastore × failover path",
+      single: "Datastore outage is scored “recoverable.”",
+      comp: "The replica is lagged or the backup is stale — failover has no healthy target and recovery goes unbounded.",
+      couple: "Treat replication lag + backup freshness as first-class SLOs; prove restore (GD-RESTORE) so the recovery path's own health is watched, not assumed.",
+    },
+    {
+      a: "DS", b: "SESS", mech: "common", gd: null, title: "Datastore × session store",
+      single: "Two separate matrix rows — a data outage and a mass logout.",
+      comp: "They share the primary store, so one DB outage fires both at once. The availability math must not treat them as independent.",
+      couple: "Move session storage into its own failure domain so a data blip isn't also a fleet-wide logout.",
+    },
+    {
+      a: "HSM", b: "KEY", mech: "mit", gd: "GD-PAIR-HSM-CUSTODY", title: "HSM × key custodian",
+      single: "HSM recovery is “a runbook step.”",
+      comp: "The recovery ceremony needs a custodian who is also unavailable — the fail-closed crypto stop stays stopped.",
+      couple: "M-of-N custody (quorum / split key) so recovery is bounded by the quorum, never one person.",
+    },
+    {
+      a: "HSM", b: "HSM", mech: "mit", gd: null, time: true, title: "HSM × data-key-cache expiry",
+      single: "An HSM blip is ridden out by cached data keys.",
+      comp: "The cache TTL lapses mid-outage → a hard fail-closed crypto stop on both commit and checkout.",
+      couple: "Size the key-cache TTL above the realistic HSM MTTR; alert on cache age approaching TTL.",
+    },
+    {
+      a: "NODE", b: "LB", mech: "mit", gd: null, title: "Server node × redundancy",
+      single: "One node lost = a capacity dip behind replicas.",
+      comp: "The redundancy it leans on is also gone (the LB, or a second node) → total outage.",
+      couple: "N+2 across fault domains; cap concurrent drains during deploys so a rollout never spends the last spare.",
+    },
+    {
+      a: "NODE", b: "RL", mech: "cascade", gd: "GD-PAIR-CAP-SHED", title: "Node loss × shedder fail-open",
+      single: "Node loss is absorbed by retry-elsewhere.",
+      comp: "Half the capacity with no load-shedding → metastable overload and whole-fleet collapse.",
+      couple: "The shedder must fail closed and shed before headroom is gone; exercise the fail-open path (GD-RL-STORM).",
+    },
+    {
+      a: "NODE", b: "SSE", mech: "cascade", gd: null, title: "SSE drop × reduced capacity",
+      single: "An SSE drop just sends clients to polling (best-effort).",
+      comp: "Every client polls head exactly as a lost node cut read capacity — a self-inflicted read storm.",
+      couple: "Cap poll fan-out with jittered backoff; serve head from read replicas so the fallback load lands off the primary.",
+    },
+    {
+      a: "IDP", b: "SESS", mech: "mit", gd: "GD-PAIR-IDP-SESS", title: "External IdP × session store",
+      single: "IdP-out only degrades new logins — existing sessions carry on.",
+      comp: "That survival is the mitigation; remove the session store too and it's all-auth outage.",
+      couple: "The ldap,local break-glass chain is the floor; keep sessions in a domain separate from IdP availability.",
+    },
+  ];
+
+  // ---- per-SPOF recovery objectives (mirrors backup-restore-dr.md) ----
+  const OBJ = {
+    DS: { rto: "≤ 5 min promote · ≤ 60 min restore", rpo: "≈ 0 replica · ≤ 1 h archive" },
+    HSM: { rto: "≤ 5 min HA (< key-cache TTL)", rpo: "0 — every key escrowed" },
+    KEY: { rto: "≤ 4 h quorum ceremony", rpo: "0 — escrow" },
+    NODE: { rto: "≤ 30 s drain + retry", rpo: "0 — stateless" },
+    LB: { rto: "≤ 60 s failover", rpo: "0" },
+    CC: { rto: "≤ 30 s lock timeout", rpo: "0 — head never moved" },
+    SESS: { rto: "≤ 5 min re-auth", rpo: "n/a — operational state" },
+    BLOB: { rto: "≤ 60 min restore backend", rpo: "≤ blob backup cadence" },
+    IDP: { rto: "0 existing · ≤ 5 min new logins", rpo: "0 — no history" },
+    DR: { rto: "proves the ≤ 60 min restore", rpo: "proves the ≤ 1 h archive" },
+  };
+
+  // ---- stats ----
+  const spofCount = C.filter((c) => c.spof === "yes").length;
+  const gdCount = new Set(C.map((c) => c.gd)).size;
+  const stats = [
+    { num: C.length, cap: "Components" },
+    { num: spofCount, cap: "Hard SPOFs", spof: true },
+    { num: SVC.length, cap: "Vital services" },
+    { num: gdCount, cap: "Game-days" },
+    { num: PAIRS.length, cap: "Compounding pairs" },
+  ];
+  document.getElementById("stats").innerHTML = stats
+    .map(
+      (s) =>
+        `<div class="stat${s.spof ? " spof" : ""}"><div class="num">${s.num}</div><div class="cap">${s.cap}</div></div>`,
+    )
+    .join("");
+
+  // ---- matrix ----
+  const body = document.getElementById("matrix-body");
+  let html = "";
+  for (const ax of AXES) {
+    const rows = C.filter((c) => c.axis === ax.key);
+    html += `<tr class="axis-row" data-axis="${ax.key}"><td colspan="7" style="--rail:${RAIL[ax.key]}"><span class="axis-label" style="--rail:${RAIL[ax.key]}">${ax.label}<span class="axis-sub">${ax.sub}</span></span></td></tr>`;
+    for (const c of rows) {
+      const cells = c.imp
+        .map((v, i) => `<td class="imp"><span class="cell-chip ${IMP[v].cls}" title="${SVC[i]}: ${IMP[v].t}">${v}</span></td>`)
+        .join("");
+      const sp = SPOF[c.spof];
+      html += `<tr class="comp" data-id="${c.id}" data-spof="${c.spof}" style="--rail:${RAIL[c.axis]}">
+        <td class="comp-name"><div class="cn"><span class="rail"></span>${c.name}</div><div class="cid">${c.id}</div></td>
+        ${cells}
+        <td class="spof-c"><span class="flag ${sp.cls}">${sp.t}</span></td>
+      </tr>`;
+    }
+  }
+  body.innerHTML = html;
+
+  // ---- cards (SPOF-first within axis) ----
+  const cards = document.getElementById("cards");
+  const ordered = [...C].sort((a, b) => {
+    const ax = AXES.findIndex((x) => x.key === a.axis) - AXES.findIndex((x) => x.key === b.axis);
+    if (ax !== 0) return ax;
+    return SPOF_RANK[a.spof] - SPOF_RANK[b.spof];
+  });
+  const PLANE = { data: "Data plane", control: "Control plane", human: "Human" };
+  cards.innerHTML = ordered
+    .map((c) => {
+      const sp = SPOF[c.spof];
+      const spBadge =
+        c.spof === "yes"
+          ? `<span class="badge spof">SPOF</span>`
+          : c.spof === "no"
+            ? ""
+            : `<span class="badge">${sp.t} SPOF</span>`;
+      return `<article class="card" id="comp-${c.id}" style="--rail:${RAIL[c.axis]}">
+        <h3>${c.name}</h3>
+        <div class="cid">${c.id} · ${c.axis}</div>
+        <div class="badges">
+          <span class="badge plane-${c.plane}">${PLANE[c.plane]}</span>
+          ${spBadge}
+        </div>
+        <div class="row"><div class="k">Failure</div><div class="v">${c.failure}</div></div>
+        <div class="row"><div class="k">Blast</div><div class="v muted">${c.blast}</div></div>
+        <div class="row"><div class="k">Detect</div><div class="v muted">${c.detect}</div></div>
+        <div class="row"><div class="k">Counter</div><div class="v">${c.counter}</div></div>
+        ${
+          OBJ[c.id]
+            ? `<div class="row"><div class="k">Recovery</div><div class="v"><span class="obj">RTO ${OBJ[c.id].rto}</span><span class="obj">RPO ${OBJ[c.id].rpo}</span></div></div>`
+            : ""
+        }
+        <div class="row"><div class="k">Game-day</div><div class="v"><span class="gd">${c.gd}</span><span class="v muted">${c.gdd}</span></div></div>
+        <div class="row"><div class="k">Owner</div><div class="v owner">${c.owner}</div></div>
+      </article>`;
+    })
+    .join("");
+
+  // ---- row → card interaction ----
+  body.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr.comp");
+    if (!tr) return;
+    const id = tr.dataset.id;
+    document.querySelectorAll("tr.comp.hl").forEach((r) => r.classList.remove("hl"));
+    tr.classList.add("hl");
+    const card = document.getElementById("comp-" + id);
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.classList.remove("flash");
+      void card.offsetWidth;
+      card.classList.add("flash");
+    }
+  });
+
+  // ---- SPOF filter ----
+  const toggle = document.getElementById("spofToggle");
+  toggle.addEventListener("click", () => {
+    const on = toggle.getAttribute("aria-pressed") !== "true";
+    toggle.setAttribute("aria-pressed", String(on));
+    document.querySelectorAll("tr.comp").forEach((r) => {
+      r.classList.toggle("hidden", on && r.dataset.spof === "no");
+    });
+    // hide an axis header once all its rows are filtered out
+    for (const ax of AXES) {
+      const anyShown = C.filter((c) => c.axis === ax.key).some(
+        (c) => !document.querySelector(`tr.comp[data-id="${c.id}"]`).classList.contains("hidden"),
+      );
+      document.querySelector(`tr.axis-row[data-axis="${ax.key}"]`).classList.toggle("hidden", !anyShown);
+    }
+  });
+
+  // ---- pairwise grid ----
+  const pidx = {};
+  PARTS.forEach((id, i) => (pidx[id] = i));
+  const cellFor = {}; // "row-col" (upper triangle) → pair
+  PAIRS.forEach((p, i) => {
+    const lo = Math.min(pidx[p.a], pidx[p.b]);
+    const hi = Math.max(pidx[p.a], pidx[p.b]);
+    cellFor[lo + "-" + hi] = { ...p, num: i + 1 };
+  });
+
+  let grid = "<thead><tr><th class='corner'></th>";
+  grid += PARTS.map((id) => `<th title="${nameOf(id)}">${id}</th>`).join("");
+  grid += "</tr></thead><tbody>";
+  for (let r = 0; r < PARTS.length; r++) {
+    grid += `<tr><th class='rowh' title="${nameOf(PARTS[r])}">${PARTS[r]}</th>`;
+    for (let c = 0; c < PARTS.length; c++) {
+      const p = cellFor[r + "-" + c];
+      if (p) {
+        const glyph = p.time ? "⏱" : p.num;
+        grid += `<td class='pcell ${p.mech}' data-num='${p.num}' title="${p.title} — ${MECH[p.mech].name}">${glyph}</td>`;
+      } else if (c < r) {
+        grid += `<td class='tri'></td>`; // lower triangle mirror
+      } else if (c === r) {
+        grid += `<td class='na'></td>`; // self
+      } else {
+        grid += `<td class='safe'>·</td>`; // considered, no compound
+      }
+    }
+    grid += "</tr>";
+  }
+  grid += "</tbody>";
+  document.getElementById("pgrid").innerHTML = grid;
+
+  // ---- pair cards ----
+  document.getElementById("pcards").innerHTML = PAIRS.map((p, i) => {
+    const gdRow = p.gd
+      ? `<div class="row"><div class="k">Game-day</div><div class="v"><span class="gd">${p.gd}</span></div></div>`
+      : "";
+    return `<article class="pcard" id="pair-${i + 1}" style="--pc:${MECH[p.mech].col}">
+      <div class="phead">
+        <h4><span class="pn">${i + 1}</span>${p.title}</h4>
+        <span class="mbadge ${p.mech}">${MECH[p.mech].name}</span>
+      </div>
+      <div class="row"><div class="k">Alone</div><div class="v muted">${p.single}</div></div>
+      <div class="row"><div class="k">Compound</div><div class="v">${p.comp}</div></div>
+      <div class="row"><div class="k">Break it</div><div class="v">${p.couple}</div></div>
+      ${gdRow}
+    </article>`;
+  }).join("");
+
+  // grid cell → pair card
+  document.getElementById("pgrid").addEventListener("click", (e) => {
+    const td = e.target.closest("td.pcell");
+    if (!td) return;
+    const card = document.getElementById("pair-" + td.dataset.num);
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.classList.remove("flash");
+      void card.offsetWidth;
+      card.classList.add("flash");
+    }
+  });
+</script>
