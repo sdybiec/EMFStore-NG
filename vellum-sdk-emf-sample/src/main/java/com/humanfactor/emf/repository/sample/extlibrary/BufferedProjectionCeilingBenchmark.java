@@ -57,6 +57,16 @@ import java.util.concurrent.locks.LockSupport;
  * the boundary the behaviour is genuinely ambiguous: the 120% row keeps up on some runs and falls behind on others,
  * which is what a soft saturation point looks like. Size for the bottom of the band, not the median.
  *
+ * <p><b>The ceiling is a fact about feature maps, not about EMF.</b> {@code -Dshape=typical} runs the identical
+ * harness against an ordinary containment list ({@code Catalog.entries} of {@code models/typical.ecore}) instead
+ * of {@code Library.people}: same size, same churn, same lockstep pair. It sustains <b>168,000–190,000</b> logical
+ * operations per second against the feature map's 3,600–4,500 — roughly <b>40x</b>. An {@code EList} removal and
+ * append are an array copy and an array append; a feature-map removal and append additionally translate a member
+ * index, and that is the whole difference. On a metamodel without feature maps there is no throughput ceiling here
+ * worth designing around, and the options that exist to dodge it lose their reason to exist with it. Note the
+ * driven figure is well below what the per-operation micro-cost predicts, because this harness's churn removes at
+ * a strided index — an O(n) array copy — far more often than a realistic change package does.
+ *
  * <p><b>The replica is free; the projection is what costs.</b> The three modes exist because the original harness
  * measured the buffer pair alone, which is a configuration no deployment runs — a follower always holds the neutral
  * replica the projection is derived from, and applies every span to it. Measured per-mode in separate forks, the
@@ -124,16 +134,39 @@ public final class BufferedProjectionCeilingBenchmark {
             : new Mode[] {Mode.valueOf(System.getProperty("mode").toUpperCase(java.util.Locale.ROOT))};
 
     private final EmfModelMapper mapper = new EmfModelMapper();
-    private final EPackage extlib;
-    private final EClass libraryClass;
-    private final EClass writerClass;
+    /**
+     * Which metamodel shape carries the churn. The feature map is the worst case and the reason this benchmark
+     * exists; the ordinary containment list is what most models are made of, and the gap between them is large
+     * enough that quoting one as "the D+F ceiling" without saying which would be misleading.
+     */
+    private enum Shape {
+        FEATUREMAP("Library.people feature map (Extended Library) — the worst case"),
+        TYPICAL("Catalog.entries containment list (typical.ecore) — the ordinary case");
+
+        private final String description;
+
+        Shape(String description) {
+            this.description = description;
+        }
+    }
+
+    private static final Shape SHAPE =
+            Shape.valueOf(System.getProperty("shape", "featuremap").toUpperCase(java.util.Locale.ROOT));
+
+    private final Shape shape = SHAPE;
+    private final EPackage metamodel;
+    private final EClass rootClass;
+    private final EClass childClass;
     private final int mapSize;
 
     public BufferedProjectionCeilingBenchmark(int mapSize) {
         this.mapSize = mapSize;
-        this.extlib = mapper.loadMetamodel(mapper.newResourceSet(), ExtendedLibraryTour.ecoreUri()).get(0);
-        this.libraryClass = (EClass) extlib.getEClassifier("Library");
-        this.writerClass = (EClass) extlib.getEClassifier("Writer");
+        URI ecore = shape == Shape.FEATUREMAP
+                ? ExtendedLibraryTour.ecoreUri()
+                : TypicalModelCostBenchmark.ecoreUri();
+        this.metamodel = mapper.loadMetamodel(mapper.newResourceSet(), ecore).get(0);
+        this.rootClass = (EClass) metamodel.getEClassifier(shape == Shape.FEATUREMAP ? "Library" : "Catalog");
+        this.childClass = (EClass) metamodel.getEClassifier(shape == Shape.FEATUREMAP ? "Writer" : "Entry");
     }
 
     public static void main(String[] args) {
@@ -143,7 +176,8 @@ public final class BufferedProjectionCeilingBenchmark {
 
     public void run() {
         say("=== Vellum — the D+F throughput ceiling, measured ===");
-        say("Two lockstep EMF buffers, " + count(mapSize) + "-entry feature map each, "
+        say("Shape: " + shape.description);
+        say("Two lockstep EMF buffers, " + count(mapSize) + " entries each, "
                 + OPS_PER_SPAN + " ops per span, churn workload (size held constant).");
         say("");
         say("Three configurations, because a real follower is not just the buffer pair:");
@@ -217,7 +251,7 @@ public final class BufferedProjectionCeilingBenchmark {
                 + " not a point.", settled[0], settled[settled.length - 1], spread));
         say(String.format("   per logical op: %.0f us   |   %,d spans applied in total",
                 1e6 / ceilingOps, spans));
-        say(String.format("   leak check: feature map holds %,d entries; the resource's id map holds %,d after"
+        say(String.format("   leak check: the churned feature holds %,d entries; the resource's id map holds %,d after"
                 + " %,d churned — %s", mapSize, pair.idMapSize(), spans * OPS_PER_SPAN,
                 pair.idMapSize() <= mapSize + 8 ? "clean, EMF releases detached objects" : "LEAKING"));
         // Also keeps the replica reachable past the timed loop, and proves it did the work it was asked to do
@@ -351,8 +385,8 @@ public final class BufferedProjectionCeilingBenchmark {
     private final class Pair {
         private final Mode mode;
         private final Replica replica;
-        private Buffer serving = new Buffer();
-        private Buffer spare = new Buffer();
+        private Buffer serving = newBuffer();
+        private Buffer spare = newBuffer();
 
         Pair(Mode mode) {
             this.mode = mode;
@@ -393,31 +427,55 @@ public final class BufferedProjectionCeilingBenchmark {
      */
     private final class Replica {
         private final InMemoryProject project = new InMemoryProject();
+        /** Populated for {@link Shape#FEATUREMAP}; null for the ordinary-containment shape. */
         private final List<FeatureMapEntry> people;
+        /** Populated for {@link Shape#TYPICAL}; null for the feature-map shape. */
+        private final List<ModelElementId> entries;
         private long created;
 
         Replica() {
-            InMemoryModelElement library = new InMemoryModelElement(ModelElementId.fromString("lib"), "Library");
-            library.setAttribute("name", "Benchmark Library");
-            project.addElement(library);
-            this.people = library.featureMap("people");
-            for (int i = 0; i < mapSize; i++) {
-                people.add(FeatureMapEntry.ref("writers", newWriter()));
+            if (shape == Shape.FEATUREMAP) {
+                InMemoryModelElement library = new InMemoryModelElement(ModelElementId.fromString("lib"), "Library");
+                library.setAttribute("name", "Benchmark Library");
+                project.addElement(library);
+                this.people = library.featureMap("people");
+                this.entries = null;
+                for (int i = 0; i < mapSize; i++) {
+                    people.add(FeatureMapEntry.ref("writers", newWriter()));
+                }
+            } else {
+                InMemoryModelElement catalog = new InMemoryModelElement(ModelElementId.fromString("cat"), "Catalog");
+                catalog.setAttribute("name", "Benchmark Catalog");
+                project.addElement(catalog);
+                this.people = null;
+                this.entries = catalog.references("entries");
+                for (int i = 0; i < mapSize; i++) {
+                    entries.add(newWriter());
+                }
             }
         }
 
         void apply(int[] removeAt) {
-            for (int index : removeAt) {
-                if (index < people.size()) {
-                    FeatureMapEntry gone = people.remove(index);
-                    project.removeElement(gone.value().reference());
+            if (people != null) {
+                for (int index : removeAt) {
+                    if (index < people.size()) {
+                        FeatureMapEntry gone = people.remove(index);
+                        project.removeElement(gone.value().reference());
+                    }
+                    people.add(FeatureMapEntry.ref("writers", newWriter()));
                 }
-                people.add(FeatureMapEntry.ref("writers", newWriter()));
+            } else {
+                for (int index : removeAt) {
+                    if (index < entries.size()) {
+                        project.removeElement(entries.remove(index));
+                    }
+                    entries.add(newWriter());
+                }
             }
         }
 
         int entryCount() {
-            return people.size();
+            return people != null ? people.size() : entries.size();
         }
 
         int elementCount() {
@@ -438,28 +496,40 @@ public final class BufferedProjectionCeilingBenchmark {
         }
     }
 
+    /** One EMF model, churned in place. Which feature carries the churn is what {@link Shape} selects. */
+    private interface Buffer {
+        void apply(int[] removeAt);
+
+        int idMapSize();
+    }
+
+    private Buffer newBuffer() {
+        return shape == Shape.FEATUREMAP ? new FeatureMapBuffer() : new TypicalBuffer();
+    }
+
     /** One EMF model holding a Library whose {@code people} group carries {@link #mapSize} entries. */
-    private final class Buffer {
+    private final class FeatureMapBuffer implements Buffer {
         private final XMIResource resource;
         private final FeatureMap featureMap;
         private final EStructuralFeature writers;
         private long created;
 
-        Buffer() {
-            ResourceSet resources = mapper.newResourceSet(extlib);
+        FeatureMapBuffer() {
+            ResourceSet resources = mapper.newResourceSet(metamodel);
             this.resource = (XMIResource) resources.createResource(URI.createURI("buffer.xmi"));
-            EObject library = EcoreUtil.create(libraryClass);
+            EObject library = EcoreUtil.create(rootClass);
             resource.setID(library, "lib");
             resource.getContents().add(library);
-            EAttribute people = (EAttribute) libraryClass.getEStructuralFeature("people");
-            this.writers = libraryClass.getEStructuralFeature("writers");
+            EAttribute people = (EAttribute) rootClass.getEStructuralFeature("people");
+            this.writers = rootClass.getEStructuralFeature("writers");
             this.featureMap = (FeatureMap) library.eGet(people);
             for (int i = 0; i < mapSize; i++) {
                 featureMap.add(writers, newWriter());
             }
         }
 
-        void apply(int[] removeAt) {
+        @Override
+        public void apply(int[] removeAt) {
             for (int index : removeAt) {
                 if (index < featureMap.size()) {
                     featureMap.remove(index);
@@ -468,16 +538,66 @@ public final class BufferedProjectionCeilingBenchmark {
             }
         }
 
-        int idMapSize() {
+        @Override
+        public int idMapSize() {
             return resource.getIDToEObjectMap().size();
         }
 
         private EObject newWriter() {
-            EObject writer = EcoreUtil.create(writerClass);
+            EObject writer = EcoreUtil.create(childClass);
             if (ASSIGN_IDS) {
                 resource.setID(writer, "w" + created++);
             }
             return writer;
+        }
+    }
+
+    /**
+     * The same churn against an <b>ordinary containment list</b> — {@code Catalog.entries} of
+     * {@code models/typical.ecore} — which is the shape most metamodels actually have. Same operation count,
+     * same map size, same lockstep discipline; the only difference is that an {@code EList} has no member index
+     * to translate, so a removal and an append are an array copy and an array append rather than a scan.
+     */
+    private final class TypicalBuffer implements Buffer {
+        private final XMIResource resource;
+        private final List<EObject> entries;
+        private long created;
+
+        TypicalBuffer() {
+            ResourceSet resources = mapper.newResourceSet(metamodel);
+            this.resource = (XMIResource) resources.createResource(URI.createURI("buffer.xmi"));
+            EObject catalog = EcoreUtil.create(rootClass);
+            resource.setID(catalog, "cat");
+            resource.getContents().add(catalog);
+            @SuppressWarnings("unchecked")
+            List<EObject> list = (List<EObject>) catalog.eGet(rootClass.getEStructuralFeature("entries"));
+            this.entries = list;
+            for (int i = 0; i < mapSize; i++) {
+                entries.add(newEntry());
+            }
+        }
+
+        @Override
+        public void apply(int[] removeAt) {
+            for (int index : removeAt) {
+                if (index < entries.size()) {
+                    entries.remove(index);
+                }
+                entries.add(newEntry());
+            }
+        }
+
+        @Override
+        public int idMapSize() {
+            return resource.getIDToEObjectMap().size();
+        }
+
+        private EObject newEntry() {
+            EObject entry = EcoreUtil.create(childClass);
+            if (ASSIGN_IDS) {
+                resource.setID(entry, "e" + created++);
+            }
+            return entry;
         }
     }
 

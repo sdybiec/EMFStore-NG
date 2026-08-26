@@ -266,7 +266,7 @@
       what it costs, and the one measurement that rules three of them out.</p>
     <p class="byline">
       <span>Companion to <code>docs/design/read-only-model-followers.md</code></span>
-      <span>Measured against the Extended Library metamodel</span>
+      <span>Measured against the Extended Library metamodel, and against an ordinary one</span>
       <span>Draft for review</span>
     </p>
   </header>
@@ -305,6 +305,18 @@
     <p>Applying a feature-map operation to the neutral model is an <code>ArrayList.add(index, entry)</code> — flat
       at every size. EMF's <code>FeatureMap.add</code> maintains containment and inverse state and translates group
       indices into per-member indices on every entry, and that is the cost that grows.</p>
+
+    <div class="note warn">
+      <span class="t">Read that table as a worst case, not as what EMF costs</span>
+      <p>A feature map is how EMF represents an XSD model group or mixed content. It carries an entry per value
+        and translates a group index into a member index on every operation — which is exactly the cost above, and
+        exactly why the Extended Library was chosen to stress it. <strong>Most metamodels do not have one.</strong>
+        Containment lists, scalar attributes and cross-references have none of that machinery.</p>
+      <p>Measured against an ordinary metamodel, the same comparison comes out at <strong>1–2.5×</strong> rather
+        than 450×, and <em>flat</em> in model size. Every number on this page is a feature-map number unless it
+        says otherwise; the section <em>Does this survive a normal metamodel?</em> below re-runs the important ones
+        and reaches a different recommendation.</p>
+    </div>
 
     <div class="note warn">
       <span class="t">Ruled out before you build it</span>
@@ -1132,19 +1144,110 @@ XMIResource forReading = projection.get(follower.version());</pre>
   </section>
 
   <section>
+    <h2><span class="kicker">The other metamodel</span>Does this survive a normal metamodel?</h2>
+    <p>Everything above is measured against <code>Library.people</code>, a feature map. That was a deliberate
+      choice — it is where the delays showed up in testing, and a design that survives the worst case survives the
+      rest. But it makes for a misleading average, so the same measurements were re-run against
+      <code>models/typical.ecore</code>: a root with one large containment list, elements with a few scalar
+      attributes and a many-valued attribute, and cross-references between them. Nothing exotic, and no feature
+      maps. Same sizes, same method, same neutral-versus-EMF comparison.</p>
+
+    <div class="scroll">
+      <table>
+        <caption>Replaying one 500-operation change package: EMF divided by neutral, by operation kind. Median of
+          five, forked JVM, two runs. Both sides resolve the target element by id, as an operation actually does.
+          The number to watch is not the ratio but whether it <em>grows</em> across the row.</caption>
+        <thead>
+          <tr><th>operation</th><th class="num">1,000</th><th class="num">4,000</th><th class="num">16,000</th>
+            <th class="num">32,000</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>set an attribute</td><td class="num flat">1.8×</td><td class="num flat">1.4×</td>
+            <td class="num flat">2.2×</td><td class="num flat">1.4×</td></tr>
+          <tr><td>append to a containment list</td><td class="num flat">1.3×</td><td class="num flat">1.0×</td>
+            <td class="num flat">1.8×</td><td class="num flat">2.5×</td></tr>
+          <tr><td>insert into the middle of one</td><td class="num flat">1.9×</td><td class="num flat">1.6×</td>
+            <td class="num flat">1.4×</td><td class="num flat">1.1×</td></tr>
+          <tr><td>remove from the middle</td><td class="num flat">1.8×</td><td class="num flat">1.5×</td>
+            <td class="num flat">0.9×</td><td class="num flat">1.0×</td></tr>
+          <tr><td>add a cross-reference</td><td class="num">5.1×</td><td class="num">3.9×</td>
+            <td class="num flat">1.9×</td><td class="num flat">2.2×</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Flat, and within a small constant factor. An <code>EList</code> append is an array append on both sides and
+      an indexed insert or remove is an array copy on both sides; there is no member index to translate, so there
+      is nothing to grow. Put a realistic change package through it — 60% attribute sets, 20% appends, 10%
+      cross-references, 10% mid-list edits — and keeping a live EMF projection in step costs
+      <strong>0.4–0.7 µs per operation</strong>, unchanged from 1,000 elements to 32,000. The same quantity on the
+      feature map is about <strong>93 µs</strong>.</p>
+
+    <div class="scroll">
+      <table>
+        <caption>The D+F ceiling, driven to saturation on both shapes — same harness, same 16,000 entries, same
+          churn, only the feature it churns differs. Sustained rates, three runs each in their own JVM.</caption>
+        <thead>
+          <tr><th>shape</th><th class="num">sustained ops/sec</th><th class="num">per logical op</th>
+            <th>what limits it</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>Library.people</code> feature map</td><td class="num hot">3,600–4,500</td>
+            <td class="num">~200 µs</td><td>member-index translation, per entry</td></tr>
+          <tr><td><code>Catalog.entries</code> containment list</td><td class="num flat">168,000–190,000</td>
+            <td class="num">~5 µs</td><td>the array copy of a mid-list removal</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><strong>Roughly 40×.</strong> That is the finding, and it changes what this page recommends. The throughput
+      ceiling is the entire reason options E, F and D+F exist — they are ways of not paying a cost that, on a
+      metamodel without feature maps, is not there. At 170,000 operations per second a follower is limited by how
+      fast commits arrive, not by how fast it can apply them.</p>
+
+    <div class="note">
+      <span class="t">And rebuilding stops being the safe default</span>
+      <p>Rebuilding the whole projection from the neutral replica costs about <strong>2 µs per element</strong> on
+        this shape — 32 ms at 16,000 elements, 63 ms at 32,000 — and that is per version, whatever the commit
+        contained. Replaying a 500-operation package into a live projection costs 0.3 ms. So on a normal metamodel
+        incremental beats rebuild by more than two orders of magnitude, and the crossover is a change package of
+        roughly <strong>100,000 operations</strong>. C and F were attractive on the feature map because rebuilding
+        dodged a cost that grew; here they simply pay O(model) per version to avoid something almost free.</p>
+    </div>
+
+    <p>What does <em>not</em> change: the lock discipline, the staleness-versus-stall distinction, the catch-up
+      cliff, and the memory budget. Those are properties of the follower's structure rather than of any
+      metamodel, and they decide as much as throughput does. A live projection updated under the write lock still
+      stalls readers for the length of the replay — that replay is just much shorter now.</p>
+
+    <p>And the derived-member-view warning above is a feature-map property too: member views exist because a group
+      needs them. A metamodel without groups has no member views to index badly.</p>
+  </section>
+
+  <section>
     <h2><span class="kicker">Sequence</span>How to choose</h2>
     <ol class="path">
+      <li><strong>Look at your metamodel before you look at this page's numbers.</strong> Does it contain a feature
+        map — an XSD model group, mixed content, an <code>EFeatureMapEntry</code> attribute? If not, you are on the
+        cheap side of a 40× difference and most of what follows collapses into step 5.</li>
       <li><strong>Ask whether consumers actually need EMF.</strong> If they don't, you are only in group one and
-        the feature-map problem disappears — the neutral replay is flat at every map size.</li>
+        the question disappears — the neutral replay is flat at every size on either metamodel.</li>
       <li><strong>Start with A and measure.</strong> The follower already reports its own fetch-versus-replay split;
-        <code>FollowerDelayProbe</code> runs the whole measurement against your metamodel.</li>
-      <li><strong>Add B the first time a scan repeats.</strong> Roughly thirty lines, and invalidation is free.</li>
+        <code>FollowerDelayProbe</code> runs the whole measurement against your metamodel, which is the only one
+        whose numbers actually bind.</li>
+      <li><strong>Add B the first time a scan repeats.</strong> Roughly thirty lines, and invalidation is free.
+        This is orthogonal to metamodel shape — it caches query results, not representations.</li>
+      <li><strong>No feature maps, and EMF is required?</strong> Keep <strong>one live projection (D)</strong> and
+        stop. At 0.4–0.7 µs per operation the incremental update is not a cost worth engineering around; what is
+        left to decide is whether the replay may hold the write lock, and at these durations it may. Reach past D
+        only when a measurement — yours, not this page's — says otherwise.</li>
+      <li><strong>Feature maps, and EMF is required?</strong> Now the option set earns its keep, and you pick by
+        commit rate rather than by model size. Frequent commits: C when reads-per-version is high, F when the
+        rebuild tail is unacceptable. Infrequent commits against a large model: D+F, which keeps the incremental
+        saving and moves the cost off the lock. Plain D essentially never — D+F dominates it for the price of one
+        extra copy.</li>
       <li><strong>Add E only for a hot query you can name</strong>, with the rebuild-and-compare check alongside
-        it.</li>
-      <li><strong>If EMF is genuinely required</strong>, pick by commit rate rather than by model size. Frequent
-        commits: C when reads-per-version is high, F when the rebuild tail is unacceptable. Infrequent commits
-        against a large model: D+F, which keeps the incremental saving and moves the cost off the lock. Plain D
-        essentially never — D+F dominates it for the price of one extra copy.</li>
+        it — and on either metamodel, only after B has failed to help.</li>
     </ol>
   </section>
 
@@ -1155,6 +1258,11 @@ XMIResource forReading = projection.get(follower.version());</pre>
         EMF projection rebuild at four sizes; the <code>addAll</code> coalescing question. All three run from
         <code>FeatureMapCostBenchmark</code> in <code>vellum-sdk-emf-sample</code> — run it against your own
         metamodel rather than trusting these figures.</li>
+      <li><strong>Measured, and it reframed the whole page.</strong> Every figure here was taken against a
+        feature map until the question was asked directly: <code>TypicalModelCostBenchmark</code> re-runs them
+        against an ordinary metamodel, and <code>BufferedProjectionCeilingBenchmark -Dshape=typical</code> drives
+        the ceiling on one. Replay ratios fall from 450× to 1–2.5× and stop growing; the sustained ceiling rises
+        about 40×. The page's structure survived, its recommendation did not — see the section above.</li>
       <li><strong>Treat ratios as the finding, not milliseconds.</strong> Your metamodel, model size, commit rate
         and datastore will move every absolute number here.</li>
       <li><strong>Measured, and the suspicion was right — with a twist:</strong> EMF's derived member views are
