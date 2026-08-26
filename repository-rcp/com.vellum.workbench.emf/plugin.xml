@@ -125,11 +125,15 @@
                label="Export Model…"
                style="push"/>
       </menuContribution>
-      <!-- The EMF onboarding actions live on the Vellum menu's "admin" group (declared by
-           VellumActionBarAdvisor.createVellumMenu, commented "M2 metamodels"), not the File menu, so all the
-           workbench's model actions sit under one coherent menu. -->
+      <!-- The EMF onboarding actions live on the File menu (drill-down vellum-rcp-scaffolding-and-shell.md §5.1),
+           on the named groups VellumActionBarAdvisor.createFileMenu declares. Placement follows the boundary rule
+           that advisor states: File owns what crosses the application boundary (disk ↔ workspace), Vellum owns what
+           crosses the repository boundary (workspace ↔ server). Import/Export serialize a model to or from a local
+           .xmi and Register Metamodel loads a local .ecore into the workbench registry — all disk-side, none of them
+           talk to a server — so all three belong here, where an Eclipse user reaches for them by reflex. They target
+           named groups rather than "additions" so their order does not depend on bundle load order. -->
       <menuContribution
-            locationURI="menu:com.vellum.workbench.menu?after=admin">
+            locationURI="menu:file?after=io">
          <command
                commandId="com.vellum.workbench.emf.importModel"
                label="Import Model…"
@@ -138,13 +142,18 @@
                commandId="com.vellum.workbench.emf.exportModel"
                label="Export Model…"
                style="push"/>
-         <separator
-               name="metamodel"
-               visible="true"/>
+      </menuContribution>
+      <menuContribution
+            locationURI="menu:file?after=metamodel">
          <command
                commandId="com.vellum.workbench.emf.registerMetamodel"
                label="Register Metamodel…"
                style="push"/>
+      </menuContribution>
+      <!-- The sample loader stays on the Vellum menu: it is a demo/onboarding affordance, not a document operation
+           the user performs on a file of their own. -->
+      <menuContribution
+            locationURI="menu:com.vellum.workbench.menu?after=admin">
          <separator
                name="samples"
                visible="true"/>

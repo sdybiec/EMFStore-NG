@@ -124,4 +124,39 @@
       <image commandId="com.vellum.workbench.app.stopLocalServer" icon="icons/stop.svg"/>
    </extension>
 
+   <!--
+     Suppress the platform tooling menus the Vellum Workbench never uses (drill-down
+     vellum-rcp-scaffolding-and-shell.md §5.1). org.eclipse.search and org.eclipse.debug.ui declare
+     org.eclipse.ui.actionSets with visible="true", so they mint top-level "Search" and "Run" menus in ANY RCP app
+     whose runtime resolves them — unasked, and regardless of what VellumActionBarAdvisor.fillMenuBar builds. The
+     built product only includes org.eclipse.rcp, but the dev target platform pulls the full
+     org.eclipse.platform.feature.group, so at launch time those bundles are present and their menus appear beside
+     File / Edit / Vellum / Window / Help.
+
+     An activity with no enablement is disabled, and the workbench filters every contribution bound to a disabled
+     activity — action sets included — so the menus never render. Declarative and local to this bundle, so it holds
+     even if the target platform widens again; unlike IWorkbenchPage.hideActionSet it is not per-page, so it survives
+     Reset Perspective and new windows. This filters presentation only: the bundles still resolve, and nothing here
+     removes them from the runtime (that is the target-platform's job, tracked separately).
+
+     To hide another inherited menu, add one more activityPatternBinding — the pattern is a java.util.regex matched
+     against "pluginId/localId".
+   -->
+   <extension
+         point="org.eclipse.ui.activities">
+      <activity
+            id="com.vellum.workbench.app.activity.platformTooling"
+            name="Platform Tooling"
+            description="Search and Run/Debug tooling inherited from the Eclipse platform. Never enabled: the Vellum Workbench is a modeling client, not an IDE."/>
+      <activityPatternBinding
+            activityId="com.vellum.workbench.app.activity.platformTooling"
+            pattern="org\.eclipse\.search/.*"/>
+      <activityPatternBinding
+            activityId="com.vellum.workbench.app.activity.platformTooling"
+            pattern="org\.eclipse\.debug\.ui/.*"/>
+      <activityPatternBinding
+            activityId="com.vellum.workbench.app.activity.platformTooling"
+            pattern="org\.eclipse\.ui\.externaltools/.*"/>
+   </extension>
+
 </plugin>
