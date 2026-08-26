@@ -1,0 +1,878 @@
+<title>Where the Cache Goes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@400;600;700&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+
+<style>
+  :root{
+    --paper:#FBFBF9;
+    --paper-2:#F2F3F1;
+    --paper-3:#E9EBE8;
+    --ink:#12171C;
+    --ink-2:#4A555F;
+    --ink-3:#6D7880;
+    --rule:#DCDFDC;
+    --rule-2:#C7CBC7;
+    --accent:#0F5B63;
+    --accent-2:#0B4148;
+    --accent-soft:#E2EDED;
+    --caution:#8A5A16;
+    --caution-soft:#F6EEE0;
+    --good:#2F6D4F;
+    --good-soft:#E4EFE8;
+    --serif:"Spectral",Georgia,"Times New Roman",serif;
+    --sans:"Source Sans 3","Helvetica Neue",Arial,sans-serif;
+    --mono:"IBM Plex Mono","SF Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#12171A;
+      --paper-2:#1B2226;
+      --paper-3:#222B30;
+      --ink:#E8EBE9;
+      --ink-2:#AFB9BD;
+      --ink-3:#859298;
+      --rule:#2A3339;
+      --rule-2:#3A464D;
+      --accent:#5FBFC6;
+      --accent-2:#8FD8DD;
+      --accent-soft:#173235;
+      --caution:#D6A45C;
+      --caution-soft:#2C2415;
+      --good:#6FBF95;
+      --good-soft:#16261D;
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#12171A;
+    --paper-2:#1B2226;
+    --paper-3:#222B30;
+    --ink:#E8EBE9;
+    --ink-2:#AFB9BD;
+    --ink-3:#859298;
+    --rule:#2A3339;
+    --rule-2:#3A464D;
+    --accent:#5FBFC6;
+    --accent-2:#8FD8DD;
+    --accent-soft:#173235;
+    --caution:#D6A45C;
+    --caution-soft:#2C2415;
+    --good:#6FBF95;
+    --good-soft:#16261D;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:17px;
+    line-height:1.65;
+    margin:0;
+    -webkit-font-smoothing:antialiased;
+  }
+  main{
+    max-width:940px;
+    margin:0 auto;
+    padding:3.5rem 1.5rem 6rem;
+    display:flex;
+    flex-direction:column;
+    gap:3.25rem;
+  }
+  p{margin:0 0 1rem;max-width:68ch}
+  p:last-child{margin-bottom:0}
+  a{color:var(--accent);text-underline-offset:2px}
+  a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+  code{font-family:var(--mono);font-size:.86em;background:var(--paper-2);padding:.1em .32em;border-radius:3px}
+
+  /* ---- masthead ---- */
+  .masthead{border-bottom:2px solid var(--ink);padding-bottom:1.5rem;display:flex;flex-direction:column;gap:.9rem}
+  .eyebrow{
+    font-family:var(--mono);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--accent);margin:0;
+  }
+  h1{
+    font-family:var(--serif);font-weight:700;font-size:clamp(2.1rem,5.5vw,3.1rem);
+    line-height:1.08;margin:0;text-wrap:balance;letter-spacing:-.015em;
+  }
+  .standfirst{
+    font-family:var(--serif);font-size:1.22rem;line-height:1.5;color:var(--ink-2);
+    margin:0;max-width:60ch;
+  }
+  .byline{
+    font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:0;
+    display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;
+  }
+
+  /* ---- sections ---- */
+  section{display:flex;flex-direction:column;gap:1.1rem}
+  h2{
+    font-family:var(--serif);font-weight:600;font-size:1.72rem;line-height:1.2;
+    margin:0;text-wrap:balance;letter-spacing:-.01em;
+  }
+  h2 .kicker{
+    display:block;font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--ink-3);font-weight:400;margin-bottom:.45rem;
+  }
+  h3{font-family:var(--sans);font-weight:600;font-size:1.05rem;margin:0}
+
+  /* ---- tables ---- */
+  .scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:2px;background:var(--paper-2)}
+  table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:520px}
+  caption{
+    caption-side:bottom;text-align:left;padding:.7rem .9rem 0;
+    font-size:.82rem;color:var(--ink-3);line-height:1.5;
+  }
+  th,td{padding:.55rem .9rem;text-align:left;border-bottom:1px solid var(--rule);vertical-align:top}
+  thead th{
+    font-family:var(--mono);font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--ink-3);font-weight:600;background:var(--paper-3);
+  }
+  tbody tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.85rem}
+  td.flat{color:var(--good);font-weight:600}
+  td.hot{color:var(--caution);font-weight:600}
+
+  /* ---- figures ---- */
+  figure{margin:0;display:flex;flex-direction:column;gap:.6rem}
+  figure svg{display:block;width:100%;max-width:100%;height:auto}
+  .figframe{
+    border:1px solid var(--rule);border-radius:2px;background:var(--paper-2);
+    padding:1.1rem 1rem;overflow-x:auto;
+  }
+  figcaption{font-size:.85rem;color:var(--ink-3);line-height:1.55;max-width:70ch}
+
+  /* diagram element styling (SVG carries no <style> of its own) */
+  .d-box{fill:var(--paper);stroke:var(--rule-2);stroke-width:1.2}
+  .d-box-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4}
+  .d-box-warn{fill:var(--caution-soft);stroke:var(--caution);stroke-width:1.4}
+  .d-box-ghost{fill:none;stroke:var(--rule-2);stroke-width:1.2;stroke-dasharray:3 3}
+  .d-lbl{fill:var(--ink);font-family:var(--sans);font-size:12.5px;font-weight:600}
+  .d-lbl-acc{fill:var(--accent-2);font-family:var(--sans);font-size:12.5px;font-weight:600}
+  .d-lbl-warn{fill:var(--caution);font-family:var(--sans);font-size:12.5px;font-weight:600}
+  .d-sub{fill:var(--ink-3);font-family:var(--mono);font-size:9.5px}
+  .d-edge{fill:var(--ink-2);font-family:var(--sans);font-size:11px}
+  .d-edge-acc{fill:var(--accent);font-family:var(--sans);font-size:11px;font-weight:600}
+  .d-arr{stroke:var(--ink-3);stroke-width:1.4;fill:none}
+  .d-arr-acc{stroke:var(--accent);stroke-width:1.6;fill:none}
+  .d-arr-warn{stroke:var(--caution);stroke-width:1.6;fill:none}
+  .d-arr-dash{stroke:var(--accent);stroke-width:1.4;fill:none;stroke-dasharray:4 3}
+  .d-head{fill:var(--ink-3)}
+  .d-head-acc{fill:var(--accent)}
+  .d-head-warn{fill:var(--caution)}
+  .d-lock{fill:none;stroke:var(--rule-2);stroke-width:1;stroke-dasharray:3 3}
+
+  /* ---- option cards ---- */
+  .options{display:flex;flex-direction:column;gap:1.6rem}
+  .opt{
+    border:1px solid var(--rule);border-radius:3px;background:var(--paper-2);
+    padding:1.4rem 1.4rem 1.5rem;display:flex;flex-direction:column;gap:1rem;
+  }
+  .opt-head{display:flex;align-items:baseline;gap:.75rem;flex-wrap:wrap}
+  .badge{
+    font-family:var(--mono);font-weight:600;font-size:.82rem;
+    background:var(--accent);color:var(--paper);border-radius:2px;
+    padding:.12rem .48rem;letter-spacing:.04em;
+  }
+  .badge.warn{background:var(--caution)}
+  .opt-head h3{font-size:1.22rem;font-family:var(--serif);font-weight:600}
+  .verdict{
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;
+    padding:.16rem .5rem;border-radius:2px;border:1px solid currentColor;white-space:nowrap;
+  }
+  .verdict.start{color:var(--good)}
+  .verdict.care{color:var(--caution)}
+  .verdict.base{color:var(--ink-3)}
+  .lede{font-family:var(--serif);font-size:1.06rem;color:var(--ink-2);margin:0;max-width:66ch}
+  .beats{
+    display:grid;gap:.75rem;
+    grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+  }
+  .beat{
+    background:var(--paper);border:1px solid var(--rule);border-radius:2px;
+    padding:.7rem .85rem;display:flex;flex-direction:column;gap:.22rem;
+  }
+  .beat .k{
+    font-family:var(--mono);font-size:.63rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);
+  }
+  .beat .v{font-size:.92rem;line-height:1.45;color:var(--ink)}
+  .beat .v strong{font-family:var(--mono);font-size:.88rem;font-variant-numeric:tabular-nums}
+  pre{
+    margin:0;background:var(--paper);border:1px solid var(--rule);border-radius:2px;
+    padding:.85rem 1rem;overflow-x:auto;font-family:var(--mono);font-size:.79rem;line-height:1.62;
+    color:var(--ink-2);
+  }
+  pre .cm{color:var(--ink-3);font-style:italic}
+  pre .kw{color:var(--accent)}
+
+  /* ---- callouts ---- */
+  .note{
+    background:var(--accent-soft);border-left:3px solid var(--accent);
+    padding:.9rem 1.1rem;border-radius:2px;
+  }
+  .note.warn{background:var(--caution-soft);border-left-color:var(--caution)}
+  .note .t{
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--ink-2);display:block;margin-bottom:.35rem;
+  }
+  .note p{font-size:.94rem;margin-bottom:.55rem}
+
+  /* ---- decision path ---- */
+  ol.path{margin:0;padding:0;list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:.75rem}
+  ol.path li{
+    counter-increment:step;display:grid;grid-template-columns:1.9rem 1fr;gap:.85rem;align-items:start;
+    font-size:.98rem;line-height:1.55;
+  }
+  ol.path li::before{
+    content:counter(step);font-family:var(--mono);font-size:.78rem;font-weight:600;
+    color:var(--accent);border:1px solid var(--rule-2);border-radius:2px;
+    text-align:center;padding:.1rem 0;background:var(--paper-2);
+  }
+  ul.plain{margin:0;padding-left:1.1rem;display:flex;flex-direction:column;gap:.45rem;font-size:.97rem}
+  ul.plain li{padding-left:.2rem}
+
+  footer{
+    border-top:1px solid var(--rule);padding-top:1.25rem;
+    font-size:.85rem;color:var(--ink-3);display:flex;flex-direction:column;gap:.5rem;
+  }
+  footer code{background:none;padding:0}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+  <defs>
+    <marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <polygon points="0,1 8,4 0,7" class="d-head"/>
+    </marker>
+    <marker id="aha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <polygon points="0,1 8,4 0,7" class="d-head-acc"/>
+    </marker>
+    <marker id="ahw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <polygon points="0,1 8,4 0,7" class="d-head-warn"/>
+    </marker>
+  </defs>
+</svg>
+
+<main>
+
+  <header class="masthead">
+    <p class="eyebrow">Vellum · design reference</p>
+    <h1>Where the Cache Goes</h1>
+    <p class="standfirst">Six places to put a cache in a read-only model follower — what each one stores,
+      what it costs, and the one measurement that rules three of them out.</p>
+    <p class="byline">
+      <span>Companion to <code>docs/design/read-only-model-followers.md</code></span>
+      <span>Measured against the Extended Library metamodel</span>
+      <span>Draft for review</span>
+    </p>
+  </header>
+
+  <section>
+    <h2><span class="kicker">Start here</span>The cost is not where you would put the cache</h2>
+    <p>A follower replays each commit's operations into an in-memory model. The obvious worry is that a large
+      change package makes that replay slow — and large feature-map updates were where the delays showed up in
+      testing. So the first thing to establish is <em>which representation</em> is slow.</p>
+    <p>Below: 500 feature-map appends into a map that already holds <em>N</em> entries, the same operations run
+      against Vellum's neutral model and against a live EMF model.</p>
+
+    <div class="scroll">
+      <table>
+        <caption>Vellum's replay does not care how big the feature map is; EMF's cost grows superlinearly with it.
+          One machine, one JVM, crude warmup. The neutral column sits at timer resolution, so its ratios are
+          approximate; across repeat runs the EMF column moved by about 15% and the neutral column never left
+          0.1–0.2 ms. The shape — flat against growing — is what reproduces.</caption>
+        <thead>
+          <tr>
+            <th>Feature map size</th>
+            <th class="num">Neutral replay</th>
+            <th class="num">Live EMF</th>
+            <th class="num">Ratio</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>1,000 entries</td><td class="num flat">0.1 ms</td><td class="num">2.0 ms</td><td class="num">~19×</td></tr>
+          <tr><td>4,000 entries</td><td class="num flat">0.1 ms</td><td class="num">5.0 ms</td><td class="num">~42×</td></tr>
+          <tr><td>16,000 entries</td><td class="num flat">0.1 ms</td><td class="num hot">46.3 ms</td><td class="num hot">~450×</td></tr>
+          <tr><td>32,000 entries</td><td class="num flat">0.2 ms</td><td class="num hot">53.3 ms</td><td class="num">~355×</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Applying a feature-map operation to the neutral model is an <code>ArrayList.add(index, entry)</code> — flat
+      at every size. EMF's <code>FeatureMap.add</code> maintains containment and inverse state and translates group
+      indices into per-member indices on every entry, and that is the cost that grows.</p>
+
+    <div class="note warn">
+      <span class="t">Ruled out before you build it</span>
+      <p>Batching does not rescue the EMF path. Coalescing 500 individual adds into a single
+        <code>addAll</code> measured between <strong>0.8× and 1.3×</strong> across runs — frequently
+        <em>slower</em>. The cost is inherent per entry, not per call, so a batching layer buys nothing.</p>
+    </div>
+
+    <p>This relocates the whole question. The follower's replay is not the problem; holding the model
+      <em>as EMF</em> is. So the first decision is not which cache to add — it is which representation the
+      replica keeps, and which one you treat as a cache.</p>
+  </section>
+
+  <section>
+    <h2><span class="kicker">The shape of the decision</span>One pipeline, four places to intervene</h2>
+
+    <figure>
+      <div class="figframe">
+        <svg viewBox="0 0 800 336" role="img"
+             aria-label="The follower pipeline from Vellum through fetch, replay, the neutral model, read and consumer, with four attachment points marked: an index and a memo above the pipeline, and a live EMF model and a typed projection below it.">
+          <!-- write-lock region -->
+          <rect x="272" y="128" width="124" height="76" rx="4" class="d-lock"/>
+          <text x="390" y="199" text-anchor="end" class="d-sub">write lock</text>
+
+          <!-- pipeline boxes -->
+          <rect x="14" y="140" width="100" height="46" rx="3" class="d-box"/>
+          <text x="64" y="162" text-anchor="middle" class="d-lbl">Vellum</text>
+          <text x="64" y="176" text-anchor="middle" class="d-sub">version log</text>
+
+          <rect x="150" y="140" width="100" height="46" rx="3" class="d-box"/>
+          <text x="200" y="162" text-anchor="middle" class="d-lbl">fetch</text>
+          <text x="200" y="176" text-anchor="middle" class="d-sub">off-lock</text>
+
+          <rect x="284" y="140" width="100" height="46" rx="3" class="d-box"/>
+          <text x="334" y="162" text-anchor="middle" class="d-lbl">replay</text>
+          <text x="334" y="176" text-anchor="middle" class="d-sub">apply span</text>
+
+          <rect x="418" y="140" width="110" height="46" rx="3" class="d-box-acc"/>
+          <text x="473" y="162" text-anchor="middle" class="d-lbl-acc">neutral model</text>
+          <text x="473" y="176" text-anchor="middle" class="d-sub">the replica</text>
+
+          <rect x="562" y="140" width="94" height="46" rx="3" class="d-box"/>
+          <text x="609" y="167" text-anchor="middle" class="d-lbl">read()</text>
+
+          <rect x="690" y="140" width="96" height="46" rx="3" class="d-box"/>
+          <text x="738" y="167" text-anchor="middle" class="d-lbl">consumer</text>
+
+          <!-- pipeline arrows -->
+          <path d="M114,163 L146,163" class="d-arr" marker-end="url(#ah)"/>
+          <text x="130" y="132" text-anchor="middle" class="d-edge">event</text>
+          <path d="M250,163 L280,163" class="d-arr" marker-end="url(#ah)"/>
+          <text x="265" y="132" text-anchor="middle" class="d-edge">span</text>
+          <path d="M384,163 L414,163" class="d-arr" marker-end="url(#ah)"/>
+          <path d="M528,163 L558,163" class="d-arr" marker-end="url(#ah)"/>
+          <text x="543" y="132" text-anchor="middle" class="d-edge">query</text>
+          <path d="M656,163 L686,163" class="d-arr" marker-end="url(#ah)"/>
+          <text x="671" y="132" text-anchor="middle" class="d-edge">answer</text>
+
+          <!-- E: index, above replay -->
+          <rect x="284" y="40" width="100" height="40" rx="3" class="d-box-acc"/>
+          <text x="334" y="65" text-anchor="middle" class="d-lbl-acc">E · index</text>
+          <path d="M334,136 L334,84" class="d-arr-dash" marker-end="url(#aha)"/>
+          <text x="342" y="112" class="d-edge-acc">O(1) per op</text>
+
+          <!-- B: memo, above read -->
+          <rect x="559" y="40" width="100" height="40" rx="3" class="d-box-acc"/>
+          <text x="609" y="65" text-anchor="middle" class="d-lbl-acc">B · memo</text>
+          <path d="M609,136 L609,84" class="d-arr-dash" marker-end="url(#aha)"/>
+          <text x="617" y="112" class="d-edge-acc">keyed by version</text>
+
+          <!-- D: live EMF, below replay (inside the lock) -->
+          <rect x="240" y="248" width="128" height="40" rx="3" class="d-box-warn"/>
+          <text x="304" y="273" text-anchor="middle" class="d-lbl-warn">D · live EMF</text>
+          <path d="M320,190 L308,244" class="d-arr-warn" marker-end="url(#ahw)"/>
+          <text x="232" y="272" text-anchor="end" class="d-edge">inside the lock</text>
+
+          <!-- C/F: projection, below model -->
+          <rect x="418" y="248" width="150" height="40" rx="3" class="d-box"/>
+          <text x="493" y="273" text-anchor="middle" class="d-lbl">C / F · projection</text>
+          <path d="M478,190 L488,244" class="d-arr" marker-end="url(#ah)"/>
+          <text x="576" y="272" class="d-edge">rebuilt, not maintained</text>
+        </svg>
+      </div>
+      <figcaption>Option A adds nothing to this picture — it is the pipeline as drawn. The other five each attach
+        at one marked point. Only <strong>D</strong> attaches inside the write lock, which is why its cost lands on
+        consumers as a stall rather than as staleness.</figcaption>
+    </figure>
+
+    <p>That split is the useful way to hold the six options in your head. They are not one menu of six; they are
+      two questions:</p>
+    <ul class="plain">
+      <li><strong>A, B and E</strong> are about answering queries over the neutral replica you already have. They
+        compose — B and E together is a reasonable pair.</li>
+      <li><strong>C, D and F</strong> are three competing answers to a different question: <em>what if consumers
+        need a typed EMF view?</em> Pick at most one, and only if the answer is yes.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Group one</span>Querying the neutral replica</h2>
+
+    <div class="options">
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">A</span>
+          <h3>No cache</h3>
+          <span class="verdict base">Baseline</span>
+        </div>
+        <p class="lede">Every read walks the live neutral model. This is what <code>ModelFollower</code> does
+          today.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 130" role="img"
+                 aria-label="The plain follower pipeline: Vellum to replay to the neutral model to read to consumer, with nothing added.">
+              <rect x="8" y="52" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="77" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="52" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="77" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="52" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="77" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="52" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="77" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="52" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="77" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,72 L136,72" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,72 L268,72" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,72 L400,72" class="d-arr" marker-end="url(#ah)"/>
+              <text x="382" y="44" text-anchor="middle" class="d-edge">walk</text>
+              <path d="M496,72 L532,72" class="d-arr" marker-end="url(#ah)"/>
+            </svg>
+          </div>
+          <figcaption>The skeleton every other option modifies. Each diagram below keeps these five boxes in the
+            same places, so the one thing that changes is visible by comparison.</figcaption>
+        </figure>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v">Replay only — <strong>0.1 ms</strong>,
+            flat at any feature-map size.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Point lookup is a hash lookup. A
+            <em>scan</em> costs O(model), every time.</span></div>
+          <div class="beat"><span class="k">Outgrow it when</span><span class="v">The same expensive scan repeats.
+            At 32,000 elements and 1,000 scans a second that is 32M element visits a second.</span></div>
+        </div>
+      </article>
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">B</span>
+          <h3>Version-keyed memo</h3>
+          <span class="verdict start">Start here</span>
+        </div>
+        <p class="lede">Remember the <em>answer</em> to a query, keyed by the query plus the version it was
+          computed at.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 130" role="img"
+                 aria-label="The pipeline with a memo store above the read step; a hit returns without walking the model, a miss falls through to the model.">
+              <rect x="8" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="95" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="95" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="70" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="95" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="95" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="95" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,90 L136,90" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,90 L268,90" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,90 L400,90" class="d-arr" marker-end="url(#ah)"/>
+              <text x="382" y="62" text-anchor="middle" class="d-edge">miss</text>
+              <path d="M496,90 L532,90" class="d-arr" marker-end="url(#ah)"/>
+
+              <rect x="404" y="10" width="92" height="34" rx="3" class="d-box-acc"/>
+              <text x="450" y="32" text-anchor="middle" class="d-lbl-acc">memo</text>
+              <path d="M496,27 L578,27 L578,66" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="506" y="20" class="d-edge-acc">hit — no walk</text>
+              <path d="M450,66 L450,48" class="d-arr-dash" marker-end="url(#aha)"/>
+            </svg>
+          </div>
+          <figcaption>The memo intercepts before the model walk. On a hit the answer never touches the replica; on
+            a miss the walk happens once and the result is stored under the current version.</figcaption>
+        </figure>
+
+<pre><span class="cm">// the whole mechanism</span>
+record Key(String query, VersionId at) {}
+Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
+
+&lt;T&gt; T cached(String query, Function&lt;Project,T&gt; f) {
+    <span class="kw">return</span> memo.computeIfAbsent(<span class="kw">new</span> Key(query, version()), k -&gt; read(f));
+}</pre>
+
+        <p>The elegance is the invalidation: <strong>there isn't any.</strong> Versions are immutable and the
+          follower's stamp only moves forward, so when the replica goes v7 → v8 every v7 key simply stops matching.
+          Nothing has to reason about whether an entry is stale. All you owe it is a size bound so old entries get
+          evicted.</p>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v">Nothing. No invalidation pass, no
+            bookkeeping.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Hit returns immediately; miss computes
+            once and stores.</span></div>
+          <div class="beat"><span class="k">Worked example</span><span class="v">"Books by w3" asked 500 times at
+            v7 → one scan, 499 hits. Commit lands → next ask misses → one scan.</span></div>
+          <div class="beat"><span class="k">Skip it when</span><span class="v">Queries are near-unique — high-cardinality
+            per-user filters make it all miss and pure overhead.</span></div>
+        </div>
+      </article>
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">E</span>
+          <h3>Incremental derived indexes</h3>
+          <span class="verdict care">Powerful, needs care</span>
+        </div>
+        <p class="lede">Maintain your own index as the span replays, instead of recomputing it on every read.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 130" role="img"
+                 aria-label="The pipeline with an index maintained by the replay step and read directly by the read step, bypassing a model walk.">
+              <rect x="8" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="95" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="95" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="70" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="95" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="95" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="70" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="95" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,90 L136,90" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,90 L268,90" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,90 L400,90" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M496,90 L532,90" class="d-arr" marker-end="url(#ah)"/>
+
+              <rect x="228" y="10" width="120" height="34" rx="3" class="d-box-acc"/>
+              <text x="288" y="32" text-anchor="middle" class="d-lbl-acc">index</text>
+              <path d="M198,66 L246,48" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="136" y="58" class="d-edge-acc">O(1) per op</text>
+              <path d="M348,27 L444,27 L444,66" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="366" y="20" class="d-edge-acc">answers directly</text>
+            </svg>
+          </div>
+          <figcaption>The index is written by the replay and read by the query, so the model walk disappears for
+            the queries it covers. The write lands inside the lock — keep it genuinely O(1).</figcaption>
+        </figure>
+
+        <p>This is the option that speaks directly to the feature-map problem. The per-member index EMF recomputes
+          on every entry <em>is</em> this structure — and maintaining it yourself over the neutral entry list costs
+          O(1) per operation, because you skip the containment and inverse-reference machinery that makes EMF's
+          version expensive. You keep the useful half and drop the part that scales badly.</p>
+
+        <div class="note warn">
+          <span class="t">The real cost here is correctness, not CPU</span>
+          <p>Index maintenance has to handle every operation family that can affect it — add, remove, move, and
+            element deletion. A missed case produces <em>silently wrong answers</em> that only surface under
+            particular operation orders.</p>
+          <p>If you build this: keep the maintenance in one place next to the replay loop, and add a debug mode
+            that rebuilds the index from scratch and compares. That check is cheap to write and is the whole
+            difference between this being safe and being a slow-burn bug.</p>
+        </div>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v">One small adjustment per operation,
+            inside the lock.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Free for the queries the index
+            covers.</span></div>
+          <div class="beat"><span class="k">Avoid when</span><span class="v">Query shapes change often — you will
+            be maintaining index code forever.</span></div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Group two</span>If consumers need a typed EMF view</h2>
+    <p>These three are the same problem with different trade-offs — pick one. And ask the prior question first:
+      <strong>do consumers actually need EMF?</strong> If not, none of this applies and the feature-map cost
+      disappears entirely.</p>
+
+    <div class="options">
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">C</span>
+          <h3>Lazy typed projection</h3>
+          <span class="verdict care">Watch the tail</span>
+        </div>
+        <p class="lede">Build the EMF resource on demand, cache it, stamp it with the version it came from.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 150" role="img"
+                 aria-label="The pipeline with an EMF projection built from the neutral model on the first read after a commit, then serving subsequent reads.">
+              <rect x="8" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="59" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="59" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="34" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="59" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="59" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="59" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,54 L136,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,54 L268,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,54 L400,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M496,54 L532,54" class="d-arr" marker-end="url(#ah)"/>
+
+              <rect x="258" y="102" width="150" height="36" rx="3" class="d-box-acc"/>
+              <text x="333" y="119" text-anchor="middle" class="d-lbl-acc">EMF @ v7</text>
+              <text x="333" y="131" text-anchor="middle" class="d-sub">cached until v8 arrives</text>
+              <path d="M318,78 L326,98" class="d-arr-acc" marker-end="url(#aha)"/>
+              <text x="250" y="94" text-anchor="end" class="d-edge-acc">rebuild — ~335 ms</text>
+              <path d="M408,120 L570,120 L570,78" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="424" y="112" class="d-edge-acc">every later read is free</text>
+            </svg>
+          </div>
+          <figcaption>The rebuild is paid once per version, by whichever read arrives first after a commit. That
+            read wears the full latency; the ones behind it pay nothing.</figcaption>
+        </figure>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v">Nothing — replay stays
+            <strong>0.1 ms</strong>.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">If the version moved, rebuild:
+            <strong>~335 ms</strong> at 16k elements, <strong>~1,370 ms</strong> at 32k.</span></div>
+          <div class="beat"><span class="k">Pick it when</span><span class="v">Many EMF reads per version, so the
+            rebuild amortizes.</span></div>
+          <div class="beat"><span class="k">Avoid when</span><span class="v">Each commit is followed by roughly one
+            read — then you pay ~335 ms to serve a single request.</span></div>
+        </div>
+        <p>Needs single-flight, or every reader thread that misses will rebuild simultaneously.</p>
+      </article>
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge warn">D</span>
+          <h3>Live typed projection</h3>
+          <span class="verdict care">The trap</span>
+        </div>
+        <p class="lede">Keep an <code>EmfProject</code> permanently in sync, applying each span to EMF as well.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 150" role="img"
+                 aria-label="The pipeline with a live EMF model updated by the replay step inside the write lock, adding 45 milliseconds per commit to the consumer-visible stall.">
+              <rect x="132" y="26" width="108" height="56" rx="4" class="d-lock"/>
+              <text x="186" y="20" text-anchor="middle" class="d-sub">write lock</text>
+              <rect x="8" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="59" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="34" width="92" height="40" rx="3" class="d-box-warn"/>
+              <text x="186" y="59" text-anchor="middle" class="d-lbl-warn">replay</text>
+              <rect x="272" y="34" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="59" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="59" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="59" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,54 L136,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,54 L268,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,54 L400,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M496,54 L532,54" class="d-arr" marker-end="url(#ah)"/>
+
+              <rect x="126" y="102" width="136" height="36" rx="3" class="d-box-warn"/>
+              <text x="194" y="125" text-anchor="middle" class="d-lbl-warn">live EMF</text>
+              <path d="M186,78 L190,98" class="d-arr-warn" marker-end="url(#ahw)"/>
+              <text x="272" y="116" class="d-edge">~46 ms per commit — inside the lock</text>
+              <path d="M262,120 L570,120 L570,78" class="d-arr-dash" marker-end="url(#aha)"/>
+            </svg>
+          </div>
+          <figcaption>The one option whose cost attaches inside the write lock. Reads become free, but every
+            consumer blocks for the EMF update on every commit.</figcaption>
+        </figure>
+
+        <p>This is what the RCP workbench does — correctly, because it is an <em>editing</em> client that needs
+          live EMF for its editors. For a follower it inverts the property the whole design exists to protect: the
+          measured read stall of <strong>3.7 ms</strong> becomes roughly <strong>50 ms</strong> at a 16,000-entry
+          feature map, and it grows superlinearly from there.</p>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v"><strong>~46 ms</strong> per 500-op
+            feature-map commit at 16k — as stall, not staleness.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Free. EMF is always current.</span></div>
+          <div class="beat"><span class="k">Also carries</span><span class="v">The recorder-echo hazard: with a
+            change recorder attached, applied operations re-record as local edits.</span></div>
+        </div>
+      </article>
+
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">F</span>
+          <h3>Double-buffered projection</h3>
+          <span class="verdict start">No stall, more staleness</span>
+        </div>
+        <p class="lede">C, but keep serving the previous projection while the next one builds in the
+          background.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 160" role="img"
+                 aria-label="The pipeline with two EMF projections below the model: one at the previous version serving reads, one at the current version building in the background, swapping when ready.">
+              <rect x="8" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="59" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="59" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="34" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="59" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="59" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="34" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="59" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,54 L136,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,54 L268,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,54 L400,54" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M496,54 L532,54" class="d-arr" marker-end="url(#ah)"/>
+
+              <rect x="386" y="104" width="130" height="40" rx="3" class="d-box-acc"/>
+              <text x="451" y="122" text-anchor="middle" class="d-lbl-acc">EMF @ v7</text>
+              <text x="451" y="135" text-anchor="middle" class="d-sub">serving now</text>
+
+              <rect x="200" y="104" width="130" height="40" rx="3" class="d-box-ghost"/>
+              <text x="265" y="122" text-anchor="middle" class="d-lbl">EMF @ v8</text>
+              <text x="265" y="135" text-anchor="middle" class="d-sub">building</text>
+
+              <path d="M300,78 L276,100" class="d-arr" marker-end="url(#ah)"/>
+              <text x="192" y="96" text-anchor="end" class="d-edge">background rebuild</text>
+              <path d="M330,124 L382,124" class="d-arr-acc" marker-end="url(#aha)"/>
+              <text x="356" y="96" text-anchor="middle" class="d-edge-acc">swap when ready</text>
+              <path d="M516,124 L570,124 L570,78" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="524" y="141" class="d-edge-acc">never blocks</text>
+            </svg>
+          </div>
+          <figcaption>Reads always land on a finished projection, so nobody ever waits ~335 ms — at the cost of
+            reading a version behind, and of holding two projections at once.</figcaption>
+        </figure>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v">A background rebuild starts.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Never blocks — but may return v7 while
+            the replica is already at v8.</span></div>
+          <div class="beat"><span class="k">Costs</span><span class="v">Two projections resident, and EMF's form is
+            much heavier than the neutral one.</span></div>
+          <div class="beat"><span class="k">Pick it when</span><span class="v">Typed reads are required and a
+            ~335 ms tail is not acceptable.</span></div>
+        </div>
+
+        <p>It converts a latency problem into a staleness problem — which, given that a follower is eventually
+          consistent by construction, is the trade this architecture already makes everywhere else.</p>
+      </article>
+
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Side by side</span>What each option costs</h2>
+
+    <div class="scroll">
+      <table>
+        <caption>Where the work lands matters as much as how much there is. Only D charges the write lock, which is
+          the one place a cost becomes a consumer-visible stall.</caption>
+        <thead>
+          <tr>
+            <th>Option</th>
+            <th>What it stores</th>
+            <th>Per update</th>
+            <th>Per read</th>
+            <th>Cost lands on</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A</strong> No cache</td><td>—</td><td>none</td><td>query walk</td><td>nobody</td>
+          </tr>
+          <tr>
+            <td><strong>B</strong> Memo</td><td>query results by version</td><td>none</td>
+            <td>hit ≈ 0; miss = one query</td><td>the reader</td>
+          </tr>
+          <tr>
+            <td><strong>E</strong> Index</td><td>derived structures over the model</td><td>O(touched ops)</td>
+            <td>≈ 0</td><td>the replay (small)</td>
+          </tr>
+          <tr>
+            <td><strong>C</strong> Lazy projection</td><td>one EMF view per version</td><td>none</td>
+            <td>first read rebuilds</td><td>the reader</td>
+          </tr>
+          <tr>
+            <td><strong>D</strong> Live projection</td><td>EMF kept in sync</td>
+            <td class="hot">O(span × map size)</td><td>0</td><td class="hot">the write lock</td>
+          </tr>
+          <tr>
+            <td><strong>F</strong> Double buffer</td><td>two EMF views</td><td>background rebuild</td>
+            <td>0</td><td>a background thread</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <caption>Rebuilding a projection from the neutral replica, via <code>EmfModelMapper.toResource</code>. This
+          is what options C and F pay per version; option D pays the incremental column instead. Both columns come
+          from the same shape — a model whose elements are all members of one feature map — so element count and
+          map size move together here. Separate them and the two columns scale independently.</caption>
+        <thead>
+          <tr>
+            <th>Model size</th>
+            <th class="num">Full rebuild</th>
+            <th class="num">Incremental (D), per 500-op commit</th>
+            <th>Crossover</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>1,001 elements</td><td class="num">7.2 ms</td><td class="num">2.0 ms</td><td>~4 commits per read</td></tr>
+          <tr><td>4,001 elements</td><td class="num">37 ms</td><td class="num">5.0 ms</td><td>~7 commits per read</td></tr>
+          <tr><td>16,001 elements</td><td class="num">335 ms</td><td class="num hot">46.3 ms</td><td>~7 commits per read</td></tr>
+          <tr><td>32,001 elements</td><td class="num">1,370 ms</td><td class="num hot">53.3 ms</td><td>~26 commits per read</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Read the crossover column as: rebuild wins once more than that many commits land between consecutive
+      reads. Below it, keeping the projection incrementally is cheaper in raw work — but it is still charging the
+      write lock, so cheaper is not the same as better.</p>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Sequence</span>How to choose</h2>
+    <ol class="path">
+      <li><strong>Ask whether consumers actually need EMF.</strong> If they don't, you are only in group one and
+        the feature-map problem disappears — the neutral replay is flat at every map size.</li>
+      <li><strong>Start with A and measure.</strong> The follower already reports its own fetch-versus-replay split;
+        <code>FollowerDelayProbe</code> runs the whole measurement against your metamodel.</li>
+      <li><strong>Add B the first time a scan repeats.</strong> Roughly thirty lines, and invalidation is free.</li>
+      <li><strong>Add E only for a hot query you can name</strong>, with the rebuild-and-compare check alongside
+        it.</li>
+      <li><strong>If EMF is genuinely required:</strong> C when reads-per-version is high, F when the rebuild tail
+        is unacceptable, D essentially never for a follower at these feature-map sizes.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Before you rely on this</span>What is measured and what isn't</h2>
+    <ul class="plain">
+      <li><strong>Measured, and reproducible:</strong> neutral versus EMF feature-map append at four sizes; full
+        EMF projection rebuild at four sizes; the <code>addAll</code> coalescing question. All three run from
+        <code>FeatureMapCostBenchmark</code> in <code>vellum-sdk-emf-sample</code> — run it against your own
+        metamodel rather than trusting these figures.</li>
+      <li><strong>Treat ratios as the finding, not milliseconds.</strong> Your metamodel, model size, commit rate
+        and datastore will move every absolute number here.</li>
+      <li><strong>Not measured:</strong> whether reading EMF's derived member views (<code>getWriters()</code> on a
+        group) is also linear in map size. The mechanism suggests it scans, which would make EMF an O(n) read
+        surface as well as an O(n) write surface — but that is unverified, and worth checking before committing to
+        EMF as the read representation at these sizes.</li>
+      <li><strong>Not measured:</strong> memory. Every cached projection is a second full copy of the model, and
+        EMF's representation is substantially heavier than the neutral one. Budget it against the transient-heap
+        ceiling in the snapshot-cache guide before enabling C, D or F.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Design note: <code>docs/design/read-only-model-followers.md</code> · Runnable follower and diagnostic:
+      <code>ModelFollower</code>, <code>ReadOnlyFollowerTour</code>, <code>FollowerDelayProbe</code> in
+      <code>vellum-sdk-emf-sample</code>.</p>
+    <p>Related: the follower's own delay split (staleness versus stall) is documented in the design note's
+      “What delays consumers see”; the per-project commit ceiling that bounds the write side is in
+      <code>docs/capacity.md</code>.</p>
+  </footer>
+
+</main>

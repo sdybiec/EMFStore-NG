@@ -277,6 +277,19 @@ which shape the access pattern really has before spending anything.
   a `read(Function<Project,T>)` accessor with counters (including the fetch/replay high-water marks above).
 - **`FollowerDelayProbe`** — the diagnostic behind §"What delays consumers see". Run it with your own model size,
   span size, network and datastore; the committed numbers are loopback figures and will not be yours.
+- **`FeatureMapCostBenchmark`** — localizes the feature-map cost that motivates the caching question: the same
+  appends applied through the neutral algebra and against a live EMF model, the cost of rebuilding an EMF
+  projection instead, and whether coalescing helps (it does not). Vellum's replay is flat at any map size; EMF's
+  grows with it, by roughly 450× at 16,000 entries.
+
+## Caching a follower
+
+If reads outgrow a plain walk of the replica, the options and their measured costs are laid out in
+[**Where the Cache Goes**](../published/where-the-cache-goes.html) — six places a cache can attach to the follower
+pipeline, with the data flow each one changes. The short version: the expensive thing about large feature maps is
+*EMF's* representation, not Vellum's replay, so keep the neutral model authoritative and treat any typed view as a
+projection you rebuild rather than one you maintain. Start with a version-keyed memo — versions are immutable and
+the follower's stamp is monotone, so invalidation costs nothing.
 - **`ReadOnlyFollowerTour`** — three followers (search indexer, reporting, catalog API) against a real loopback
   server, asserting: replicas converge over push; a read burst causes round-trips bounded by the *reconcile
   cadence* rather than the read count; a commit costs a delta not a model; **reads keep answering after the server
