@@ -117,6 +117,13 @@ same six-point structural contract (identity, type, features, containment, order
   front-door vs SPI package docs, `@apiNote` signposts, and an ArchUnit rule that fails the build if the power layer
   reaches up into the façade.
   · [rendered one-page version](rendered/vellum-sdk-golden-paths.html) · [live ↗](https://claude.ai/code/artifact/974f2a47-f3d0-428b-8b13-60b704f31b26)
+- **[workspace-admin-parity.md](workspace-admin-parity.md)** — *WorkspaceAdmin parity checklist — Java kit ↔ web kit*
+  (companion to [ADR 0016](../adr/0016-workspace-admin-facade.md)). The living contract pinning the two client kits'
+  local-state management surfaces (inspect / reset / bound / session / config) to one shape: a capability-by-capability
+  map of what each kit exposes, the deliberate divergences (browser credential threat model; footprint metric), and the
+  numbered follow-ons (Java usage/reset accounting; web commit-token introspection; the unifying `WorkspaceAdmin`
+  object). Stays in step with the code — a PR that widens one kit's admin surface without updating a row here is the
+  drift it exists to catch.
 - **[emf-goldenpaths-sample.md](emf-goldenpaths-sample.md)** — *EMF Golden Paths — a type-safe Extended Library sample over
   the Workspace SDK* (**built** — `vellum-sdk-emf-goldenpaths-sample`, a 14-scene tour, all asserted). A second EMF sample
   that drives the offline loop through the **built Golden Paths** layer (`EmfWorkspace` / `EmfWorkspaceProject` / `push` /

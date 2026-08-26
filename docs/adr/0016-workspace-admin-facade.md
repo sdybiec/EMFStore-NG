@@ -9,7 +9,8 @@
   `WebStorage`, off by default, with a documented threat model). Step 5: cache bounds/eviction/usage in **both** kits —
   the web read cache gains a `maxEntries` LRU cap (`trimReadCache` / `readCacheUsage`) and the Java `LocalBlobCache`
   becomes a byte-budgeted LRU (`bytes()` / `clear()` / `evict()`). Unit-tested (web 267-test suite + build green; Java
-  `LocalBlobCacheTest` 6/6). Only the phase-6 parity checklist remains.
+  `LocalBlobCacheTest` 6/6). Step 6: the Java↔web parity checklist — [workspace-admin-parity.md](../design/workspace-admin-parity.md).
+  All six phasing steps landed; the checklist tracks the remaining follow-on asymmetries.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -256,4 +257,8 @@ the hood.
    introspection; the Java `LocalBlobCache` is now a byte-budgeted LRU (`DEFAULT_MAX_BYTES` = 64&nbsp;MiB) with `bytes()`
    accounting and `clear()` / `evict()`. (The Java `WorkspaceAdmin` aggregator over the existing components is deferred
    to a follow-on — the individual components it would wrap are the ones bounded here.)
-6. A shared parity checklist pinning the two surfaces to the same conceptual contract.
+6. ~~A shared parity checklist pinning the two surfaces to the same conceptual contract~~ — **done**:
+   [workspace-admin-parity.md](../design/workspace-admin-parity.md), a living design note mapping every capability
+   (inspect / reset / bound / session / config / realtime) across the two kits with a status per row, the deliberate
+   divergences, and the numbered follow-ons (Java usage/reset accounting; web commit-token introspection; the unifying
+   `WorkspaceAdmin` object). It stays in step with the code; this ADR keeps the rationale.
