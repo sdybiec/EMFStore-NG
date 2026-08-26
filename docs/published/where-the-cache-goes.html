@@ -841,11 +841,15 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
             operation of all ten spans</strong>, twice over. And the span cannot be canonized first to shorten it:
             <code>SynchronizationController.applyRaw</code> documents why that is unsafe — canonizing can
             annihilate an index-bearing pair that was not a no-op and silently diverge the replica.</p>
-          <p>So this option has a <strong>throughput ceiling that C and F do not</strong>. At 16,000 entries the
-            benchmark measures roughly 93 µs per feature-map insertion; doubled for two buffers, that is about
-            <strong>5,400 feature-map operations per second</strong> before the background updater falls behind
-            faster than it catches up — and then staleness grows without bound instead of settling at one version.
-            C and F degrade instead to "one rebuild per read", which is a ceiling you can live with.</p>
+          <p>So this option has a <strong>throughput ceiling that C and F do not</strong>, and that ceiling has
+            been measured rather than inferred. <code>BufferedProjectionCeilingBenchmark</code> builds a working
+            lockstep pair at 16,000 entries and drives it to saturation: it sustains
+            <strong>4,600–5,300 logical operations per second</strong> across runs. Past it, staleness grows
+            without bound instead of settling at one version. C and F degrade instead to "one rebuild per read",
+            which is a ceiling you can live with.</p>
+          <p>The prediction that used to sit here — ~5,400 ops/sec, from doubling a 93 µs per-insertion cost — was
+            close, but it implied a precision the quantity does not have. <strong>Size for the bottom of the band,
+            not the middle.</strong></p>
         </div>
 
         <div class="scroll">
@@ -1001,8 +1005,12 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
       <li><strong>Not measured:</strong> memory. Every cached projection is a full copy of the model, and EMF's
         representation is substantially heavier than the neutral one — D+F holds three copies at once. Budget it
         against the transient-heap ceiling in the snapshot-cache guide before enabling C, D, F or D+F.</li>
-      <li><strong>Not measured:</strong> the throughput ceiling quoted for D+F is arithmetic on the per-insertion
-        cost, not an observed saturation point. If you are near it, measure the real thing.</li>
+      <li><strong>Now measured:</strong> the D+F throughput ceiling was arithmetic when this page was first
+        written; <code>BufferedProjectionCeilingBenchmark</code> now drives a real lockstep pair to saturation and
+        watches the queue diverge. The prediction survived, the false precision did not — see the option card.</li>
+      <li><strong>Measured incidentally:</strong> EMF releases detached objects from a resource's id map (90,000
+        entries churned through a 16,000-entry map leaves it at 16,001), so a long-lived projection does not leak
+        there. Assigning XMI ids costs roughly 5% of throughput and most of the allocation pressure.</li>
     </ul>
   </section>
 
