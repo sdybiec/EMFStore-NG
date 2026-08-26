@@ -45,12 +45,6 @@
       <feature id="org.eclipse.rcp" installMode="root"/>
    </features>
 
-   <!--
-     Autostart set for the Eclipse 2025-09 (4.37) platform. Declarative Services is provided by
-     org.apache.felix.scr (the old org.eclipse.equinox.ds is gone from the platform), and the e4 IEventBroker
-     is backed by org.eclipse.equinox.event's EventAdmin — both must be started early or the workbench aborts at
-     init with a null IEventBroker. simpleconfigurator computes the start levels for everything else.
-   -->
    <configurations>
       <plugin id="org.apache.felix.scr" autoStart="true" startLevel="2" />
       <plugin id="org.eclipse.core.runtime" autoStart="true" startLevel="4" />
