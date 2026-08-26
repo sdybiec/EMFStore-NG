@@ -22,8 +22,8 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 | --- | --- | --- | --- |
 | List locally-opened projects + state | `WorkspaceView.projects()` / `ProjectState` | `WorkspaceRegistry.list()` / `WorkspaceEntry` | ✅ |
 | "Has unsynced work?" + pending ops | `ProjectSpace.hasPendingOperations()` / `pendingOperations()` (via `ProjectSpaceView.hasUncommittedChanges()`) | `WorkspaceFacade.hasPending()` / `pending()` | ✅ |
-| Per-workspace usage (pending bytes/ops + snapshot size) | — (only `OperationCounts` diagnostics) | `WorkspaceHost.usage()` / `WorkspaceFacade.usage()` → `WorkspaceUsage` | ◐ web ahead ([FO-1](#follow-ons)) |
-| Aggregate storage report (per-project + origin estimate) | — | `workspaceUsage()` → `StorageReport`; `readCacheUsage()` | ◐ web ahead ([FO-1](#follow-ons)) |
+| Per-workspace usage (pending ops + open state) | `WorkspaceView.usage()` → `WorkspaceUsage` (peek); `WorkspaceAdmin` opens for a live count | `WorkspaceHost.usage()` / `WorkspaceFacade.usage()` → `WorkspaceUsage` | ✅ |
+| Aggregate storage report | `WorkspaceAdmin.usage()` → `WorkspaceStorageReport` (per-project + `blobCacheBytes`) | `workspaceUsage()` → `StorageReport`; `readCacheUsage()` | ✅ (footprint metric differs — see below) |
 
 ## Reset (safety-tiered: derived is re-fetchable, local edits are not)
 
@@ -31,9 +31,9 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 | --- | --- | --- | --- |
 | Discard uncommitted edits, keep the checkout (`revert`) | `ProjectSpace.revert()` (also clears the commit token) | `WorkspaceFacade.revert()` (also clears the commit token) | ✅ |
 | Forget one project **atomically** (workspace + catalog) | `WorkspaceView.remove()` (drops handle + durable state + closes the pending log) | `WorkspaceFacade.forget()` (registry-aware — drops worker state + registry entry) | ✅ |
-| Forget every project | — (iterate handles by hand) | `forgetAllWorkspaces(registry, forgetOne)` | ◐ web ahead ([FO-2](#follow-ons)) |
-| Whole-store / factory reset | — (per-project `WorkspaceStore.deleteProject` only) | `WorkspaceStore.reset()` + `resetWorkspaces(registry, store, forgetOne, { clearCaches })` | ◐ web ahead ([FO-2](#follow-ons)) |
-| Clear **derived** caches only (safe) | `LocalBlobCache.clear()` | `clearReadCache()` / the `resetWorkspaces` `clearCaches` hook | ✅ |
+| Forget every project | `WorkspaceView.forgetAll()` / `WorkspaceAdmin.forgetAll()` | `forgetAllWorkspaces(registry, forgetOne)` | ✅ |
+| Whole-store / factory reset | `WorkspaceView.reset()` (forget all + drop servers) / `WorkspaceAdmin.reset()` | `WorkspaceStore.reset()` + `resetWorkspaces(registry, store, forgetOne, { clearCaches })` | ✅ |
+| Clear **derived** caches only (safe) | `BlobService.clearCache()` (`WorkspaceAdmin.clearCaches()`) | `clearReadCache()` / the `resetWorkspaces` `clearCaches` hook | ✅ |
 
 ## Bound
 
@@ -72,21 +72,20 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 
 The open items — each a tracked asymmetry, not an accident:
 
-- **FO-0 — the unifying `WorkspaceAdmin` object.** ADR 0016 proposes a single named facade per kit. **Web: done** —
-  `WorkspaceAdmin` (`src/admin/workspace-admin.ts`) composes the registry, store, a per-project `facadeFor` resolver,
-  and the persisted `ConflictPolicyStore` / `SettingsStore` / `ConnectivityMonitor` into one object
-  (`list` / `usage` / `hasUnsyncedWork` / `revert` / `forget` / `forgetAll` / `clearCaches` / `reset` / `signOut` +
-  the exposed stores and `onConnectivityChange`), with the derived-vs-destructive safety tiering in the surface.
-  **Java: still a follow-on** — the capabilities live as the individual components (`WorkspaceView`,
-  `ConflictPolicyManager`, `ServerSession`, `LocalBlobCache`, …); wrapping them in a Java `WorkspaceAdmin` aggregator is
-  the mirror, blocked on nothing but FO-1/FO-2 so its surface matches the web one.
-- **FO-1 — Java usage accounting.** Give the Java kit a per-workspace `usage()` and an aggregate storage report to
-  mirror the web `WorkspaceUsage` / `workspaceUsage()` / `StorageReport`.
-- **FO-2 — Java whole-store reset / forget-all.** Add a store-wide wipe and a `forgetAll` to mirror the web
-  `WorkspaceStore.reset()` / `resetWorkspaces()` / `forgetAllWorkspaces()`; the web kit is ahead here.
-- **FO-3 — web commit-token introspection.** Expose a read-only `pendingCommit()` and a guarded `clearStuckCommit()`
-  on the web side to mirror Java's `commitToken()` / `clearCommitToken()`, so an app can build a "recover stuck sync"
-  affordance.
+- ~~**FO-0 — the unifying `WorkspaceAdmin` object.**~~ **Done, both kits.** Web: `WorkspaceAdmin`
+  (`vellum-client-web/src/admin/workspace-admin.ts`) over the registry, store, a per-project `facadeFor` resolver, and
+  the persisted `ConflictPolicyStore` / `SettingsStore` / `ConnectivityMonitor`. Java: `WorkspaceAdmin`
+  (`repository-clientkit/.../clientkit/WorkspaceAdmin.java`) over `WorkspaceView` and the optional `BlobService` /
+  `ConflictPolicyManager` / `ServerSession` / `ConnectivityMonitor`. Both present the same
+  `list` / `usage` / `hasUnsyncedWork` / `revert` / `forget` / `forgetAll` / `clearCaches` / `reset` / `signOut`
+  surface, with the derived-vs-destructive safety tiering explicit.
+- ~~**FO-1 — Java usage accounting.**~~ **Done** — `WorkspaceView.usage()` → `WorkspaceUsage` and
+  `WorkspaceAdmin.usage()` → `WorkspaceStorageReport` (per-project rows + `BlobService.cacheBytes()`).
+- ~~**FO-2 — Java whole-store reset / forget-all.**~~ **Done** — `WorkspaceView.forgetAll()` and `WorkspaceView.reset()`
+  (forget all + drop servers), composed by `WorkspaceAdmin.reset()`.
+- **FO-3 — web commit-token introspection.** *(Open — the last asymmetry.)* Expose a read-only `pendingCommit()` and a
+  guarded `clearStuckCommit()` on the web side to mirror Java's `commitToken()` / `clearCommitToken()`, so an app can
+  build a "recover stuck sync" affordance.
 
 ## Deliberate divergences (keep, do not "fix")
 

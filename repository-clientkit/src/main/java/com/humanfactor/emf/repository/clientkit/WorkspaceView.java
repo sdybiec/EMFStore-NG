@@ -285,6 +285,44 @@ public final class WorkspaceView {
     }
 
     /**
+     * Forget <b>every</b> checked-out project (ADR 0016 FO-2): {@link #remove} each, dropping its handle and durable
+     * state. Servers stay registered; use {@link #reset()} for a full factory reset. Idempotent on an empty workspace.
+     */
+    public void forgetAll() {
+        requireLoaded();
+        for (ProjectSpaceView node : List.copyOf(projects)) {
+            remove(node);
+        }
+    }
+
+    /**
+     * Factory-reset the workspace (ADR 0016 FO-2): {@link #forgetAll} every project, then drop every registered server,
+     * and flush the emptied registry. The whole-workspace counterpart to per-project {@link #remove}; the desktop
+     * mirror of the web kit's {@code WorkspaceStore.reset()} / {@code resetWorkspaces()}.
+     */
+    public void reset() {
+        forgetAll();
+        for (ServerInfo server : List.copyOf(workspace.servers())) {
+            workspace.removeServer(server.id());
+        }
+        persist();
+    }
+
+    /**
+     * Per-project local-storage accounting (ADR 0016 FO-1): each project's name, id, state, whether it is open, and its
+     * pending-operation count. A <b>peek</b> — a closed project is not materialized, so it reports 0 pending (open it,
+     * or call through {@code WorkspaceAdmin}, for a live count). Combined with the attachment-cache footprint in
+     * {@code WorkspaceStorageReport}.
+     */
+    public List<WorkspaceUsage> usage() {
+        requireLoaded();
+        return projects.stream()
+                .map(v -> new WorkspaceUsage(v.localName(), v.projectId(), v.state(), v.isOpen(),
+                        v.openedSpace().map(ps -> ps.pendingOperations().size()).orElse(0)))
+                .toList();
+    }
+
+    /**
      * Rename a project's <b>local (workspace) name</b> — the label the Model Explorer shows. Its server identity
      * ({@code projectId}) and durable state directory are unchanged, so a shared/checked-out project keeps the same
      * project on its server; this only relabels the local copy. Rejects a name already used by another project.

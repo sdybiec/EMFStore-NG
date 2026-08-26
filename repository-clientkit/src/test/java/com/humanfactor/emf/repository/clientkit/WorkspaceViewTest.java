@@ -243,6 +243,46 @@ class WorkspaceViewTest {
         assertThrows(IllegalStateException.class, model::persist);
     }
 
+    @Test
+    void usageReportsEachProjectAsAPeekWithoutOpening() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        store.workspace.addHandle(local("Notes"));
+        WorkspaceView model = modelOver(store);
+        model.restore();
+
+        List<WorkspaceUsage> usage = model.usage();
+        assertEquals(List.of("Drafts", "Notes"), usage.stream().map(WorkspaceUsage::localName).toList());
+        assertFalse(usage.get(0).open()); // a peek — closed projects are not materialized
+        assertEquals(0, usage.get(0).pendingOperations());
+        assertEquals(0, store.openCount); // usage() opened nothing
+    }
+
+    @Test
+    void forgetAllRemovesEveryProject() {
+        FakeStore store = new FakeStore();
+        store.workspace.addHandle(local("Drafts"));
+        store.workspace.addHandle(local("Notes"));
+        WorkspaceView model = modelOver(store);
+        model.restore();
+
+        model.forgetAll();
+        assertTrue(model.projects().isEmpty());
+    }
+
+    @Test
+    void resetForgetsProjectsAndClearsServers() {
+        FakeStore store = new FakeStore();
+        store.workspace.addServer(server("srv"));
+        store.workspace.addHandle(local("Drafts"));
+        WorkspaceView model = modelOver(store);
+        model.restore();
+
+        model.reset();
+        assertTrue(model.projects().isEmpty());
+        assertTrue(model.servers().isEmpty());
+    }
+
     /** In-memory {@link WorkspaceStore}: a stable registry, lazily-materialized project spaces, open counting. */
     private static final class FakeStore implements WorkspaceStore {
 

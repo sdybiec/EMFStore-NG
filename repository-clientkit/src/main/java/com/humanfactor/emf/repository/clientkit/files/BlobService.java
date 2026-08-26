@@ -110,6 +110,20 @@ public final class BlobService {
         return store.list(folderPath);
     }
 
+    /** The live footprint of the local attachment cache, in bytes — for storage accounting (ADR 0016 FO-1). */
+    public long cacheBytes() {
+        return cache.bytes();
+    }
+
+    /**
+     * Drops the local attachment cache — derived state (content-addressed bytes re-fetched or re-hashed on demand), so
+     * this is a safe "clear caches" that never loses pending model edits. Pending <em>uploads</em> whose bytes were
+     * cache-only are re-hashed from their source on the next attach/open. ADR 0016 FO-1 / phase 5.
+     */
+    public void clearCache() {
+        cache.clear();
+    }
+
     /**
      * Whether {@code attachment}'s bytes are still only in the local cache and not yet on the server — the
      * "not-yet-uploaded" badge (§9). A checked-out attachment (bytes not locally cached) is never pending.

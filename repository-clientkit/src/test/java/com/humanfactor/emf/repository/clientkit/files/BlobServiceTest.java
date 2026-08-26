@@ -33,6 +33,16 @@ class BlobServiceTest {
     }
 
     @Test
+    void cacheBytesTracksTheAttachmentCacheAndClearCacheEmptiesIt() {
+        service.attach("/assets", "a.bin", bytes("abc"), "application/octet-stream"); // 3 bytes
+        service.attach("/assets", "b.bin", bytes("de"), "application/octet-stream"); // 2 bytes
+        assertEquals(5, service.cacheBytes(), "the cache footprint sums the attached bytes");
+
+        service.clearCache();
+        assertEquals(0, service.cacheBytes(), "clearCache drops the derived attachment cache");
+    }
+
+    @Test
     void attachRecordsAReferenceAndCachesBytesForImmediateOfflineOpen() {
         byte[] content = bytes("hello world");
         Attachment a = service.attach("/assets", "hello.txt", content, "text/plain");

@@ -10,9 +10,12 @@
   the web read cache gains a `maxEntries` LRU cap (`trimReadCache` / `readCacheUsage`) and the Java `LocalBlobCache`
   becomes a byte-budgeted LRU (`bytes()` / `clear()` / `evict()`). Unit-tested (web 267-test suite + build green; Java
   `LocalBlobCacheTest` 6/6). Step 6: the Java↔web parity checklist — [workspace-admin-parity.md](../design/workspace-admin-parity.md).
-  All six phasing steps landed. Beyond them, the **web `WorkspaceAdmin` aggregator object** (parity-note FO-0) is now
-  built — the single named facade composing the phase 1–5 capabilities (`src/admin/workspace-admin.ts`); the Java
-  aggregator remains a follow-on. The checklist tracks the remaining asymmetries.
+  All six phasing steps landed. Beyond them, the parity-note follow-ons FO-0/FO-1/FO-2 are now built: the
+  **web `WorkspaceAdmin`** (`src/admin/workspace-admin.ts`), and the **Java arc** — `WorkspaceView.usage()` /
+  `WorkspaceStorageReport` (FO-1), `WorkspaceView.forgetAll()` / `reset()` (FO-2), and the **Java `WorkspaceAdmin`**
+  (`repository-clientkit/.../WorkspaceAdmin.java`) aggregator (FO-0). Both kits now expose the single named facade over
+  the same surface. Only FO-3 (web commit-token introspection) remains; the [checklist](../design/workspace-admin-parity.md)
+  tracks it.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
