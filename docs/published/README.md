@@ -47,6 +47,34 @@ the trailing `</body></html>`, then diff the remainder against the file here.
 | **Eclipse Version Alignment** — the versions a developer has to reconcile across the Eclipse SimRel, Java, and the Tycho/target-platform stack | [eclipse-version-alignment.html](eclipse-version-alignment.html) | Contributors, RCP build | [↗](https://claude.ai/code/artifact/d9076c67-22b4-45df-b647-6e4976a28939) | Living |
 | **The Stranded Context** — test postmortem: eleven SWTBot UI tests that passed alone and failed together, because a sibling unit test swapped the workbench's shared session state out from under views already watching it. The `WorkbenchContext` de-static-ing (ADR 0011 phase 2) is the fix; this is the reasoning behind it | [the-stranded-context.html](the-stranded-context.html) | Contributors | [↗](https://claude.ai/code/artifact/ba96cf8b-b21e-4f8e-a89a-381e7de795ea) | Living |
 
+### Prototypes
+
+| Document | File | Audience | Live artifact | Status |
+|---|---|---|---|---|
+| **Operator Console (preview)** — an **interactive UI prototype** of the operator console: sign-in, node picker, drain, campaigns, tenant lifecycle, snapshot interval. Not a document and not the shipped console — the design reasoning is [`../design/admin-operator-ui.md`](../design/admin-operator-ui.md) and the real console is served by `AdminHttpServer` from `admin-ui.html` | [operator-console-preview.html](operator-console-preview.html) | Operators, UI review | [↗](https://claude.ai/code/artifact/f15c851a-6b5a-4327-a9d7-d53daf986091) | Preview |
+
+## Published elsewhere
+
+Two artifacts are **renderings of Markdown that already lives in the repo**. Nothing is at risk — the source of
+record is the `.md`; these rows exist so the published page is discoverable from the repo and vice versa.
+
+| Artifact | Source of record |
+|---|---|
+| [Authentication & Access Control ↗](https://claude.ai/code/artifact/072211a2-1171-4602-88ef-aebc117df46c) | [`../authentication-and-access-control.md`](../authentication-and-access-control.md) |
+| [IMPLEMENTATION.md ↗](https://claude.ai/code/artifact/288d2c5e-08d1-4303-8593-e7e91704de06) | [`../../IMPLEMENTATION.md`](../../IMPLEMENTATION.md) |
+
+Design notes rendered to HTML are tracked separately, in
+[`../design/rendered/README.md`](../design/rendered/README.md).
+
+## Superseded artifact URLs
+
+Two documents were published twice. Link the current URL, not these:
+
+| Superseded | Current |
+|---|---|
+| `313101d6-cd65-4118-bcc2-517b3871b5e4` (Vellum in Plain SWT) | [`ea2637ae-…` ↗](https://claude.ai/code/artifact/ea2637ae-0ba4-42cf-bec0-6f8de57775b6) — source [`../design/vellum-plain-swt.html`](../design/vellum-plain-swt.html) |
+| `82ea78b2-08be-43e3-94e1-4afabf8661d2` (persistence & fleet coordination) | [`dc82d92e-…` ↗](https://claude.ai/code/artifact/dc82d92e-0fbb-40c0-838e-ca491ca4e519) — the one [`../design/rendered/README.md`](../design/rendered/README.md) registers |
+
 ## Review notes carried by the drafts
 
 The whitepaper and the executive summary are **drafts**, and both carry their caveats in the documents themselves.

@@ -1,0 +1,456 @@
+<div id="demoBanner">Interactive preview · data is mocked · the real console is served by <span class="mono">AdminHttpServer</span> at <span class="mono">/</span></div>
+<header>
+  <h1>Vellum · Operator Console</h1>
+  <span class="who" id="who"></span>
+  <span id="live" class="chip ok hidden" title="receiving live updates">● live</span>
+  <button id="logoutBtn" class="hidden" onclick="logout()">Sign out</button>
+</header>
+
+<main>
+  <section class="panel" id="loginPanel">
+    <h2>Operator sign-in</h2>
+    <div class="row">
+      <input id="user" value="op" autocomplete="username">
+      <input id="pw" type="password" value="demo" autocomplete="current-password">
+      <button class="primary" onclick="login()">Sign in</button>
+    </div>
+    <p class="note">The console adds no privilege of its own — every action is checked by the server's
+      operator role and recorded in the audit trail. (Preview: any credentials work.)</p>
+  </section>
+
+  <section class="panel hidden" id="nodePanel">
+    <h2>Node</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label for="nodeSelect">Target</label>
+      <select id="nodeSelect" onchange="onNodeChange()"></select>
+      <button onclick="toggleAddNode()">+ Add node</button>
+      <button id="removeNodeBtn" onclick="removeNode()">Remove</button>
+    </div>
+    <div class="row hidden" id="addNodeRow" style="margin-bottom:10px">
+      <input id="newNodeLabel" placeholder="label (e.g. node-4)">
+      <input id="newNodeBase" placeholder="https://node-4.internal:9443">
+      <button class="primary" onclick="addNode()">Save</button>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <span id="nodeState" class="chip">—</span>
+      <span id="nodeReady" class="muted"></span>
+      <button onclick="refreshNode()">Refresh</button>
+      <button class="danger" id="drainBtn" onclick="drain()">Drain node</button>
+    </div>
+    <div id="nodeChecks" class="muted mono"></div>
+    <p class="note">Drain is <strong>per-node</strong> — it targets the node selected above (try
+      <span class="mono">node-3</span>, already draining). Campaigns and tenants below are fleet-wide (shared
+      store), served by this node.</p>
+  </section>
+
+  <section class="panel hidden" id="jobsPanel">
+    <h2>Campaigns</h2>
+    <div class="row" style="margin-bottom:10px"><button onclick="refreshJobs()">Refresh</button></div>
+    <div class="scroll"><table id="jobsTable">
+      <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Progress</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="panel hidden" id="tenantPanel">
+    <h2>Tenant lifecycle</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="tenantId" placeholder="tenant id (try: acme, penguin)" oninput="onTenantIdInput()">
+      <button onclick="lookupTenant()">Look up</button>
+      <span id="tenantStatus" class="chip hidden">—</span>
+      <span id="tenantHold" class="chip warn hidden">legal hold</span>
+    </div>
+    <div class="row" id="tenantActions" style="margin-bottom:10px">
+      <button onclick="tenantAction('suspend')">Suspend</button>
+      <button onclick="tenantAction('resume')">Resume</button>
+      <button onclick="tenantAction('hold')">Place legal hold</button>
+      <button onclick="tenantAction('release')">Release hold</button>
+    </div>
+    <div class="row">
+      <label>Delete requires typing the tenant id:</label>
+      <input id="deleteConfirm" placeholder="confirm tenant id" oninput="onConfirmInput()">
+      <button class="danger" id="deleteBtn" onclick="deleteTenant()" disabled>Crypto-shred delete</button>
+    </div>
+    <p class="note"><strong>Irreversible.</strong> Delete destroys the tenant's keys and escrow copies —
+      the encrypted history becomes permanently unreadable. Refused while under legal hold.</p>
+  </section>
+
+  <section class="panel hidden" id="snapshotPanel">
+    <h2>Snapshot interval</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="snapProject" placeholder="project id (try: acme-lib)">
+      <button onclick="lookupSnapshot()">Look up</button>
+      <span id="snapInfo" class="chip hidden"></span>
+    </div>
+    <div class="row">
+      <input id="snapInterval" type="number" min="1" step="1" placeholder="interval (e.g. 3)">
+      <button onclick="setSnapshot()">Set override</button>
+      <button onclick="clearSnapshot()">Use default</button>
+    </div>
+    <p class="note">A full snapshot is captured every N versions (and at branch points). Lower N = faster
+      checkout replay, more storage; higher N = the reverse. Per-project, future commits only.</p>
+  </section>
+
+  <section class="panel hidden" id="backupPanel">
+    <h2>Backup &amp; restore</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button class="primary" onclick="downloadBackup()">Download backup</button>
+      <span class="muted">a point-in-time archive of the whole store</span>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <label for="archiveFile">Archive:</label>
+      <input id="archiveFile" type="file">
+      <button onclick="verifyArchive()">Verify</button>
+      <span id="verifyInfo" class="chip hidden"></span>
+    </div>
+    <div class="row">
+      <label>Restore requires typing <span class="mono">restore</span>:</label>
+      <input id="restoreConfirm" placeholder="restore" oninput="onRestoreConfirmInput()">
+      <button class="danger" id="restoreBtn" onclick="restoreArchive()" disabled>Restore into this node</button>
+    </div>
+    <p class="note"><strong>Restore is break-glass DR.</strong> It rebuilds this node's store from the archive
+      and is refused unless the store is empty — so it recovers a fresh node and never clobbers a live one. An
+      encrypted archive also needs its tenant keys present. (Preview: restore here reports the empty-store guard.)</p>
+  </section>
+</main>
+
+<div id="toast" class="hidden"></div>
+
+<style>
+  :root {
+    --bg: #f5f7fa; --panel: #ffffff; --ink: #1b2431; --muted: #59637380; --muted-solid: #596373;
+    --line: #e3e7ee; --accent: #2f6fed; --accent-ink: #ffffff;
+    --ok: #1a8a4a; --warn: #b9770a; --danger: #c23a2b; --chip: #eef1f6;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11141a; --panel: #191e26; --muted-solid: #96a0af; --line: #29313c;
+      --accent: #5b8dff; --accent-ink: #0b0e13; --ok: #4cc880; --warn: #e0a53a; --danger: #ef6b5c; --chip: #222a34;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f7fa; --panel: #ffffff; --ink: #1b2431; --muted-solid: #596373; --line: #e3e7ee;
+    --accent: #2f6fed; --accent-ink: #ffffff; --ok: #1a8a4a; --warn: #b9770a; --danger: #c23a2b; --chip: #eef1f6;
+  }
+  :root[data-theme="dark"] {
+    --bg: #11141a; --panel: #191e26; --ink: #e7ebf1; --muted-solid: #96a0af; --line: #29313c;
+    --accent: #5b8dff; --accent-ink: #0b0e13; --ok: #4cc880; --warn: #e0a53a; --danger: #ef6b5c; --chip: #222a34;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  #demoBanner {
+    background: var(--accent); color: var(--accent-ink); text-align: center;
+    padding: 7px 14px; font-size: 12.5px; letter-spacing: .2px;
+  }
+  #demoBanner .mono { color: inherit; opacity: .9; }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .who { margin-left: auto; color: var(--muted-solid); font-size: 13px; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .panel h2 { font-size: 13px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted-solid); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  label { font-size: 13px; color: var(--muted-solid); }
+  input {
+    background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 7px; padding: 8px 10px; font: inherit; min-width: 0;
+  }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+    border-radius: 7px; padding: 8px 12px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.danger { color: var(--accent-ink); background: var(--danger); border-color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:disabled:hover { border-color: var(--line); }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--chip); font-size: 12px; font-weight: 600; }
+  .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.danger { color: var(--danger); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted-solid); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted-solid); }
+  .hidden { display: none !important; }
+  .note { font-size: 12px; color: var(--muted-solid); margin-top: 8px; }
+  .scroll { overflow-x: auto; }
+  #toast {
+    position: fixed; right: 18px; bottom: 18px; max-width: 380px; padding: 12px 14px;
+    border-radius: 9px; background: var(--panel); border: 1px solid var(--line);
+    box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 13px;
+  }
+  #toast.err { border-color: var(--danger); } #toast.good { border-color: var(--ok); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<script>
+  'use strict';
+  // --- Mocked backend state (stands in for AdminControlApi over the wire) ---
+  const okChecks = () => [{ name: 'db', healthy: true, detail: 'ok' }, { name: 'keyring', healthy: true, detail: 'ok' }];
+  const mock = {
+    // Per-node state, so the picker demonstrates that drain is node-scoped (node-3 is already draining).
+    nodes: {
+      'node-1 (this)': { state: 'RUNNING', ready: true, checks: okChecks() },
+      'node-2': { state: 'RUNNING', ready: true, checks: okChecks() },
+      'node-3': { state: 'DRAINING', ready: false, checks: okChecks() }
+    },
+    jobs: [
+      { id: 'reencode-acme-2026-08', type: 'key-rotation-reencode', target: 'tenant:acme', status: 'RUNNING', total: 120, completed: 47, cancelRequested: false },
+      { id: 'migrate-v3-rebaseline', type: 'migration-rebaseline', target: 'all', status: 'COMPLETED', total: 60, completed: 60, cancelRequested: false }
+    ],
+    tenants: { acme: 'ACTIVE', penguin: 'SUSPENDED' },
+    holds: new Set(),
+    snapshotDefault: 5,
+    snapshotOverrides: { 'acme-lib': 3 }
+  };
+  function res(status, json) { return Promise.resolve({ status, json: json || {} }); }
+  // A stand-in for the real fetch()-based api(): same call sites, canned responses.
+  async function api(path, method, body) {
+    const seg = path.split('/').filter(Boolean);
+    if (path === '/login') return res(200, { sessionId: 'demo', username: body.username || 'op' });
+    if (path === '/admin/node') return res(200, mock.nodes[demoTarget] || { state: 'RUNNING', ready: true, checks: okChecks() });
+    if (path === '/admin/node/drain') { const n = mock.nodes[demoTarget]; if (n) { n.state = 'DRAINING'; n.ready = false; } return res(200, { ok: true }); }
+    if (path === '/admin/jobs') return res(200, { jobs: mock.jobs });
+    if (seg[1] === 'jobs' && seg[3] === 'cancel') {
+      const j = mock.jobs.find(x => x.id === seg[2]); if (j) j.cancelRequested = true; return res(200, { ok: true });
+    }
+    if (seg[1] === 'tenants') {
+      const t = decodeURIComponent(seg[2]);
+      if (!(t in mock.tenants)) return res(400, { error: 'no such tenant: ' + t });
+      if (method === 'GET') return res(200, { tenant: t, status: mock.tenants[t] });
+      const cmd = seg[3];
+      if (cmd === 'suspend') mock.tenants[t] = 'SUSPENDED';
+      else if (cmd === 'resume') mock.tenants[t] = 'ACTIVE';
+      else if (cmd === 'hold') mock.holds.add(t);
+      else if (cmd === 'release') mock.holds.delete(t);
+      else if (cmd === 'delete') {
+        if (mock.holds.has(t)) return res(409, { error: "tenant '" + t + "' is under legal hold; release it first" });
+        if (body.confirm !== t) return res(400, { error: 'confirmation must equal the tenant id' });
+        mock.tenants[t] = 'DELETED';
+      }
+      return res(200, { ok: true });
+    }
+    if (seg[1] === 'snapshots') {
+      const p = decodeURIComponent(seg[2]);
+      if (seg[3] === 'clear') { delete mock.snapshotOverrides[p]; return res(200, { ok: true }); }
+      if (method === 'POST') {
+        const n = body.interval;
+        if (!(Number.isInteger(n) && n >= 1)) return res(400, { error: 'interval must be a positive integer' });
+        mock.snapshotOverrides[p] = n; return res(200, { ok: true });
+      }
+      const ov = p in mock.snapshotOverrides ? mock.snapshotOverrides[p] : null;
+      return res(200, { project: p, effective: ov == null ? mock.snapshotDefault : ov, override: ov, default: mock.snapshotDefault });
+    }
+    return res(404, { error: 'no route' });
+  }
+
+  let session = null;
+  // --- Multi-node picker (mocked): node-scoped calls target the selected node; fleet reads use this node. ---
+  let demoTarget = Object.keys(mock.nodes)[0];
+  function renderNodeSelect() {
+    const sel = document.getElementById('nodeSelect'); sel.innerHTML = '';
+    Object.keys(mock.nodes).forEach(label => {
+      const o = document.createElement('option'); o.value = label; o.textContent = label; sel.appendChild(o);
+    });
+    sel.value = demoTarget;
+    document.getElementById('removeNodeBtn').disabled = demoTarget === Object.keys(mock.nodes)[0];
+  }
+  function onNodeChange() { demoTarget = document.getElementById('nodeSelect').value; refreshNode(); }
+  function toggleAddNode() { document.getElementById('addNodeRow').classList.toggle('hidden'); }
+  function addNode() {
+    const label = document.getElementById('newNodeLabel').value.trim();
+    const base = document.getElementById('newNodeBase').value.trim();
+    if (!label || !base) { toast('label and endpoint URL required', 'err'); return; }
+    mock.nodes[label] = { state: 'RUNNING', ready: true, checks: okChecks() }; demoTarget = label;
+    document.getElementById('newNodeLabel').value = ''; document.getElementById('newNodeBase').value = '';
+    document.getElementById('addNodeRow').classList.add('hidden'); renderNodeSelect(); refreshNode();
+  }
+  function removeNode() {
+    if (demoTarget === Object.keys(mock.nodes)[0]) return;
+    delete mock.nodes[demoTarget]; demoTarget = Object.keys(mock.nodes)[0]; renderNodeSelect(); refreshNode();
+  }
+  function toast(msg, kind) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.className = kind || '';
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), 4200);
+  }
+  function fail(r) {
+    const codes = { 401: 'sign in required', 403: 'not authorized (operator role required)',
+      409: 'conflict', 400: 'bad request', 501: 'not configured on this node' };
+    toast((codes[r.status] || ('error ' + r.status)) + (r.json && r.json.error ? ' — ' + r.json.error : ''), 'err');
+  }
+  async function login() {
+    const r = await api('/login', 'POST', { username: document.getElementById('user').value });
+    if (r.status !== 200) { fail(r); return; }
+    session = r.json.sessionId;
+    document.getElementById('who').textContent = 'signed in as ' + r.json.username;
+    document.getElementById('logoutBtn').classList.remove('hidden');
+    document.getElementById('loginPanel').classList.add('hidden');
+    ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+    renderNodeSelect(); refreshNode(); refreshJobs(); startLive();
+  }
+  // Simulated real-time push: in the running console, SSE from /admin/events drives these updates. Here we
+  // fake it by nudging the running campaign's progress so you can see the jobs table refresh on its own.
+  let liveTimer = null;
+  function startLive() {
+    document.getElementById('live').classList.remove('hidden');
+    liveTimer = setInterval(() => {
+      const j = mock.jobs.find(x => x.status === 'RUNNING' && !x.cancelRequested && x.completed < x.total);
+      if (j) { j.completed = Math.min(j.total, j.completed + 3); if (j.completed === j.total) j.status = 'COMPLETED'; refreshJobs(); }
+    }, 1500);
+  }
+  function logout() {
+    session = null;
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    document.getElementById('live').classList.add('hidden');
+    document.getElementById('who').textContent = '';
+    document.getElementById('logoutBtn').classList.add('hidden');
+    document.getElementById('loginPanel').classList.remove('hidden');
+    ['nodePanel', 'jobsPanel', 'tenantPanel', 'snapshotPanel', 'backupPanel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  }
+  async function refreshNode() {
+    const r = await api('/admin/node', 'GET'); if (r.status !== 200) { fail(r); return; }
+    const chip = document.getElementById('nodeState');
+    chip.textContent = r.json.state; chip.className = 'chip ' + (r.json.state === 'RUNNING' ? 'ok' : 'warn');
+    document.getElementById('nodeReady').textContent = r.json.ready ? 'ready' : 'not ready';
+    document.getElementById('nodeChecks').textContent =
+      (r.json.checks || []).map(c => c.name + '=' + (c.healthy ? 'ok' : 'FAIL')).join('   ');
+    document.getElementById('drainBtn').disabled = r.json.state !== 'RUNNING';
+  }
+  async function drain() {
+    if (!confirm('Begin draining ' + demoTarget + '? New commits will be refused; reads continue.')) return;
+    const r = await api('/admin/node/drain', 'POST'); if (r.status !== 200) { fail(r); return; }
+    toast('draining ' + demoTarget, 'good'); refreshNode();
+  }
+  async function refreshJobs() {
+    const r = await api('/admin/jobs', 'GET'); if (r.status !== 200) { fail(r); return; }
+    const body = document.querySelector('#jobsTable tbody'); body.innerHTML = '';
+    const jobs = r.json.jobs || [];
+    if (!jobs.length) { body.innerHTML = '<tr><td colspan="5" class="muted">no campaigns</td></tr>'; return; }
+    for (const j of jobs) {
+      const tr = document.createElement('tr');
+      const terminal = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(j.status);
+      tr.innerHTML = '<td class="mono">' + esc(j.id) + '</td><td>' + esc(j.type) + '</td>' +
+        '<td><span class="chip ' + (j.status === 'RUNNING' ? 'ok' : (j.status === 'FAILED' ? 'danger' : '')) + '">' +
+        esc(j.status) + (j.cancelRequested ? ' (cancelling)' : '') + '</span></td>' +
+        '<td class="mono">' + j.completed + '/' + j.total + '</td><td></td>';
+      if (!terminal) {
+        const btn = document.createElement('button'); btn.textContent = 'Cancel';
+        btn.onclick = () => cancelJob(j.id); tr.lastElementChild.appendChild(btn);
+      }
+      body.appendChild(tr);
+    }
+  }
+  async function cancelJob(id) {
+    if (!confirm('Request cancellation of campaign ' + id + '?')) return;
+    const r = await api('/admin/jobs/' + encodeURIComponent(id) + '/cancel', 'POST');
+    if (r.status !== 200) { fail(r); return; }
+    toast('cancel requested for ' + id, 'good'); refreshJobs();
+  }
+  function onTenantIdInput() {
+    document.getElementById('tenantStatus').classList.add('hidden');
+    document.getElementById('tenantHold').classList.add('hidden');
+    onConfirmInput();
+  }
+  async function lookupTenant() {
+    const id = document.getElementById('tenantId').value.trim(); if (!id) return;
+    const r = await api('/admin/tenants/' + encodeURIComponent(id), 'GET');
+    if (r.status !== 200) { fail(r); return; }
+    const chip = document.getElementById('tenantStatus'); const s = r.json.status || 'UNKNOWN';
+    chip.textContent = s; chip.className = 'chip ' + (s === 'ACTIVE' ? 'ok' : (s === 'DELETED' ? 'danger' : 'warn'));
+    chip.classList.remove('hidden');
+    document.getElementById('tenantHold').classList.toggle('hidden', !mock.holds.has(id));
+    onConfirmInput();
+  }
+  async function tenantAction(action) {
+    const id = document.getElementById('tenantId').value.trim();
+    if (!id) { toast('enter a tenant id', 'err'); return; }
+    if (action === 'hold' && !confirm('Place a legal hold on ' + id + '? Deletion and retention will be blocked.')) return;
+    const r = await api('/admin/tenants/' + encodeURIComponent(id) + '/' + action, 'POST');
+    if (r.status !== 200) { fail(r); return; }
+    toast(action + ' ' + id, 'good'); lookupTenant();
+  }
+  function onConfirmInput() {
+    const id = document.getElementById('tenantId').value.trim();
+    const c = document.getElementById('deleteConfirm').value.trim();
+    document.getElementById('deleteBtn').disabled = !(id && c === id);
+  }
+  async function deleteTenant() {
+    const id = document.getElementById('tenantId').value.trim();
+    const c = document.getElementById('deleteConfirm').value.trim();
+    if (c !== id) return;
+    if (!confirm('CRYPTO-SHRED DELETE ' + id + '? Irreversible — the encrypted history becomes permanently unreadable.')) return;
+    const r = await api('/admin/tenants/' + encodeURIComponent(id) + '/delete', 'POST', { confirm: c });
+    if (r.status !== 200) { fail(r); return; }
+    toast('deleted (crypto-shred) ' + id, 'good');
+    document.getElementById('deleteConfirm').value = ''; onConfirmInput(); lookupTenant();
+  }
+  async function lookupSnapshot() {
+    const p = document.getElementById('snapProject').value.trim(); if (!p) return;
+    const r = await api('/admin/snapshots/' + encodeURIComponent(p), 'GET');
+    if (r.status !== 200) { fail(r); return; }
+    const chip = document.getElementById('snapInfo');
+    chip.textContent = 'every ' + r.json.effective + ' versions' +
+      (r.json.override == null ? ' (default)' : ' (override; default ' + r.json.default + ')');
+    chip.className = 'chip ' + (r.json.override == null ? '' : 'warn');
+    chip.classList.remove('hidden');
+    document.getElementById('snapInterval').value = r.json.effective;
+  }
+  async function setSnapshot() {
+    const p = document.getElementById('snapProject').value.trim();
+    if (!p) { toast('enter a project id', 'err'); return; }
+    const n = parseInt(document.getElementById('snapInterval').value, 10);
+    if (!(n >= 1)) { toast('interval must be a positive integer', 'err'); return; }
+    const r = await api('/admin/snapshots/' + encodeURIComponent(p), 'POST', { interval: n });
+    if (r.status !== 200) { fail(r); return; }
+    toast('snapshot interval for ' + p + ' set to ' + n, 'good'); lookupSnapshot();
+  }
+  async function clearSnapshot() {
+    const p = document.getElementById('snapProject').value.trim();
+    if (!p) { toast('enter a project id', 'err'); return; }
+    const r = await api('/admin/snapshots/' + encodeURIComponent(p) + '/clear', 'POST');
+    if (r.status !== 200) { fail(r); return; }
+    toast('reverted ' + p + ' to the default interval', 'good'); lookupSnapshot();
+  }
+  // --- Backup & restore (mocked): a real console downloads /admin/backup and POSTs archives to verify/restore. ---
+  function downloadBackup() {
+    // A stand-in archive so the download is real in the preview; the live console streams the store archive.
+    const blob = new Blob(['VB vellum preview archive (mocked)'], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'vellum-backup.vellum';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    toast('backup downloaded', 'good');
+  }
+  function verifyArchive() {
+    if (!document.getElementById('archiveFile').files[0]) { toast('choose an archive file first', 'err'); return; }
+    const chip = document.getElementById('verifyInfo');
+    chip.textContent = 'archive OK'; chip.className = 'chip ok'; chip.classList.remove('hidden');
+    toast('archive verified — sound', 'good');
+  }
+  function onRestoreConfirmInput() {
+    document.getElementById('restoreBtn').disabled =
+      document.getElementById('restoreConfirm').value.trim() !== 'restore';
+  }
+  function restoreArchive() {
+    if (!document.getElementById('archiveFile').files[0]) { toast('choose an archive file first', 'err'); return; }
+    if (document.getElementById('restoreConfirm').value.trim() !== 'restore') return;
+    if (!confirm('Restore this archive into this node? Refused unless the store is empty.')) return;
+    // This node's store is not empty in the preview → the same 409 guard the server enforces.
+    toast('restore refused: the store is not empty (restore only rebuilds a fresh recovery node)', 'err');
+    document.getElementById('restoreConfirm').value = ''; onRestoreConfirmInput();
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  }
+</script>
