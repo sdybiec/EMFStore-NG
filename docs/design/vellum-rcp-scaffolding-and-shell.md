@@ -135,7 +135,11 @@ The shell now presents the full set of actions through familiar chrome, all over
   (`ExportModelHandler`) is the inverse of Import: it serializes the selected project's model back to a standard `.xmi`
   via the shared `EmfModelMapper`.
 - **Vellum menu** (unchanged id/groups) carries the domain actions: server (Start/Stop, Connect/Disconnect), share
-  (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin.
+  (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin
+  (**Manage Local Data…**, the sample loader). The `admin` group is where the rule's *third* case lands: an action that
+  administers the workspace rather than moving a document across either boundary. **Manage Local Data** (ADR 0016)
+  opens `ManageLocalDataView` and is deliberately **not** gated on a connection — local storage is what a user manages
+  when the server is unreachable, so a session requirement would withhold the screen exactly when it is wanted.
 - **No inherited tooling menus.** `org.eclipse.search` and `org.eclipse.debug.ui` declare `org.eclipse.ui.actionSets`
   with `visible="true"`, so they mint top-level **Search** and **Run** menus in *any* RCP app whose runtime resolves
   them — regardless of what `fillMenuBar` builds. The product includes only `org.eclipse.rcp`, but the dev target

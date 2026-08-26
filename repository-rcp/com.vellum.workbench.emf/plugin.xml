@@ -151,12 +151,11 @@
                style="push"/>
       </menuContribution>
       <!-- The sample loader stays on the Vellum menu: it is a demo/onboarding affordance, not a document operation
-           the user performs on a file of their own. -->
+           the user performs on a file of their own. Its own "samples" group (a named Separator declared by
+           VellumActionBarAdvisor.createVellumMenu, which also draws the divider) rather than "admin", so its order
+           relative to the ui bundle's admin actions does not depend on bundle load order. -->
       <menuContribution
-            locationURI="menu:com.vellum.workbench.menu?after=admin">
-         <separator
-               name="samples"
-               visible="true"/>
+            locationURI="menu:com.vellum.workbench.menu?after=samples">
          <command
                commandId="com.vellum.workbench.emf.loadSampleLibrary"
                label="Load Example: Gutenberg Library"

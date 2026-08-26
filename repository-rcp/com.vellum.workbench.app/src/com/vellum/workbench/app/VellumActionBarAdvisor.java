@@ -118,7 +118,11 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         vellum.add(new GroupMarker("share"));   // M4 Share/Checkout/Delete
         vellum.add(new GroupMarker("sync"));    // M5 Commit/Update, realtime toggle
         vellum.add(new GroupMarker("history")); // M7 Compare
-        vellum.add(new GroupMarker("admin"));   // M8 Permissions; samples
+        vellum.add(new GroupMarker("admin"));   // M8 Permissions, Manage Local Data (ADR 0016)
+        // A named Separator: it anchors the demo/onboarding loaders in their own group *and* draws the divider that
+        // sets them apart from the real admin actions. Distinct groups keep the two contributing bundles' order
+        // deterministic — sharing "admin" would leave it to bundle load order.
+        vellum.add(new Separator("samples"));   // Load Example: …
         return vellum;
     }
 

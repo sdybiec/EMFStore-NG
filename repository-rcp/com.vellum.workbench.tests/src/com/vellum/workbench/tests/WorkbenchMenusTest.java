@@ -5,6 +5,7 @@ import org.eclipse.swtbot.swt.finder.widgets.SWTBotMenu;
 import org.junit.Test;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
@@ -66,6 +67,19 @@ public class WorkbenchMenusTest extends WorkbenchBotTest {
     @Test
     public void vellumMenuKeepsTheSampleLoader() {
         assertNotNull(bot.menu(VELLUM_MENU).menu("Load Example: Gutenberg Library"));
+    }
+
+    /**
+     * Manage Local Data (ADR 0016) is on the Vellum menu's admin group — it administers the workspace rather than
+     * moving a document across a boundary, so neither half of the File/Vellum rule claims it — and it is
+     * <b>enabled while disconnected</b>, since local storage is exactly what a user manages when the server is
+     * unreachable.
+     */
+    @Test
+    public void vellumMenuOffersManageLocalDataWhileDisconnected() {
+        SWTBotMenu item = bot.menu(VELLUM_MENU).menu("Manage Local Data…");
+        assertNotNull("Manage Local Data", item);
+        assertTrue("Manage Local Data must stay enabled with no server session", item.isEnabled());
     }
 
     /** Platform tooling menus the workbench never uses must not appear beside its own (activities filter). */
