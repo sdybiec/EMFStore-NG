@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.model;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,18 @@ import java.util.Objects;
  * Default in-memory {@link ModelElement}. Serializable so operations can embed created/
  * deleted elements and persist them (spec §4.2, §14.2). Value-equal to any
  * {@link ModelElement} with the same id, type, attributes, and non-empty references.
+ *
+ * <p><b>Storage is allocated lazily.</b> An element carries five kinds of feature — attributes, references,
+ * map-valued features, feature maps, many-valued attributes — and a typical element uses one. Allocating a
+ * {@link LinkedHashMap} for each at construction made the empty ones <b>43% of a model's retained heap</b>
+ * (measured by {@code RepresentationMemoryBenchmark} in {@code vellum-sdk-emf-sample}), which is paid by every
+ * client holding a model: the workbench, a read-only follower, the server's snapshot cache. Each field is now
+ * {@code null} until something is actually put in it.
+ *
+ * <p>{@code null} therefore means "no feature of this kind is set", and the read accessors present that as an
+ * empty map — which is exactly what {@link ModelElement}'s own defaults return, and what the interface's "a read
+ * view" contract allows. Callers must not mutate what the {@code all*} accessors hand back; every call site in
+ * the repository only reads, and an immutable empty map now enforces that for the absent case.
  */
 public final class InMemoryModelElement implements ModelElement, Serializable {
 
@@ -18,13 +31,15 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
 
     private final ModelElementId id;
     private final String type;
-    private final Map<String, Object> attributes = new LinkedHashMap<>();
-    private final Map<String, List<ModelElementId>> references = new LinkedHashMap<>();
-    // Non-final so a stream predating these fields (an old Java-serialized blob) deserializes to null and is
-    // then repaired in readObject, rather than resurrecting with no map / feature-map storage.
-    private Map<String, Map<Object, MapValue>> maps = new LinkedHashMap<>();
-    private Map<String, List<FeatureMapEntry>> featureMaps = new LinkedHashMap<>();
-    private Map<String, List<Object>> multiAttributes = new LinkedHashMap<>();
+
+    // All five are null until first written. This also subsumes the older concern that a stream predating the
+    // map / feature-map / multi-attribute fields deserializes them as null: null is now the valid empty state,
+    // so no readObject repair is needed and none is defined.
+    private Map<String, Object> attributes;
+    private Map<String, List<ModelElementId>> references;
+    private Map<String, Map<Object, MapValue>> maps;
+    private Map<String, List<FeatureMapEntry>> featureMaps;
+    private Map<String, List<Object>> multiAttributes;
 
     public InMemoryModelElement(ModelElementId id, String type) {
         this.id = Objects.requireNonNull(id, "id");
@@ -43,78 +58,109 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
 
     @Override
     public Object getAttribute(String feature) {
-        return attributes.get(feature);
+        return attributes == null ? null : attributes.get(feature);
     }
 
     @Override
     public void setAttribute(String feature, Object value) {
         if (value == null) {
-            attributes.remove(feature);
+            if (attributes != null) {
+                attributes.remove(feature); // never allocates just to clear something that was never set
+            }
         } else {
+            if (attributes == null) {
+                attributes = new LinkedHashMap<>();
+            }
             attributes.put(feature, value);
         }
     }
 
     @Override
     public List<ModelElementId> references(String feature) {
+        if (references == null) {
+            references = new LinkedHashMap<>();
+        }
         return references.computeIfAbsent(feature, k -> new ArrayList<>());
     }
 
     @Override
     public Map<Object, MapValue> mapValues(String feature) {
+        if (maps == null) {
+            maps = new LinkedHashMap<>();
+        }
         return maps.computeIfAbsent(feature, k -> new LinkedHashMap<>());
     }
 
     @Override
     public List<FeatureMapEntry> featureMap(String feature) {
+        if (featureMaps == null) {
+            featureMaps = new LinkedHashMap<>();
+        }
         return featureMaps.computeIfAbsent(feature, k -> new ArrayList<>());
     }
 
     @Override
     public List<Object> attributeValues(String feature) {
+        if (multiAttributes == null) {
+            multiAttributes = new LinkedHashMap<>();
+        }
         return multiAttributes.computeIfAbsent(feature, k -> new ArrayList<>());
     }
 
     @Override
     public Map<String, Object> attributes() {
-        return attributes;
+        return attributes == null ? Collections.emptyMap() : attributes;
     }
 
     @Override
     public Map<String, List<ModelElementId>> allReferences() {
-        return references;
+        return references == null ? Collections.emptyMap() : references;
     }
 
     @Override
     public Map<String, Map<Object, MapValue>> allMaps() {
-        return maps;
+        return maps == null ? Collections.emptyMap() : maps;
     }
 
     @Override
     public Map<String, List<FeatureMapEntry>> allFeatureMaps() {
-        return featureMaps;
+        return featureMaps == null ? Collections.emptyMap() : featureMaps;
     }
 
     @Override
     public Map<String, List<Object>> allMultiAttributes() {
-        return multiAttributes;
+        return multiAttributes == null ? Collections.emptyMap() : multiAttributes;
     }
 
     @Override
     public InMemoryModelElement deepCopy() {
         InMemoryModelElement copy = new InMemoryModelElement(id, type);
-        copy.attributes.putAll(attributes);
-        for (Map.Entry<String, List<ModelElementId>> e : references.entrySet()) {
-            copy.references.put(e.getKey(), new ArrayList<>(e.getValue()));
+        if (attributes != null) {
+            copy.attributes = new LinkedHashMap<>(attributes);
         }
-        for (Map.Entry<String, Map<Object, MapValue>> e : maps.entrySet()) {
-            copy.maps.put(e.getKey(), new LinkedHashMap<>(e.getValue())); // MapValue is immutable
+        if (references != null) {
+            copy.references = new LinkedHashMap<>();
+            for (Map.Entry<String, List<ModelElementId>> e : references.entrySet()) {
+                copy.references.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
         }
-        for (Map.Entry<String, List<FeatureMapEntry>> e : featureMaps.entrySet()) {
-            copy.featureMaps.put(e.getKey(), new ArrayList<>(e.getValue())); // FeatureMapEntry is immutable
+        if (maps != null) {
+            copy.maps = new LinkedHashMap<>();
+            for (Map.Entry<String, Map<Object, MapValue>> e : maps.entrySet()) {
+                copy.maps.put(e.getKey(), new LinkedHashMap<>(e.getValue())); // MapValue is immutable
+            }
         }
-        for (Map.Entry<String, List<Object>> e : multiAttributes.entrySet()) {
-            copy.multiAttributes.put(e.getKey(), new ArrayList<>(e.getValue())); // datatype values are immutable
+        if (featureMaps != null) {
+            copy.featureMaps = new LinkedHashMap<>();
+            for (Map.Entry<String, List<FeatureMapEntry>> e : featureMaps.entrySet()) {
+                copy.featureMaps.put(e.getKey(), new ArrayList<>(e.getValue())); // FeatureMapEntry is immutable
+            }
+        }
+        if (multiAttributes != null) {
+            copy.multiAttributes = new LinkedHashMap<>();
+            for (Map.Entry<String, List<Object>> e : multiAttributes.entrySet()) {
+                copy.multiAttributes.put(e.getKey(), new ArrayList<>(e.getValue())); // datatype values immutable
+            }
         }
         return copy;
     }
@@ -168,7 +214,7 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
         return o instanceof ModelElement m
                 && id.equals(m.id())
                 && Objects.equals(type, m.type())
-                && attributes.equals(m.attributes())
+                && attributes().equals(m.attributes())
                 && nonEmptyReferences(this).equals(nonEmptyReferences(m))
                 && nonEmptyMaps(this).equals(nonEmptyMaps(m))
                 && nonEmptyFeatureMaps(this).equals(nonEmptyFeatureMaps(m))
@@ -177,30 +223,24 @@ public final class InMemoryModelElement implements ModelElement, Serializable {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, type, attributes, nonEmptyReferences(this),
+        return Objects.hash(id, type, attributes(), nonEmptyReferences(this),
                 nonEmptyMaps(this), nonEmptyFeatureMaps(this), nonEmptyMultiAttributes(this));
     }
 
+    /**
+     * Renders through the same non-empty filtering {@link #equals} uses, so two elements that compare equal also
+     * print the same. Without it a feature whose list was allocated and then emptied shows up as {@code refs=
+     * {friends=[]}} beside an identical element's {@code refs={}} — a difference that reads, in a diagnostic, as
+     * a difference in the model.
+     */
     @Override
     public String toString() {
-        return "ModelElement(" + id + ", type=" + type + ", attrs=" + attributes
-                + ", refs=" + references + (maps.isEmpty() ? "" : ", maps=" + maps)
+        Map<String, Map<Object, MapValue>> maps = nonEmptyMaps(this);
+        Map<String, List<FeatureMapEntry>> featureMaps = nonEmptyFeatureMaps(this);
+        Map<String, List<Object>> multiAttributes = nonEmptyMultiAttributes(this);
+        return "ModelElement(" + id + ", type=" + type + ", attrs=" + attributes()
+                + ", refs=" + nonEmptyReferences(this) + (maps.isEmpty() ? "" : ", maps=" + maps)
                 + (featureMaps.isEmpty() ? "" : ", featureMaps=" + featureMaps)
                 + (multiAttributes.isEmpty() ? "" : ", multiAttrs=" + multiAttributes) + ")";
-    }
-
-    /** Repairs {@code maps}/{@code featureMaps}/{@code multiAttributes} fields absent from an older stream. */
-    @com.humanfactor.emf.repository.GwtIncompatible // Java serialization — not used in the browser
-    private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
-        in.defaultReadObject();
-        if (maps == null) {
-            maps = new LinkedHashMap<>();
-        }
-        if (featureMaps == null) {
-            featureMaps = new LinkedHashMap<>();
-        }
-        if (multiAttributes == null) {
-            multiAttributes = new LinkedHashMap<>();
-        }
     }
 }

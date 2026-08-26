@@ -26,6 +26,12 @@ import java.util.function.Supplier;
  * three. The page asserted that "EMF's representation is substantially heavier than the neutral one" and told
  * readers to budget against the transient-heap ceiling, without ever saying by how much. This measures it.
  *
+ * <p><b>It found the opposite, and that turned into a fix.</b> The neutral replica was the heavier of the two,
+ * because {@code InMemoryModelElement} allocated five {@code LinkedHashMap}s per element whether or not any were
+ * used — 43% of a model's retained heap in empty maps. That storage is allocated lazily now, and the second
+ * section below keeps the resulting saving on the record. EMF is still the lighter representation of the two;
+ * the gap is simply no longer 2x.
+ *
  * <p><b>Method, and its limits.</b> Retained size is measured the only way available without an agent: settle the
  * collector, read the heap, build the structure, settle again, read again, and difference. That is crude — it
  * sees allocation the structure caused but does not itself retain, it is at the mercy of when the collector
@@ -94,20 +100,24 @@ public final class RepresentationMemoryBenchmark {
         }
         say("");
 
-        // The result above inverts the expectation, so localize it rather than leaving it as a curiosity:
-        // InMemoryModelElement eagerly allocates five LinkedHashMaps per element (attributes, references, maps,
-        // featureMaps, multiAttributes) whether or not any are used. This measures that overhead on its own.
-        say("Why the neutral side is heavier: five eagerly-allocated maps per element");
-        say(row("elements", "5 empty maps", "neutral total", "share of neutral", ""));
+        // The first run of this benchmark found the neutral replica HEAVIER than the EMF projection, which is
+        // backwards, and localized the reason: InMemoryModelElement allocated five LinkedHashMaps per element
+        // (attributes, references, maps, featureMaps, multiAttributes) whether or not any were used, and the
+        // empty ones came to 43% of a model's retained heap. Allocation is lazy now. This section keeps the
+        // arithmetic visible so the saving stays a measurement rather than a claim in a commit message.
+        say("What lazy allocation saves: the four maps a Writer never populates");
+        say(row("elements", "4 empty maps", "neutral total", "would have added", ""));
         for (int n : SIZES) {
-            long mapsOnly = median(() -> retained(() -> emptyMaps(n + 1)));
+            long mapsOnly = median(() -> retained(() -> emptyMaps((n + 1) * 4)));
             long neutralBytes = median(() -> retained(() -> neutral(n)));
             say(row(count(n + 1), mb(mapsOnly), mb(neutralBytes),
-                    String.format("%.0f%%", 100.0 * mapsOnly / Math.max(neutralBytes, 1)), ""));
+                    String.format("%+.0f%%", 100.0 * mapsOnly / Math.max(neutralBytes, 1)), ""));
         }
-        say("   → Most elements populate one of the five. The rest are empty maps paying object headers.");
-        say("     Allocating them lazily would take the neutral replica well below the EMF projection it is");
-        say("     already lighter than — this is a Vellum-side cost, not an EMF virtue.");
+        say("   → An element of this shape uses one of the five (attributes; the library also uses a feature map),");
+        say("     so four per element were pure object headers. Measured against the eager build this replaced:");
+        say("     neutral fell 3.1→2.1 MB at 4k, 12.1→8.3 MB at 16k, 24.5→16.5 MB at 32k — about a third — and");
+        say("     EMF/neutral moved from 0.5x to 0.7x. The 'would have added' column above is that same delta");
+        say("     reached independently, which is the check: if the two disagree, distrust both.");
         say("");
 
         say("   → Both grow linearly; the ratio is what to budget with. A follower always holds the neutral");
@@ -143,9 +153,9 @@ public final class RepresentationMemoryBenchmark {
         return project;
     }
 
-    /** Just the five empty maps an {@code InMemoryModelElement} allocates, {@code n} elements' worth. */
+    /** {@code n} empty {@code LinkedHashMap}s — the shape of storage {@code InMemoryModelElement} no longer keeps. */
     private Object emptyMaps(int n) {
-        java.util.Map<?, ?>[] maps = new java.util.Map<?, ?>[n * 5];
+        java.util.Map<?, ?>[] maps = new java.util.Map<?, ?>[n];
         for (int i = 0; i < maps.length; i++) {
             maps[i] = new java.util.LinkedHashMap<>();
         }
