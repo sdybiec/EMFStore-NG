@@ -46,11 +46,19 @@ import java.util.concurrent.locks.LockSupport;
  *       part that survives the noise: the 200% row falls behind on every run.</li>
  * </ol>
  *
- * <p><b>What it found.</b> At 16,000 entries the median ceiling lands around 4,600–5,300 logical operations per
- * second across runs, against roughly 5,400 predicted from the per-insertion micro-cost — so the arithmetic was
- * sound, but the real quantity is a band tens of percent wide, not the tidy figure the prediction implied. Near the
- * boundary the behaviour is genuinely ambiguous: the 120% row keeps up on some runs and falls behind on others,
+ * <p><b>What it found.</b> At 16,000 entries the median ceiling lands around <b>4,100–5,000</b> logical operations
+ * per second in a forked JVM, against roughly 5,400 predicted from the per-insertion micro-cost — so the arithmetic
+ * was sound, but the real quantity is a band tens of percent wide, not the tidy figure the prediction implied. Near
+ * the boundary the behaviour is genuinely ambiguous: the 120% row keeps up on some runs and falls behind on others,
  * which is what a soft saturation point looks like. Size for the bottom of the band, not the median.
+ *
+ * <p><b>Section 2 is a check on section 1, and it earns its keep.</b> The two measure the same quantity differently
+ * — section 1 takes the best of many short windows, section 2 sustains a fixed rate for four seconds — so when they
+ * disagree, section 1 is the one that is wrong: a median over short windows can miss the collector, a four-second
+ * sustained run cannot. On one run here section 1 reported 6,848 ops/sec and section 2 then showed <em>80% of that
+ * figure</em> already falling behind, which is the harness contradicting itself in the direction that matters.
+ * Read the highest offered-load row marked "keeps up" as the sustainable rate; read the section 1 median as an
+ * upper bound on it. Across four runs on one machine those confirmed-sustainable rates ranged from 3,400 to 4,800.
  *
  * <p>Two incidental findings the harness checks on every run. EMF <b>does</b> release detached objects from the
  * resource's id map (churning 90,000 entries through a 16,000-entry map leaves the id map at 16,001), so a

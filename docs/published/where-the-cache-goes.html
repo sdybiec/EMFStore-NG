@@ -960,13 +960,21 @@ XMIResource forReading = projection.get(follower.version());</pre>
             annihilate an index-bearing pair that was not a no-op and silently diverge the replica.</p>
           <p>So this option has a <strong>throughput ceiling that C and F do not</strong>, and that ceiling has
             been measured rather than inferred. <code>BufferedProjectionCeilingBenchmark</code> builds a working
-            lockstep pair at 16,000 entries and drives it to saturation: it sustains
-            <strong>4,600–5,300 logical operations per second</strong> across runs. Past it, staleness grows
-            without bound instead of settling at one version. C and F degrade instead to "one rebuild per read",
-            which is a ceiling you can live with.</p>
+            lockstep pair at 16,000 entries and drives it to saturation: the median lands at
+            <strong>4,100–5,000 logical operations per second</strong> in a forked JVM, and the rates it will
+            actually <em>sustain</em> for seconds at a time — the highest offered load whose queue stays flat —
+            ranged from <strong>3,400 to 4,800</strong> across runs. Past that, staleness grows without bound
+            instead of settling at one version. C and F degrade instead to "one rebuild per read", which is a
+            ceiling you can live with.</p>
           <p>The prediction that used to sit here — ~5,400 ops/sec, from doubling a 93 µs per-insertion cost — was
-            close, but it implied a precision the quantity does not have. <strong>Size for the bottom of the band,
-            not the middle.</strong></p>
+            close, but it implied a precision the quantity does not have, and the first band published here
+            (4,600–5,300) was itself too narrow: two runs in four sustained less than its floor. The workload
+            allocates an object per operation, so where the collector runs decides the window, and the honest
+            output is a band. <strong>Size for the bottom of it, not the middle.</strong></p>
+          <p>The benchmark's two sections check each other, which is worth knowing if you run it yourself. The
+            saturation median takes the best of many short windows; the offered-load table sustains a fixed rate
+            for four seconds. When they disagree the median is the one that is wrong — on one run it reported
+            6,848 ops/sec and the table then showed 80% of that figure already falling behind.</p>
         </div>
 
         <div class="scroll">
