@@ -80,6 +80,26 @@ final public class BlobActions {
     private static final Map<ProjectSpace, BlobService> services = new java.util.concurrent.ConcurrentHashMap<>();
     private static RepositorySession boundSession;
 
+    /**
+     * The live footprint of the local attachment caches across every open project space, in bytes — the desktop's
+     * "derived cache" the Manage Local Data view accounts for (ADR 0016). Sums the per-space {@link BlobService} caches
+     * (attachments are cached per space, not once per workspace), so it reflects only spaces the session has touched.
+     */
+    public static synchronized long cachedBytes() {
+        return services.values().stream().mapToLong(BlobService::cacheBytes).sum();
+    }
+
+    /**
+     * Drops every per-space attachment cache — the safe, derived-only "Clear caches" lever (ADR 0016): the bytes are
+     * re-fetchable from the server on next open and no uncommitted edit is touched. Returns the footprint cleared, for
+     * the caller to report.
+     */
+    public static synchronized long clearAllCaches() {
+        long freed = cachedBytes();
+        services.values().forEach(BlobService::clearCache);
+        return freed;
+    }
+
     /** The {@link Attachment} for a File node, matched by element id within its folder, or {@code null}. */
     public static Attachment attachmentFor(BlobService blobs, DirNode file) {
         return blobs.list(parentFolder(file.path())).stream()

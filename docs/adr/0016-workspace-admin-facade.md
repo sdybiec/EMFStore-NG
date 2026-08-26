@@ -269,3 +269,18 @@ the hood.
    (inspect / reset / bound / session / config / realtime) across the two kits with a status per row, the deliberate
    divergences, and the numbered follow-ons (Java usage/reset accounting; web commit-token introspection; the unifying
    `WorkspaceAdmin` object). It stays in step with the code; this ADR keeps the rationale.
+
+### Reference UIs
+
+Both kits now ship a working "manage local data" screen over `WorkspaceAdmin`, so the surface is exercised end-to-end,
+not just unit-tested — and the two read almost identically, which is the point of one conceptual surface.
+
+- **Web** — the example SPA's `ManageLocalData` panel (`vellum-example-spa/src/components/ManageLocalData.tsx`): the
+  storage footprint (per-project snapshot bytes + the origin's `navigator.storage.estimate()`), a per-project **Forget**,
+  and the sweeps — **Clear caches** (safe), **Forget all** and **Reset** (two-click confirm). `App` owns the admin and
+  spins up transient per-project workers only for the destructive levers; the panel is presentational.
+- **Desktop** — the workbench's `ManageLocalDataView` (`repository-rcp/.../ui/ManageLocalDataView.java`): a table of the
+  checked-out projects (state + live pending-edit count) with a summary line, and **Revert / Forget / Forget All / Clear
+  Caches / Reset**, each destructive lever confirming and warning when the project(s) carry uncommitted work. It composes
+  a `WorkspaceAdmin` over the restored local `WorkspaceView` and stays useful offline. The row wording is the shared,
+  display-free `WorkspaceStorageFormat` in the kit (unit-tested without SWT), so desktop and web say the same thing.

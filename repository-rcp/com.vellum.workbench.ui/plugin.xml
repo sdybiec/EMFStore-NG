@@ -37,6 +37,12 @@
             category="com.vellum.workbench.ui.category"
             class="com.vellum.workbench.ui.JoinDiagnosticsView"
             restorable="true"/>
+      <view
+            id="com.vellum.workbench.ui.manageLocalData"
+            name="Manage Local Data"
+            category="com.vellum.workbench.ui.category"
+            class="com.vellum.workbench.ui.ManageLocalDataView"
+            restorable="true"/>
    </extension>
 
    <extension
