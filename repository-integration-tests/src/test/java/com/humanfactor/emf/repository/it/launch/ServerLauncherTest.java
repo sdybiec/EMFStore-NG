@@ -446,7 +446,8 @@ class ServerLauncherTest {
         ServerLauncher.Config cfg = new ServerLauncher.Config(0, 0, -1, null, null, null,
                 Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
                 null, null, 5, 4, null, null, null, null, null, null, 10,
-                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000, true, false, "none"));
+                new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000, true, false, "none",
+                        java.util.List.of(), null));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin");
