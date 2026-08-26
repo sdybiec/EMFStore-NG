@@ -591,6 +591,43 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
       cannot coalesce, and so saturates under a high commit rate. D+F strictly dominates D: same incremental work,
       doubled, in exchange for taking it off the write lock entirely.</p>
 
+    <div class="note">
+      <span class="t">Memory — measured, and it went the other way</span>
+      <p>Three of these options hold more than one model resident, so the footprint of each representation decides
+        whether they fit. This page used to assert that EMF's representation was substantially heavier than the
+        neutral one. <strong>That was wrong.</strong></p>
+      <div class="scroll">
+        <table>
+          <caption>Retained heap, measured in a forked JVM by settle-read-build-settle-read, medians of three,
+            with a noise floor measured first (it came out at 0 KB). Read the ratio, not the megabytes.</caption>
+          <thead>
+            <tr><th>elements</th><th class="num">neutral replica</th><th class="num">EMF projection</th>
+              <th class="num">EMF / neutral</th><th class="num">of neutral: empty maps</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>4,001</td><td class="num">3.1 MB</td><td class="num">1.4 MB</td>
+              <td class="num flat">0.5×</td><td class="num hot">43%</td></tr>
+            <tr><td>16,001</td><td class="num">12.3 MB</td><td class="num">5.7 MB</td>
+              <td class="num flat">0.5×</td><td class="num hot">43%</td></tr>
+            <tr><td>32,001</td><td class="num">24.5 MB</td><td class="num">11.6 MB</td>
+              <td class="num flat">0.5×</td><td class="num hot">43%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>An EMF projection costs about <strong>half</strong> the neutral replica it is built from — roughly 375
+        bytes per element against 765. The reason is not that EMF is frugal; it is that
+        <code>InMemoryModelElement</code> eagerly allocates <strong>five</strong> <code>LinkedHashMap</code>s per
+        element — attributes, references, maps, feature maps, multi-attributes — whether or not any are used.
+        Measured on its own, that empty-map overhead is <strong>43% of the neutral footprint</strong> at every size
+        tested. Allocating them lazily is an obvious win for the follower and for every other Vellum client; this
+        is a cost on Vellum's side of the boundary, not a virtue on EMF's.</p>
+      <p>So the budget, per follower, in units of the neutral replica: <strong>A/B/E</strong> hold 1×;
+        <strong>C/F</strong> and <strong>D</strong> hold about 1.5×; <strong>D+F</strong> about 2×. Budget the
+        <em>peak</em> rather than the steady state — a rebuild or a copy holds the old projection and the new one
+        at once — and remember this sits on top of the transient per-checkout heap the snapshot-cache guide
+        already asks you to leave room for.</p>
+    </div>
+
     <div class="note warn">
       <span class="t">Before you commit to EMF as the read surface</span>
       <p>A group's member features — <code>Library.writers</code> over the <code>people</code> group — are derived
@@ -789,8 +826,8 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
           <div class="beat"><span class="k">On commit</span><span class="v">A background rebuild starts.</span></div>
           <div class="beat"><span class="k">On read</span><span class="v">Never blocks — but may return v7 while
             the replica is already at v8.</span></div>
-          <div class="beat"><span class="k">Costs</span><span class="v">Two projections resident, and EMF's form is
-            much heavier than the neutral one.</span></div>
+          <div class="beat"><span class="k">Costs</span><span class="v">Two projections resident — but each is about
+            <strong>half</strong> the neutral replica's size, not more. See the memory note.</span></div>
           <div class="beat"><span class="k">Pick it when</span><span class="v">Typed reads are required and a
             ~335 ms tail is not acceptable.</span></div>
         </div>
@@ -1096,9 +1133,11 @@ XMIResource forReading = projection.get(follower.version());</pre>
       <li><strong>Measured, and it came out negative:</strong> clear-and-refill of a feature map is never cheaper
         than inserting in place, at any change fraction — which kills targeted resync as a shortcut for large maps.
         A negative result is still a result: it is in the benchmark so nobody has to rediscover it.</li>
-      <li><strong>Not measured:</strong> memory. Every cached projection is a full copy of the model, and EMF's
-        representation is substantially heavier than the neutral one — D+F holds three copies at once. Budget it
-        against the transient-heap ceiling in the snapshot-cache guide before enabling C, D, F or D+F.</li>
+      <li><strong>Measured, and it reversed the claim that used to sit here.</strong> This page previously said
+        EMF's representation was substantially heavier than the neutral one. It is not — an EMF projection is about
+        <strong>half</strong> the size of the neutral replica it is built from, because Vellum's own
+        <code>InMemoryModelElement</code> eagerly allocates five maps per element and 43% of the neutral footprint
+        is empty ones. See the memory note in the option section.</li>
       <li><strong>Measured, and it settled a proposal:</strong> deep-copying a live projection (with identity
         preserved) against rebuilding it from the neutral replica — 0.87–1.00× at 16k–32k, 2.2× worse at 1k. That
         is what rules out the copy-into-a-cache variant of D.</li>
