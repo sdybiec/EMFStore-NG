@@ -140,6 +140,20 @@ public final class FeatureMapCostBenchmark {
         say("     it. Rebuilding the whole model with toResource (section 2) is cheaper than refilling one");
         say("     large map in place — so if a projection needs resyncing, build a fresh one.");
         say("");
+
+        say("5. Copy the live projection vs rebuild it from the neutral replica");
+        say(row("elements", "copy + ids", "rebuild", "copy / rebuild"));
+        for (int n : SIZES) {
+            XMIResource live = built(n);
+            double copy = millis(() -> copyPreservingIds(live));
+            double rebuild = millis(() -> materialize(n));
+            say(row(count(n + 1) + " elements", ms(copy), ms(rebuild),
+                    String.format("%.2fx", copy / Math.max(rebuild, 1e-6))));
+        }
+        say("   → A deep copy costs most of what a rebuild costs. That matters for the \"keep one live EMF model");
+        say("     and cache copies of it\" design: it pays the incremental update AND ~this much per refresh,");
+        say("     while rebuilding from the neutral replica pays only this much. The live model is dead weight.");
+        say("");
         say("=== benchmark complete ===");
     }
 
@@ -150,6 +164,7 @@ public final class FeatureMapCostBenchmark {
             emfAppend(2_000, false);
             emfAppend(2_000, true);
             materialize(1_000);
+            copyPreservingIds(built(1_000)); // section 5's path needs warming too, or its first row is cold JIT
         }
     }
 
@@ -279,8 +294,100 @@ public final class FeatureMapCostBenchmark {
 
     private record Fixture(FeatureMap featureMap, List<FeatureMap.Entry> fresh) {}
 
+    /** A model of {@code n + 1} elements already materialized as EMF — the "live projection" to be copied. */
+    private XMIResource built(int n) {
+        ResourceSet resources = mapper.newResourceSet(extlib);
+        return mapper.toResource(neutralProject(n), extlib, resources, URI.createURI("live-" + n + ".xmi"));
+    }
+
+    /**
+     * Deep-copies a live projection <b>with identity intact</b>, which is the only version of this operation worth
+     * timing — a copy whose elements have lost their ids is not a usable projection.
+     *
+     * <p>Two different notions of identity are at stake, and {@link EcoreUtil.Copier} treats them differently:
+     *
+     * <ul>
+     *   <li>An <b>intrinsic</b> id — an {@code EAttribute} marked {@code iD="true"}, reachable as
+     *       {@code eClass().getEIDAttribute()}. {@code Copier} already carries this across, because
+     *       {@code copyAttribute} runs for every changeable non-derived attribute and the id attribute is just
+     *       one of those. Restoring it explicitly (as {@link IdPreservingCopier} does) is belt-and-braces that
+     *       only becomes load-bearing if the id attribute is derived or unchangeable.</li>
+     *   <li>An <b>extrinsic</b> id — held in the {@link XMIResource}'s id map rather than on the object.
+     *       {@code Copier} <em>does</em> drop this, because it copies objects and knows nothing about the
+     *       resource holding them. <b>This is the one Vellum uses</b>: {@code EmfModelMapper} carries each
+     *       {@code ModelElementId} as {@code resource.setID(eObject, id)}. A copy without it cannot be mapped
+     *       back to the neutral model at all.</li>
+     * </ul>
+     *
+     * <p>So the copy is timed including re-registering the extrinsic ids on the target resource, which is what a
+     * real implementation has to do. Earlier scratch runs of this comparison omitted that step and flattered the
+     * copy by a few percent.
+     */
+    private long copyPreservingIds(XMIResource source) {
+        ResourceSet resources = mapper.newResourceSet(extlib);
+        XMIResource target = (XMIResource) resources.createResource(URI.createURI("copy.xmi"));
+
+        long start = System.nanoTime();
+        IdPreservingCopier copier = new IdPreservingCopier(source);
+        java.util.Collection<EObject> roots = copier.copyAll(source.getContents());
+        copier.copyReferences();
+        target.getContents().addAll(roots);
+        copier.registerIds(target);
+        return System.nanoTime() - start;
+    }
+
+    /**
+     * An {@link EcoreUtil.Copier} that preserves both notions of element identity — the modelled
+     * {@code eIDAttribute} where one exists, and the resource's extrinsic id map, which plain {@code Copier}
+     * silently drops.
+     */
+    private static final class IdPreservingCopier extends EcoreUtil.Copier {
+        private static final long serialVersionUID = 1L;
+
+        private final transient XMIResource source;
+        private final transient java.util.Map<EObject, String> extrinsic = new java.util.LinkedHashMap<>();
+
+        IdPreservingCopier(XMIResource source) {
+            this.source = source;
+        }
+
+        @Override
+        public EObject copy(EObject original) {
+            EObject copy = super.copy(original);
+            if (copy == null) {
+                return null;
+            }
+            EAttribute idAttribute = original.eClass().getEIDAttribute();
+            if (idAttribute != null) {
+                copy.eSet(copy.eClass().getEIDAttribute(), original.eGet(idAttribute));
+            }
+            String extrinsicId = source.getID(original);
+            if (extrinsicId != null) {
+                extrinsic.put(copy, extrinsicId); // applied once the copy is attached to a resource
+            }
+            return copy;
+        }
+
+        /** Call after the copies are attached: a resource cannot hold an id for an object it does not contain. */
+        void registerIds(XMIResource target) {
+            for (java.util.Map.Entry<EObject, String> entry : extrinsic.entrySet()) {
+                target.setID(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
     /** Materializing a whole EMF resource from a neutral project of {@code n + 1} elements. */
     private long materialize(int n) {
+        InMemoryProject project = neutralProject(n);
+        ResourceSet resources = mapper.newResourceSet(extlib);
+
+        long start = System.nanoTime();
+        mapper.toResource(project, extlib, resources, URI.createURI("materialize-" + n + ".xmi"));
+        return System.nanoTime() - start;
+    }
+
+    /** A neutral project of {@code n + 1} elements: one Library whose people group holds {@code n} Writers. */
+    private InMemoryProject neutralProject(int n) {
         InMemoryProject project = new InMemoryProject();
         InMemoryModelElement library = new InMemoryModelElement(ModelElementId.fromString("lib"), "Library");
         library.setAttribute("name", "Benchmark Library");
@@ -292,11 +399,7 @@ public final class FeatureMapCostBenchmark {
             project.addElement(writer);
             library.featureMap("people").add(FeatureMapEntry.ref("writers", writer.id()));
         }
-        ResourceSet resources = mapper.newResourceSet(extlib);
-
-        long start = System.nanoTime();
-        mapper.toResource(project, extlib, resources, URI.createURI("materialize-" + n + ".xmi"));
-        return System.nanoTime() - start;
+        return project;
     }
 
     // ---- reporting ------------------------------------------------------------------------------------------------

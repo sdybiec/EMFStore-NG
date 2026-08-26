@@ -760,6 +760,42 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
 
         <p>It converts a latency problem into a staleness problem — which, given that a follower is eventually
           consistent by construction, is the trade this architecture already makes everywhere else.</p>
+
+        <div class="note">
+          <span class="t">Refresh policy is the real design surface</span>
+          <p>The diagram says "background rebuild" as though the trigger were obvious. It is not, and it is where
+            the application gets its say: <strong>how stale may a read be?</strong> Make that an explicit setting
+            rather than an emergent property of whatever happens to fire the rebuild.</p>
+          <p><strong>Debounce on the commit, not on a clock.</strong> A version advance starts a delay; further
+            commits inside the window fold into the same rebuild; one rebuild fires when it expires. Ten commits
+            in a burst cost one rebuild, and an idle projection rebuilds never — which a timer cannot express.</p>
+        </div>
+
+<pre><span class="cm">// Guava: asynchronous refresh — the old projection keeps serving while the new one builds.</span>
+<span class="cm">// This IS the double buffering, with single-flight included.</span>
+LoadingCache&lt;VersionId, XMIResource&gt; projection = CacheBuilder.newBuilder()
+    .maximumSize(2)
+    .refreshAfterWrite(staleness)          <span class="cm">// the knob the application sets</span>
+    .build(<span class="kw">new</span> CacheLoader&lt;&gt;() {
+        <span class="kw">public</span> XMIResource load(VersionId at)            { <span class="kw">return</span> rebuild(at); }
+        <span class="kw">public</span> ListenableFuture&lt;XMIResource&gt; reload(VersionId at, XMIResource old) {
+            <span class="kw">return</span> executor.submit(() -&gt; rebuild(at));  <span class="cm">// old stays readable throughout</span>
+        }
+    });
+
+XMIResource forReading = projection.get(follower.version());</pre>
+
+        <p><strong>Do not reach for <code>expireAfterWrite</code>.</strong> On expiry the first reader blocks for
+          the entire rebuild — around 270 ms at 16,000 elements, a full second at 32,000 — reinstating precisely
+          the tail latency this option exists to remove. <code>refreshAfterWrite</code> is the one that keeps the
+          old value readable.</p>
+
+        <p>Two refinements. Guava refreshes on <em>access</em> rather than on a timer, so after a quiet period the
+          first reader gets the stale value and triggers the reload; under the steady read traffic a follower is
+          built for, staleness tracks the refresh interval closely enough. And <strong>keying the cache by version
+          id</strong> makes the whole thing self-invalidating: <code>get(follower.version())</code> rebuilds
+          exactly when the version moved and never when nothing changed — option B's trick, applied to the
+          projection.</p>
       </article>
 
       <article class="opt">
@@ -888,6 +924,27 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
           <p>Rebuilding the whole model with <code>toResource</code> came in cheaper than refilling one large map
             in place. So if a projection needs resyncing, build a fresh one — which is exactly option C or F.</p>
         </div>
+
+        <div class="note">
+          <span class="t">A variant that was considered and measured out</span>
+          <p>Keep <em>one</em> live incrementally-updated model, deep-copy it into a cache on a debounce, and let
+            readers have the snapshot. It removes D's stall and it coalesces the expensive step — the instinct is
+            right. But with element identity preserved, which a usable projection requires, a deep copy costs
+            <strong>0.87–1.00×</strong> what a rebuild costs at 16,000–32,000 elements, and <strong>2.2×</strong>
+            a rebuild at 1,000.</p>
+          <p>So it pays a rebuild-equivalent on every refresh <em>and</em> the whole incremental update, while F
+            pays only the rebuild — the neutral replica both rebuild from is maintained for free either way. The
+            incremental state is thrown away by the copy that follows it. <strong>F dominates it.</strong> Keep the
+            debounce and the staleness knob, which are genuinely good; drop the live model.</p>
+          <p>One trap if you copy anyway: <code>EcoreUtil.Copier</code> produces new objects with new identity.
+            A modelled <code>iD="true"</code> attribute does survive (ordinary attribute copying carries it), but
+            an <b>extrinsic</b> id — held in the resource's id map — does not, and that is the one Vellum uses:
+            <code>EmfModelMapper</code> stores each <code>ModelElementId</code> as
+            <code>resource.setID(eObject, id)</code>. A copy missing those cannot be mapped back to the neutral
+            model at all. <code>FeatureMapCostBenchmark</code> carries an <code>IdPreservingCopier</code> that
+            restores both, and times the copy including that step — an earlier measurement that skipped it
+            flattered the copy enough to reverse the conclusion.</p>
+        </div>
       </article>
 
     </div>
@@ -1005,6 +1062,9 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
       <li><strong>Not measured:</strong> memory. Every cached projection is a full copy of the model, and EMF's
         representation is substantially heavier than the neutral one — D+F holds three copies at once. Budget it
         against the transient-heap ceiling in the snapshot-cache guide before enabling C, D, F or D+F.</li>
+      <li><strong>Measured, and it settled a proposal:</strong> deep-copying a live projection (with identity
+        preserved) against rebuilding it from the neutral replica — 0.87–1.00× at 16k–32k, 2.2× worse at 1k. That
+        is what rules out the copy-into-a-cache variant of D.</li>
       <li><strong>Now measured:</strong> the D+F throughput ceiling was arithmetic when this page was first
         written; <code>BufferedProjectionCeilingBenchmark</code> now drives a real lockstep pair to saturation and
         watches the queue diverge. The prediction survived, the false precision did not — see the option card.</li>
