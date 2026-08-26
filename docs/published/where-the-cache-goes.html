@@ -219,12 +219,16 @@
 
   /* ---- decision path ---- */
   ol.path{margin:0;padding:0;list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:.75rem}
+  /* The step marker is positioned, not a grid/flex item. A grid item here would make every inline element and
+     text run inside the <li> its own item: past the two declared columns they wrap into implicit rows, and the
+     text that lands back in the 1.9rem marker column breaks one word per line. */
   ol.path li{
-    counter-increment:step;display:grid;grid-template-columns:1.9rem 1fr;gap:.85rem;align-items:start;
+    counter-increment:step;position:relative;padding-left:2.75rem;
     font-size:.98rem;line-height:1.55;
   }
   ol.path li::before{
-    content:counter(step);font-family:var(--mono);font-size:.78rem;font-weight:600;
+    content:counter(step);position:absolute;left:0;top:.16rem;width:1.9rem;
+    font-family:var(--mono);font-size:.78rem;font-weight:600;
     color:var(--accent);border:1px solid var(--rule-2);border-radius:2px;
     text-align:center;padding:.1rem 0;background:var(--paper-2);
   }
