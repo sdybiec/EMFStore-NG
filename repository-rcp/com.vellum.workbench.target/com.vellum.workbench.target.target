@@ -110,65 +110,6 @@
          <unit id="org.junit" version="0.0.0"/>
          <unit id="org.hamcrest.core" version="0.0.0"/>
       </location>
-      <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
-         <dependencies>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>emodel</artifactId>
-               <version>4.2.0</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>partitioning</artifactId>
-               <version>1.0.0</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-client</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-clientkit-emf</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-clientkit-samples</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-clientkit</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-core</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-            <dependency>
-               <groupId>org.slf4j</groupId>
-               <artifactId>slf4j-api</artifactId>
-               <version>2.0.16</version>
-               <type>jar</type>
-            </dependency>
-         </dependencies>
-         <instructions><![CDATA[
-Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
-Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
-Bundle-Version:         ${version_cleanup;${mvnVersion}}
-Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
-Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
-]]></instructions>
-      </location>
 
       <!-- TEST-ONLY server tier. repository-server is bnd-wrapped here so the UI-test bundle
            (com.vellum.workbench.tests) can boot an in-process JDK-HttpServer repository and drive the real
@@ -178,22 +119,81 @@ Export-Package:         com.humanfactor.emf.repository.*;version="${version_clea
            com.sun.net.httpserver, …) is optional: the test exercises only RepositoryService / InMemoryPersistence /
            RepositoryHttpServer (JDK HttpServer), so the Jetty/DB/LDAP classes are never loaded and their absence is
            harmless. Only server-specific packages are exported, so nothing overlaps the client tier above. -->
-      <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
-         <dependencies>
-            <dependency>
-               <groupId>com.humanfactor.emf</groupId>
-               <artifactId>repository-server</artifactId>
-               <version>0.1.0-SNAPSHOT</version>
-               <type>jar</type>
-            </dependency>
-         </dependencies>
-         <instructions><![CDATA[
+	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
+		   <dependencies>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>emodel</artifactId>
+				   <version>4.2.0</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>partitioning</artifactId>
+				   <version>1.0.0</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-client</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit-emf</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit-samples</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-core</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>org.slf4j</groupId>
+				   <artifactId>slf4j-api</artifactId>
+				   <version>2.0.16</version>
+				   <type>jar</type>
+			   </dependency>
+		   </dependencies>
+		   <instructions><![CDATA[
+Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
+Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
+Bundle-Version:         ${version_cleanup;${mvnVersion}}
+Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
+]]></instructions>
+	   </location>
+	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
+		   <dependencies>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-server</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+		   </dependencies>
+		   <instructions><![CDATA[
 Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
 Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
 Bundle-Version:         ${version_cleanup;${mvnVersion}}
 Import-Package:         com.humanfactor.emf.*,*;resolution:=optional
 Export-Package:         com.humanfactor.emf.repository.server*;version="${version_cleanup;${mvnVersion}}",com.humanfactor.emf.repository.transport.http.server*;version="${version_cleanup;${mvnVersion}}"
 ]]></instructions>
-      </location>
+	   </location>
    </locations>
 </target>
